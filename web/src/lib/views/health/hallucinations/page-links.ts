@@ -1,7 +1,6 @@
 import {
   GROUP_LABEL,
   GROUP_MEANING,
-  GROUP_OF,
   type HallucinationGroup,
   type HallucinationKind,
   KIND_LABEL,

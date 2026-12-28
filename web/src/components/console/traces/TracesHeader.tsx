@@ -2,14 +2,17 @@
 
 import { Button } from "@ratel/design-system/button";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@ratel/design-system/menu";
-import { PageHeader } from "@ratel/design-system/page-header";
-import { TabNav } from "@ratel/design-system/tabs";
+import { TabNav, TabNavSkeleton } from "@ratel/design-system/tabs";
 import { CalendarRange, Check, ChevronDown } from "lucide-react";
-import type { ReactNode } from "react";
+import { ExploreLink } from "@/components/console/explore/ExploreLink";
+import { useConsoleLocation } from "@/components/console/shell/console-location";
 import { RANGE_PRESETS, type RangePreset } from "@/lib/synthesis/dashboard";
 import { tabSearch } from "@/lib/synthesis/traces/v2/filters";
 import { formatDayRange } from "@/lib/synthesis/traces/v2/format";
-import { TRACES_HEADER_CLASS, TRACES_TAB_LABELS, TRACES_TITLE } from "./TracesSkeletons";
+import type { TraceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
+import { useTraceNavigation } from "./navigation";
+import { TRACES_TAB_LABELS, TRACES_TABS, type TracesTab } from "./TracesSkeletons";
+import { TracesTimePicker } from "./TracesTimePicker";
 
 export interface TimeWindow {
   preset: RangePreset | "custom";
@@ -20,44 +23,55 @@ export interface TimeWindow {
 }
 
 /**
- * The Traces frame shared by Sessions, Turns, Spans and Logs: one title, Explore on the right,
- * and the tabs below. Each tab's time control sits in its summary card (RTL-25), not here. Tabs
- * carry the window and the filters, so moving between them keeps the question the reader is asking.
+ * The Traces tabs, under the title every tab's page draws (RC-503: Sessions first, then Turns).
+ * Tabs carry the window and the filters, so moving between them keeps the question the reader is
+ * asking. They link from the address the shell has (`console-location`), so the page draws them
+ * before any read; outside the shell (a prerender) they are the same row, not yet links.
  */
-export function TracesHeader({
-  projectId,
-  search,
-  actions,
-}: {
-  projectId: string;
-  /** The current query string, with its `?`. */
-  search: string;
-  /** The header's right side: Explore. */
-  actions?: ReactNode;
-}) {
+export function TracesTabs({ tab }: { tab: TracesTab }) {
+  const { projectId, search = "" } = useConsoleLocation();
+  if (!projectId)
+    return (
+      <TabNavSkeleton
+        label="Traces sections"
+        labels={TRACES_TABS.map((key) => TRACES_TAB_LABELS[key])}
+        active={TRACES_TABS.indexOf(tab)}
+      />
+    );
   const root = `/project/${encodeURIComponent(projectId)}/traces`;
   const carried = tabSearch(search);
-  // RC-503: Sessions is the first tab and Turns the second.
-  const first = [
-    { href: `${root}${carried}`, label: TRACES_TAB_LABELS.sessions, exact: true },
-    { href: `${root}/turns${carried}`, label: TRACES_TAB_LABELS.turns },
-  ];
   return (
-    <PageHeader
-      title={TRACES_TITLE}
-      className={TRACES_HEADER_CLASS}
-      actions={actions}
-      tabs={
-        <TabNav
-          label="Traces sections"
-          tabs={[
-            ...first,
-            { href: `${root}/spans${carried}`, label: TRACES_TAB_LABELS.spans },
-            { href: `${root}/logs${carried}`, label: TRACES_TAB_LABELS.logs },
-          ]}
-        />
-      }
+    <TabNav
+      label="Traces sections"
+      tabs={[
+        { href: `${root}${carried}`, label: TRACES_TAB_LABELS.sessions, exact: true },
+        { href: `${root}/turns${carried}`, label: TRACES_TAB_LABELS.turns },
+        { href: `${root}/spans${carried}`, label: TRACES_TAB_LABELS.spans },
+        { href: `${root}/logs${carried}`, label: TRACES_TAB_LABELS.logs },
+      ]}
     />
+  );
+}
+
+/**
+ * The right side of a Traces tab's header (RTL-25): the time range picker, then Explore. The
+ * picker navigates through the page's `TraceNavigationProvider`, so the body dims while the next
+ * window loads.
+ */
+export function TracesHeaderActions({
+  timeWindow,
+  exploreHref,
+}: {
+  timeWindow: TraceTimeWindow;
+  /** The same traces in Explore. */
+  exploreHref: string;
+}) {
+  const { go } = useTraceNavigation();
+  return (
+    <>
+      <TracesTimePicker timeWindow={timeWindow} onSearchChange={go} />
+      <ExploreLink href={exploreHref} />
+    </>
   );
 }
 

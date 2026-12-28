@@ -95,4 +95,7 @@ test("the next turn is the nearest later one of the same conversation; turns wit
   );
   const window = { from: new Date(BASE - HOUR), to: new Date(BASE + 24 * HOUR) };
   assert.deepEqual(await loadReplyShare(PROJECT_ID, window, db), { turns: 4, withReply: 0 });
+  // A turn that only talks has no call to check its reply against: it is not one without a reply.
+  await client.query("delete from trace_turn_steps where turn_id = $1", [ids[3]]);
+  assert.deepEqual(await loadReplyShare(PROJECT_ID, window, db), { turns: 3, withReply: 0 });
 });

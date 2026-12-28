@@ -28,10 +28,12 @@ import {
 type ContentDb = Pick<ReturnType<typeof getDb>, "select">;
 
 const CHUNK = 500;
+/** Traces whose conversations are in memory at once: one can be long. */
+const TRACE_CHUNK = 50;
 
-function chunks<T>(items: readonly T[]): T[][] {
+function chunks<T>(items: readonly T[], size = CHUNK): T[][] {
   const out: T[][] = [];
-  for (let i = 0; i < items.length; i += CHUNK) out.push(items.slice(i, i + CHUNK));
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
 }
 
@@ -74,7 +76,14 @@ async function contentsByTrace(
   db: ContentDb,
 ): Promise<Map<string, TurnContent>> {
   const byTrace = new Map<string, TurnContent>();
-  for (const traces of chunks([...new Set(traceIds)])) {
+  const at = sql`coalesce(${events.occurredAt}, ${events.receivedAt})`;
+  for (const traces of chunks([...new Set(traceIds)], TRACE_CHUNK)) {
+    const asked = and(
+      eq(events.projectId, projectId),
+      inArray(events.traceId, traces),
+      sql`jsonb_typeof(${events.payload} -> 'messages') = 'array'`,
+    );
+    // Every call: a helper agent's tools returned things that the last call does not carry.
     const calls = await db
       .select({
         traceId: events.traceId,
@@ -82,14 +91,8 @@ async function contentsByTrace(
         output: sql<unknown>`${events.payload} -> 'output'`,
       })
       .from(events)
-      .where(
-        and(
-          eq(events.projectId, projectId),
-          inArray(events.traceId, traces),
-          sql`jsonb_typeof(${events.payload} -> 'messages') = 'array'`,
-        ),
-      )
-      .orderBy(asc(sql`coalesce(${events.occurredAt}, ${events.receivedAt})`), asc(events.id));
+      .where(asked)
+      .orderBy(asc(at), asc(events.id));
     const ofTrace = new Map<string, ModelCall[]>();
     for (const { traceId, ...call } of calls)
       if (traceId) ofTrace.set(traceId, [...(ofTrace.get(traceId) ?? []), call]);

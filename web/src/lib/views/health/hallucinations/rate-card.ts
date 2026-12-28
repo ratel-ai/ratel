@@ -15,6 +15,7 @@ import {
   loadCoverage,
   loadLastRead,
   type PageDb,
+  windowWasRead,
 } from "@/lib/views/health/hallucinations/page-queries";
 import { hallucinationsHref } from "@/lib/views/health/hallucinations/paths";
 import { hasWorkingTool } from "@/lib/views/health/hallucinations/tool-names";
@@ -34,13 +35,11 @@ export interface HallucinationRateCard {
   read: boolean;
   /** Whether any group's rules had something to read in the window (`uncheckedReason`); false: nothing could be checked. */
   checked: boolean;
-  /** Tools were checked by name only (`tool-names.ts`): a name that never worked is left open. */
-  byNameOnly: boolean;
   /** Each group's occurrences, and whether it could be checked. */
   groups: Array<{ group: HallucinationGroup; occurrences: number; checked: boolean }>;
   /** The rate in each day of the window, oldest first; null for a day with no closed turn. Empty before a reading. */
   trend: Array<number | null>;
-  /** The rate in the window of the same length just before; null where it had no turn, or before a reading. */
+  /** The rate in the window of the same length just before; null where it had no turn, or where today's rules did not read all of it. */
   previousRate: number | null;
   href: string;
 }
@@ -141,6 +140,7 @@ export async function loadHallucinationRateCard(
           .select({ n: sql<number>`count(distinct ${traceHallucinations.turnId})`.mapWith(Number) })
           .from(traceHallucinations)
           .where(affectedIn(before)),
+        windowWasRead(projectId, before, db),
       ]),
     ]);
   const perGroup = new Map<HallucinationGroup, number>();
@@ -159,7 +159,7 @@ export async function loadHallucinationRateCard(
     byNameOnly ||
     (found?.occurrences ?? 0) > 0 ||
     HALLUCINATION_GROUPS.some((group) => uncheckedReason(group, coverage) === null);
-  const [previousTurns, [previousAffected]] = previous;
+  const [previousTurns, [previousAffected], previousRead] = previous;
   return {
     rate: read && turns > 0 ? Math.min(1, turnsAffected / turns) : null,
     trend: read
@@ -170,13 +170,14 @@ export async function loadHallucinationRateCard(
         )
       : [],
     previousRate:
-      read && previousTurns > 0 ? Math.min(1, (previousAffected?.n ?? 0) / previousTurns) : null,
+      previousRead && previousTurns > 0
+        ? Math.min(1, (previousAffected?.n ?? 0) / previousTurns)
+        : null,
     turnsAffected,
     turns,
     occurrences: found?.occurrences ?? 0,
     read,
     checked,
-    byNameOnly,
     groups: HALLUCINATION_GROUPS.map((group) => ({
       group,
       occurrences: perGroup.get(group) ?? 0,

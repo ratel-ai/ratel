@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createElement } from "react";
-import { NewSandboxSteps } from "@/components/console/sandboxes/NewSandboxDialog";
+import { createElement, type ReactNode } from "react";
+import SandboxLayout from "@/app/(console)/(sandbox-gate)/project/[projectId]/sandboxes/[name]/layout";
+import { NewSandboxDialog, NewSandboxSteps } from "@/components/console/sandboxes/NewSandboxDialog";
 import { LaneSettings } from "@/components/console/sandboxes/playground/LaneSettings";
 import { Reply } from "@/components/console/sandboxes/playground/Reply";
 import { SandboxesList } from "@/components/console/sandboxes/SandboxesList";
+import { sandboxAddress } from "@/components/console/sandboxes/SandboxHeader";
 import { SandboxView } from "@/components/console/sandboxes/SandboxView";
+import { underShell } from "@/components/console/traces/tests/traces-page";
 import { resolveConfig } from "@/config";
 import { consoleNav, flattenNav } from "@/lib/console/navigation";
 import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
@@ -212,7 +215,14 @@ test("the list is a table of the sandboxes: name, newest version with its status
   assert.match(text, /support-demo\s+Ready\s+b1c2d3e4f5a6\s+3 versions/);
   assert.match(text, /No run yet/);
   assert.ok(page.includes(`href="/project/${PROJECT_ID}/sandboxes/support-demo"`));
-  assert.match(text, /New sandbox/);
+  // The page draws "New sandbox" in its header.
+  const dialog = createElement(NewSandboxDialog, {
+    projectId: PROJECT_ID,
+    projectName: "Agent",
+    ratelUrl: "https://ratel.example",
+    words: sandboxEntryWords(false),
+  });
+  assert.match(visibleText(render(dialog)), /New sandbox/);
   assert.match(visibleText(listHtml({ sandboxes: [] })), /No sandbox yet/);
 });
 
@@ -301,9 +311,26 @@ test("the New sandbox dialog starts with ratel init and points to the adapter of
   for (const mode of ["simulated", "recorded", "live"]) assert.ok(text.includes(mode), mode);
 });
 
+/** A sandbox's layout around a section, as the shell draws it at `pathname` (or outside it). */
+const layout = (pathname: string | null, children: ReactNode = null) => {
+  const frame = SandboxLayout({ children });
+  return render(
+    pathname === null ? frame : underShell({ pathname, projectId: PROJECT_ID }, frame),
+    { pathname: pathname ?? "/" },
+  );
+};
+
 test("a sandbox page has the sections Playground, Versions, Secrets and Configuration, each at its address", () => {
-  const page = html();
   const root = `/project/${PROJECT_ID}/sandboxes/support-demo`;
+  // The sandbox's layout draws its header for every section: the name and the tabs, from the address.
+  const page = layout(
+    `${root}/versions`,
+    createElement(SandboxView, {
+      model: detail(),
+      section: "versions",
+      now: NOW,
+    }),
+  );
   for (const href of [root, `${root}/versions`, `${root}/secrets`, `${root}/configuration`]) {
     assert.ok(page.includes(`href="${href}"`), href);
   }
@@ -314,6 +341,29 @@ test("a sandbox page has the sections Playground, Versions, Secrets and Configur
       text.indexOf("Secrets") < text.indexOf("Configuration"),
   );
   assert.ok(page.includes(`href="/project/${PROJECT_ID}/sandboxes"`), "the crumb to the list");
+  assert.match(page, /<h1[^>]*>support-demo<\/h1>/);
+  assert.match(page, /aria-current="page"[^>]*>Versions/, "this section selected");
+  assert.equal(page.match(/<h1/g)?.length, 1, "the section draws no header of its own");
+});
+
+test("outside the shell a sandbox's header holds its name and tabs, unlinked", () => {
+  const page = layout(null);
+  assert.match(page, /<h1[^>]*><span[^>]*animate-pulse/, "the name waits");
+  assert.doesNotMatch(page, /href="\/project\//, "no tab links before the address is known");
+  assert.match(visibleText(page), /Playground Pull requests Versions Secrets Configuration/);
+});
+
+test("a sandbox's address names its project, its sandbox and its section", () => {
+  const root = `/project/${PROJECT_ID}/sandboxes/support-demo`;
+  assert.deepEqual(sandboxAddress(root), {
+    projectId: PROJECT_ID,
+    name: "support-demo",
+    section: "playground",
+  });
+  assert.equal(sandboxAddress(`${root}/pull-requests`)?.section, "pull-requests");
+  assert.equal(sandboxAddress(`${root}/unknown`), null);
+  assert.equal(sandboxAddress(`/project/${PROJECT_ID}/sandboxes`), null);
+  assert.equal(sandboxAddress(undefined), null);
 });
 
 test("Versions is one row a version: commit, state, configuration, age, and why it failed", () => {
@@ -322,7 +372,6 @@ test("Versions is one row a version: commit, state, configuration, age, and why 
   for (const words of [
     "Commit Status Configuration Pushed",
     COMMIT.slice(0, 7),
-    "newest",
     "Ready",
     "Failed",
     "install command 1 failed.",
@@ -392,6 +441,7 @@ test("a lane names the params that differ from the defaults of its version", () 
           lane: 1,
           showLane: true,
           ready: [version()],
+          older: new Set<string>(),
           version: version(),
           params,
           errors: {},
@@ -403,8 +453,8 @@ test("a lane names the params that differ from the defaults of its version", () 
       ),
     );
   const defaults = { model: "small", temperature: "0.2", strict: true, persona: "" };
-  assert.match(lane(defaults), /^\s*B b1c2d3e newest\s*$/);
-  assert.match(lane({ ...defaults, model: "large" }), /B b1c2d3e newest model=large/);
+  assert.match(lane(defaults), /^\s*B b1c2d3e\s*$/);
+  assert.match(lane({ ...defaults, model: "large" }), /B b1c2d3e model=large/);
   assert.doesNotMatch(lane({ ...defaults, model: "large" }), /temperature=/);
 });
 
@@ -540,12 +590,32 @@ test("the rail shows Sandboxes with the flag on only, at the list address", asyn
   assert.equal(entry?.href, "/project/p1/sandboxes");
 });
 
-test("a version is named by its pull request, then its commit, in the Playground and Versions", () => {
+test("Versions names a branch once, on its newest push: an older push is named by its commit", () => {
+  const origin = { branch: "fix/refunds", pullRequest: 123, pullRequestTitle: "Fix refunds" };
+  const older = `bbbbbbb${COMMIT.slice(7)}`;
+  const versions = [
+    version({ origin }),
+    version({ id: "77777777-7777-4777-8777-777777777777", commit: older, origin }),
+  ];
+  const page = html({ versions }, "versions");
+  const text = visibleText(page);
+  assert.equal(text.split("fix/refunds").length - 1, 1, "the branch shows once");
+  assert.ok(text.includes("bbbbbbb"), "the older push shows its commit");
+  assert.ok(!/\bnewest\b/.test(text), "no newest tag");
+  assert.ok(page.includes("bbbbbbb · version 77777777"), "its tooltip keeps the origin");
+});
+
+test("a version is named by its branch and pull request number, then its commit, in the Playground and Versions", () => {
   const origin = { branch: "fix/refunds", pullRequest: 123, pullRequestTitle: "Fix refunds" };
   const versions = [version({ origin }), version({ id: "77777777-7777-4777-8777-777777777777" })];
   for (const section of ["playground", "versions"] as const) {
     const text = visibleText(html({ versions }, section));
-    assert.ok(text.includes("#123 Fix refunds"), `${section}: names the pull request`);
+    assert.ok(text.includes("fix/refunds"), `${section}: names the branch`);
+    assert.ok(text.includes("#123"), `${section}: names the pull request`);
+    assert.ok(
+      !text.includes("Fix refunds"),
+      `${section}: keeps the pull request title in the tooltip`,
+    );
     assert.ok(text.includes(COMMIT.slice(0, 7)), `${section}: keeps the commit`);
   }
 });

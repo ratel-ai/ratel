@@ -5,10 +5,9 @@ import { loadStepContentAction, type StepContentResult } from "@/lib/views/sessi
 import type { StepContentRequest } from "@/lib/views/session-chat/inspect-load";
 
 /**
- * Where the step inspector reads a step's stored text from. The console reads
- * it through its server action; an MCP view (mcp-apps/views/replay) provides
- * its own loader, a tools/call to get_session_step_content, with
- * <StepContentLoaderContext.Provider>.
+ * Where the step inspector reads a step's stored text from: the console's
+ * server action, unless a <StepContentLoaderContext.Provider> gives another
+ * loader.
  */
 export type StepContentLoader = (
   projectId: string,

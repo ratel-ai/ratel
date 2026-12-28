@@ -270,7 +270,7 @@ test("sandbox_list and sandbox_get_version: each version names its branch and pu
   assert.deepEqual(
     listed.data.sandboxes[0]?.versions.map((row) => [row.label, row.origin]),
     [
-      ["#123 Fix refunds (aaaaaaa)", origin],
+      ["fix/refunds (#123 Fix refunds), aaaaaaa", origin],
       ["aaaaaaa", null],
     ],
   );
@@ -281,7 +281,10 @@ test("sandbox_list and sandbox_get_version: each version names its branch and pu
       { getVersion: async () => version({ origin }) },
     ),
   );
-  assert.deepEqual([read.data.label, read.data.origin], ["#123 Fix refunds (aaaaaaa)", origin]);
+  assert.deepEqual(
+    [read.data.label, read.data.origin],
+    ["fix/refunds (#123 Fix refunds), aaaaaaa", origin],
+  );
 });
 
 test("sandbox_list: two versions with one name and commit are told apart by their version id", async () => {
@@ -292,7 +295,10 @@ test("sandbox_list: two versions with one name and commit are told apart by thei
   );
   assert.deepEqual(
     listed.data.sandboxes[0]?.versions.map((row) => row.label),
-    ["#12 Fix X (aaaaaaa, version 33333333)", "#12 Fix X (aaaaaaa, version 55555555)"],
+    [
+      "fix/x (#12 Fix X), aaaaaaa, version 33333333",
+      "fix/x (#12 Fix X), aaaaaaa, version 55555555",
+    ],
   );
 });
 
@@ -733,4 +739,27 @@ test("no sandbox tool result serializes a secret value", async () => {
     assert.ok(!text.includes(SECRET_VALUE), `${id} returned a secret value`);
     if (id === "sandbox_get_version") assert.ok(text.includes("STRIPE_KEY"), "names are shown");
   }
+});
+
+test("sandbox_get_run: the run's agent-config reads show, with a warning when it used the code fallback", async () => {
+  const pinned = run({ promptPins: { support: "ver-1" } });
+  const result = ok<{
+    agentConfig: { pins: Record<string, string>; reads: unknown[]; warning: string | null };
+  }>(
+    await call(
+      "sandbox_get_run",
+      { runId: RUN },
+      {
+        getRun: async () => pinned,
+        configReads: async () => ({
+          pins: { support: "ver-1" },
+          reads: [],
+          warning: "The agent did not read its prompts from Ratel: it used the code fallback.",
+        }),
+      },
+    ),
+  );
+  assert.deepEqual(result.data.agentConfig.pins, { support: "ver-1" });
+  assert.match(result.data.agentConfig.warning ?? "", /code fallback/);
+  assert.match(result.hint ?? "", /code fallback/);
 });

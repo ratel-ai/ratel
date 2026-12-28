@@ -25,7 +25,8 @@ import {
   writeVersion,
 } from "@/lib/platform/clickhouse/only";
 import { withClickHouseWrites, writeClickHouseRows } from "@/lib/platform/clickhouse/write";
-import type { getDb } from "@/lib/platform/db/client";
+import { type getDb, type PoolStats, poolStats } from "@/lib/platform/db/client";
+import { getLogger } from "@/lib/platform/logger";
 import { storableRow } from "@/lib/platform/storable";
 
 export type TraceEventIngestDb = Pick<ReturnType<typeof getDb>, "select" | "insert"> &
@@ -67,7 +68,98 @@ export type ConsolidateTraceEventsOptions = {
    * that a late run gives the same rows. Absent, the time of the transaction.
    */
   receivedAt?: Date;
+  /** Gets the timing of the batch in place of the log line (`trace_batch_stored`): for tests. */
+  onTiming?: (timing: TraceBatchTiming) => void;
 };
+
+/** The part of a batch that a time belongs to, in order. */
+export type TraceBatchPhase = "wait" | "lock" | "read" | "postgres" | "write" | "commit" | "after";
+
+/**
+ * Where the time of one batch went, in ms. The batch holds one pooled Postgres connection, in an
+ * open transaction, for `holdMs`: the pool is small, so this is what other work waits for.
+ */
+export type TraceBatchTiming = {
+  projectId: string;
+  /** The events of the batch, and how many of them it stored. */
+  events: number;
+  accepted: number;
+  /** Until the transaction began: the wait for a pooled connection, and `BEGIN`. */
+  waitMs: number;
+  /** From the start of the transaction to its commit or rollback. */
+  holdMs: number;
+  /** Inside the hold: the locks, the ClickHouse reads of the plan, the Postgres writes, the ClickHouse writes. */
+  lockMs: number;
+  readMs: number;
+  postgresMs: number;
+  writeMs: number;
+  /** The whole batch, with the ClickHouse writes that follow the commit. */
+  totalMs: number;
+  /** The phase a failed batch stopped in. */
+  failedIn?: TraceBatchPhase;
+  /** The fill level of the process's pool when the batch ended. */
+  pool?: PoolStats;
+};
+
+const logger = getLogger("ingest/trace-events");
+
+function logTraceBatch(timing: TraceBatchTiming): void {
+  if (timing.failedIn) logger.warn(timing, "trace_batch_failed");
+  else logger.info(timing, "trace_batch_stored");
+}
+
+const PHASE_FIELD = {
+  lock: "lockMs",
+  read: "readMs",
+  postgres: "postgresMs",
+  write: "writeMs",
+} as const;
+
+/** The clock of one batch: {@link TraceBatchTiming} from the phases it was told of. */
+function traceBatchClock(projectId: string, events: number) {
+  const started = performance.now();
+  const spent = { lockMs: 0, readMs: 0, postgresMs: 0, writeMs: 0 };
+  let phase: TraceBatchPhase = "wait";
+  let phaseStarted = started;
+  let held: number | undefined;
+  let released: number | undefined;
+  const close = (now: number) => {
+    if (phase in PHASE_FIELD)
+      spent[PHASE_FIELD[phase as keyof typeof PHASE_FIELD]] += now - phaseStarted;
+  };
+  const ms = (value: number) => Math.round(value * 10) / 10;
+  return {
+    /** The batch is in `next` from now on. The first phase after `wait` starts the hold. */
+    enter(next: TraceBatchPhase) {
+      const now = performance.now();
+      close(now);
+      if (phase === "wait") held = now;
+      if (next === "after") released = now;
+      phase = next;
+      phaseStarted = now;
+    },
+    timing(accepted: number, failed: boolean): TraceBatchTiming {
+      const now = performance.now();
+      close(now);
+      phaseStarted = now;
+      const begin = held ?? now;
+      return {
+        projectId,
+        events,
+        accepted,
+        waitMs: ms(begin - started),
+        holdMs: ms((released ?? now) - begin),
+        lockMs: ms(spent.lockMs),
+        readMs: ms(spent.readMs),
+        postgresMs: ms(spent.postgresMs),
+        writeMs: ms(spent.writeMs),
+        totalMs: ms(now - started),
+        ...(failed ? { failedIn: phase } : {}),
+        pool: poolStats(),
+      };
+    },
+  };
+}
 
 type TraceTransaction = Parameters<
   Parameters<NonNullable<TraceEventIngestDb["transaction"]>>[0]
@@ -150,13 +242,16 @@ export async function consolidateTraceEvents(
   if (events.length === 0) return { accepted: 0 };
   // A NUL or half of a surrogate pair in one row's text makes Postgres refuse the whole batch.
   const storable = events.map(storableRow);
+  const clock = traceBatchClock(projectId, events.length);
 
   const run = async (tx: TraceTransaction) => {
+    clock.enter("lock");
     // With the events in ClickHouse alone, the turn build waits for this transaction by its lock,
     // and a batch with the same events waits for it too (`lockTraceEventWrites`). A plain db with
     // no transaction (a test's) has no `execute` and nothing to wait for.
     const raw = canExecute(tx);
     if (raw) await lockTraceEventWrites(raw, projectId, traceEventLockKeys(projectId, storable));
+    clock.enter("read");
     const eligibleEvents = await withoutSupersededOtlpEvents(
       projectId,
       storable,
@@ -187,6 +282,7 @@ export async function consolidateTraceEvents(
       })),
       { appendOnly, supersede: runtimeEventIds(eligibleEvents), db: tx },
     );
+    clock.enter("postgres");
     const insertedIds = plan.stored;
     const inserted = [...byId.values()].filter(({ row }) => insertedIds.has(row.id));
     const insertedFacts = inserted.filter(({ event }) => event.ingestSource === "runtime");
@@ -204,22 +300,45 @@ export async function consolidateTraceEvents(
     }
     // Last, inside the transaction: a failed ClickHouse write rolls the counters back. The stamp's
     // row in `trace_event_commits` tells a retry whether this transaction committed.
+    clock.enter("write");
     if (plan.pending)
       await plan.write(raw ? await stampTraceEventWrite(raw, projectId) : new Date());
 
     return { accepted: insertedIds.size };
   };
 
+  const timedRun = async (tx: TraceTransaction) => {
+    const result = await run(tx);
+    clock.enter("commit");
+    return result;
+  };
+
   // The experiment logs it wrote go to ClickHouse once the transaction commits (ADR-0025).
-  const { transaction, execute } = db;
-  if (!transaction) return run(db as TraceTransaction);
-  // Before the transaction, on its own: the project's oldest commit row (`clickhouse-only.ts`).
-  if (execute) await anchorTraceEventCommits({ execute: execute.bind(db) }, projectId);
-  const inTransaction = (): Promise<{ accepted: number }> =>
-    transaction.call(db, run) as Promise<{ accepted: number }>;
-  return execute
-    ? withClickHouseWrites({ execute: execute.bind(db) }, inTransaction)
-    : inTransaction();
+  const store = async (): Promise<{ accepted: number }> => {
+    const { transaction, execute } = db;
+    if (!transaction) return timedRun(db as TraceTransaction);
+    // Before the transaction, on its own: the project's oldest commit row (`clickhouse-only.ts`).
+    if (execute) await anchorTraceEventCommits({ execute: execute.bind(db) }, projectId);
+    const inTransaction = async (): Promise<{ accepted: number }> => {
+      const result = (await transaction.call(db, timedRun)) as { accepted: number };
+      clock.enter("after");
+      return result;
+    };
+    return execute
+      ? withClickHouseWrites({ execute: execute.bind(db) }, inTransaction)
+      : inTransaction();
+  };
+
+  const report = options.onTiming ?? logTraceBatch;
+  let result: { accepted: number };
+  try {
+    result = await store();
+  } catch (error) {
+    report(clock.timing(0, true));
+    throw error;
+  }
+  report(clock.timing(result.accepted, false));
+  return result;
 }
 
 /** What a batch locks of its events: their ids, and the `event_id`s by which an SDK event replaces. */

@@ -16,8 +16,8 @@ import {
   PROJECT_ID,
   SECRET_KEY,
   SECRET_KEY_ID,
+  testKafkaClients,
 } from "../test-support";
-import { createKafkaClient } from "./client";
 
 /**
  * The whole path of a self-hoster with Kafka (ADR-0010), in one process as `APP_ROLE=all` runs it: the
@@ -83,7 +83,7 @@ if (!brokers || !server) {
     }
 
     // The topics exist before use, as the guide says.
-    const kafka = await createKafkaClient({ brokers: brokers.split(","), security: "plaintext" });
+    const { kafka } = await testKafkaClients(brokers.split(","));
     const kafkaAdmin = kafka.admin();
     await kafkaAdmin.connect();
     await kafkaAdmin.createTopics({
@@ -122,6 +122,8 @@ if (!brokers || !server) {
     await consumer?.stop();
     const { resetIngestWriterForTests } = await import("../ingest-writer");
     await resetIngestWriterForTests();
+    // `end()` resolves before the sockets close, so the forced drop can still reach one of them.
+    pool?.on("error", () => undefined);
     await pool?.end();
     await admin.query(`drop database if exists ${database} with (force)`);
     await admin.end();

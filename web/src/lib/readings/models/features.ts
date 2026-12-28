@@ -87,6 +87,14 @@ export const FEATURES = [
     does: "Drafts a fix for one finding",
   },
   {
+    id: "prompt_edit_draft",
+    kind: "text",
+    tier: "standard",
+    settings: ["evalGate.draftModel"],
+    claudeDefault: SONNET,
+    does: "Drafts a minimal edit to a prompt from failed runs that used it",
+  },
+  {
     id: "eval_gate_replay",
     kind: "chat",
     tier: "deep",
@@ -109,6 +117,13 @@ export const FEATURES = [
     settings: ["evalGate.judgeModel"],
     claudeDefault: HAIKU,
     does: "Answers for a tool, and for the person, in a replay",
+  },
+  {
+    id: "mcp_eval_agent",
+    kind: "chat",
+    tier: "standard",
+    claudeDefault: SONNET,
+    does: "The reference agent of an eval of an MCP server, at most 10 USD a day for an organization",
   },
   {
     id: "eval_gate_judge",

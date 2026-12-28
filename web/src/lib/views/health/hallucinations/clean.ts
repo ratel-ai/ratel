@@ -73,7 +73,7 @@ export function cleanResult({
     toolNames === null;
   const unread =
     replyShare !== null && !repliesRead
-      ? ` ${replyShare.withReply === 0 ? "None" : `Only ${formatCount(replyShare.withReply)}`} of the last ${formatCount(replyShare.turns)} turns carried the agent's reply, so its answers were not checked.`
+      ? ` ${replyShare.withReply === 0 ? "None" : `Only ${formatCount(replyShare.withReply)}`} of the last ${formatCount(replyShare.turns)} turns with a tool call carried the agent's reply, so its answers were not checked.`
       : "";
   return {
     state: "clean",

@@ -1,5 +1,6 @@
 import { cutText } from "@/lib/platform/storable";
 import { parsedValue } from "./attr-resolve";
+import { GEN_AI } from "./constants";
 import type { AttrMap } from "./types";
 
 /**
@@ -85,6 +86,33 @@ export function promptOf(attributes: AttrMap): string | null {
     if (text) return text;
   }
   return null;
+}
+
+/**
+ * The system text of a model call, read across OTel dialects: its system instructions, then the
+ * text of each system (or developer) message of its input, one per line. Null without any. Read
+ * at ingest to tell which stored prompt version the call ran (`lib/ingest/prompt-match`); it is
+ * never stored.
+ */
+export function systemTextOf(attributes: AttrMap): string | null {
+  const parts: string[] = [];
+  const instructions = parsedValue(attributes[GEN_AI.systemInstructions] as never);
+  if (typeof instructions === "string") parts.push(instructions);
+  else if (Array.isArray(instructions)) {
+    parts.push(...instructions.map(textOfPart).filter(Boolean));
+  }
+  for (const key of MESSAGE_LIST_KEYS) {
+    const list = messageList(attributes[key]);
+    if (!list) continue;
+    for (const message of list) {
+      if (message.role !== "system" && message.role !== "developer") continue;
+      const text = textOfMessage(message);
+      if (text) parts.push(text);
+    }
+    break;
+  }
+  const text = parts.join("\n").trim();
+  return text || null;
 }
 
 /**

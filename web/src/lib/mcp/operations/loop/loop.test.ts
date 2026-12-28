@@ -390,7 +390,6 @@ function deps(events: Tracked[], over: Partial<LoopOperationDeps> = {}): LoopOpe
       refreshJob: null,
     }),
     loadOpenInsights: async () => [insight],
-    loadIssueRows: async () => null,
     loadInsight: async (_projectId, id) => (id === INSIGHT ? insight : null),
     loadProjectFixes: async () => model,
     runSimulation: async (fixId) => simulated(fixId),
@@ -444,66 +443,6 @@ test("list_insights returns insights with their trace as source", async () => {
   assert.deepEqual(out.insights[0]!.source, traceSource);
 });
 
-test("list_insights' view gets Agent health's rows; the agent's result does not change", async () => {
-  const row = (key: string, kind: string) => ({
-    key,
-    kind,
-    title: key,
-    tone: "watch" as const,
-    tools: { shown: [], more: 0, count: null },
-    scope: null,
-    about: null,
-    figure: { display: "8%", caption: "" },
-    memberIds: [INSIGHT],
-    points: 3,
-  });
-  const issueRows = {
-    kind: "health_issue_rows" as const,
-    rows: [row("a", "tool_errors"), row("b", "slow_tool")],
-    line: "2 issues across 3 tools, most points first.",
-  };
-  const over = { loadIssueRows: async () => issueRows } as unknown as Partial<LoopOperationDeps>;
-  const forView = async (params: Record<string, unknown>) =>
-    (await dispatchOperation("list_insights", params, {
-      registry: buildRegistry([
-        ...loopReadOperations(deps([], over)),
-        ...loopWriteOperations(deps([], over)),
-      ]),
-      auth,
-      forView: true,
-    })) as DispatchSuccess;
-
-  const shown = await forView({});
-  assert.deepEqual(shown.view, issueRows);
-  // The agent reads the same insights with or without a view.
-  const agent = (await run("list_insights", {}, [], over)) as DispatchSuccess;
-  assert.equal(agent.view, undefined);
-  assert.deepEqual(shown.data, agent.data);
-
-  // A kind filter cuts the rows to that kind; the page's line is about all of them, so it goes.
-  const slow = (await forView({ kind: "slow_tool" })).view as unknown as {
-    rows: { key: string }[];
-    line: string | null;
-  };
-  assert.deepEqual(
-    slow.rows.map((item) => item.key),
-    ["b"],
-  );
-  assert.equal(slow.line, null);
-
-  // The rows could not be read: no view model, and the list shows the tool's own rows.
-  const none = (await dispatchOperation(
-    "list_insights",
-    {},
-    {
-      registry: buildRegistry([...loopReadOperations(deps([])), ...loopWriteOperations(deps([]))]),
-      auth,
-      forView: true,
-    },
-  )) as DispatchSuccess;
-  assert.equal(none.view, undefined);
-});
-
 test("list_insights filters by kind", async () => {
   const out = data<{ count: number }>(await run("list_insights", { kind: "slow_tool" }));
   assert.equal(out.count, 0);
@@ -533,6 +472,51 @@ test("get_fix by insightId returns the change and the chain trace â†’ insight â†
     out.chain.map((ref) => ref.kind),
     ["trace", "insight", "fix"],
   );
+});
+
+test("get_fix returns a hallucination's fix with its steps, where it happens, its test and its conversations", async () => {
+  const made: Fix = {
+    ...fix,
+    id: "hallucination:lookup_first",
+    source: "hallucination",
+    sourceId: "lookup_first",
+    aliases: [],
+    detail: {
+      source: "hallucination",
+      occurrences: 12,
+      found: 48,
+      capped: false,
+      windowDays: 30,
+      change: "Look the ID up first.",
+      steps: ["Say where the ID comes from."],
+      places: [{ tool: "get_order", change: "Get order_id from find_order.", occurrences: 12 }],
+      test: "The first call works.",
+      cases: [
+        {
+          turnId: "turn-1",
+          kind: "Unknown record",
+          tool: "get_order",
+          ask: "Where is my order?",
+          got: "order_id: A-1",
+          want: "order_id: A-7",
+          href: "/traces/turn-1",
+        },
+      ],
+    },
+  };
+  const out = data<{ fix: { id: string; change: Record<string, unknown> } }>(
+    await run("get_fix", { fixId: made.id }, [], {
+      loadProjectFixes: async () => ({ ...model, open: [made] }),
+    }),
+  );
+  assert.equal(out.fix.id, made.id);
+  assert.deepEqual(out.fix.change, {
+    type: "agent_change",
+    steps: ["Look the ID up first.", "Say where the ID comes from."],
+    places: [{ tool: "get_order", change: "Get order_id from find_order.", occurrences: 12 }],
+    test: "The first call works.",
+    examples: [{ turnId: "turn-1", href: "/traces/turn-1" }],
+  });
 });
 
 test("get_fix needs fixId or insightId, and an unknown fix is not found", async () => {
@@ -1687,4 +1671,38 @@ test("list_fixes returns the Fixes page's savings scaled to the period, and each
     { state: "none" },
     "a failed read costs the badge, never the tool",
   );
+});
+
+test("get_fix returns the fix's sandbox test apart from its stage; list_fixes leaves it out (RTL-2304)", async () => {
+  const testView = {
+    state: "done",
+    passed: false,
+    gates: [{ code: "regressions", ok: false, text: "1 case regressed: refund twice." }],
+    nextAction: "Revise the change so that the regressed cases pass again.",
+  };
+  const fixStages: LoopOperationDeps["fixStages"] = async (_projectId, fixes) =>
+    Object.fromEntries(
+      fixes.map((one) => [
+        one.id,
+        {
+          stage: "revising",
+          attention: [{ code: "test_regressed", text: "1 case regressed: refund twice." }],
+          key: "k1",
+          pendingRequest: null,
+          history: [],
+          test: testView as never,
+        },
+      ]),
+    );
+  const one = data<{ fix: { stage: string; attention: string[]; test: unknown } }>(
+    await run("get_fix", { fixId: fix.id }, [], { fixStages }),
+  );
+  assert.equal(one.fix.stage, "revising");
+  assert.deepEqual(one.fix.attention, ["1 case regressed: refund twice."]);
+  assert.deepEqual(one.fix.test, testView);
+  const listed = data<{ fixes: Record<string, unknown>[] }>(
+    await run("list_fixes", {}, [], { fixStages }),
+  );
+  assert.equal(listed.fixes[0]?.stage, "revising");
+  assert.equal("test" in (listed.fixes[0] ?? {}), false);
 });

@@ -13,7 +13,6 @@ import {
 import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
 import { ShipSkeleton } from "@/components/console/lineage/ShipSkeleton";
 import { OrgSkeleton } from "@/components/console/org/OrgSkeleton";
-import { PlaygroundSkeleton } from "@/components/console/playground/PlaygroundSkeleton";
 import { SessionSkeleton } from "@/components/console/session-chat/SessionSkeleton";
 import { TraceCompareSkeleton } from "@/components/console/traces/compare/TraceCompareSkeleton";
 import {
@@ -23,11 +22,12 @@ import {
 } from "@/components/console/traces/TracesSkeletons";
 
 /**
- * Every console page draws its own header at once (L5). A page is synchronous: it renders its own
- * skeleton, with the page's real header, as the fallback of a Suspense around everything it
- * reads, so the prefetched App Shell carries it and a click shows the page's title before any
- * read. No `loading.tsx` stands in: one would show its skeleton for every page below it. The
- * guard below walks the app; the tests above pin the skeletons' markup.
+ * Every console page draws its own header at once (L5). A page is synchronous: it draws its header
+ * itself, or the layout of the pages that share it does, outside every Suspense, and its skeletons
+ * cover only the body; so the prefetched App Shell carries the header and a click shows the page's
+ * title before any read. No `loading.tsx` stands in: one would show its skeleton for every page
+ * below it. The guard below walks the app; the tests above pin the skeletons' markup (pages on
+ * `HEADER_IN_SKELETON` still draw their header in their skeleton, the rule before).
  */
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), "../../app/(console)");
@@ -82,61 +82,32 @@ function header(html: string): { crumbs: string[]; title: string } {
   };
 }
 
-test("each Catalog skeleton draws its page's real header, crumbs unlinked", () => {
-  const home = markup(createElement(CatalogSkeleton, { page: "home" }));
-  assert.deepEqual(header(home), { crumbs: [], title: "Context" });
-  assert.match(home, /Every tool and skill your agent can use/);
-  for (const [page, title] of [
-    ["tools", "Tools & Skills"],
-    ["skills", "Tools & Skills"],
-  ] as const) {
+test("the Catalog skeletons draw only the body: each page draws its header outside", () => {
+  for (const page of ["home", "tools", "skills", "prompts", "models"] as const) {
     const html = markup(createElement(CatalogSkeleton, { page }));
-    assert.deepEqual(header(html), { crumbs: ["Context"], title });
-    assert.doesNotMatch(html, /<a /, "no link before the page knows its project");
+    assert.deepEqual(header(html), { crumbs: [], title: "" }, page);
+    assert.doesNotMatch(html, /<header|<h1/, `${page}: no header in the skeleton`);
+    assert.doesNotMatch(html, /data-page/, `${page}: it sits in the page's frame`);
   }
 });
 
-test("Test a search's skeleton draws the real header, the search box and the first-run panel", () => {
-  const html = markup(createElement(PlaygroundSkeleton));
-  assert.deepEqual(header(html), { crumbs: ["Context"], title: "Test a search" });
-  assert.match(html, /See which tools your agent finds for an ask, and why\./);
-  assert.match(html, /border-line-strong bg-raised/, "the search box's frame");
-  assert.match(html, />Try</, "the suggested asks' row");
-  assert.match(html, /See which tools your agent would find/, "the first-run panel");
-});
-
-test("the Traces skeletons draw the real title and tabs, the current one selected", () => {
-  const tabs = (html: string) =>
-    [...html.matchAll(/<span class="([^"]*)">(Sessions|Turns|Spans|Logs)<\/span>/g)].map(
-      (match) => `${match[2]}${match[1]?.includes("bg-selected") ? "*" : ""}`,
-    );
-  const sessions = markup(createElement(RunsSkeleton));
-  assert.equal(header(sessions).title, "Traces");
-  assert.deepEqual(tabs(sessions), ["Sessions*", "Turns", "Spans", "Logs"]);
-  assert.deepEqual(tabs(markup(createElement(RunsSkeleton, { tab: "turns" }))), [
-    "Sessions",
-    "Turns*",
-    "Spans",
-    "Logs",
-  ]);
-  assert.deepEqual(tabs(markup(createElement(ListSkeleton, { tab: "logs" }))), [
-    "Sessions",
-    "Turns",
-    "Spans",
-    "Logs*",
-  ]);
+test("the Traces skeletons draw only the body: the page draws the title, the tabs and the trace's header", () => {
+  for (const skeleton of [RunsSkeleton, ListSkeleton, TraceSkeleton]) {
+    const html = markup(createElement(skeleton));
+    assert.match(html, /role="status"/);
+    assert.doesNotMatch(html, /<h1|<header|Traces sections/, "no header, no tabs");
+  }
   const trace = markup(createElement(TraceSkeleton));
-  assert.deepEqual(header(trace).crumbs, ["Traces"]);
   assert.match(trace, />Timeline</);
-  assert.match(trace, /Started /);
+  assert.doesNotMatch(trace, /Started /, "the start is the header's");
 });
 
-test("Ship and a session draw their real headers while they load", () => {
+test("Ship's and a session's skeletons draw only the body: the pages draw their header", () => {
   const ship = markup(createElement(ShipSkeleton));
-  assert.deepEqual(header(ship), { crumbs: [], title: "Shipped" });
-  assert.match(ship, /What went live, and the fix each change came from\./);
+  assert.doesNotMatch(ship, /<h1|<header/);
+  assert.match(ship, /Loading shipped changes…/);
   assert.match(ship, />Change<\/th>/);
-  assert.deepEqual(header(markup(createElement(SessionSkeleton))).crumbs, ["Sessions"]);
+  assert.doesNotMatch(markup(createElement(SessionSkeleton)), /<h1|<header|data-slot="breadcrumb"/);
 });
 
 /** The older detail pages' header: the back link, the eyebrow and the h1, as the skeleton draws them. */
@@ -152,41 +123,26 @@ function detailHeader(html: string): { back: string; eyebrow: string; title: str
   };
 }
 
-test("trace compare and the calibration pages draw their real header while they load, no link yet", () => {
+test("trace compare's skeleton draws only the body: the page draws its header", () => {
   const compare = markup(createElement(TraceCompareSkeleton));
-  assert.deepEqual(detailHeader(compare), {
-    back: "All traces",
-    eyebrow: "Trace comparison",
-    title: "Compare traces",
-  });
-  assert.match(compare, />Trace A</);
-  assert.match(compare, />Trace B</);
-  assert.match(compare, /Compare trace-level telemetry across two selected runs\./);
-  assert.deepEqual(detailHeader(markup(createElement(CalibrationDetailSkeleton))), {
-    back: "All calibration experiments",
-    eyebrow: "…",
-    title: "…",
-  });
-  assert.deepEqual(detailHeader(markup(createElement(MismatchesSkeleton))), {
-    back: "Back to …",
-    eyebrow: "Calibration mismatches",
-    title: "…",
-  });
-  assert.deepEqual(detailHeader(markup(createElement(SelectionSkeleton))), {
-    back: "Back to …",
-    eyebrow: "Selection inspector",
-    title: "…",
-  });
-  for (const skeleton of [
-    TraceCompareSkeleton,
-    CalibrationDetailSkeleton,
-    MismatchesSkeleton,
-    SelectionSkeleton,
-  ]) {
+  assert.doesNotMatch(compare, /<h1|<header/, "the page draws its header");
+  assert.doesNotMatch(compare, /<a /, "no link before the page knows its project");
+  assert.doesNotMatch(compare, /card-enter/, "the body holds still when the page lands");
+});
+
+test("the calibration skeletons draw only the body: each page draws its header itself", () => {
+  for (const skeleton of [CalibrationDetailSkeleton, MismatchesSkeleton, SelectionSkeleton]) {
     const html = markup(createElement(skeleton));
-    assert.doesNotMatch(html, /<a /, "no link before the page knows its project");
-    assert.doesNotMatch(html, /card-enter/, "the header holds still when the page lands");
+    assert.match(html, /role="status"/);
+    assert.deepEqual(detailHeader(html), { back: "", eyebrow: "", title: "" }, "no header");
+    assert.doesNotMatch(html, /<a /, "no link");
   }
+  assert.match(
+    markup(createElement(MismatchesSkeleton)),
+    /grid-cols-\[minmax\(10rem,1fr\)/,
+    "rows",
+  );
+  assert.match(markup(createElement(SelectionSkeleton)), /h-\[30rem\]/, "the panels");
 });
 
 /** Every page under the console. */
@@ -224,10 +180,18 @@ test("no loading.tsx is left, in the open-source app or the linked edition's rou
   assert.deepEqual([...loadingFiles(join(APP, "..")), ...loadingFiles(EE_ROUTES)], []);
 });
 
+/** The default export's own source: from its signature to its closing brace. */
+function defaultFunction(source: string): string | null {
+  const start = source.search(/export default (async )?function/);
+  if (start < 0) return null;
+  const end = source.indexOf("\n}\n", start);
+  return source.slice(start, end < 0 ? undefined : end + 2);
+}
+
 /**
- * Why a page's source does not draw its header first, or null. A page either redirects (an
- * address with nothing to show: it needs no boundary of its own), or its default export is
- * synchronous, opts out of nothing, and returns a Suspense with a fallback before anything else.
+ * Why a page's source does not draw its header first under the rule before this one, or null:
+ * the page returns a Suspense whose fallback is its skeleton with the page's real header. The
+ * pages in `HEADER_IN_SKELETON` still follow it; nothing new does.
  */
 export function headerFirstProblem(source: string): string | null {
   if (/export default async function/.test(source))
@@ -245,34 +209,137 @@ export function headerFirstProblem(source: string): string | null {
   return null;
 }
 
-test("every console page draws its header first, or only redirects", () => {
+/** Whether a page or layout's default export draws a header (`ConsoleHeader`, `PageHeader`, an
+ * area's own `…Header`) before any Suspense. */
+function drawsHeaderOutside(body: string): boolean {
+  const header = body.search(/<[A-Z]\w*Header\b/);
+  if (header < 0) return false;
+  const suspense = body.search(/<Suspense\b/);
+  return suspense < 0 || header < suspense;
+}
+
+/**
+ * Why a page's source does not draw its header outside its Suspense, or null. A page either
+ * redirects (an address with nothing to show), or its default export is synchronous, opts out of
+ * nothing, and draws the header before any Suspense: itself, or a layout it sits in draws it for
+ * the pages that share it (`layoutHeader`). A Suspense has a skeleton of the body.
+ */
+export function headerOutsideProblem(source: string, layoutHeader = false): string | null {
+  if (/export default async function/.test(source))
+    return /\b(permanentRedirect|redirect)\(/.test(source)
+      ? null
+      : "awaits before it draws its header: draw the header, then the body in Suspense";
+  const body = defaultFunction(source);
+  if (!body) return "has no default page function";
+  if (/^export const instant\b/m.test(source)) return "still opts out with `instant`";
+  if (/<Suspense\s+fallback=\{\s*null\s*\}/.test(body)) return "has an empty fallback";
+  if (/<Suspense>/.test(body)) return "has a Suspense without its skeleton";
+  if (drawsHeaderOutside(body) || layoutHeader) return null;
+  return "draws no header outside its Suspense: draw it in the page, or in the layout the pages share";
+}
+
+/**
+ * Whether a layout draws the header of its pages: itself, or through a layout it renders (a route
+ * group that takes another area's layout, as Settings > Repositories takes the settings layout).
+ */
+function layoutDrawsHeader(layout: string): boolean {
+  const source = readFileSync(layout, "utf8");
+  const body = defaultFunction(source);
+  if (!body || /export default async function/.test(body)) return false;
+  if (drawsHeaderOutside(body)) return true;
+  return [...source.matchAll(/^import (\w+) from "@\/app\/(.+\/layout)";$/gm)].some(
+    ([, name, path]) =>
+      new RegExp(`<${name}\\b`).test(body) && layoutDrawsHeader(join(APP, "..", `${path}.tsx`)),
+  );
+}
+
+/** Whether a layout between the page and the console's root draws the header of its pages. */
+function layoutHeaderAbove(file: string): boolean {
+  for (let dir = dirname(file); dir.startsWith(APP); dir = dirname(dir)) {
+    const layout = join(dir, "layout.tsx");
+    if (existsSync(layout) && layoutDrawsHeader(layout)) return true;
+  }
+  return false;
+}
+
+/**
+ * The pages that still draw their header inside their skeleton, under the rule before
+ * (`headerFirstProblem`). Each area's change moves its pages to the new rule and takes them off
+ * this list; the guard fails a page left on it once it draws its header outside.
+ */
+const HEADER_IN_SKELETON: readonly string[] = [
+  "project/[projectId]/dashboards/[dashboardId]/page.tsx",
+];
+
+test("every console page draws its header outside its Suspense, or only redirects", () => {
   const problems = pageFiles(APP)
-    .map((file) => [file.slice(APP.length + 1), headerFirstProblem(readFileSync(file, "utf8"))])
+    .map((file) => {
+      const page = file.slice(APP.length + 1);
+      const source = readFileSync(file, "utf8");
+      const outside = headerOutsideProblem(source, layoutHeaderAbove(file));
+      if (!HEADER_IN_SKELETON.includes(page)) return [page, outside];
+      if (outside === null) return [page, "draws its header outside now: take it off the list"];
+      return [page, headerFirstProblem(source)];
+    })
     .filter(([, problem]) => problem !== null);
   assert.deepEqual(problems, []);
 });
 
-test("the guard fails a page that awaits before its header", () => {
+test("every page on the list still exists", () => {
+  const pages = new Set(pageFiles(APP).map((file) => file.slice(APP.length + 1)));
+  assert.deepEqual(
+    HEADER_IN_SKELETON.filter((page) => !pages.has(page)),
+    [],
+  );
+});
+
+test("the guard fails a page that awaits, or draws its header inside its Suspense", () => {
   const awaits = `export default async function Page({ params }) {
   const { projectId } = await params;
   return <TracesView projectId={projectId} />;
-}`;
-  assert.match(headerFirstProblem(awaits) ?? "", /awaits before it draws its header/);
-  const header = `export default function Page(props) {
+}
+`;
+  assert.match(headerOutsideProblem(awaits) ?? "", /awaits before it draws its header/);
+  const header = `export default function Page({ params }) {
+  return (
+    <Page>
+      <ConsoleHeader title="Traces" />
+      <Suspense fallback={<TracesSkeleton />}>
+        {params.then(({ projectId }) => <TracesBody projectId={projectId} />)}
+      </Suspense>
+    </Page>
+  );
+}
+`;
+  assert.equal(headerOutsideProblem(header), null);
+  assert.equal(
+    headerOutsideProblem(header.replace("<TracesSkeleton />", "null")),
+    "has an empty fallback",
+  );
+  assert.match(headerOutsideProblem(`export const instant = false;\n${header}`) ?? "", /instant/);
+  const inside = `export default function Page(props) {
   return (
     <Suspense fallback={<TracesSkeleton />}>
       <Content {...props} />
     </Suspense>
   );
-}`;
-  assert.equal(headerFirstProblem(header), null);
-  assert.equal(
-    headerFirstProblem(header.replace("<TracesSkeleton />", "null")),
-    "has an empty fallback",
+}
+`;
+  assert.match(headerOutsideProblem(inside) ?? "", /draws no header outside/);
+  assert.equal(headerOutsideProblem(inside, true), null, "a layout draws it for its pages");
+  assert.equal(headerFirstProblem(inside), null, "the rule before accepted it");
+  const late = `export default function Page(props) {
+  return (
+    <Suspense fallback={<Skeleton />}>
+      <ConsoleHeader title="Late" />
+    </Suspense>
   );
-  assert.match(headerFirstProblem(`export const instant = false;\n${header}`) ?? "", /instant/);
+}
+`;
+  assert.match(headerOutsideProblem(late) ?? "", /draws no header outside/);
   const redirect = `export default async function Old({ params }) {
   redirect(\`/project/\${(await params).projectId}/traces\`);
-}`;
-  assert.equal(headerFirstProblem(redirect), null);
+}
+`;
+  assert.equal(headerOutsideProblem(redirect), null);
 });

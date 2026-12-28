@@ -296,10 +296,9 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["sessionIssues", false],
       ["sessionIssueModel", false],
       ["unifiedRunStatus", false],
-      ["healthFixedWindow", false],
       ["agentConnect", false],
       ["piiRedaction", false],
-      ["isometricMap", false],
+      ["fixRequests", false],
     ],
   );
   const subject = { organizationId: "org-1", projectId: PROJECT, actor: `project:${PROJECT}` };
@@ -311,10 +310,9 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["sessionIssues", subject],
     ["sessionIssueModel", subject],
     ["unifiedRunStatus", subject],
-    ["healthFixedWindow", subject],
     ["agentConnect", subject],
     ["piiRedaction", subject],
-    ["isometricMap", subject],
+    ["fixRequests", subject],
   ]);
 });
 

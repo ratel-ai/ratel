@@ -18,7 +18,7 @@ import type {
  *   `show_turns`: the failing step is named in the metrics.
  * - `workflow_slow`: median run time at least `minRatio` x the baseline, and
  *   at least `minMedianMs`. The baseline is the median of all workflows'
- *   medians, or with `baseline: "others"` (`healthFixedWindow`) the median of
+ *   medians, or with `baseline: "others"` (RP-1800, what Agent health uses) the median of
  *   the other workflows' medians, so the claim "N times as long as your other
  *   tasks" is true. Severity is
  *   1 - baseline / median (the part of a typical run the baseline does not
@@ -210,7 +210,7 @@ function fixedChain(
 export type SlowBaseline = "all" | "others";
 
 export interface WorkflowDetectOptions {
-  /** Default `all`; `others` with `healthFixedWindow` on. */
+  /** Default `all`; Agent health uses `others` (RP-1800). */
   baseline?: SlowBaseline;
 }
 

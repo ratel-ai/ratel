@@ -66,7 +66,7 @@ const BASE_FRAMEWORK_TOOLS: ReadonlySet<string> = new Set([
   // Staying silent on a chat turn.
   "no_reply",
 ]);
-/** With `healthFixedWindow`: Codex's plan, one update as each step moves on. */
+/** RP-1800: Codex's plan, one update as each step moves on. */
 const PLAN_TOOLS: ReadonlySet<string> = new Set(["update_plan"]);
 /** An MCP client's name for a server's tool: `mcp__<server>__<tool>`. */
 const MCP_TOOL_PREFIX = /^mcp__.+?__/;

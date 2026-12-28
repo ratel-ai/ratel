@@ -446,7 +446,6 @@ test("the hallucinations sit under the tasks on their own, with no box: the shar
       occurrences: 15,
       read: true,
       checked: true,
-      byNameOnly: false,
       groups: [
         { group: "tool", occurrences: 0, checked: true },
         { group: "input", occurrences: 5, checked: true },

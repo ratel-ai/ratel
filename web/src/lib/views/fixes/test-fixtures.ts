@@ -72,9 +72,7 @@ export function suggestionRow(over: Partial<SuggestionRow> = {}): SuggestionRow 
     ],
     proposed: "Look up an order. Use for order status, tracking and where is my order.",
     rationale: "Added the words these searches used.",
-    examples: [
-      { query: "where is my order", testHref: "/project/p1/playground?q=where+is+my+order" },
-    ],
+    examples: [{ query: "where is my order" }],
     moreExamples: 11,
     ...over,
   };

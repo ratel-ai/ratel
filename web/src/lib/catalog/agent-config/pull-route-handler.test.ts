@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ApiKey } from "@/lib/platform/projects/schema";
-import { type AgentConfigPullDeps, handleAgentConfigPull } from "./pull-route-handler";
+import {
+  type AgentConfigPullDeps,
+  type ConfigRead,
+  handleAgentConfigPull,
+  type RunTokenConfig,
+} from "./pull-route-handler";
 import { agentConfigResponseSchema, configVersionOf, type Revision } from "./wire";
 
 const KEY = "rtl_test-key";
@@ -132,4 +137,119 @@ test("no key, a wrong key and a key without the scope are refused", async () => 
 test("no database answers 503", async () => {
   const { value } = deps({ isDbConfigured: () => false });
   assert.equal((await handleAgentConfigPull(req(), value)).status, 503);
+});
+
+/* — Sandbox run tokens (#810) ——————————————————————————————————————————————————— */
+
+const RUN_TOKEN = "rtl_run_abc";
+const RUN_HASH = "hash-of-run-token";
+
+function runDeps(
+  pins: Record<string, string> = {},
+  pinned: RunTokenConfig["pinned"] = async () => ({ ok: true, prompts: [] }),
+) {
+  const reads: ConfigRead[] = [];
+  const { value, seen } = deps({
+    hashApiKey: (key: string) => (key === RUN_TOKEN ? RUN_HASH : key === KEY ? HASH : "wrong"),
+    runToken: {
+      find: async (hash) =>
+        hash === RUN_HASH ? { runId: "run-1", projectId: PROJECT, promptPins: pins } : null,
+      pinned,
+      record: async (read) => {
+        reads.push(read);
+      },
+    },
+  });
+  return { value, seen, reads };
+}
+
+function runReq(headers: Record<string, string> = {}): Request {
+  return new Request("https://cloud.ratel.sh/v1/agent-config", {
+    headers: { authorization: `Bearer ${RUN_TOKEN}`, ...headers },
+  });
+}
+
+test("a run token reads its project's published config and the read is recorded on the run", async () => {
+  const { value, reads } = runDeps();
+  const res = await handleAgentConfigPull(runReq(), value);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.prompts[0].text, "Hi {{customer}}.");
+  assert.deepEqual(reads, [
+    {
+      runId: "run-1",
+      projectId: PROJECT,
+      ok: true,
+      reason: null,
+      prompts: [{ name: "support-agent", version: 3, versionId: null, pinned: false }],
+    },
+  ]);
+});
+
+test("a run token with a pin gets the pinned prompt version, never the live one", async () => {
+  const { value, reads } = runDeps({ "support-agent": "ver-cand" }, async (_projectId, pins) => {
+    assert.deepEqual(pins, { "support-agent": "ver-cand" });
+    return {
+      ok: true,
+      prompts: [
+        {
+          versionId: "ver-cand",
+          prompt: {
+            id: "support-agent",
+            name: "support-agent",
+            description: "",
+            text: "Hello {{customer}}, be brief.",
+            variables: ["customer"],
+            version: 3,
+          },
+        },
+      ],
+    };
+  });
+  const res = await handleAgentConfigPull(runReq(), value);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.prompts.length, 1);
+  assert.equal(body.prompts[0].text, "Hello {{customer}}, be brief.");
+  // Another ETag than the live config's: a client never keeps the live text for a pinned run.
+  assert.notEqual(res.headers.get("etag"), CURRENT.etag);
+  assert.deepEqual(reads[0]?.prompts, [
+    { name: "support-agent", version: 3, versionId: "ver-cand", pinned: true },
+  ]);
+});
+
+test("a pin that does not resolve is refused and recorded as a failed read", async () => {
+  const { value, reads } = runDeps({ "support-agent": "gone" }, async () => ({
+    ok: false,
+    missing: ["support-agent"],
+  }));
+  const res = await handleAgentConfigPull(runReq(), value);
+  assert.equal(res.status, 409);
+  assert.equal(reads[0]?.ok, false);
+  assert.match(reads[0]?.reason ?? "", /support-agent/);
+});
+
+test("a run token that is not live, and any token on a route without run tokens, is refused", async () => {
+  const { value } = runDeps();
+  const ended = await handleAgentConfigPull(
+    new Request("https://x/v1/agent-config", { headers: { authorization: "Bearer rtl_run_old" } }),
+    value,
+  );
+  assert.equal(ended.status, 401);
+  // Without the run-token lookup (every other bearer route), the token is not a key.
+  const { value: plain } = deps({
+    hashApiKey: (key: string) => (key === RUN_TOKEN ? RUN_HASH : "wrong"),
+  });
+  assert.equal((await handleAgentConfigPull(runReq(), plain)).status, 401);
+});
+
+test("a run token reads only its own run's project", async () => {
+  const asked: string[] = [];
+  const { value } = runDeps();
+  value.publishedConfig = async (projectId) => {
+    asked.push(projectId);
+    return CONFIG;
+  };
+  await handleAgentConfigPull(runReq(), value);
+  assert.deepEqual(asked, [PROJECT]);
 });

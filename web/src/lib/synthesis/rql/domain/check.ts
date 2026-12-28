@@ -332,7 +332,7 @@ function refuseGroupedWindow(select: CheckedSelect, parsed: ParsedSelect): void 
 }
 
 /** The query groups: GROUP BY, an aggregate in the select, HAVING or an aggregate in ORDER BY. */
-function isGrouping(select: CheckedSelect): boolean {
+export function isGrouping(select: CheckedSelect): boolean {
   return (
     select.groupBy.length > 0 ||
     select.items.some((item) => item.expr.aggregate) ||
@@ -342,7 +342,7 @@ function isGrouping(select: CheckedSelect): boolean {
 }
 
 /** A node of `kind` anywhere in a checked tree. */
-function hasKind(node: unknown, kind: CheckedNode["kind"]): boolean {
+export function hasKind(node: unknown, kind: CheckedNode["kind"]): boolean {
   if (node === null || typeof node !== "object") return false;
   if (Array.isArray(node)) return node.some((child) => hasKind(child, kind));
   if ((node as { kind?: unknown }).kind === kind) return true;

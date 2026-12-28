@@ -10,6 +10,7 @@ import { decodeEnvelope, type Envelope } from "../envelope";
 import { ingestWriterRouteDeps, resetIngestWriterForTests } from "../ingest-writer";
 import type { EnvelopeHandler } from "../port/envelope-queue";
 import {
+  committedOffsets,
   type Deployment,
   deploymentOver,
   dumpTables,
@@ -27,8 +28,8 @@ import {
   PROJECT_ID,
   SHARED_KEY,
   setupDeployment,
+  testKafkaClients,
 } from "../test-support";
-import { createKafkaClient } from "./client";
 import { createKafkaQueue } from "./kafka-queue";
 
 /**
@@ -97,7 +98,7 @@ async function batchesQueued({ client }: Deployment): Promise<number> {
 
 /** A topic of its own, and the writer configured onto it as `INGEST_KAFKA_WRITE=1` does. */
 async function broker(servers: string[]) {
-  const kafka = await createKafkaClient({ brokers: servers, security: "plaintext" });
+  const { client, kafka } = await testKafkaClients(servers);
   const admin = kafka.admin();
   await admin.connect();
   const topic = `writer-${randomUUID()}`;
@@ -115,7 +116,7 @@ async function broker(servers: string[]) {
   await resetIngestWriterForTests();
 
   const open = () =>
-    createKafkaQueue(kafka, {
+    createKafkaQueue(client, {
       topic,
       topics: async () => [topic],
       groupId,
@@ -124,16 +125,14 @@ async function broker(servers: string[]) {
     });
   const offsets = async (name: string) =>
     (await admin.fetchTopicOffsets(name)).reduce((n, p) => n + Number(p.high), 0);
-  const committed = async () =>
-    (await admin.fetchOffsets({ groupId, topics: [topic] }))[0].partitions.reduce(
-      (n, p) => n + Math.max(0, Number(p.offset)),
-      0,
-    );
+  const committed = () => committedOffsets(admin, groupId, topic);
   /** Every record on the topic, with its key, in partition order. */
   const records = async () => {
-    const consumer = kafka.consumer({ groupId: `peek-${randomUUID()}` });
+    const consumer = kafka.consumer({
+      kafkaJS: { groupId: `peek-${randomUUID()}`, fromBeginning: true },
+    });
     await consumer.connect();
-    await consumer.subscribe({ topic, fromBeginning: true });
+    await consumer.subscribe({ topics: [topic] });
     const total = await offsets(topic);
     const seen: { key: string; envelope: Envelope; partition: number }[] = [];
     await new Promise<void>((resolve, reject) => {

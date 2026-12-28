@@ -143,32 +143,34 @@ beforeEach(async () => {
   };
 });
 
-/** `count` traces of the agent key, each with one chat span and one lookup_order call. */
+/**
+ * `count` traces of the agent key, each with one chat span and one lookup_order call. One insert
+ * writes them all: one insert per span made this seed most of the file's time.
+ */
 async function seedTraces(count: number) {
+  const spans: Parameters<typeof seedSpans>[0][number][] = [];
   for (let i = 0; i < count; i += 1) {
     const traceId = randomUUID().replaceAll("-", "");
     const at = new Date(NOW.getTime() - (i + 1) * 60_000);
-    const span = async (attributes: Record<string, string>, offsetMs: number) => {
+    const span = (attributes: Record<string, string>, offsetMs: number) => {
       const started = new Date(at.getTime() + offsetMs);
-      await seedSpans([
-        {
-          id: randomUUID(),
-          projectId: PROJECT_ID,
-          traceId,
-          spanId: randomUUID().replaceAll("-", "").slice(0, 16),
-          name: "span",
-          kind: 1,
-          spanClass: "genai",
-          startedAt: started,
-          endedAt: started,
-          durationMs: 1,
-          statusCode: 0,
-          attributes,
-          agentKey: "support-agent",
-        },
-      ]);
+      spans.push({
+        id: randomUUID(),
+        projectId: PROJECT_ID,
+        traceId,
+        spanId: randomUUID().replaceAll("-", "").slice(0, 16),
+        name: "span",
+        kind: 1,
+        spanClass: "genai",
+        startedAt: started,
+        endedAt: started,
+        durationMs: 1,
+        statusCode: 0,
+        attributes,
+        agentKey: "support-agent",
+      });
     };
-    await span(
+    span(
       {
         "gen_ai.input.messages": JSON.stringify([
           { role: "user", content: `Where is order A${i}?` },
@@ -176,7 +178,7 @@ async function seedTraces(count: number) {
       },
       0,
     );
-    await span(
+    span(
       {
         "gen_ai.tool.name": "lookup_order",
         "gen_ai.tool.call.arguments": JSON.stringify({ order_id: `A${i}` }),
@@ -185,6 +187,7 @@ async function seedTraces(count: number) {
       10,
     );
   }
+  await seedSpans(spans);
 }
 
 const bundles = createLocalBundleStore(mkdtempSync(join(tmpdir(), "builder-bundles-")));

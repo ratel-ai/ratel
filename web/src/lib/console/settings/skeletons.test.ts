@@ -41,13 +41,13 @@ test("project settings skeletons announce themselves and mirror their frame", ()
   assert.doesNotMatch(page, /<a /, "no tab is a link before the frame knows its project");
 });
 
-test("the settings layouts' fallback is the real frame, its tabs not yet links, none selected", () => {
+test("a settings page outside the layouts draws the real frame, its tabs not yet links, none selected", () => {
   const frame = render(
     createElement(SettingsFrameSkeleton, { labels: ["General"], label: "Organization settings" }),
   );
   assert.match(frame, /<h1[^>]*>Settings<\/h1>/);
   assert.match(frame, /aria-label="Organization settings"/);
-  assert.match(frame, /role="status"/, "the layout's fallback announces itself");
+  assert.match(frame, /role="status"/, "the fallback announces itself");
   assert.doesNotMatch(frame, /bg-selected/, "no tab is selected before the frame knows the page");
   assert.doesNotMatch(frame, /<a /);
 });
@@ -96,10 +96,10 @@ test("organization skeletons announce themselves; full pages own their edges and
   }
 });
 
-test("the Overview skeleton draws the page's header, a placeholder for the project's name", () => {
+test("the Overview skeleton draws the body only: the page draws its header first", () => {
   const html = render(createElement(OverviewSkeleton));
-  assert.match(html, /<header/);
-  assert.match(html, /<h1[^>]*><span aria-hidden="true" class="[^"]*animate-pulse/);
+  assert.doesNotMatch(html, /<header|<h1/);
+  assert.match(html, /data-skeleton="recap"/);
 });
 
 test("the Overview skeleton's widgets stay inside their cells, as the streamed grid's do", () => {

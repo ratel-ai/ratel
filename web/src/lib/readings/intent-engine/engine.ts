@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { runNow, type Steps } from "@/lib/platform/paced";
 import { MAX_ID_CHARS } from "@/lib/readings/intent-engine/bounds";
 import { extractFrames, type Frame } from "@/lib/readings/intent-engine/frames";
 import {
-  buildClusterIndex,
   type ClusterIndex,
+  clusterIndexSteps,
   DEFAULT_THRESHOLDS,
   type MatchableCluster,
   type MatchThresholds,
@@ -125,8 +126,17 @@ interface Invoke {
 }
 
 export function foldAsks(input: FoldAsksInput): FoldAsksOutput {
+  return runNow(foldAsksSteps(input));
+}
+
+/** {@link foldAsks} in steps (`platform/paced.ts`). */
+export function* foldAsksSteps(input: FoldAsksInput): Steps<FoldAsksOutput> {
   const thresholds = input.thresholds ?? DEFAULT_THRESHOLDS;
-  const clusters = input.state.clusters.map(cloneCluster);
+  const clusters: EngineCluster[] = [];
+  for (const c of input.state.clusters) {
+    clusters.push(cloneCluster(c));
+    yield;
+  }
   let nextGraphN = input.state.nextGraphN;
   const byUuid = new Map(clusters.map((c) => [c.uuid, c]));
   const stats: FoldAsksStats = {
@@ -147,7 +157,7 @@ export function foldAsks(input: FoldAsksInput): FoldAsksOutput {
 
   const turns = groupTurns(input.rows, input.priorAsks, () => (stats.repeated += 1));
   const pageText = turns.flatMap((t) => t.asks.map((a) => a.text));
-  const index = buildClusterIndex(
+  const index = yield* clusterIndexSteps(
     clusters.map((c, i) => matchable(c, i)),
     [...pageText, ...(input.catalogIds ?? []).map((id) => id.replace(/[_\-.:/]+/g, " "))],
   );
@@ -304,6 +314,7 @@ export function foldAsks(input: FoldAsksInput): FoldAsksOutput {
   for (const turn of turns) {
     const witness = new Set(turn.invokes.map((i) => i.cap));
     for (const ask of turn.asks) {
+      yield;
       stats.asks += 1;
       // A search or prompt is confirmed by the calls between it and the turn's next one; a user's
       // message is credited with the whole turn, as evidence only.
@@ -539,7 +550,15 @@ export function indexClusters(
   clusters: readonly EngineCluster[],
   extraText: readonly string[] = [],
 ): ClusterIndex {
-  return buildClusterIndex(
+  return runNow(indexClustersSteps(clusters, extraText));
+}
+
+/** {@link indexClusters} in steps (`platform/paced.ts`). */
+export function indexClustersSteps(
+  clusters: readonly EngineCluster[],
+  extraText: readonly string[] = [],
+): Steps<ClusterIndex> {
+  return clusterIndexSteps(
     clusters.map((c, i) => matchable(c, i)),
     extraText,
   );

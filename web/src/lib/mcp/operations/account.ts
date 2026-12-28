@@ -76,10 +76,6 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "one failed-run rule (the root span failed, or the last model call failed) for list_traces, get_run_stats, the Runs page and Agent health; get_run_stats adds runsWithFailedSpan",
   },
   {
-    key: "healthFixedWindow",
-    note: "Agent health figures read the window they show: get_agent_health takes since and until, its issues are recomputed on that window, and each figure names its window, turnsScanned and computedAt.",
-  },
-  {
     key: "agentConnect",
     note: "ratel connect: single-use connect codes minted in the console, the device flow approved on /connect, and GET /init.sh, which write a project's ingest key into .env. No tool mints a code: it is a credential shown only to a person.",
   },
@@ -88,8 +84,8 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     note: "PII Redaction: the Privacy tab in a project's Settings, and redaction of the telemetry of a project that turned it on there, before it is stored. No tool reads or changes a project's choice.",
   },
   {
-    key: "isometricMap",
-    note: "The console's Overview draws its map isometric: one plate per GitHub repository, and a card per system (agents, workflows, MCP servers, LLM providers, MCP clients) with its failures, cost, p95 time and evals. get_overview gives the same graph.",
+    key: "fixRequests",
+    note: "Improvements ask a person to act through one request per fix: a fix that is ready or blocked opens a request and one linked card. list_fix_requests reads them, decide_fix_request answers one, and list_fixes and get_fix give each fix's stage.",
   },
 ];
 

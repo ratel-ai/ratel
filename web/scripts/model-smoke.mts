@@ -14,7 +14,6 @@ import type { TextModel } from "@/lib/contracts/models";
 import { resolveDecisionEngine } from "@/lib/readings/decisions/engine";
 import { judgeFromConfig } from "@/lib/readings/decisions/resolve";
 import { models } from "@/lib/readings/models";
-import { embedTexts } from "@/lib/synthesis/playground/embed";
 import { type AgentModel, resolveEvalModels } from "@/lib/views/eval-gate/models";
 
 const failures: string[] = [];
@@ -156,23 +155,25 @@ async function checkDecision(): Promise<void> {
 
 async function checkEmbeddings(): Promise<void> {
   const provider = embeddingProviderFromConfig();
-  const result = await embedTexts(
-    [
+  if (!provider.isAvailable()) return check("embeddings", false, "no embedding provider");
+  let vectors: number[][];
+  try {
+    vectors = await provider.embed([
       "give me my money back",
       "Refund a payment, return the money to the customer",
       "Assign a support ticket to a teammate",
-    ],
-    { provider },
-  );
-  if (!result.ok) return check("embeddings", false, result);
-  const [query, refund, ticket] = result.vectors;
+    ]);
+  } catch (err) {
+    return check("embeddings", false, err instanceof Error ? err.message : String(err));
+  }
+  const [query, refund, ticket] = vectors;
   const cosine = (a: number[], b: number[]) => {
     const dot = (x: number[], y: number[]) => x.reduce((sum, v, i) => sum + v * y[i], 0);
     return dot(a, b) / Math.sqrt(dot(a, a) * dot(b, b));
   };
   const near = cosine(query, refund);
   const far = cosine(query, ticket);
-  check("embeddings", !result.local && near > far, {
+  check("embeddings", !provider.local && near > far, {
     model: provider.model,
     dimensions: query.length,
     near: Number(near.toFixed(3)),

@@ -49,6 +49,9 @@ export const JOB_TIER: Record<JobKind, 0 | 1 | 2> = {
   judge_session_issues: 2,
   craft_tools: 2,
   categorize_queries: 2,
+  // RTL-2302: a fix that became ready opens its card; no model call, a few reads.
+  reconcile_fix_requests: 1,
+  propose_prompt_edits: 2,
 };
 
 /**
@@ -87,6 +90,8 @@ export const JOB_BUDGET_MS: Record<JobKind, number> = {
   refresh_task_eval_set: 2 * 60_000,
   draft_fix: 2 * 60_000,
   agent_run: 5 * 60_000,
+  reconcile_fix_requests: 2 * 60_000,
+  propose_prompt_edits: 3 * 60_000,
 };
 
 /** A kind's tier; an unknown kind (a newer deploy's) waits with the sweeps. */

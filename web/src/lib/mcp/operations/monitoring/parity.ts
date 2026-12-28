@@ -11,6 +11,8 @@ export type Covered = string | { none: string };
 export const ACTION_FILES = {
   scorers: ["lib/views/scorers/*actions.ts", "lib/views/scorers/preview.ts"],
   alerts: ["lib/views/alerts/*actions.ts", "lib/views/alerts/preview.ts"],
+  // The incident page's reads (RTL-2426): no console action changes an incident.
+  incidents: ["lib/views/incidents/page.ts"],
   dashboards: [
     "lib/views/dashboards/*actions.ts",
     "lib/views/dashboards/data.ts",
@@ -34,6 +36,8 @@ export const ACTION_FILES = {
     "lib/agents/slack/actions.ts",
     "lib/agents/user-agent/actions.ts",
     "lib/agents/overview/actions.ts",
+    "lib/agents/fix-requests/actions.ts",
+    "lib/agents/fix-requests/prompt-edit-actions.ts",
   ],
   properties: ["lib/ingest/properties/actions.ts"],
   // The open-source edition's Members (ADR-0027).
@@ -48,6 +52,8 @@ export const ACTION_FILES = {
     "lib/views/evals/cases-api.ts",
     "lib/views/evals/runs-api.ts",
     "lib/views/evals/experiments-api.ts",
+    // The page of an MCP server.
+    "lib/views/mcp-evals/console-api.ts",
   ],
   // The Sandboxes page and the CLI's routes (runs, secrets, `ratel push`).
   sandboxes: [
@@ -64,7 +70,7 @@ export const ACTION_FILES = {
   // machine a key, so neither has an operation.
   connect: [
     "app/(console)/project/[projectId]/settings/api-keys/connect-actions.ts",
-    "app/(console)/connect/actions.ts",
+    "app/(console)/(connect-gate)/connect/actions.ts",
   ],
   console: [
     "app/(console)/project/[projectId]/scorers/*actions.ts",
@@ -72,6 +78,8 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/dashboards/*actions.ts",
     "app/(console)/project/[projectId]/overview-actions.ts",
     "app/(console)/project/[projectId]/agent/*actions.ts",
+    "app/(console)/project/[projectId]/improvement/fixes/request-actions.ts",
+    "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts",
     "app/(console)/project/[projectId]/settings/geo-actions.ts",
     "app/(console)/project/[projectId]/settings/property-actions.ts",
     "app/(console)/project/[projectId]/settings/privacy/*actions.ts",
@@ -101,6 +109,9 @@ const ROUTE_HELPER: Covered = {
 };
 const SECRET_VALUE: Covered = {
   none: "a person types the value in the Secrets section of the sandbox page (or in Project secrets, below the table of the Sandboxes page); an agent names the variable and never holds its value",
+};
+const SERVER_SECRET: Covered = {
+  none: "a person types the value on the page of the MCP server; an agent names the secret in the eval profile and never holds its value",
 };
 const PUSH: Covered = {
   none: "the developer runs `ratel push` in the agent's folder: the CLI builds the image and uploads it from their machine",
@@ -149,10 +160,11 @@ export const PARITY: Readonly<Record<string, Covered>> = {
 
   "app/(console)/project/[projectId]/settings/api-keys/connect-actions.ts#createConnectCodeAction":
     { none: "the code is a credential, shown only to a person in the console" },
-  "app/(console)/connect/actions.ts#approveDeviceAction": CONNECT_CONSENT,
-  "app/(console)/connect/actions.ts#denyDeviceAction": CONNECT_CONSENT,
+  "app/(console)/(connect-gate)/connect/actions.ts#approveDeviceAction": CONNECT_CONSENT,
+  "app/(console)/(connect-gate)/connect/actions.ts#denyDeviceAction": CONNECT_CONSENT,
   // The project half is `create_project`; the approval in the same click is the consent above.
-  "app/(console)/connect/actions.ts#createProjectAndApproveDeviceAction": CONNECT_CONSENT,
+  "app/(console)/(connect-gate)/connect/actions.ts#createProjectAndApproveDeviceAction":
+    CONNECT_CONSENT,
   "lib/ingest/pii/actions.ts#changePiiSettings": PRIVACY,
   "app/(console)/project/[projectId]/settings/privacy/actions.ts#savePiiSettingsAction": PRIVACY,
   "lib/views/sandboxes/ratel-cloud-status.ts#ratelCloudStatus": "get_ratel_cloud_status",
@@ -170,6 +182,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "code_agent_update",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#redetectCodeAgentsAction":
     "code_agent_redetect",
+  "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#setMcpServerLinkAction":
+    "code_mcp_server_update",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#buildAgainAction":
     "sandbox_build_start",
   "app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions.ts#setBuildNotifyAction":
@@ -232,6 +246,14 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/evals/runs-api.ts#handleCreateDatasetByKey": "evals_create_dataset",
   "lib/views/evals/runs-api.ts#handleAddRowsByKey": "evals_add_dataset_row",
   "lib/views/evals/runs-api.ts#handleSetupGuideByKey": "evals_setup_guide",
+  "lib/views/mcp-evals/console-api.ts#handleSaveServerProfile": "evals_server_set_profile",
+  "lib/views/mcp-evals/console-api.ts#handlePermitServerHost": "evals_server_permit_host",
+  "lib/views/mcp-evals/console-api.ts#handleBuildServer": "evals_server_build",
+  "lib/views/mcp-evals/console-api.ts#handleCheckServer": "evals_server_check",
+  "lib/views/mcp-evals/console-api.ts#handleSuggestCases": "evals_server_suggest_cases",
+  "lib/views/mcp-evals/console-api.ts#handleCreateServerEval": "evals_server_create_eval",
+  "lib/views/mcp-evals/console-api.ts#handleSetServerSecret": SERVER_SECRET,
+  "lib/views/mcp-evals/console-api.ts#handleRemoveServerSecret": SERVER_SECRET,
   // An experiment is an eval run: the same record under its older name.
   "lib/views/evals/experiments-api.ts#handleStartByKey": "evals_start_run",
   "lib/views/evals/experiments-api.ts#handleGetByKey": "evals_get_run",
@@ -295,6 +317,26 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/agents/cards/actions.ts#readAgentCard": "get_agent_card",
   "lib/agents/cards/actions.ts#actOnAgentCard": "resolve_agent_card",
   "lib/agents/cards/actions.ts#changeAgentCardSettings": "change_agent_card_settings",
+  "lib/agents/fix-requests/actions.ts#decideFixRequestAsMember": "decide_fix_request",
+  "app/(console)/project/[projectId]/improvement/fixes/request-actions.ts#decideFixRequestAction":
+    "decide_fix_request",
+  // RTL-2303: a proposed prompt edit's panel. Restore is `publish_prompt` with `version`; a
+  // candidate is published by its request's "Approve & publish" (`decide_fix_request`).
+  "lib/agents/fix-requests/prompt-edit-actions.ts#restorePromptEditAsMember": "publish_prompt",
+  "lib/agents/fix-requests/prompt-edit-actions.ts#openPromptEditPullRequestAsMember":
+    "open_prompt_edit_pull_request",
+  "lib/agents/fix-requests/prompt-edit-actions.ts#redraftPromptEditAsMember":
+    "propose_prompt_edits",
+  "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts#restorePromptEditAction":
+    "publish_prompt",
+  "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts#openPromptEditPullRequestAction":
+    "open_prompt_edit_pull_request",
+  "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts#redraftPromptEditAction":
+    "propose_prompt_edits",
+  // RTL-2304: the Test button of a prompt edit's panel.
+  "lib/agents/fix-requests/prompt-edit-actions.ts#testPromptEditAsMember": "test_fix",
+  "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts#testPromptEditAction":
+    "test_fix",
   "lib/agents/slack/actions.ts#readCardChannel": "get_agent_slack_channel",
   "lib/agents/slack/actions.ts#setCardChannel": "set_agent_slack_channel",
   "app/(console)/project/[projectId]/settings/notifications/card-channel-actions.ts#readCardChannelAction":
@@ -360,6 +402,9 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/alerts/actions.ts#authorizeAlerts": CHECK,
   "lib/views/alerts/destination-actions.ts#changeDestination": "change_alert_destination",
   "lib/views/alerts/preview.ts#loadAlertPreview": "query_monitoring",
+  "lib/views/incidents/page.ts#readIncident": "get_incident",
+  "lib/views/incidents/page.ts#loadIncidentChart": "query_monitoring",
+  "lib/views/incidents/page.ts#loadIncidentMatches": "run_rql",
   "lib/views/alerts/draft-actions.ts#draftAlert": "draft_alert",
   "lib/views/scorers/draft-actions.ts#draftScorer": "draft_scorer",
   "lib/views/dashboards/actions.ts#changeDashboard": "change_dashboard",
@@ -459,7 +504,7 @@ export const MCP_ONLY: Readonly<Record<string, string>> = {
     "an operator's view of the telemetry store; the console has no page for it",
   github_commit_get:
     "the console shows no commit page; the Project Agent reads a change through it",
-  run_rql: "the console has no RQL page yet",
+  show: "a card in an MCP host's chat, drawn by its view; the console's pages already show what its blocks read",
 };
 
 /** Each change a module's action takes (its `action: "…"`), and the operation's own `action`, or the operation it is alone. */

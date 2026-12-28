@@ -1,0 +1,115 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Systems: each service wing and tower spins up in a left-to-right cascade, windows and wing beacons light online, and twin roof waves broadcast. */
+  [data-nav-motion] .nv-bldg-left {
+    transform-box: view-box;
+    transform-origin: 6px 21px;
+    animation: nv-bldg-left 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-bldg-tower {
+    transform-box: view-box;
+    transform-origin: 12px 21px;
+    animation: nv-bldg-center 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-bldg-door {
+    transform-box: view-box;
+    transform-origin: 12px 21px;
+    animation: nv-bldg-center 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-bldg-right {
+    transform-box: view-box;
+    transform-origin: 18px 21px;
+    animation: nv-bldg-right 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-bldg-window-b {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-bldg-win-b 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-bldg-window-a {
+    transform-box: view-box;
+    transform-origin: 12px 8px;
+    animation: nv-bldg-win-a 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-bldg-dot-l {
+    transform-box: view-box;
+    transform-origin: 4px 14.5px;
+    animation: nv-bldg-dot-l 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-bldg-dot-r {
+    transform-box: view-box;
+    transform-origin: 20px 12.5px;
+    animation: nv-bldg-dot-r 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-bldg-signal-a {
+    transform-box: view-box;
+    transform-origin: 12px 3px;
+    animation: nv-bldg-signal-a 2200ms linear infinite;
+  }
+  [data-nav-motion] .nv-bldg-signal-b {
+    transform-box: view-box;
+    transform-origin: 12px 3px;
+    animation: nv-bldg-signal-b 2200ms linear infinite;
+  }
+}
+
+@keyframes nv-bldg-left {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  8% { transform: scale(1.04, 0.76); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  19% { transform: scale(0.95, 1.24); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  48%, 100% { transform: none; }
+}
+
+@keyframes nv-bldg-center {
+  0%, 6% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  15% { transform: scale(1.05, 0.84); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  26% { transform: scale(0.96, 1.1); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  56%, 100% { transform: none; }
+}
+
+@keyframes nv-bldg-right {
+  0%, 12% { transform: none; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  21% { transform: scale(1.04, 0.8); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  32% { transform: scale(0.95, 1.18); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  62%, 100% { transform: none; }
+}
+
+@keyframes nv-bldg-win-b {
+  0%, 6% { transform: none; opacity: 1; animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  15% { transform: translateY(1.4px) scaleX(0.15); opacity: 0.15; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  26% { transform: translateY(-0.9px) scaleX(0.15); opacity: 0.15; animation-timing-function: linear(0, 0.125, 0.415, 0.749, 1.035, 1.22, 1.295, 1.276, 1.199, 1.099, 1.009, 0.945, 0.915, 0.914, 0.934, 0.963, 0.991, 1.012, 1.024, 1.026, 1.021, 1.013, 1.005, 0.998, 0.993, 0.992, 1); }
+  49%, 100% { transform: none; opacity: 1; }
+}
+
+@keyframes nv-bldg-win-a {
+  0%, 6% { transform: none; opacity: 1; animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  15% { transform: translateY(2.1px) scaleX(0.15); opacity: 0.15; animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  26% { transform: translateY(-1.2px) scaleX(0.15); opacity: 0.15; animation-timing-function: linear; }
+  32% { transform: translateY(-0.4px) scaleX(0.15); opacity: 0.15; animation-timing-function: linear(0, 0.125, 0.415, 0.749, 1.035, 1.22, 1.295, 1.276, 1.199, 1.099, 1.009, 0.945, 0.915, 0.914, 0.934, 0.963, 0.991, 1.012, 1.024, 1.026, 1.021, 1.013, 1.005, 0.998, 0.993, 0.992, 1); }
+  56%, 100% { transform: none; opacity: 1; }
+}
+
+@keyframes nv-bldg-dot-l {
+  0%, 15% { opacity: 0; transform: translateY(0.8px) scale(0.3); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  21% { opacity: 1; transform: translateY(-1.4px) scale(1.15); animation-timing-function: ease-in-out; }
+  36% { opacity: 0.9; transform: translateY(0px) scale(1); animation-timing-function: ease-in; }
+  48%, 100% { opacity: 0; transform: scale(0.4); }
+}
+
+@keyframes nv-bldg-dot-r {
+  0%, 28% { opacity: 0; transform: translateY(0.8px) scale(0.3); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  34% { opacity: 1; transform: translateY(-1.4px) scale(1.15); animation-timing-function: ease-in-out; }
+  48% { opacity: 0.9; transform: translateY(0px) scale(1); animation-timing-function: ease-in; }
+  60%, 100% { opacity: 0; transform: scale(0.4); }
+}
+
+@keyframes nv-bldg-signal-a {
+  0%, 34% { opacity: 0; transform: translateY(0.9px) scale(0.65); animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+  41% { opacity: 1; transform: translateY(-0.2px) scale(1); animation-timing-function: ease-out; }
+  57%, 100% { opacity: 0; transform: translateY(-1.3px) scale(1.25); }
+}
+
+@keyframes nv-bldg-signal-b {
+  0%, 40% { opacity: 0; transform: translateY(1.1px) scale(0.7); animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+  47% { opacity: 0.85; transform: translateY(-0.3px) scale(1); animation-timing-function: ease-out; }
+  65%, 100% { opacity: 0; transform: translateY(-1.5px) scale(1.22); }
+}

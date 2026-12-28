@@ -1,16 +1,13 @@
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { Callout } from "@ratel/design-system/states";
+import { PageBody } from "@ratel/design-system/page-header";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 
-/** No database yet (a fresh local setup): the page says so in place of its data. */
-export function TracesUnavailable({ title = "Traces" }: { title?: string }) {
+/** No database yet (a fresh local setup): the body says so in place of its data, under the page's header. */
+export function TracesUnavailable() {
   return (
-    <Page>
-      <PageHeader title={title} />
-      <PageBody wide>
-        <Callout title="No database connected yet">
-          Traces show up here once setup finishes.
-        </Callout>
-      </PageBody>
-    </Page>
+    <PageBody wide>
+      <DatabaseUnavailableNotice>
+        Traces show up here once setup finishes.
+      </DatabaseUnavailableNotice>
+    </PageBody>
   );
 }

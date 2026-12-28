@@ -22,6 +22,7 @@ import {
   saveOutcomeVerdicts,
 } from "@/lib/readings/trace-signals/outcomes/ask-queries";
 import { readSessionStory, type StoryStep } from "@/lib/views/health/session-issues/session-story";
+import { pickCheckSessions } from "./check-sessions";
 import { issueKey, toJudgeStep } from "./judge";
 import { sessionIssueFindings } from "./schema";
 import type { CheckCounts } from "./shown";
@@ -48,6 +49,8 @@ export const CHECK_MIN_ANSWERED = 10;
 export const CHECK_PASS_RATE = 0.7;
 /** Sessions that call the tool read at most to fill both sides. */
 export const CHECK_READS_MAX = 80;
+/** Sessions read at once to fill the sides (`pickCheckSessions`). */
+const CHECK_READ_CONCURRENCY = 8;
 /** Steps of a session shown at most: the tool's calls and the steps around them. */
 const CHECK_MAX_STEPS = 60;
 const AROUND = 3;
@@ -271,15 +274,11 @@ export async function checkFinding(
       ]
     : await listToolSessions(projectId, issue.toolIds, window, limit);
   const candidates = [...new Set(listed)].filter((id) => !read.has(id)).slice(0, CHECK_READS_MAX);
-  const withIssue: CheckSession[] = [];
-  const without: CheckSession[] = [];
-  for (const sessionId of candidates) {
-    if (withIssue.length >= CHECK_PER_SIDE && without.length >= CHECK_PER_SIDE) break;
-    const session = await readCheckSession(db, projectId, sessionId, issue, window, deps.now);
-    if (!session) continue;
-    const side = session.hasIssue ? withIssue : without;
-    if (side.length < CHECK_PER_SIDE) side.push(session);
-  }
+  const { withIssue, without } = await pickCheckSessions(
+    candidates,
+    (sessionId) => readCheckSession(db, projectId, sessionId, issue, window, deps.now),
+    { perSide: CHECK_PER_SIDE, concurrency: CHECK_READ_CONCURRENCY },
+  );
   // Too few sessions on a side for the pass rule: asking cannot pass, so nothing is spent. Empty
   // counts store it as checked, a Hypothesis with no counts to show, until a new finding.
   if (withIssue.length < CHECK_MIN_ANSWERED || without.length < CHECK_MIN_ANSWERED) {

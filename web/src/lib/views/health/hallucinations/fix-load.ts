@@ -9,21 +9,18 @@ const DAY_MS = 86_400_000;
 
 /**
  * The causes the traces prove, from the newest findings of the window (`found` of them, with or
- * without a cause); read when a page asks.
+ * without a cause; `capped` when the window holds more); read when a page asks.
  */
 export async function loadHallucinationFixes(input: {
   projectId: string;
   windowDays: WindowDays;
   now: Date;
   db: ReturnType<typeof getDb>;
-}): Promise<{ rows: FixRow[]; found: number }> {
+}): Promise<{ rows: FixRow[]; found: number; capped: boolean }> {
   const { projectId, now, db } = input;
   const window = { from: new Date(now.getTime() - input.windowDays * DAY_MS), to: now };
-  const findings = (await loadPageFindings(projectId, window, db)).findings.slice(
-    0,
-    MAX_FIX_FINDINGS,
-  );
-  if (findings.length === 0) return { rows: [], found: 0 };
+  const { findings, capped } = await loadPageFindings(projectId, window, db, MAX_FIX_FINDINGS);
+  if (findings.length === 0) return { rows: [], found: 0, capped };
   const evidence = await loadFixEvidence(projectId, findings, db);
   // Only a tool that ran for another action needs the names: which real tool was meant.
   const names = findings.some(({ kind }) => kind === "tool_action_changed")
@@ -34,5 +31,5 @@ export async function loadHallucinationFixes(input: {
     evidence,
     names.filter((tool) => tool.worked > 0),
   );
-  return { rows, found: findings.length };
+  return { rows, found: findings.length, capped };
 }

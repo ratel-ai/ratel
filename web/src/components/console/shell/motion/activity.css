@@ -1,0 +1,85 @@
+@media (prefers-reduced-motion: no-preference) {
+  /* Traces: the previous run fades into phosphor afterglow, then a live trace records left to right with span pings at peak and trough. */
+  [data-nav-motion] .nv-trace-ghost {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    animation: nv-trace-ghost 2000ms linear infinite;
+  }
+  [data-nav-motion] .nv-trace-line {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    stroke-dasharray: 1 2;
+    animation: nv-trace-wave 2000ms linear infinite;
+  }
+  [data-nav-motion] .nv-trace-tail {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    stroke-dasharray: 0.14 2;
+    stroke-width: 2.3;
+    animation: nv-trace-tail 2000ms linear infinite;
+  }
+  [data-nav-motion] .nv-trace-head {
+    transform-box: view-box;
+    transform-origin: 12px 12px;
+    stroke-dasharray: 0.001 2;
+    stroke-width: 3.3;
+    animation: nv-trace-head 2000ms linear infinite;
+  }
+  [data-nav-motion] .nv-trace-ping-hi {
+    transform-box: view-box;
+    transform-origin: 9px 1.8px;
+    animation: nv-trace-ping-hi 2000ms linear infinite;
+  }
+  [data-nav-motion] .nv-trace-ping-lo {
+    transform-box: view-box;
+    transform-origin: 15px 22.2px;
+    animation: nv-trace-ping-lo 2000ms linear infinite;
+  }
+}
+
+@keyframes nv-trace-ghost {
+  0% { opacity: 0; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  7%, 53% { opacity: 0.28; animation-timing-function: ease-in; }
+  66%, 100% { opacity: 0; }
+}
+
+@keyframes nv-trace-wave {
+  0% { stroke-dashoffset: 0; opacity: 1; transform: none; animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
+  9% { stroke-dashoffset: 0; opacity: 0; transform: scaleY(0.16); animation-timing-function: step-end; }
+  10% { stroke-dashoffset: 1.02; opacity: 0; transform: scaleY(0.86); animation-timing-function: linear; }
+  11% { stroke-dashoffset: 1.02; opacity: 1; transform: scaleY(0.9); animation-timing-function: linear; }
+  23% { stroke-dashoffset: 0.72; opacity: 1; transform: scaleY(1.16); animation-timing-function: linear; }
+  40% { stroke-dashoffset: 0.29; opacity: 1; transform: scaleY(1.12); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  52% { stroke-dashoffset: 0; opacity: 1; transform: scaleY(1.06); animation-timing-function: linear(0, 0.107, 0.356, 0.648, 0.911, 1.101, 1.206, 1.233, 1.205, 1.145, 1.077, 1.017, 0.974, 0.951, 0.946, 0.953, 0.967, 0.983, 0.997, 1.007, 1.012, 1.013, 1.011, 1.007, 1.004, 1, 1); }
+  70%, 100% { stroke-dashoffset: 0; opacity: 1; transform: none; }
+}
+
+@keyframes nv-trace-tail {
+  0%, 10% { stroke-dashoffset: 0.14; opacity: 0; transform: scaleY(0.9); animation-timing-function: linear; }
+  13% { stroke-dashoffset: 0.08; opacity: 0.85; transform: scaleY(0.95); animation-timing-function: linear; }
+  23% { stroke-dashoffset: -0.14; opacity: 0.92; transform: scaleY(1.16); animation-timing-function: linear; }
+  40% { stroke-dashoffset: -0.57; opacity: 0.92; transform: scaleY(1.12); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  52% { stroke-dashoffset: -0.86; opacity: 0; transform: none; }
+  100% { stroke-dashoffset: -0.86; opacity: 0; transform: none; }
+}
+
+@keyframes nv-trace-head {
+  0%, 10% { stroke-dashoffset: 0; opacity: 0; transform: scaleY(0.9); animation-timing-function: linear; }
+  12% { stroke-dashoffset: -0.02; opacity: 1; transform: scaleY(0.92); animation-timing-function: linear; }
+  23% { stroke-dashoffset: -0.28; opacity: 1; transform: scaleY(1.16); animation-timing-function: linear; }
+  40% { stroke-dashoffset: -0.71; opacity: 1; transform: scaleY(1.12); animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
+  50% { stroke-dashoffset: -0.96; opacity: 1; transform: scaleY(1.06); animation-timing-function: ease-out; }
+  54%, 100% { stroke-dashoffset: -1; opacity: 0; transform: none; }
+}
+
+@keyframes nv-trace-ping-hi {
+  0%, 22% { opacity: 0; transform: scale(0.45); animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+  28% { opacity: 0.92; transform: scale(1.6); animation-timing-function: ease-out; }
+  46%, 100% { opacity: 0; transform: scale(2.65); }
+}
+
+@keyframes nv-trace-ping-lo {
+  0%, 39% { opacity: 0; transform: scale(0.45); animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+  45% { opacity: 0.92; transform: scale(1.6); animation-timing-function: ease-out; }
+  63%, 100% { opacity: 0; transform: scale(2.65); }
+}

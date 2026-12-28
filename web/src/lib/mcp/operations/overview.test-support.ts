@@ -98,19 +98,13 @@ export async function setup(over: Partial<OverviewOperationDeps> = {}) {
     ...over,
   };
   const registry = buildRegistry([...overviewOperations(deps), ...overviewWriteOperations(deps)]);
-  const call = (
-    id: string,
-    params: Record<string, unknown> = {},
-    auth: McpAuthContext = ANA,
-    forView = false,
-  ) =>
+  const call = (id: string, params: Record<string, unknown> = {}, auth: McpAuthContext = ANA) =>
     dispatchOperation(
       id,
       { projectId: PROJECT_ID, ...params },
       {
         registry,
         auth,
-        forView,
         projectOwner: async (id) =>
           id === PROJECT_ID ? { organizationId: ORGANIZATION_ID } : null,
       },
@@ -128,7 +122,6 @@ export const empty = ({ layout = DEFAULT_LAYOUT }: Parameters<typeof loadFocused
   telemetryRead: true,
   hasTelemetry: true,
   tracesSeen: "in_window" as const,
-  isometricMap: false,
   layout,
   metrics: null,
   topology: null,

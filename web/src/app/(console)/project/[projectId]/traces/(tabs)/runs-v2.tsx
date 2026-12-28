@@ -1,8 +1,8 @@
-import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { RunsView } from "@/components/console/traces/RunsView";
 import type { TracesEmptyKind } from "@/components/console/traces/TracesEmpty";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
+import { requestNow } from "@/lib/console/request-now";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import {
@@ -24,7 +24,6 @@ import {
   listTraces,
   type TraceAggregateSummary,
 } from "@/lib/synthesis/traces/queries";
-import { listRunAsks, listRunTools, type RunAsk } from "@/lib/synthesis/traces/run-details";
 import { getTraceFilterFacets } from "@/lib/synthesis/traces/trace-filters";
 import {
   hasFilters,
@@ -33,7 +32,7 @@ import {
   traceFilterFromSearch,
   withoutRollupFilters,
 } from "@/lib/synthesis/traces/v2/filters";
-import { runStats, toRunRow } from "@/lib/synthesis/traces/v2/runs";
+import { runStats } from "@/lib/synthesis/traces/v2/runs";
 import { traceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import {
   buildVolumeModel,
@@ -45,11 +44,11 @@ import {
   resolveTraceRange,
   serializeTraceCursor,
   type TraceListSearchParams,
-  toTraceSummaryView,
 } from "@/lib/synthesis/traces/view";
 import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import { exploreTracesHref } from "@/lib/views/explore/links";
 import { withReleaseSideFilter } from "@/lib/views/traces/release-side-filter";
+import { loadRunRows } from "@/lib/views/traces/run-rows";
 import { traceProfileFor } from "@/lib/views/traces/trace-profile";
 
 const EXPERIMENT_MODE: Readonly<Record<ExperimentMode, string>> = {
@@ -57,6 +56,24 @@ const EXPERIMENT_MODE: Readonly<Record<ExperimentMode, string>> = {
   shadow: "A comparison variant runs alongside each run in this window.",
   mixed: "Runs in this window are split between its variants and compared.",
 };
+
+// RC-790: the Agent and MCP server filters. Always on here: the core has no
+// `cloud-project-entities` flag.
+const FILTER_OPTIONS = { entities: true };
+
+/**
+ * The Turns header's right side, from the address alone (no read): the tab's window for the time
+ * range picker, and the same turns in Explore.
+ */
+export function runsHeader(projectId: string, searchParams: TraceListSearchParams, now: Date) {
+  const params: TraceListSearchParams = { ...searchParams, peek: undefined };
+  const search = searchFromParams(params);
+  const view = resolveTraceListView(paramsOf(withoutRollupFilters(search, FILTER_OPTIONS)), now);
+  return {
+    timeWindow: traceTimeWindow(params, view.range, now),
+    exploreHref: exploreTracesHref(projectId, search, resolveWidgetRange(params, now)),
+  };
+}
 
 /**
  * The v2 Runs page's data. The same reads the v1 page makes (the trace list,
@@ -73,17 +90,14 @@ export async function RunsPageV2({
   searchParams: TraceListSearchParams;
 }) {
   if (!(await dbConfigured())) return <TracesUnavailable />;
-  // The project layout already guarded the id against the session.
-  const project = { id: projectId };
+  const { project, organization } = await getProjectScope(projectId);
 
-  const now = new Date();
+  const now = requestNow();
   const params: TraceListSearchParams = { ...searchParams, peek: undefined };
   const search = searchFromParams(params);
   // RC-506: Turns filters on the per-trace rollup. Its parameters never reach
   // the span-scan options.
-  // RC-790: the Agent and MCP server filters. Always on here: the core has no
-  // `cloud-project-entities` flag.
-  const filterOptions = { entities: true };
+  const filterOptions = FILTER_OPTIONS;
   const view = resolveTraceListView(paramsOf(withoutRollupFilters(search, filterOptions)), now);
   view.queryOptions = {
     ...view.queryOptions,
@@ -98,7 +112,6 @@ export async function RunsPageV2({
   const timeoutMs = supplementaryReadTimeoutMs();
   const hourly = needsHourlyVolume(view.range.days.length);
   // RP-1797: the shared failed-run rule, for the project's organization.
-  const { organization } = await getProjectScope(project.id);
   const unified = await unifiedRunStatusEnabled({
     organizationId: organization.id,
     projectId: project.id,
@@ -175,33 +188,7 @@ export async function RunsPageV2({
     traceProfileFor(project.id),
   ]);
 
-  // Separate reads under separate timeouts: a slow one costs only its own column.
-  const traceIds = page.items.map((item) => item.traceId);
-  const [tools, asks] =
-    traceIds.length > 0
-      ? await Promise.all([
-          loadOrFallback<Map<string, string[]> | null>({
-            operation: "trace_run_tools",
-            distinctId,
-            fallback: null,
-            load: () =>
-              withStatementTimeout((db) => listRunTools(project.id, traceIds, db), {
-                operation: "trace_run_tools",
-                timeoutMs,
-              }),
-          }),
-          loadOrFallback<Map<string, RunAsk> | null>({
-            operation: "trace_run_asks",
-            distinctId,
-            fallback: null,
-            load: () =>
-              withStatementTimeout((db) => listRunAsks(project.id, traceIds, db), {
-                operation: "trace_run_asks",
-                timeoutMs,
-              }),
-          }),
-        ])
-      : [new Map<string, string[]>(), new Map<string, RunAsk>()];
+  const { rows, detailsUnavailable } = await loadRunRows(project.id, page.items, unified);
 
   let empty: TracesEmptyKind | null = null;
   let latestRunAt: string | null = null;
@@ -241,25 +228,9 @@ export async function RunsPageV2({
     <RunsView
       projectId={project.id}
       profile={profile}
-      actions={
-        <ExploreLink
-          href={exploreTracesHref(project.id, search, resolveWidgetRange(params, now))}
-        />
-      }
       now={now.toISOString()}
       timeWindow={traceTimeWindow(params, view.range, now)}
-      rows={page.items.map((item) =>
-        toRunRow(
-          toTraceSummaryView(item),
-          {
-            tools: tools?.get(item.traceId) ?? [],
-            prompt: asks?.get(item.traceId)?.prompt ?? null,
-            // Unknown when the read failed: then no run is called incomplete.
-            hasRoot: asks?.get(item.traceId)?.hasRoot,
-          },
-          unified,
-        ),
-      )}
+      rows={rows}
       stats={aggregate ? runStats(aggregate) : null}
       volume={
         aggregate
@@ -275,7 +246,7 @@ export async function RunsPageV2({
             )
           : null
       }
-      detailsUnavailable={tools === null || asks === null}
+      detailsUnavailable={detailsUnavailable}
       facets={facets}
       filterTab="rollup"
       entities={filterOptions.entities}

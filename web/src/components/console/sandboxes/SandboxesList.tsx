@@ -2,7 +2,6 @@
 
 import { Badge, type Tone } from "@ratel/design-system/badge";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { EmptyState } from "@ratel/design-system/states";
 import { Box } from "lucide-react";
 import Link from "next/link";
@@ -15,7 +14,6 @@ import {
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { SandboxListModel, SandboxListRow } from "@/lib/views/sandboxes/page-model";
 import { NewSandboxDialog } from "./NewSandboxDialog";
-import { SANDBOXES_DESCRIPTION } from "./SandboxesSkeletons";
 import { ProjectSecrets } from "./SandboxSecrets";
 import { ProblemsCallout, VERSION_STATUS } from "./sandbox-status";
 
@@ -41,8 +39,9 @@ const PENDING_STATE: Record<PendingRow["state"], { label: string; tone: Tone }> 
 };
 
 /**
- * The Sandboxes page: one row a sandbox, the "New sandbox" dialog, and the project secrets. With
- * `create` (GitHub can be connected here) the header and the empty state each show one `New sandbox` button.
+ * The Sandboxes page's body: one row a sandbox, and the project secrets. The page draws the header,
+ * with the "New sandbox" dialog (`NewSandboxDialog`). With `create` (GitHub can be connected here)
+ * the empty state shows one `New sandbox` button too.
  */
 export function SandboxesList({
   model,
@@ -145,39 +144,36 @@ export function SandboxesList({
     },
   ];
   return (
-    <Page>
-      <PageHeader title="Sandboxes" description={SANDBOXES_DESCRIPTION} actions={newSandbox} />
-      <PageBody wide>
-        <ProblemsCallout model={model} />
-        <DataTable
-          caption="Sandboxes"
-          columns={columns}
-          rows={[
-            ...pending.map((row) => ({ kind: "pending" as const, ...row })),
-            ...model.sandboxes.map((row) => ({ kind: "sandbox" as const, ...row })),
-          ]}
-          rowKey={(row) => (row.kind === "pending" ? `build:${row.buildId}` : row.name)}
-          onRowOpen={(row) => router.push(row.href)}
-          empty={
-            <EmptyState
-              icon={Box}
-              title="No sandbox yet"
-              description={
-                create
-                  ? NEW_SANDBOX_WORDS.emptyState
-                  : "Push your agent with ratel push. New sandbox shows the three steps."
-              }
-              action={create ? newSandbox : undefined}
-            />
-          }
-        />
-        <ProjectSecrets
-          projectId={model.projectId}
-          secrets={model.projectSecrets}
-          canEdit={model.canEdit}
-          now={now}
-        />
-      </PageBody>
-    </Page>
+    <>
+      <ProblemsCallout model={model} />
+      <DataTable
+        caption="Sandboxes"
+        columns={columns}
+        rows={[
+          ...pending.map((row) => ({ kind: "pending" as const, ...row })),
+          ...model.sandboxes.map((row) => ({ kind: "sandbox" as const, ...row })),
+        ]}
+        rowKey={(row) => (row.kind === "pending" ? `build:${row.buildId}` : row.name)}
+        onRowOpen={(row) => router.push(row.href)}
+        empty={
+          <EmptyState
+            icon={Box}
+            title="No sandbox yet"
+            description={
+              create
+                ? NEW_SANDBOX_WORDS.emptyState
+                : "Push your agent with ratel push. New sandbox shows the three steps."
+            }
+            action={create ? newSandbox : undefined}
+          />
+        }
+      />
+      <ProjectSecrets
+        projectId={model.projectId}
+        secrets={model.projectSecrets}
+        canEdit={model.canEdit}
+        now={now}
+      />
+    </>
   );
 }

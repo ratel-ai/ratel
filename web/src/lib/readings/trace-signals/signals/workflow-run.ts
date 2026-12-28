@@ -271,7 +271,7 @@ export function createWorkflowCollector(
   floors: Floors = DEFAULT_FLOORS,
   /** Decided before the reading from the window's run counts; absent, decided here from the runs collected. */
   fixedBasis?: RunBasis,
-  /** How the slow-task baseline is read (`healthFixedWindow`); absent, against every workflow. */
+  /** How the slow-task baseline is read (RP-1800: `others`); absent, against every workflow. */
   detect: WorkflowDetectOptions = {},
 ): WorkflowCollector {
   const turns: WorkflowTurn[] = [];

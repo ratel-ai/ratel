@@ -116,7 +116,7 @@ function calls(total: DayBucket, failedCallsOnly: boolean): PillarReading | null
 
 export interface OutcomeOptions {
   /**
-   * `healthFixedWindow` (RP-1800): calls work counts only the failed calls, the tool calls that
+   * RP-1800: calls work counts only the failed calls, the tool calls that
    * ended in an error, as the span tools and the Failed calls tile do. Off, wasted calls count too.
    */
   failedCallsOnly?: boolean;

@@ -205,11 +205,12 @@ function CaptureDiff({ lines, otel }: { lines: readonly DiffLine[]; otel: boolea
           ))}
         </pre>
       </div>
-      <p className="mt-2.5 text-[12px] leading-5 text-warm-muted">
-        {otel
-          ? "Names differ a little between instrumentations: OpenInference and Traceloop read session.id, for example."
-          : "Using ratel-local? Set privacy to Tool details or Full content instead."}
-      </p>
+      {otel && (
+        <p className="mt-2.5 text-[12px] leading-5 text-warm-muted">
+          Names differ a little between instrumentations: OpenInference and Traceloop read
+          session.id, for example.
+        </p>
+      )}
     </div>
   );
 }

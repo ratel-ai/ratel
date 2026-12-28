@@ -35,6 +35,7 @@ import {
   type WorkflowLabels,
   workflowDisplayName,
 } from "@/lib/readings/trace-signals/workflows/name";
+import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
 import { loadHallucinationFixes } from "@/lib/views/health/hallucinations/fix-load";
 import { parseHallucinationsWindow } from "@/lib/views/health/hallucinations/paths";
 import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
@@ -47,16 +48,19 @@ import {
 } from "@/lib/views/health/session-issues/stored";
 import { claimModel } from "@/lib/views/health/signals/claims-model";
 import { parseRunSummary, toSignalRecord } from "@/lib/views/health/signals/page-view";
+import { loadPromptEditFixes } from "@/lib/views/prompt-edits/fixes";
 import { buildFixes, type IssueInput, type TaskInput, type TopicInput } from "./build";
 import type { CatalogTool } from "./code-free";
 import { NO_PRICE } from "./crafter-types";
 import { provenFixesEnabled, sessionFixesEnabled } from "./gate";
+import { FIX_KINDS } from "./kinds";
 import { type DraftFixInput, fixSeams, type RewriteRead } from "./seams";
+import { compareFixes } from "./select";
 import { measureFix } from "./session-effect";
 import type { SessionIssueInput } from "./session-issues";
 import { type IntentGapInput, type PublishedSkill, SKILL_GAP_MIN_TURNS } from "./skill-gaps";
 import { loadTopicInputs } from "./topics";
-import type { FixesModel, FixSource, FixUsage } from "./types";
+import type { Fix, FixesModel, FixSource, FixUsage } from "./types";
 import { loadTaskUsage, storedTaskUsage } from "./usage";
 
 /**
@@ -90,6 +94,8 @@ export interface LoadFixesDeps {
   agentFixesEnabled?: (organization: Organization) => Promise<boolean>;
   /** `hallucinationDetection` for the project's organization. Off, no fix of a hallucination is read. */
   hallucinationsEnabled?: (organization: Organization) => Promise<boolean>;
+  /** `fixRequests` for the project: the proposed prompt edits (RTL-2303). Off, none is read. */
+  promptEditsEnabled?: (projectId: string, organization: Organization) => Promise<boolean>;
 }
 
 const defaultDeps: LoadFixesDeps = {};
@@ -130,6 +136,16 @@ export async function loadSkillGapInputs(
   return { intents, skills };
 }
 
+/** A read given up on after `ms` (null: no limit), so a slow one never holds the page. */
+async function within<T>(ms: number | null, read: Promise<T>): Promise<T> {
+  if (ms === null) return read;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`read took more than ${ms} ms`)), ms);
+  });
+  return Promise.race([read, late]).finally(() => clearTimeout(timer));
+}
+
 export async function loadFixes(input: {
   projectId: string;
   organization: Organization;
@@ -153,6 +169,7 @@ export async function loadFixes(input: {
     fallback: T,
     load: (db: BoundReadDb) => Promise<T>,
     timeoutMs?: number | null,
+    nestedLoops?: boolean,
   ) =>
     loadOrFallback({
       operation,
@@ -163,6 +180,7 @@ export async function loadFixes(input: {
           operation,
           ...(deps.db ? { db: deps.db } : {}),
           ...(timeoutMs === undefined ? {} : { timeoutMs }),
+          nestedLoops,
         }),
     });
 
@@ -207,6 +225,9 @@ export async function loadFixes(input: {
             [],
             (db) => loadTopicInputs(projectId, db, now),
             supplementary,
+            // With old statistics the planner expects one step in the project, and nested loops over
+            // its steps then take the square of the rows.
+            false,
           ),
       read<SkillGapRead | null>(
         "fixes_skill_gaps",
@@ -280,14 +301,17 @@ export async function loadFixes(input: {
           distinctId,
           fallback: null,
           load: () =>
-            loadHallucinationFixes({
-              projectId,
-              windowDays: hallucinationWindow,
-              now,
-              db: (deps.db ?? getDb()) as ReturnType<typeof getDb>,
-            }),
+            within(
+              supplementary,
+              loadHallucinationFixes({
+                projectId,
+                windowDays: hallucinationWindow,
+                now,
+                db: (deps.db ?? getDb()) as ReturnType<typeof getDb>,
+              }),
+            ),
         })
-      : { rows: [], found: 0 };
+      : { rows: [], found: 0, capped: false };
 
   const failed: FixSource[] = [];
   if (loadDrafts && drafts === null) failed.push("craft");
@@ -357,7 +381,7 @@ export async function loadFixes(input: {
         )
       : new Set<string>();
 
-  return buildFixes({
+  const model = buildFixes({
     projectId,
     names,
     rewrites: rewritesOn ? (rewrites?.rewrites ?? []) : null,
@@ -397,6 +421,25 @@ export async function loadFixes(input: {
       ...((await healthOneIssueListEnabled(organization)) ? { onAgentHealth: true } : {}),
     },
   });
+
+  // RTL-2303: the proposed prompt edits, behind `fixRequests`. Not read, the rest are still listed.
+  const promptEditsOn = await (
+    deps.promptEditsEnabled ??
+    ((id: string, org: Organization) =>
+      fixRequestsEnabled({ projectId: id, organizationId: org.id }))
+  )(projectId, organization);
+  if (!promptEditsOn) return model;
+  const promptFixes = await read<Fix[] | null>(
+    "fixes_prompt_edits",
+    null,
+    (db) => loadPromptEditFixes(projectId, now, db),
+    supplementary,
+  );
+  if (promptFixes === null) return { ...model, failed: [...model.failed, "prompt"] };
+  return {
+    ...model,
+    open: [...model.open, ...promptFixes].sort((a, b) => compareFixes(a, b, FIX_KINDS)),
+  };
 }
 
 /** Open issues in their own words, for the limits' cut (worst first). */

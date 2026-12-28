@@ -1,11 +1,7 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { ArmRoleMix } from "@/components/console/calibration/ArmRoleMix";
 import { DateRangeControl } from "@/components/console/calibration/DateRangeControl";
-import {
-  CALIBRATION_BACK_LABEL,
-  DetailHeader,
-} from "@/components/console/calibration/DetailHeader";
-import { RankingExperimentBadge } from "@/components/console/calibration/ExperimentBadge";
 import { LatencyOutcomePanel } from "@/components/console/calibration/LatencyOutcomePanel";
 import { RankingKpiBand } from "@/components/console/calibration/RankingKpiBand";
 import type { RankingCalibrationView } from "@/lib/synthesis/experiments/calibration-types";
@@ -18,88 +14,87 @@ import { qualityReportHref, reportWindowDays } from "@/lib/views/quality/report-
  * Ranking-shadow calibration detail: census agreement KPIs, served-vs-shadow
  * latency/outcome split, and a link to the dedicated mismatch browser. Rendered
  * when the experiment exports `ratel.experiment.comparison` records
- * (auto-detected; `?view=generic` falls back to the span-aggregate view).
+ * (auto-detected; `?view=generic` falls back to the span-aggregate view). The page
+ * draws the header (`DetailHeader`) with this layout's badge, counts and controls.
  *
  * Owned (ADR-0004): adds the member's link to the printable Quality report for
  * this calibration and window, which upstream offers only from its admin console.
  */
-export function RankingCalibrationContent({
+
+/** The header's line of counts: the arms, the comparisons, the mismatches. */
+export function rankingCalibrationSummary(calibration: RankingCalibrationView): ReactNode {
+  return (
+    <>
+      {calibration.arms.length.toLocaleString("en-US")} arm
+      {calibration.arms.length === 1 ? "" : "s"}
+      {" · "}
+      {calibration.totalComparisonCount.toLocaleString("en-US")} comparison
+      {calibration.totalComparisonCount === 1 ? "" : "s"}
+      {" · "}
+      {calibration.mismatchCount.toLocaleString("en-US")} mismatch
+      {calibration.mismatchCount === 1 ? "" : "es"}
+    </>
+  );
+}
+
+/** The header's controls: the mismatches, the partner report and the window. */
+export function RankingCalibrationActions({
   calibration,
   experimentName,
   basePath,
   projectId,
-  projectSlug,
+  range,
   view,
 }: {
   calibration: RankingCalibrationView;
   experimentName: string;
   basePath: string;
   projectId: string;
-  projectSlug: string;
+  /** The project and window the links carry (`rangeParams`). */
+  range: URLSearchParams;
   view: TraceListView;
 }) {
-  const rangeSearch = rangeParams(projectSlug, view);
-  const indexHref = `${basePath}?${rangeSearch.toString()}`;
-  const mismatchesHref = `${calibrationMismatchesPath(
-    basePath,
-    experimentName,
-  )}?${rangeSearch.toString()}`;
+  const mismatchesHref = `${calibrationMismatchesPath(basePath, experimentName)}?${range.toString()}`;
   const reportHref = qualityReportHref(
     projectId,
     experimentName,
     reportWindowDays({ since: view.range.since, until: view.range.until }),
   );
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Link
+        href={mismatchesHref}
+        className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-violet/35 bg-violet/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-violet transition-colors hover:border-violet/60 hover:bg-violet/15"
+      >
+        View mismatches
+        <span className="tabular-nums text-cream-dim">
+          {calibration.mismatchCount.toLocaleString("en-US")}
+        </span>
+        <span aria-hidden>→</span>
+      </Link>
+      <Link
+        href={reportHref}
+        target="_blank"
+        rel="noreferrer"
+        className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-accent-mark/40 bg-accent-mark/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-accent-mark transition-colors hover:bg-accent-mark/20"
+      >
+        Partner report (PDF)
+      </Link>
+      <DateRangeControl
+        reach="page"
+        preset={view.range.preset}
+        from={view.range.from}
+        to={view.range.to}
+        preserveLiveParams
+      />
+    </div>
+  );
+}
 
+/** The ranking calibration's body: the arms' roles, the agreement, latency and reliability. */
+export function RankingCalibrationBody({ calibration }: { calibration: RankingCalibrationView }) {
   return (
     <div className="flex flex-col gap-7">
-      <DetailHeader
-        back={{ label: CALIBRATION_BACK_LABEL, href: indexHref }}
-        eyebrow="Calibration comparison"
-        beside={<RankingExperimentBadge label="ranking shadow" />}
-        title={calibration.name}
-        summary={
-          <>
-            {calibration.arms.length.toLocaleString("en-US")} arm
-            {calibration.arms.length === 1 ? "" : "s"}
-            {" · "}
-            {calibration.totalComparisonCount.toLocaleString("en-US")} comparison
-            {calibration.totalComparisonCount === 1 ? "" : "s"}
-            {" · "}
-            {calibration.mismatchCount.toLocaleString("en-US")} mismatch
-            {calibration.mismatchCount === 1 ? "" : "es"}
-          </>
-        }
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href={mismatchesHref}
-              className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-violet/35 bg-violet/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-violet transition-colors hover:border-violet/60 hover:bg-violet/15"
-            >
-              View mismatches
-              <span className="tabular-nums text-cream-dim">
-                {calibration.mismatchCount.toLocaleString("en-US")}
-              </span>
-              <span aria-hidden>→</span>
-            </Link>
-            <Link
-              href={reportHref}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex min-h-8 items-center gap-2 rounded-lg border border-accent-mark/40 bg-accent-mark/10 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-accent-mark transition-colors hover:bg-accent-mark/20"
-            >
-              Partner report (PDF)
-            </Link>
-            <DateRangeControl
-              reach="page"
-              preset={view.range.preset}
-              from={view.range.from}
-              to={view.range.to}
-              preserveLiveParams
-            />
-          </div>
-        }
-      />
-
       <ArmRoleMix arms={calibration.arms} />
 
       {calibration.pairs.map((pair) => (
@@ -193,16 +188,4 @@ function coverageFor(
 ): number | null {
   if (!shadowArm) return null;
   return lifecycle.find(({ arm }) => arm === shadowArm)?.shadowCoverage ?? null;
-}
-
-function rangeParams(projectSlug: string, view: TraceListView): URLSearchParams {
-  const search = new URLSearchParams({
-    project: projectSlug,
-    range: view.range.preset,
-  });
-  if (view.range.preset === "custom") {
-    search.set("from", view.range.from);
-    search.set("to", view.range.to);
-  }
-  return search;
 }

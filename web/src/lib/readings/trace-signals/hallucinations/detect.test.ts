@@ -161,6 +161,26 @@ test("an error sent as a code is read as its words: the code's last part, unders
   }
 });
 
+test("a code that misses a page, a piece of the runtime, a type or a role is no made-up record", () => {
+  const shape = (text: string) => errorShapeOf(text)?.shape ?? null;
+  for (const code of [
+    "page_not_found",
+    "route_not_found",
+    "endpoint_not_found",
+    "model_not_found",
+    "session_not_found",
+    "not_a_number",
+    "not_an_admin",
+    "unknown_host",
+    "ERR_MODULE_NOT_FOUND",
+  ])
+    assert.equal(shape(code), null, code);
+  for (const code of ["service_order_not_found", "result:http_404:project_not_found"])
+    assert.equal(shape(code), "unknown_reference", code);
+  // The code may name the tool after it.
+  assert.equal(shape("unknown_tool:create_comment"), "unknown_tool");
+});
+
 test("'not valid' about a state is not a list of the values a field takes", () => {
   const shape = (text: string) => errorShapeOf(text)?.shape ?? null;
   assert.equal(
@@ -172,6 +192,17 @@ test("'not valid' about a state is not a list of the values a field takes", () =
   assert.equal(shape('Field "priority" must be one of low, normal, high'), "value_not_allowed");
   assert.equal(shape("Invalid status. Valid values: open, closed"), "value_not_allowed");
   assert.equal(shape("status is not valid: expected open or closed"), "value_not_allowed");
+  // "First" as a value and "already" as a remark are no state; an instruction and a state are.
+  assert.equal(
+    shape("Invalid value 'frist'. Allowed values: first, second, third"),
+    "value_not_allowed",
+  );
+  assert.equal(
+    shape("status is not valid: must be one of open, closed (already the default)"),
+    "value_not_allowed",
+  );
+  assert.equal(shape("Allowed values: draft, sent. Approve the invoice first."), null);
+  assert.equal(shape("The order is already closed. Allowed values: open, shipped"), null);
 });
 
 test("an error a runtime wrapped is read after its wrapper: naming the tool that ran is not saying it does not exist", () => {

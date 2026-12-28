@@ -13,6 +13,7 @@ import {
   mapTextWidth,
   sortAgentRows,
 } from "./agents-model";
+import { roundedPath } from "./map-drawing";
 
 /** RP-28: the Agents pages' tree, sort, pill, tool groups and map (the approved RP-25 design). */
 
@@ -292,7 +293,8 @@ test("no count sits on an arrow, a box or another count, whatever the handoffs",
     const arrows = map.edges.flatMap(({ points, width }) =>
       points.slice(1).map((to, index) => segmentBox(points[index], to, width)),
     );
-    map.edges.forEach(({ label, from, to }, index) => {
+    map.edges.forEach(({ label, from, to, points }, index) => {
+      assert.doesNotMatch(roundedPath(points), /NaN|undefined/);
       const others = map.edges.filter((_, other) => other !== index).map((other) => other.label);
       for (const taken of [...boxes, ...arrows, ...others]) {
         assert.ok(!intersects(label, taken), `the count of ${from} to ${to} (step ${step})`);

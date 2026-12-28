@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type AgentConfigActionDeps, MAX_LIVE_ITEMS, modelActions, promptActions } from "./actions";
-import type { ModelConfig, Prompt } from "./schema";
+import {
+  type AgentConfigActionDeps,
+  MAX_LIVE_ITEMS,
+  modelActions,
+  type PromptVersionDeps,
+  promptActions,
+  promptVersionActions,
+} from "./actions";
+import type { ModelConfig, Prompt, PromptVersion } from "./schema";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const ID = "44444444-4444-4444-8444-444444444444";
@@ -188,4 +195,96 @@ test("a list may be narrowed to one status; an unknown status is refused", async
   assert.deepEqual(calls[0], { name: "listModels", args: [PROJECT, { status: "published" }] });
   const bad = await modelActions.list(PROJECT, { status: "live" }, deps);
   assert.equal(bad.ok ? null : bad.refusal, "invalid");
+});
+
+/* — Prompt versions (RTL-2303) ———————————————————————————————————————————————— */
+
+function versionRow(overrides: Partial<PromptVersion> = {}): PromptVersion {
+  return {
+    id: "55555555-5555-4555-8555-555555555555",
+    projectId: PROJECT,
+    promptId: ID,
+    version: 1,
+    baseVersion: null,
+    name: "support-agent",
+    description: "",
+    text: "Hi {{customer}}.",
+    status: "published",
+    source: "create",
+    createdBy: null,
+    createdAt: AT,
+    publishedAt: AT,
+    ...overrides,
+  };
+}
+
+test("publishing a version takes exactly one of version and candidateId, and names the actor", async () => {
+  const calls: unknown[][] = [];
+  const deps: PromptVersionDeps = {
+    listPromptVersions: async () => [versionRow()],
+    publishPromptVersion: async (...args) => {
+      calls.push(args);
+      return { ok: true, row: promptRow({ version: 3, status: "published" }) };
+    },
+  };
+  const neither = await promptVersionActions.publish(PROJECT, ID, {}, "user-1", deps);
+  assert.equal(neither.ok, false);
+  const both = await promptVersionActions.publish(
+    PROJECT,
+    ID,
+    { version: 1, candidateId: "55555555-5555-4555-8555-555555555555" },
+    "user-1",
+    deps,
+  );
+  assert.equal(both.ok, false);
+  const done = await promptVersionActions.publish(
+    PROJECT,
+    ID,
+    { version: 1, expectedVersion: 2 },
+    "user-1",
+    deps,
+  );
+  assert.ok(done.ok);
+  assert.equal(done.data.version, 3);
+  assert.deepEqual(calls[0]?.slice(0, 3), [
+    PROJECT,
+    ID,
+    { version: 1, expectedVersion: 2, actor: "user-1" },
+  ]);
+});
+
+test("a stale candidate is refused in words a person can act on", async () => {
+  const deps: PromptVersionDeps = {
+    listPromptVersions: async () => [],
+    publishPromptVersion: async () => ({ ok: false, reason: "stale_base" }),
+  };
+  const result = await promptVersionActions.publish(
+    PROJECT,
+    ID,
+    { candidateId: "55555555-5555-4555-8555-555555555555" },
+    "user-1",
+    deps,
+  );
+  assert.equal(result.ok, false);
+  assert.equal(!result.ok && result.refusal, "stale_base");
+  assert.match(!result.ok ? result.message : "", /live prompt changed/);
+});
+
+test("the versions of a prompt list with the candidates apart", async () => {
+  const deps: PromptVersionDeps = {
+    listPromptVersions: async () => [
+      versionRow({ id: "c", version: null, status: null, source: "proposal", baseVersion: 1 }),
+      versionRow(),
+    ],
+    publishPromptVersion: async () => ({ ok: false, reason: "not_found" }),
+  };
+  const result = await promptVersionActions.list(PROJECT, ID, deps);
+  assert.ok(result.ok);
+  assert.deepEqual(
+    result.data.map((row) => [row.version, row.candidate, row.baseVersion]),
+    [
+      [null, true, 1],
+      [1, false, null],
+    ],
+  );
 });

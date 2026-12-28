@@ -1,10 +1,17 @@
-import { Suspense } from "react";
-import { EntityDetailSkeleton } from "@/components/console/agents/AgentsSkeletons";
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
+import { cache, Suspense } from "react";
+import type { EntityFilterState } from "@/components/console/agents/EntityParts";
 import {
+  McpServerActions,
   type McpServerDetailModel,
   McpServerDetailView,
+  McpServerTitle,
 } from "@/components/console/mcp-servers/McpServerDetailView";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { McpServerSkeleton } from "@/components/console/mcp-servers/McpServersSkeletons";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { mcpServersCrumbs } from "@/lib/console/crumbs";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -23,7 +30,6 @@ import {
   MCP_ROLE_PARAM,
   mcpServerCatalogHref,
   mcpServerHref,
-  mcpServersHref,
   mcpServerTracesHref,
   parseMcpRole,
   parseMcpServerKey,
@@ -55,34 +61,107 @@ type McpServerPageProps = {
   searchParams: Promise<McpSearchParams>;
 };
 
+/** The server the address names: the project, the URL segment and the query (one object). */
+type At = { projectId: string; segment: string; search: McpSearchParams };
+
 /**
  * One MCP server (RC-777): the key is the URL segment, the side `?role=`. The approved RP-25
  * design adds the p50 (or the sample size), each tool's top error and callers, the calling
  * agents' roles and the recent errors. Upstream's Clients link is not here: this edition has no
  * Clients page.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the header draws at once (the crumb to MCP servers); the server's name and the
+ * actions wait on the read in small Suspense boundaries, the body in its own, and the server is
+ * read once (`readMcpServer`).
  */
-export default function McpServerPage(props: McpServerPageProps) {
+export default function McpServerPage({ params, searchParams }: McpServerPageProps) {
+  const at = Promise.all([params, searchParams]).then(
+    ([{ projectId, server }, search]): At => ({ projectId, segment: server, search }),
+  );
   return (
-    <Suspense fallback={<EntityDetailSkeleton list="MCP servers" />}>
-      <McpServerPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        crumbs={mcpServersCrumbs()}
+        title={
+          <Suspense fallback={<TextPlaceholder className="w-56" />}>
+            {at.then((ids) => (
+              <ServerTitle {...ids} />
+            ))}
+          </Suspense>
+        }
+        actions={
+          <Suspense fallback={<Skeleton className="h-7 w-32" />}>
+            {at.then((ids) => (
+              <ServerActions {...ids} />
+            ))}
+          </Suspense>
+        }
+      />
+      <Suspense fallback={<McpServerSkeleton />}>
+        {at.then((ids) => (
+          <ServerBody {...ids} />
+        ))}
+      </Suspense>
+    </Page>
   );
 }
 
-async function McpServerPageContent({ params, searchParams }: McpServerPageProps) {
-  const { projectId, server: segment } = await params;
-  if (!(await dbConfigured())) {
+async function ServerTitle(at: At) {
+  const read = await readMcpServer(at.projectId, at.segment, at.search);
+  if (!read) return "MCP server";
+  return <McpServerTitle title={read.title} detail={read.model} />;
+}
+
+async function ServerActions(at: At) {
+  const read = await readMcpServer(at.projectId, at.segment, at.search);
+  if (!read) return null;
+  return (
+    <McpServerActions detail={read.model} filters={read.filters} sourceViews={read.sourceViews} />
+  );
+}
+
+async function ServerBody(at: At) {
+  const read = await readMcpServer(at.projectId, at.segment, at.search);
+  if (!read)
     return (
-      <DatabaseUnavailable title="MCP server">
-        MCP servers become available once setup finishes.
-      </DatabaseUnavailable>
+      <PageBody>
+        <DatabaseUnavailableNotice>
+          MCP servers become available once setup finishes.
+        </DatabaseUnavailableNotice>
+      </PageBody>
     );
-  }
-  const search = await searchParams;
+  await afterOutsideSupportSession(() =>
+    trackProductEvent(
+      "mcp_servers_viewed",
+      {
+        externalId: read.context.externalId,
+        orgId: read.context.organization.id,
+        projectId: read.context.project.id,
+      },
+      {
+        view: "detail",
+        servers: read.model?.roles.length ?? 0,
+        environment_filtered: read.context.environment !== null,
+      },
+    ),
+  );
+  return (
+    <McpServerDetailView now={new Date().toISOString()} detail={read.model} failed={read.failed} />
+  );
+}
+
+/**
+ * The server's page, once per request (React `cache`): the header's name and actions and the body
+ * read it. Null without a database. `search` is the page's query, the same object for each part.
+ */
+const readMcpServer = cache(async (projectId: string, segment: string, search: McpSearchParams) => {
+  if (!(await dbConfigured())) return null;
+  return loadMcpServer(projectId, segment, search);
+});
+
+async function loadMcpServer(projectId: string, segment: string, search: McpSearchParams) {
   const context = await resolveMcpPageContext(projectId, search);
-  const { project, organization, range, environment, window, query } = context;
+  const { project, range, environment, window, query } = context;
   const key = parseMcpServerKey(segment);
   const role = parseMcpRole(search[MCP_ROLE_PARAM]);
 
@@ -116,18 +195,6 @@ async function McpServerPageContent({ params, searchParams }: McpServerPageProps
   });
   const detail = loaded?.detail ?? null;
   const extras = loaded?.extras ?? null;
-
-  await afterOutsideSupportSession(() =>
-    trackProductEvent(
-      "mcp_servers_viewed",
-      { externalId: context.externalId, orgId: organization.id, projectId: project.id },
-      {
-        view: "detail",
-        servers: detail?.roles.length ?? 0,
-        environment_filtered: environment !== null,
-      },
-    ),
-  );
 
   const view = overrideView(loaded?.overrides ?? []);
   const canonical = (agent: string) => canonicalKey(view, agent);
@@ -196,19 +263,17 @@ async function McpServerPageContent({ params, searchParams }: McpServerPageProps
       }
     : null;
 
-  return (
-    <McpServerDetailView
-      title={detail?.server.displayName ?? key}
-      sourceViews={sourceViewHrefs(project.id, { mcpServer: key })}
-      listHref={mcpServersHref(project.id, query)}
-      now={new Date().toISOString()}
-      detail={model}
-      failed={loaded === null}
-      filters={{
-        environments: loaded?.environments ?? [],
-        environment,
-        range: { preset: range.preset, from: range.from, to: range.to },
-      }}
-    />
-  );
+  const filters: EntityFilterState = {
+    environments: loaded?.environments ?? [],
+    environment,
+    range: { preset: range.preset, from: range.from, to: range.to },
+  };
+  return {
+    context,
+    title: detail?.server.displayName ?? key,
+    sourceViews: sourceViewHrefs(project.id, { mcpServer: key }),
+    model,
+    failed: loaded === null,
+    filters,
+  };
 }

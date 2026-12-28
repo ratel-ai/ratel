@@ -21,6 +21,7 @@ import type {
   AlertState,
   AlertWindow,
 } from "@/lib/views/alerts/types";
+import { dashboards } from "@/lib/views/dashboards/schema";
 
 /** A project's alert rules, each with its current state. */
 export const alertRules = pgTable(
@@ -106,6 +107,23 @@ export const alertRuleDestinations = pgTable(
   ],
 );
 
+/** The dashboards pinned on a rule: an incident of the rule shows them (`views/incidents`). */
+export const alertRuleDashboards = pgTable(
+  "alert_rule_dashboards",
+  {
+    ruleId: uuid("rule_id")
+      .notNull()
+      .references(() => alertRules.id, { onDelete: "cascade" }),
+    dashboardId: uuid("dashboard_id")
+      .notNull()
+      .references(() => dashboards.id, { onDelete: "cascade" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.ruleId, t.dashboardId] }),
+    index("alert_rule_dashboards_dashboard_idx").on(t.dashboardId),
+  ],
+);
+
 /** One row per state change, with the condition of that time. A row with a notice is also its outbox. */
 export const alertEvents = pgTable(
   "alert_events",
@@ -147,3 +165,31 @@ export const alertEvents = pgTable(
 export type AlertRuleRow = typeof alertRules.$inferSelect;
 export type AlertDestinationRow = typeof alertDestinations.$inferSelect;
 export type AlertEventRow = typeof alertEvents.$inferSelect;
+
+/**
+ * A message the Slack app posted for an `alert_events` row, at one channel destination: its
+ * channel and `ts`, so a later reply goes in its thread (migration 0161). A webhook's message has
+ * no `ts` and no row. It goes with its event (the history's retention) and with its destination.
+ */
+export const alertSlackMessages = pgTable(
+  "alert_slack_messages",
+  {
+    eventId: uuid("event_id")
+      .notNull()
+      .references(() => alertEvents.id, { onDelete: "cascade" }),
+    destinationId: uuid("destination_id")
+      .notNull()
+      .references(() => alertDestinations.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id").notNull(),
+    teamId: text("team_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    ts: text("ts").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.eventId, t.destinationId] }),
+    index("alert_slack_messages_destination_idx").on(t.destinationId),
+  ],
+);
+
+export type AlertSlackMessageRow = typeof alertSlackMessages.$inferSelect;

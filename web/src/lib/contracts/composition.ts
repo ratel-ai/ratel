@@ -16,6 +16,7 @@ import type {
 } from "@/lib/contracts/imported-runs";
 import type { McpOAuthPort } from "@/lib/contracts/mcp-oauth";
 import type { OnboardingPort } from "@/lib/contracts/onboarding";
+import type { ProviderRoutingPort } from "@/lib/contracts/provider-routing";
 import type { RegistryPort } from "@/lib/contracts/registry";
 import type { RemoteVmProvider } from "@/lib/contracts/remote-vms";
 import type { SandboxBuilderPort } from "@/lib/contracts/sandbox-builder";
@@ -181,12 +182,30 @@ export type EditionUi = {
    * "Local session (auth bypassed)" under its local sign-in bypass), or null for none.
    */
   accountNote?: () => Promise<string | null>;
-  /** `/organizations`, which otherwise redirects to the console's entry. */
+  /**
+   * The body of `/organizations`, which otherwise redirects to the console's entry. The console
+   * page draws the header ("Organizations") and the body's skeleton; this draws only the body.
+   */
   OrganizationsPage?: ComponentType;
-  /** `/org/<slug>/team`, a 404 otherwise. */
+  /** The actions of the `/organizations` header (Cloud: create an organization). None otherwise. */
+  OrganizationsPageActions?: ComponentType;
+  /**
+   * The body of `/org/<slug>/team`, a 404 otherwise. The console page draws the header
+   * ("Members") and the body's skeleton; this draws only the body.
+   */
   MembersPage?: ComponentType<{ slug: string }>;
-  /** `/org/<slug>/billing`, a 404 otherwise. */
+  /** The actions of the Members header (Cloud: invite, for an admin). None otherwise. */
+  MembersPageActions?: ComponentType<{ slug: string }>;
+  /**
+   * The body of `/org/<slug>/billing`, a 404 otherwise. The console page draws the header
+   * ("Billing") and the body's skeleton; this draws only the body.
+   */
   OrganizationBillingPage?: ComponentType<{
+    slug: string;
+    searchParams: Promise<Record<string, string | string[] | undefined>>;
+  }>;
+  /** The sentence under the Billing title (the organization's plan). None otherwise. */
+  OrganizationBillingDescription?: ComponentType<{
     slug: string;
     searchParams: Promise<Record<string, string | string[] | undefined>>;
   }>;
@@ -196,15 +215,25 @@ export type EditionUi = {
    */
   hiddenOrganizationNav?: (slug: string) => Promise<readonly string[]>;
   /**
-   * Project pages at `/project/<id>/models/<key>`, by key; any other key is a 404. Each page shows
-   * its own loading state.
+   * Project pages at `/project/<id>/models/<key>`, by key; any other key is a 404. The console page
+   * draws the header from `title`, `description` and `Actions`; `Page` draws only the body.
    */
   ProjectPages?: Readonly<
-    Record<string, { title: string; Page: ComponentType<{ projectId: string }> }>
+    Record<
+      string,
+      {
+        title: string;
+        /** The sentence under the title. */
+        description?: string;
+        /** The header's actions. */
+        Actions?: ComponentType<{ projectId: string }>;
+        Page: ComponentType<{ projectId: string }>;
+      }
+    >
   >;
   /**
-   * What `/project/<id>/models/<key>` shows while an edition project page loads, in place of the
-   * project Overview's skeleton (the nearest loading state otherwise). Nothing without it.
+   * The body's skeleton while an edition project page loads, under the header the console page
+   * draws. Nothing without it.
    */
   ProjectPageSkeleton?: ComponentType;
   /** Project settings > General, under the core's own sections (Cloud: analysis sampling). */
@@ -316,7 +345,11 @@ export type CompositionPorts = {
   session: SessionPort;
   entitlements: EntitlementsPort;
   telemetry: TelemetryPort;
-  embeddingProvider: EmbeddingProviderPort;
+  /**
+   * Deprecated: no core code calls it since "Test a search" was removed. Optional so an edition
+   * that still supplies it type-checks; the core ignores it. Remove once no edition supplies it.
+   */
+  embeddingProvider?: EmbeddingProviderPort;
   registry: RegistryPort;
   /**
    * Absent in the open-source edition. The core calls it once at startup, before the first
@@ -446,12 +479,17 @@ export type CompositionPorts = {
    * settings. With it, the edition supplies the app and the settings show no app fields.
    */
   slackApp?: SlackAppPort;
+  /**
+   * Which decision vendor and which Claude backend serve each organization (ADR-0034). Absent, the
+   * core's adapter (`lib/adapters/oss/provider-routing.ts`) gives every organization what the
+   * configuration names. Read through `providersFor` (`lib/platform/provider-routing.ts`).
+   */
+  providerRouting?: ProviderRoutingPort;
 };
 
 export const PORT_NAMES = [
   "session",
   "entitlements",
   "telemetry",
-  "embeddingProvider",
   "registry",
 ] as const satisfies readonly (keyof CompositionPorts)[];

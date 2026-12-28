@@ -1,8 +1,14 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton } from "@ratel/design-system/states";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
+import { HALLUCINATIONS_DESCRIPTION } from "@/components/console/hallucinations/copy";
 import { HallucinationsSkeleton } from "@/components/console/hallucinations/HallucinationsSkeleton";
 import { HallucinationsView } from "@/components/console/hallucinations/HallucinationsView";
+import { LinkSwitch } from "@/components/console/settings/LinkSwitch";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { loadPanelTurn } from "@/components/console/turn-panel/load";
+import { insightsCrumbs } from "@/lib/console/crumbs";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
@@ -19,10 +25,14 @@ import {
 
 export const metadata = { title: "Hallucinations" };
 
+type Search = Record<string, string | string[] | undefined>;
+
 type HallucinationsPageProps = {
   params: Promise<{ projectId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  searchParams: Promise<Search>;
 };
+
+type At = { projectId: string; searchParams: Promise<Search> };
 
 /**
  * Agent health, Hallucinations: what the agent made up (a tool that does not
@@ -34,35 +44,57 @@ type HallucinationsPageProps = {
  * Owned (ADR-0004): the project comes from the console scope, and the switch is
  * the core's `hallucinationDetection` (`FF_HALLUCINATION_DETECTION`), off by default.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the page draws its header (the window links in a small Suspense), then the body in
+ * its own, so a click shows the header before any read.
  */
-export default function HallucinationsPage(props: HallucinationsPageProps) {
+export default function HallucinationsPage({ params, searchParams }: HallucinationsPageProps) {
   return (
-    <Suspense fallback={<HallucinationsSkeleton />}>
-      <HallucinationsPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title="Hallucinations"
+        crumbs={insightsCrumbs()}
+        description={HALLUCINATIONS_DESCRIPTION}
+        actions={
+          <Suspense fallback={<Skeleton className="h-8 w-44" />}>
+            {params.then(({ projectId }) => (
+              <WindowLinks projectId={projectId} searchParams={searchParams} />
+            ))}
+          </Suspense>
+        }
+      />
+      <PageBody wide>
+        <Suspense fallback={<HallucinationsSkeleton />}>
+          {params.then(({ projectId }) => (
+            <HallucinationsBody projectId={projectId} searchParams={searchParams} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
 }
 
-async function HallucinationsPageContent({ params, searchParams }: HallucinationsPageProps) {
+/** The scope, the window and the query, once per request: the header and the body read them. */
+const readHallucinationsScope = cache(async (projectId: string, searchParams: Promise<Search>) => {
   if (!(await dbConfigured())) notFound();
-  const { projectId } = await params;
   const { project, organization } = await getProjectScope(projectId);
   if (!(await hallucinationDetectionEnabled(organization))) notFound();
-
   const search = await searchParams;
   const limits = getAgentHealthLimits(organization);
-  const windowDays = parseHallucinationsWindow(search.days, limits.agentHealthWindowDays);
-  const query = parseHallucinationsQuery(search);
-  const now = new Date();
+  return {
+    project,
+    organization,
+    search,
+    limits,
+    windowDays: parseHallucinationsWindow(search.days, limits.agentHealthWindowDays),
+    query: parseHallucinationsQuery(search),
+  };
+});
 
-  const model = await loadOrFallback({
-    operation: "hallucinations_page",
-    distinctId: `project:${project.id}`,
-    fallback: unavailableHallucinationsPage(project.id, windowDays, query),
-    load: () => loadHallucinationsPage({ projectId: project.id, windowDays, query, now }),
-  });
-
+async function WindowLinks({ projectId, searchParams }: At) {
+  const { project, limits, windowDays, query } = await readHallucinationsScope(
+    projectId,
+    searchParams,
+  );
   const windows = windowOptionsForPlan(limits.agentHealthWindowDays)
     .filter((option) => !option.locked)
     .map((option) => ({
@@ -74,13 +106,28 @@ async function HallucinationsPageContent({ params, searchParams }: Hallucination
       label: `${option.days} days`,
       active: option.days === windowDays,
     }));
+  return windows.length > 1 ? <LinkSwitch label="Time window" options={windows} /> : null;
+}
 
-  const turn = await loadPanelTurn({
-    projectId: project.id,
-    organization,
-    search,
-    operation: "hallucinations_turn",
-  });
-
-  return <HallucinationsView model={model} windows={windows} now={now.toISOString()} turn={turn} />;
+async function HallucinationsBody({ projectId, searchParams }: At) {
+  const { project, organization, search, windowDays, query } = await readHallucinationsScope(
+    projectId,
+    searchParams,
+  );
+  const now = new Date();
+  const [model, turn] = await Promise.all([
+    loadOrFallback({
+      operation: "hallucinations_page",
+      distinctId: `project:${project.id}`,
+      fallback: unavailableHallucinationsPage(project.id, windowDays, query),
+      load: () => loadHallucinationsPage({ projectId: project.id, windowDays, query, now }),
+    }),
+    loadPanelTurn({
+      projectId: project.id,
+      organization,
+      search,
+      operation: "hallucinations_turn",
+    }),
+  ]);
+  return <HallucinationsView model={model} now={now.toISOString()} turn={turn} />;
 }

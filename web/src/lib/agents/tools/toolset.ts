@@ -12,6 +12,7 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchResult, dispatchOperation } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
 import { evalsForCaller } from "@/lib/mcp/operations/evals";
+import { fixRequestsForCaller } from "@/lib/mcp/operations/loop/fix-requests";
 import {
   type SessionIssueTools,
   sessionIssueToolsForCaller,
@@ -39,11 +40,18 @@ export type AgentToolCall = { operationId: string; args: Record<string, unknown>
 
 export type AgentToolsetDeps = {
   /** Every operation, before the caller's filters; the assembled registry by default. */
-  operations: (options: { evals: boolean } & Partial<SessionIssueTools>) => readonly McpOperation[];
+  operations: (
+    options: {
+      evals: boolean;
+      fixRequests?: boolean;
+    } & Partial<SessionIssueTools>,
+  ) => readonly McpOperation[];
   /** Whether the eval tools exist for this caller (the `evals` flag). */
   evalsEnabled: (auth: McpAuthContext) => Promise<boolean>;
   /** Which session issue tools exist for this caller (`sessionIssues`, `sessionIssueModel`). */
   sessionIssueTools: (auth: McpAuthContext) => Promise<SessionIssueTools>;
+  /** Whether the fix request tools exist for this caller (`fixRequests`). Absent: they do not. */
+  fixRequests?: (auth: McpAuthContext) => Promise<boolean>;
   dispatch: (
     operationId: string,
     args: Record<string, unknown>,
@@ -95,6 +103,7 @@ export const defaultToolsetDeps: AgentToolsetDeps = {
   operations: (options) => assembleOperations({ ...options, projectAgentToolset: true }),
   evalsEnabled: evalsForCaller,
   sessionIssueTools: sessionIssueToolsForCaller,
+  fixRequests: fixRequestsForCaller,
   dispatch: (operationId, args, { registry, auth }) =>
     dispatchOperation(operationId, args, { registry, auth }),
 };
@@ -108,8 +117,13 @@ export async function buildAgentToolset(
   const operations = deps.operations ?? defaultToolsetDeps.operations;
   const evalsEnabled = deps.evalsEnabled ?? defaultToolsetDeps.evalsEnabled;
   const sessionIssueTools = deps.sessionIssueTools ?? defaultToolsetDeps.sessionIssueTools;
-  const [evals, sessionIssues] = await Promise.all([evalsEnabled(auth), sessionIssueTools(auth)]);
-  const allowed = operations({ evals, ...sessionIssues }).filter((operation) =>
+  const fixRequestsFor = deps.fixRequests ?? defaultToolsetDeps.fixRequests;
+  const [evals, sessionIssues, fixRequests] = await Promise.all([
+    evalsEnabled(auth),
+    sessionIssueTools(auth),
+    fixRequestsFor ? fixRequestsFor(auth).catch(() => false) : false,
+  ]);
+  const allowed = operations({ evals, ...sessionIssues, fixRequests }).filter((operation) =>
     allowedFor(auth, operation),
   );
   const registry = buildRegistry(allowed);
@@ -165,11 +179,11 @@ export function consentRefusal(operationId: string): ConsentRefusal {
 }
 
 /**
- * Whether an operation is for this identity. App-only operations serve MCP Apps views. The project
+ * Whether an operation is for this identity. App-only and views-only operations serve MCP Apps views. The project
  * agent never gets an organization-scope operation, which dispatch would refuse anyway.
  */
 function allowedFor(auth: McpAuthContext, operation: McpOperation): boolean {
-  if (operation.appOnly) return false;
+  if (operation.appOnly || operation.viewsOnly) return false;
   if (auth.kind === "project-agent" && operation.scope === "organization") return false;
   // It would be refused every time: the agent is no person.
   if (auth.kind === "project-agent" && operation.personOnly) return false;

@@ -5,7 +5,7 @@ import type { SignalRecord } from "@/lib/views/health/signals/claims-model";
 import type { CompletedRun } from "@/lib/views/health/signals/page-view";
 
 /**
- * `healthFixedWindow` (RP-1800): the open issues told over the window the page shows, not over
+ * RP-1800: the open issues told over the window the page shows, not over
  * the signal run's own window (30 to 90 days). The page model runs the detectors again over the
  * shown window and lays their figures onto the stored issues here.
  *

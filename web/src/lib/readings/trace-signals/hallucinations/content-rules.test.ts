@@ -62,6 +62,7 @@ test("ids are prefixed record numbers, read in any case; a near miss is one swap
     "PO-26-1290",
     "RFI-047",
   ]);
+  assert.deepEqual(idsIn("due Dec-16 or MAR-04"), [], "a day is no id");
   assert.deepEqual(idsIn({ project_id: "PRJ-2041", nested: ["CO-014"] }), ["PRJ-2041", "CO-014"]);
   assert.equal(nearMiss("RFI-047", "RFI-074"), true);
   assert.equal(nearMiss("RFI-047", "RFI-048"), true);
@@ -322,7 +323,7 @@ test("a date is held against the reply only from a tool that returned one about 
 });
 
 test("a place is held against the reply only when a tool returned something about it", () => {
-  const ask = "Say hello and tell me what you see for Maple Studio";
+  const ask = "Say hello and tell me what design shop you see for Maple Studio";
   const reply = "Hey! A design shop in Oak Harbor with no fixed contracts is a good story.";
   const on = (result: string) =>
     kinds(turn({ ask, asks: [ask], calls: [{ name: "send_sticker", args: {}, result }], reply }));

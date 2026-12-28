@@ -14,6 +14,7 @@ import {
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId as getOrganizationByProjectIdFn } from "@/lib/platform/organizations";
+import { providersFor } from "@/lib/platform/provider-routing";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { decisionEngineConfigured } from "@/lib/readings/decisions/engine";
 import { models } from "@/lib/readings/models";
@@ -25,7 +26,6 @@ import {
   type HallucinationBudget,
   recordHallucinationsForRun,
 } from "@/lib/readings/trace-signals/hallucinations/run-job";
-import { healthFixedWindowOn } from "@/lib/readings/trace-signals/health-fixed-window";
 import {
   outcomePillars,
   type PillarReading,
@@ -160,8 +160,11 @@ export interface ComputeJobDeps {
   loadSetupCounts: typeof loadSetupCountsFn;
   /** Queue model-written workflow names after a run that found workflows. */
   enqueueLabels: (projectId: string) => Promise<unknown>;
-  /** Whether a model is configured to name workflows or place asks in them. */
-  canLabel: () => boolean;
+  /**
+   * Whether a model is configured to name workflows or place asks in them, for the project's
+   * organization (its providers, ADR-0034); null when the project has none.
+   */
+  canLabel: (organizationId: string | null) => boolean | Promise<boolean>;
   /** Turn events received after `since` (the build cursor) and not yet built, up to a cap. */
   countUnbuilt: (projectId: string, since: Date | string) => Promise<number>;
   /** Write each run's task (`trace_turns.workflow_id`) for the window's runs. */
@@ -241,8 +244,6 @@ export interface ComputeJobDeps {
     pillars: readonly PillarReading[],
     basis?: ScoreBasis,
   ) => Promise<unknown>;
-  /** `healthFixedWindow` for the project (RP-1800): a slow task against the others, calls work as the span tools count. */
-  fixedWindow?: (projectId: string) => Promise<boolean>;
   /** The window's spans folded into step sequences (ADR-0020), stored as `summary.runSteps`. */
   readRunSteps?: (projectId: string, window: { start: Date; end: Date }) => Promise<StoredRunSteps>;
   now: () => Date;
@@ -311,8 +312,13 @@ function defaultDeps(config: Config): ComputeJobDeps {
     observability: createBackgroundObservability(),
     loadSetupCounts: (projectId, window) => loadSetupCountsFn(projectId, window),
     enqueueLabels: (projectId) => enqueueLabelWorkflowsJobFn(projectId),
-    canLabel: () =>
-      models.text("workflow_label", { config }) !== null || decisionEngineConfigured(config),
+    canLabel: async (organizationId) => {
+      const providers = await providersFor(organizationId);
+      return (
+        models.text("workflow_label", { config, claude: providers.claude }) !== null ||
+        decisionEngineConfigured(config, providers.decisions)
+      );
+    },
     countUnbuilt: (projectId, since) =>
       countUnbuiltTurnEventsFn(projectId, since, UNBUILT_COUNT_CAP),
     writePlacement: (projectId, input) => writeTaskPlacementFn(projectId, input),
@@ -325,7 +331,6 @@ function defaultDeps(config: Config): ComputeJobDeps {
     importRunning: (projectId) => editionImportRunning(projectId),
     enqueueFullReading: (projectId) => enqueueComputeJobFn(projectId, "full_reading"),
     unifiedRunStatus: readUnifiedRunStatus,
-    fixedWindow: (projectId) => healthFixedWindowOn({ projectId }),
     readRunSteps: (projectId, window) => readRunSteps(projectId, window),
     storeHealthScore: async (projectId, runId, turnsRead, pillars, basis = {}) => {
       const records = (await listOpenSignalsFn(projectId)).flatMap(scoredRecordOf);
@@ -473,12 +478,12 @@ export async function computeProjectTraceSignals(
     const unified =
       (await deps.unifiedRunStatus?.(projectId, organization?.id ?? null).catch(() => false)) ??
       false;
-    const fixedWindow = (await deps.fixedWindow?.(projectId)) ?? false;
     const { result, fingerprint } = await deps.compute(projectId, window, {
       now: deps.now,
       timeBudgetMs: deps.timeBudgetMs,
       ...(unified ? { unifiedRunStatus: true } : {}),
-      ...(fixedWindow ? { fixedWindow: true } : {}),
+      // RP-1800: a slow task against the other tasks, calls work as the span tools count.
+      fixedWindow: true,
     });
     // The alert is for workflows hidden by mixed runs; once turn ids carry the reading it has nothing to say.
     const basis = result.summary.workflows?.basis;
@@ -594,7 +599,9 @@ export async function computeProjectTraceSignals(
     }
     logger.info(fields, "trace signal run completed");
     // An early reading's score is provisional: the change and the trend compare full readings only.
-    if (!earlyReading) {
+    // A reading of no turns has no score: nothing it read could cost points, so it would store a
+    // near-100 that the next reading's change and the trend compare with.
+    if (!earlyReading && result.turnsScanned > 0) {
       // The measured half reads what this run stored, over its own window, as the page does.
       const daily = dailyFor(result.summary.daily);
       const scoreWindow = { end: window.end, days };
@@ -605,7 +612,7 @@ export async function computeProjectTraceSignals(
           workflows: result.summary.workflows,
         },
         scoreWindow,
-        { failedCallsOnly: fixedWindow },
+        { failedCallsOnly: true },
       );
       const basis = scoreBasisOf({ daily }, scoreWindow);
       await storeHealthScoreFor(projectId, run.id, result.turnsScanned, pillars, basis, deps);
@@ -621,7 +628,7 @@ export async function computeProjectTraceSignals(
     // backlog or an import waits for them instead (the build's drain hook).
     if (early?.quickDays) await queueFullReading(projectId, deps);
     await queueTaskScores(projectId, deps);
-    await queueWorkflowLabels(projectId, result.summary, deps);
+    await queueWorkflowLabels(projectId, organization?.id ?? null, result.summary, deps);
     await queueTopics(projectId, deps);
     await queueToolExplorer(projectId, run.id, deps);
     await queueFixDrafts(projectId, deps);
@@ -852,10 +859,12 @@ async function setupFor(
 /** Best-effort: names are a nicety, so a failed enqueue never fails the run. */
 async function queueWorkflowLabels(
   projectId: string,
+  organizationId: string | null,
   summary: { workflows?: { items: readonly unknown[] } },
   deps: Pick<ComputeJobDeps, "enqueueLabels" | "canLabel">,
 ): Promise<void> {
-  if (!summary.workflows || summary.workflows.items.length === 0 || !deps.canLabel()) return;
+  if (!summary.workflows || summary.workflows.items.length === 0) return;
+  if (!(await deps.canLabel(organizationId))) return;
   try {
     await deps.enqueueLabels(projectId);
   } catch (err) {

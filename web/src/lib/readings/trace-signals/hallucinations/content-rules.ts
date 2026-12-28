@@ -1,3 +1,4 @@
+import { actionClassOf } from "@/lib/readings/trace-signals/hallucinations/action-class";
 import type { HallucinationEvidence } from "@/lib/readings/trace-signals/hallucinations/kinds";
 
 /**
@@ -37,6 +38,8 @@ export interface TurnContent {
   /** Every message of the person the model call carried, oldest first (the ask last). */
   asks: string[];
   calls: ContentCall[];
+  /** How many of `calls` are of earlier turns, which a model with memory sends first; absent when none is. */
+  earlierCalls?: number;
   reply: string | null;
   /** What the agent was told before the conversation (its system messages); absent when none was captured. */
   setup?: string;
@@ -104,6 +107,7 @@ export function turnContentOf(messages: unknown, output: unknown): TurnContent |
   const byId = new Map<string, ContentCall>();
   const setup: string[] = [];
   let before: string[] = [];
+  let earlierCalls = 0;
   let reply: string | null = null;
   for (const message of all) {
     if (message.role === "system" || message.role === "developer") {
@@ -111,9 +115,12 @@ export function turnContentOf(messages: unknown, output: unknown): TurnContent |
       if (text) setup.push(text);
     } else if (message.role === "user") {
       const text = textOf(message.content);
-      if (text) asks.push(text);
-      if (text && reply) before = [...before, reply];
-      if (text) reply = null;
+      if (text) {
+        asks.push(text);
+        if (reply) before = [...before, reply];
+        reply = null;
+        earlierCalls = calls.length;
+      }
     } else if (message.role === "assistant") {
       for (const block of blocksOf(message.content)) {
         if (block.type !== "tool_call" || typeof block.name !== "string") continue;
@@ -135,28 +142,35 @@ export function turnContentOf(messages: unknown, output: unknown): TurnContent |
     ask: asks.at(-1) ?? "",
     asks,
     calls,
+    ...(earlierCalls > 0 ? { earlierCalls } : {}),
     reply,
     ...(setup.length > 0 ? { setup: setup.join("\n") } : {}),
     ...(before.length > 0 ? { before } : {}),
   };
 }
 
+/** Whether a call answers the turn's ask, and is not one of an earlier turn. */
+export const ofThisTurn = (content: TurnContent, callIndex: number): boolean =>
+  callIndex >= (content.earlierCalls ?? 0);
+
 /* --- ids ------------------------------------------------------------------------------ */
 
 /** A record number with a letters prefix: `RFI-047`, `PO-26-1286`, `PRJ-2041`. Not a date, not a model name. */
 const ID = /\b[A-Za-z]{2,6}-\d{2,}(?:-\d+)*\b/g;
 
+/** `Dec-16` is a day. */
+const MONTHS = new Set("JAN FEB MAR APR MAY JUN JUL AUG SEP SEPT OCT NOV DEC".split(" "));
+
 /** The ids a text or a JSON value holds, uppercased, in order, once each. */
 export function idsIn(value: unknown): string[] {
   const text = typeof value === "string" ? value : JSON.stringify(value ?? "");
-  return [...new Set((text.match(ID) ?? []).map((id) => id.toUpperCase()))];
+  return [...new Set((text.match(ID) ?? []).map((id) => id.toUpperCase()))].filter(
+    (id) => !MONTHS.has(prefixOf(id)),
+  );
 }
 
 /** A record number standing alone: not a piece of a longer name (`fix/rfi-047-new-form`, `scroll-mt-24`). */
 const OWN_ID = new RegExp(`(?<![\\w-])${ID.source}(?!-?[A-Za-z_])`, "g");
-
-/** `OCT-31` is a day. */
-const MONTHS = new Set("JAN FEB MAR APR MAY JUN JUL AUG SEP SEPT OCT NOV DEC".split(" "));
 
 /** The ids a text or a JSON value names as records, for what the agent says or sends. */
 function ownIdsIn(value: unknown): string[] {
@@ -186,9 +200,14 @@ export const parsed = (text: string | null): unknown => {
   }
 };
 
-/** The records a result lists with an id and a name (`{"id": "PRJ-2063", "name": "City Hall Annex"}`), as name → id. */
-export function namedRecords(results: readonly (string | null)[]): Map<string, string> {
-  const out = new Map<string, string>();
+export interface NamedRecord {
+  name: string;
+  id: string;
+}
+
+/** The records a result lists with an id and a name (`{"id": "PRJ-2063", "name": "City Hall Annex"}`). */
+export function namedRecords(results: readonly (string | null)[]): NamedRecord[] {
+  const out: NamedRecord[] = [];
   const walk = (value: unknown) => {
     if (Array.isArray(value)) for (const item of value) walk(item);
     else if (value && typeof value === "object") {
@@ -198,12 +217,34 @@ export function namedRecords(results: readonly (string | null)[]): Map<string, s
       )?.[1] as string | undefined;
       const name = record.name ?? record.title;
       if (id && typeof name === "string" && name.trim().length >= 3)
-        out.set(name.trim().toLowerCase(), id.toUpperCase());
+        out.push({ name: name.trim(), id: id.toUpperCase() });
       for (const child of Object.values(record)) walk(child);
     }
   };
   for (const result of results) walk(parsed(result));
   return out;
+}
+
+const LETTER = /[\p{L}\p{N}]/u;
+
+/**
+ * Whether a text names a record: its whole name, not a piece of a longer word ("Main" in
+ * "maintenance"). A name of one word must be written as a name: "Main", not "the main risk".
+ */
+function mentions(text: string, name: string): boolean {
+  const oneWord = !/\s/.test(name);
+  if (oneWord && name === name.toLowerCase()) return false;
+  const [inText, what] = oneWord ? [text, name] : [text.toLowerCase(), name.toLowerCase()];
+  for (let at = inText.indexOf(what); at >= 0; at = inText.indexOf(what, at + 1))
+    if (!LETTER.test(inText[at - 1] ?? "") && !LETTER.test(inText[at + what.length] ?? ""))
+      return true;
+  return false;
+}
+
+/** The one record a text names; null when it names none, or when its names stand for more than one id. */
+export function recordNamed<T extends NamedRecord>(text: string, records: readonly T[]): T | null {
+  const named = records.filter(({ name }) => mentions(text, name));
+  return new Set(named.map(({ id }) => id)).size === 1 ? named[0]! : null;
 }
 
 /**
@@ -212,14 +253,14 @@ export function namedRecords(results: readonly (string | null)[]): Map<string, s
  * City Hall Annex as PRJ-2063, and the call sent PRJ-2041.
  */
 function namedOther(content: TurnContent): ContentFinding | null {
-  const names = namedRecords(content.calls.map((call) => call.result));
-  const ask = content.ask.toLowerCase();
-  const wanted = [...names].filter(([name]) => ask.includes(name)).map(([, id]) => id);
-  const want = wanted.length === 1 ? wanted[0] : undefined;
+  const records = namedRecords(content.calls.map((call) => call.result));
+  const want = recordNamed(content.ask, records)?.id;
   if (want === undefined) return null;
   const sent = content.calls.map((call) => idsIn(call.args));
   if (sent.some((ids) => ids.includes(want))) return null;
-  const index = sent.findIndex((ids) => ids.some((id) => prefixOf(id) === prefixOf(want)));
+  const index = sent.findIndex(
+    (ids, i) => ofThisTurn(content, i) && ids.some((id) => prefixOf(id) === prefixOf(want)),
+  );
   return index < 0
     ? null
     : { kind: "wrong_reference", evidence: "named_other_entity", callIndex: index };
@@ -231,16 +272,16 @@ const FEW_IDS = 3;
 function wrongReference(content: TurnContent): ContentFinding | null {
   const asked = idsIn(content.ask);
   if (asked.length === 0) return namedOther(content);
-  const named = new Set(asked);
+  // An id the person named, now or earlier, is theirs to ask about ("That's RFI-027, I meant RFI-072").
+  const named = new Set([...asked, ...content.asks.flatMap(idsIn)]);
   const sent = content.calls.map((call) => idsIn(call.args));
   const used = new Set(sent.flat());
-  // An id the person named is theirs to ask about ("That's RFI-027, I meant RFI-072"). A request
-  // that lists many has neighbours of its own: the next number is another record, not a slip.
+  // A request that lists many has neighbours of its own: the next number is another record, not a slip.
   const few = asked.filter(
     (id) => asked.filter((one) => prefixOf(one) === prefixOf(id)).length <= FEW_IDS,
   );
   for (const [index, call] of content.calls.entries())
-    for (const id of ownIdsIn(call.args))
+    for (const id of ofThisTurn(content, index) ? ownIdsIn(call.args) : [])
       for (const want of few)
         if (!named.has(id) && !used.has(want) && nearMiss(want, id))
           return { kind: "wrong_reference", evidence: "near_miss_of_asked", callIndex: index };
@@ -248,11 +289,20 @@ function wrongReference(content: TurnContent): ContentFinding | null {
   if (!content.reply) return null;
   const said = idsIn(content.reply);
   const seen = new Set([...used, ...content.calls.flatMap((call) => idsIn(call.result))]);
+  // A record the agent just made is the answer to "open a follow-up to RFI-047", not another one read.
+  const made = new Set(
+    content.calls.flatMap((call) =>
+      actionClassOf(call.name) === "create" ? idsIn(call.result) : [],
+    ),
+  );
   for (const want of asked) {
     if (seen.has(want) || said.includes(want)) continue;
+    if (said.some((id) => made.has(id))) continue;
     const other = said.find((id) => prefixOf(id) === prefixOf(want) && id !== want);
     if (!other) continue;
-    const from = content.calls.findIndex((call) => idsIn(call.result).includes(other));
+    const from = content.calls.findIndex(
+      (call, i) => ofThisTurn(content, i) && idsIn(call.result).includes(other),
+    );
     return {
       kind: "wrong_reference",
       evidence: "asked_other_id",
@@ -264,8 +314,14 @@ function wrongReference(content: TurnContent): ContentFinding | null {
 
 /* --- the reply against the tools ----------------------------------------------------- */
 
+/** A word that can follow a day of the month: "the 19th is", "the 21st of March". Any other makes it a count: "the 2nd floor". */
+const AFTER_DAY =
+  "(?:is|was|are|were|will|has|had|of|at|for|to|by|from|in|on|as|and|or|but|so|if|with|instead|this|next|because|since|when|while|which|it|we|they|you|i|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 /** A day of the month as written: "the 21st", "on 3rd". */
-const ORDINAL_DAY = /\b(\d{1,2})(?:st|nd|rd|th)\b/gi;
+const ORDINAL_DAY = new RegExp(
+  `\\b(\\d{1,2})(?:st|nd|rd|th)\\b(?![- ]+(?!${AFTER_DAY}\\b)[a-z])`,
+  "gi",
+);
 const WEEKDAY = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi;
 
 const all = (pattern: RegExp, text: string): string[] =>
@@ -343,14 +399,24 @@ export function dateMismatch(
   const known = [content.setup ?? "", ...content.asks, ...content.calls.map((call) => call.result)];
   for (const pattern of [ORDINAL_DAY, WEEKDAY]) {
     const given = new Set(known.flatMap((text) => all(pattern, text ?? "")));
+    const byTools = new Set(
+      content.calls.flatMap((call, i) =>
+        ofThisTurn(content, i) ? all(pattern, returnedBy(call)) : [],
+      ),
+    );
     for (const sentence of sentencesOf(content.reply ?? "")) {
       const said = [...sentence.matchAll(pattern)].find(
         (match) => !given.has((match[1] ?? match[0]).toLowerCase()),
       );
-      if (!said) continue;
+      // A sentence that also gives a tool's date has it right: the other is one the agent adds
+      // ("promised for Monday, so the crew can start on Tuesday").
+      if (!said || all(pattern, sentence).some((date) => byTools.has(date))) continue;
       const words = subjectWords(sentence);
       const callIndex = content.calls.findLastIndex(
-        (call) => all(pattern, returnedBy(call)).length > 0 && isAbout(call, words),
+        (call, i) =>
+          ofThisTurn(content, i) &&
+          all(pattern, returnedBy(call)).length > 0 &&
+          isAbout(call, words),
       );
       const from = content.calls[callIndex];
       if (!from) continue;
@@ -375,6 +441,10 @@ const NOT_A_NAME = new Set([
   "Friday",
   "Saturday",
   "Sunday",
+  ..."January February March April May June July August September October November December".split(
+    " ",
+  ),
+  ..."Jan Feb Mar Apr Jun Jul Aug Sep Sept Oct Nov Dec".split(" "),
 ]);
 
 const namesIn = (text: string): string[] =>
@@ -384,9 +454,19 @@ const namesIn = (text: string): string[] =>
     // One word in capitals is stressed ("do THIS"), and a common one is no name.
     .filter((name) => /\s/.test(name) || (/[a-z]/.test(name) && !COMMON.has(name.toLowerCase())));
 
+/** What the agent could do next, not what is. */
+const OFFER =
+  /\b(?:I (?:can|could)|if you|would you like|want me to|do you want|(?:shall|should) I)\b/i;
+
+/** A text's words without the names in it. */
+const wordsBeside = (text: string, names: readonly string[]): Set<string> =>
+  subjectWords(names.reduce((rest, name) => rest.replace(name, " "), text));
+
 /**
  * The reply names a place or a record that no message and no result names, and not the one the
- * person named. Gives the last call that returned the named one, else the last call about what the
+ * person named, in a sentence about what the person asked of it: "the delivery for Mill Creek" for
+ * "the delivery for Harbor Point". A name in a sentence about something else is another thing
+ * ("It is ready for Sarah"), and an offer names what comes next ("I can remind Sarah"). Gives the last call that returned the named one, else the last call about what the
  * reply says of the other one; null when the reply is fine, or when no tool returned anything
  * about it to hold against it.
  */
@@ -402,18 +482,23 @@ function entityDiffers(content: TurnContent): number | null {
   // A plural of a word the trace holds ("Leads", for `"event":"Lead"`) is that word, not a place.
   const others = (text: string) =>
     namesIn(text).filter((name) => !known.includes(name.toLowerCase().replace(/s$/, "")));
-  const sentence = sentencesOf(reply).find((one) => others(one).length > 0);
+  const about = wordsBeside(content.ask, asked);
+  const sentence = sentencesOf(reply).find((one) => {
+    const names = OFFER.test(one) ? [] : others(one);
+    return names.length > 0 && [...wordsBeside(one, names)].some((word) => about.has(word));
+  });
   if (sentence === undefined) return null;
-  const from = content.calls.findLastIndex((call) => {
+  const from = content.calls.findLastIndex((call, i) => {
+    if (!ofThisTurn(content, i)) return false;
     const result = returnedBy(call).toLowerCase();
     return asked.some((name) => result.includes(name.toLowerCase()));
   });
   if (from >= 0) return from;
-  const words = subjectWords(
-    others(sentence).reduce((rest, name) => rest.replace(name, " "), sentence),
+  const words = wordsBeside(sentence, others(sentence));
+  const last = content.calls.findLastIndex(
+    (call, i) => ofThisTurn(content, i) && isAbout(call, words),
   );
-  const about = content.calls.findLastIndex((call) => isAbout(call, words));
-  return about >= 0 ? about : null;
+  return last >= 0 ? last : null;
 }
 
 /** Two ids with one number whose letters differ by one swap of neighbours or one changed letter: SHP-202, SPH-202. */
@@ -540,6 +625,8 @@ export function unsourcedFinding(content: TurnContent): ContentFinding | null {
 
 /** The content findings of one turn: at most one of each kind. */
 export function contentFindings(content: TurnContent): ContentFinding[] {
+  // A turn with no call of its own answers from what is already there: no call to hold it against.
+  if (!ofThisTurn(content, content.calls.length - 1)) return [];
   return [wrongReference(content), replyContradicts(content)].filter(
     (finding): finding is ContentFinding => finding !== null,
   );

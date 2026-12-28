@@ -154,7 +154,7 @@ export function uncheckedKinds(
   return out;
 }
 
-/** How many of the newest turns carry the agent's reply in words (`page-queries.ts`, `loadReplyShare`). */
+/** How many of the newest turns with a call carry the agent's reply in words (`page-queries.ts`, `loadReplyShare`). */
 export interface ReplyShare {
   turns: number;
   withReply: number;

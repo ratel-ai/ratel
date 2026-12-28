@@ -1,5 +1,5 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { PageBody } from "@ratel/design-system/page-header";
 import { StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import Link from "next/link";
@@ -10,7 +10,6 @@ import { CoverageLine } from "@/components/console/health/v2/CoverageLine";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
 import { TasksTable } from "@/components/console/tasks/TasksTable";
 import { TopLevelTasksTable } from "@/components/console/tasks/TopLevelTasksTable";
-import { agentHealthCrumbs } from "@/lib/console/crumbs";
 import { DEFAULT_WORKFLOW_CONFIG } from "@/lib/readings/trace-signals/workflows/types";
 import { analysisPending, type SectionProgress } from "@/lib/views/freshness/model";
 import { formatRate } from "@/lib/views/health/self-corrections/page-model";
@@ -31,7 +30,8 @@ const FRAME = "rounded-lg border border-line bg-raised dot-grid-backdrop";
  * arrows (what a task is, shown rather than said), its status, finish rate,
  * weakest step, self-corrections, intents and its issues and fixes; the last
  * row lists the asks no task handles. Before there is a reading, one
- * designed state sits where the table would.
+ * designed state sits where the table would. This is the page's body: the page draws the header
+ * (`TASKS_TITLE`, `TasksHeaderActions`).
  */
 export function TasksView({
   projectId,
@@ -39,7 +39,6 @@ export function TasksView({
   now,
   topLevel = false,
   progress = null,
-  viewSwitch,
   stepsView,
 }: {
   projectId: string;
@@ -48,49 +47,55 @@ export function TasksView({
   topLevel?: boolean;
   /** Where the jobs behind tasks stand (RC-210); null reads as idle. */
   progress?: SectionProgress | null;
-  /** By tools / By steps (ADR-0020), beside the analysis status. Absent, no switch. */
-  viewSwitch?: ReactNode;
   /** By steps (ADR-0020): shown in place of the tasks. Absent, the tasks. */
   stepsView?: ReactNode;
 }) {
   return (
-    <Page>
-      <PageHeader
-        title={TASKS_TITLE}
-        crumbs={topLevel ? undefined : agentHealthCrumbs(projectId)}
-        actions={
-          <>
-            {viewSwitch}
-            <AnalysisStatus projectId={projectId} section="tasks" initial={progress} />
-          </>
-        }
-      />
-      <PageBody wide className={model.state === "ready" || stepsView ? undefined : "flex-1"}>
-        {/* The steps have a reading of their own, with its own note. */}
-        {!stepsView && model.coverage?.low ? (
-          <Callout tone="warning" title="These tasks cover a small part of your runs">
-            <CoverageLine coverage={model.coverage} now={now} />
-          </Callout>
-        ) : null}
-        {stepsView ? (
-          stepsView
-        ) : model.state === "ready" ? (
-          <>
-            <TasksStats projectId={projectId} model={model} now={now} />
-            {model.readingSince ? (
-              <Callout>{readingSinceText(model.readingSince, model.excludedRuns)}</Callout>
-            ) : null}
-            {topLevel ? (
-              <TopLevelTasksTable projectId={projectId} rows={model.rows} />
-            ) : (
-              <TasksTable projectId={projectId} rows={model.rows} unserved={model.unserved} />
-            )}
-          </>
-        ) : (
-          <TasksState projectId={projectId} model={model} working={analysisPending(progress)} />
-        )}
-      </PageBody>
-    </Page>
+    <PageBody wide className={model.state === "ready" || stepsView ? undefined : "flex-1"}>
+      {/* The steps have a reading of their own, with its own note. */}
+      {!stepsView && model.coverage?.low ? (
+        <Callout tone="warning" title="These tasks cover a small part of your runs">
+          <CoverageLine coverage={model.coverage} now={now} />
+        </Callout>
+      ) : null}
+      {stepsView ? (
+        stepsView
+      ) : model.state === "ready" ? (
+        <>
+          <TasksStats projectId={projectId} model={model} now={now} />
+          {model.readingSince ? (
+            <Callout>{readingSinceText(model.readingSince, model.excludedRuns)}</Callout>
+          ) : null}
+          {topLevel ? (
+            <TopLevelTasksTable projectId={projectId} rows={model.rows} />
+          ) : (
+            <TasksTable projectId={projectId} rows={model.rows} unserved={model.unserved} />
+          )}
+        </>
+      ) : (
+        <TasksState projectId={projectId} model={model} working={analysisPending(progress)} />
+      )}
+    </PageBody>
+  );
+}
+
+/** The header's actions of Tasks: the view switch, then where the analysis stands. */
+export function TasksHeaderActions({
+  projectId,
+  progress = null,
+  viewSwitch,
+}: {
+  projectId: string;
+  /** Where the jobs behind tasks stand (RC-210); null reads as idle. */
+  progress?: SectionProgress | null;
+  /** By tools / By steps (ADR-0020), beside the analysis status. Absent, no switch. */
+  viewSwitch?: ReactNode;
+}) {
+  return (
+    <>
+      {viewSwitch}
+      <AnalysisStatus projectId={projectId} section="tasks" initial={progress} />
+    </>
   );
 }
 

@@ -22,6 +22,8 @@ export function traceFilterCondition(
   if (!filter) return null;
   const minCostUsd = atLeast(filter.minCostUsd);
   const minTokens = atLeast(filter.minTokens);
+  const minDurationMs = atLeast(filter.minDurationMs);
+  const minTtftMs = atLeast(filter.minTtftMs);
   const parts = [
     anyOf("models", filter.models),
     anyOf("tools", filter.tools),
@@ -40,6 +42,9 @@ export function traceFilterCondition(
         : undefined,
     minCostUsd !== null ? ch`cost_usd >= ${minCostUsd}` : undefined,
     minTokens !== null ? ch`input_tokens + output_tokens >= ${minTokens}` : undefined,
+    minDurationMs !== null ? ch`duration_ms >= ${minDurationMs}` : undefined,
+    // A trace without a first token (no call streamed) has none: NULL keeps no row.
+    minTtftMs !== null ? ch`ttft_ms >= ${minTtftMs}` : undefined,
     ...Object.entries(filter.properties ?? {}).map(([name, values]) => propertyIn(name, values)),
     ...cleanValues(filter.withoutProperties).map(
       (name) => ch`NOT mapContains(properties, ${name})`,

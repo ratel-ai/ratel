@@ -41,6 +41,14 @@ export interface AlertActionDeps extends AlertAccessDeps {
     actor: string;
     action: AlertActionInput["action"];
   }): Promise<void>;
+  /** A delete resolved the rule's open incident: `feature.alerts.incident_resolved`. */
+  observeIncidentResolved(fields: {
+    project_id: string;
+    organization_id: string;
+    rule_id: string;
+    incident_id: string;
+    actor: string;
+  }): Promise<void>;
 }
 
 const INVALID = { ok: false, error: "The alert change is invalid." } as const;
@@ -83,7 +91,16 @@ export async function changeAlert(raw: unknown, deps: AlertActionDeps): Promise<
     }
     case "delete": {
       if (!ruleId) return INVALID;
-      if (!(await deps.store.deleteAlertRule(projectId, ruleId))) return MISSING;
+      const deleted = await deps.store.deleteAlertRule(projectId, ruleId);
+      if (!deleted) return MISSING;
+      if (deleted.resolvedIncidentId)
+        await deps.observeIncidentResolved({
+          project_id: projectId,
+          organization_id: subject.organizationId,
+          rule_id: ruleId,
+          incident_id: deleted.resolvedIncidentId,
+          actor,
+        });
       id = ruleId;
       break;
     }

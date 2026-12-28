@@ -4,6 +4,7 @@ import { loadToolCorpus } from "@/lib/ingest/runtime-catalog/inventory";
 import { createBackgroundObservability } from "@/lib/jobs/observability";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger, runWithLogContext } from "@/lib/platform/logger";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { loadModelCalls } from "@/lib/views/eval-gate/calls";
 import { parseExpected } from "@/lib/views/eval-gate/defaults";
@@ -52,7 +53,15 @@ export async function simulateTaskEvalJob(
   if (queued.kind === "post_ship")
     return measurePostShip(queued, db, deps.now?.() ?? new Date(), deps);
   if (queued.kind !== "simulation") return { simulated: false, reason: "unsupported_kind" };
-  const models = deps.models ?? resolveEvalModels(undefined, "eval_gate_task_judge");
+  const models =
+    deps.models ??
+    resolveEvalModels(
+      undefined,
+      "eval_gate_task_judge",
+      undefined,
+      undefined,
+      (await providersForProject(projectId, { db })).claude,
+    );
   const replayUsd = deps.replayBudgetUsd ?? REPLAY_BUDGET_USD;
   const judgeUsd = deps.judgeBudgetUsd ?? JUDGE_BUDGET_USD;
   const reserved = await reserveTaskSimulation(

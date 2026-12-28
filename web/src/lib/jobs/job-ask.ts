@@ -50,6 +50,10 @@ export const JOB_ASKS = {
   },
   cluster_intents: { words: "Cluster intents", allow: {} },
   draft_fix: { words: "Draft a fix", allow: { fixId: true, requestedBy: false } },
+  propose_prompt_edits: {
+    words: "Propose prompt edits from failed runs",
+    allow: { redraft: true, promptId: true, requestedBy: false },
+  },
   what_if_step: { words: "Run a what-if step", allow: { runId: true, variant: false } },
   agent_run: {
     words: "Answer a project agent thread or run a routine",

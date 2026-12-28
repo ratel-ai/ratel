@@ -6,16 +6,17 @@ import { eventMetrics, events, type OtelSpan } from "@/lib/ingest/otlp/schema";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
-import type { SpanKey, StoredGenAiLog } from "./gen-ai-logs";
+import type { SpanKey, StoredGenAiLog, TimeWindow } from "./gen-ai-logs";
 
 /**
  * The storage half of the `gen_ai` log join:
  * read the stored log records and spans of a batch (from ClickHouse), and restate a stored model
- * call. Every read is scoped to one project.
+ * call. Every read is scoped to one project, and to the `window` it is given (`windowAround`):
+ * without one, it reads every day of the project.
  */
 export interface GenAiLogStore {
-  findLogs(projectId: string, keys: SpanKey[]): Promise<StoredGenAiLog[]>;
-  findSpans(projectId: string, traceIds: string[]): Promise<OtelSpan[]>;
+  findLogs(projectId: string, keys: SpanKey[], window?: TimeWindow): Promise<StoredGenAiLog[]>;
+  findSpans(projectId: string, traceIds: string[], window?: TimeWindow): Promise<OtelSpan[]>;
   /**
    * Restate the stored calls of `rows` (matched by dedupe hash); never inserts
    * one, and never drops content: a call whose stored payload has text the
@@ -38,20 +39,28 @@ type Db = Pick<ReturnType<typeof getDb>, "select" | "transaction" | "execute">;
 
 export function createGenAiLogStore(db: () => Db = getDb): GenAiLogStore {
   return {
-    findLogs: (projectId, keys) => findGenAiLogs(projectId, keys),
-    findSpans: (projectId, traceIds) => findOtelSpans(projectId, traceIds),
+    findLogs: (projectId, keys, window) => findGenAiLogs(projectId, keys, window),
+    findSpans: (projectId, traceIds, window) => findOtelSpans(projectId, traceIds, window),
     restateCalls: (projectId, rows, options) => restateCalls(projectId, rows, db(), options),
   };
 }
 
-async function findGenAiLogs(projectId: string, keys: SpanKey[]): Promise<StoredGenAiLog[]> {
+async function findGenAiLogs(
+  projectId: string,
+  keys: SpanKey[],
+  window: TimeWindow | undefined,
+): Promise<StoredGenAiLog[]> {
   if (keys.length === 0) return [];
-  return genAiLogsOf(await telemetryReadClient(), projectId, keys);
+  return genAiLogsOf(await telemetryReadClient(), projectId, keys, window);
 }
 
-async function findOtelSpans(projectId: string, traceIds: string[]): Promise<OtelSpan[]> {
+async function findOtelSpans(
+  projectId: string,
+  traceIds: string[],
+  window: TimeWindow | undefined,
+): Promise<OtelSpan[]> {
   if (traceIds.length === 0) return [];
-  return spansOfTraces(await telemetryReadClient(), projectId, traceIds);
+  return spansOfTraces(await telemetryReadClient(), projectId, traceIds, window);
 }
 
 async function restateCalls(

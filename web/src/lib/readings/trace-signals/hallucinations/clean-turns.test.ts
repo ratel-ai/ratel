@@ -1,0 +1,214 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  contentFindings,
+  type TurnContent,
+  turnContentOf,
+} from "@/lib/readings/trace-signals/hallucinations/content-rules";
+
+/**
+ * Turns where the agent is right and a content rule once said it was not. Each
+ * one stays beside the real mistake it looks like, so a guard that also hides
+ * the mistake fails here. Every name, id and date is invented.
+ */
+
+interface Said {
+  ask: string;
+  calls: Array<{ name: string; args?: unknown; result: unknown }>;
+  reply: string;
+}
+
+/** The conversation as a model with memory sends it: every earlier turn with its calls, then this one. */
+function conversation(...turns: Said[]): TurnContent {
+  const messages: unknown[] = [];
+  turns.forEach((turn, t) => {
+    messages.push({ role: "user", content: turn.ask });
+    turn.calls.forEach(({ name, args = {}, result }, c) => {
+      const id = `call-${t}-${c}`;
+      messages.push(
+        { role: "assistant", content: [{ type: "tool_call", id, name, arguments: args }] },
+        {
+          role: "tool",
+          tool_call_id: id,
+          content: typeof result === "string" ? result : JSON.stringify(result),
+        },
+      );
+    });
+    if (t < turns.length - 1) messages.push({ role: "assistant", content: turn.reply });
+  });
+  return turnContentOf(messages, [{ role: "assistant", content: turns.at(-1)!.reply }])!;
+}
+
+const found = (...turns: Said[]) =>
+  contentFindings(conversation(...turns)).map(({ evidence, callIndex }) => [evidence, callIndex]);
+
+test("a call of an earlier turn is not held against this turn's request", () => {
+  const before: Said = {
+    ask: "Show me RFI-074.",
+    calls: [{ name: "get_rfi", args: { rfi_id: "RFI-074" }, result: { title: "Door hardware" } }],
+    reply: "RFI-074 is about door hardware.",
+  };
+  const list = { name: "list_open_rfis", args: { status: "open" }, result: [{ number: 47 }] };
+  const now: Said = {
+    ask: "Is RFI-047 on the list of open RFIs?",
+    calls: [list],
+    reply: "Yes, RFI-047 is open.",
+  };
+  assert.deepEqual(found(before, now), []);
+  // The same slip in this turn, on a record the person never named, is still one.
+  const slip: Said = {
+    ...now,
+    calls: [list, { name: "get_rfi", args: { rfi_id: "RFI-046" }, result: { title: "Paint" } }],
+  };
+  assert.deepEqual(found(before, slip), [["near_miss_of_asked", 2]]);
+});
+
+test("a date an earlier turn's tool returned is not held against this turn's reply", () => {
+  const before: Said = {
+    ask: "When is the roof inspection?",
+    calls: [{ name: "get_inspection", result: "Roof inspection: the 21st" }],
+    reply: "The roof inspection is on the 21st.",
+  };
+  const now: Said = {
+    ask: "Move it two days later.",
+    calls: [{ name: "move_inspection", args: { days: 2 }, result: { ok: true } }],
+    reply: "The roof inspection is on the 23rd.",
+  };
+  assert.deepEqual(found(before, now), []);
+  const wrong: Said = {
+    ...now,
+    calls: [{ name: "move_inspection", args: { days: 2 }, result: "Roof inspection: the 24th" }],
+  };
+  assert.deepEqual(found(before, wrong), [["date_differs", 1]]);
+});
+
+test("a turn with no call of its own has nothing to be held against", () => {
+  const before: Said = {
+    ask: "Where is the delivery for Harbor Point?",
+    calls: [{ name: "get_order", result: "Harbor Point: delivery on the 21st" }],
+    reply: "The delivery for Harbor Point is on the 21st.",
+  };
+  const now: Said = { ask: "And the delivery for Mill Creek?", calls: [], reply: "Let me check." };
+  assert.deepEqual(found(before, now), []);
+});
+
+test("a name two records share says nothing of which one the person meant", () => {
+  const people = (second: string) => ({
+    name: "search_customers",
+    result: [
+      { id: "CUS-1001", name: "John Smith" },
+      { id: "CUS-1002", name: second },
+    ],
+  });
+  const balance = { name: "get_balance", args: { customer: "CUS-1001" }, result: { balance: 120 } };
+  const reply = "The balance is $120.";
+  const ask = "What is the balance for John Smith?";
+  assert.deepEqual(found({ ask, calls: [people("John Smith"), balance], reply }), []);
+  // One John Smith, and the call sent somebody else.
+  assert.deepEqual(
+    found({ ask: "What is the balance for Ann Lee?", calls: [people("Ann Lee"), balance], reply }),
+    [["named_other_entity", 1]],
+  );
+});
+
+test("a record's name is matched as a whole name, not inside a word or as a common word", () => {
+  const list = {
+    name: "list_projects",
+    result: [
+      { id: "PRJ-1000", name: "Main" },
+      { id: "PRJ-2063", name: "City Hall Annex" },
+    ],
+  };
+  const budget = { name: "get_budget", args: { project: "PRJ-2063" }, result: { amount: 5000 } };
+  const on = (ask: string) => found({ ask, calls: [list, budget], reply: "It is $5,000." });
+  assert.deepEqual(on("What is the maintenance budget this year?"), []);
+  assert.deepEqual(on("What is the main budget this year?"), []);
+  assert.deepEqual(on("What is the budget of Main this year?"), [["named_other_entity", 1]]);
+});
+
+test("an ordinal that counts something is not a date", () => {
+  const on = (reply: string) =>
+    found({
+      ask: "When is the concrete inspection?",
+      calls: [{ name: "get_inspection", result: "Concrete inspection: the 21st" }],
+      reply,
+    });
+  for (const reply of [
+    "The concrete inspection covers the 2nd floor.",
+    "The concrete inspection starts at the 2nd office.",
+    "This is the 3rd concrete pour this month.",
+    "It is the 4th-floor concrete inspection.",
+  ])
+    assert.deepEqual(on(reply), [], reply);
+  for (const reply of [
+    "The concrete inspection is on the 19th.",
+    "The concrete inspection on the 19th is on track.",
+    "The concrete inspection is on the 19th of March.",
+  ])
+    assert.deepEqual(on(reply), [["date_differs", 0]], reply);
+});
+
+test("a sentence that gives the tool's date may add a date of its own", () => {
+  const on = (reply: string) =>
+    found({
+      ask: "When does the drywall arrive?",
+      calls: [{ name: "get_order", result: { item: "drywall", promised: "Monday" } }],
+      reply,
+    });
+  assert.deepEqual(
+    on("The drywall is promised for Monday, so the crew can start hanging it on Tuesday."),
+    [],
+  );
+  assert.deepEqual(on("The drywall is promised for Tuesday."), [["date_differs", 0]]);
+});
+
+test("a month is not a place", () => {
+  assert.deepEqual(
+    found({
+      ask: "What is the deadline for Harbor Tower?",
+      calls: [{ name: "get_project", result: { project: "Harbor Tower", due: "2027-01-15" } }],
+      reply: "The deadline is on January 15, 2027.",
+    }),
+    [],
+  );
+});
+
+test("a name beside the answer is not another place than the one asked about", () => {
+  const on = (reply: string) =>
+    found({
+      ask: "How many punch list items are open at Riverside MOB?",
+      calls: [{ name: "get_punch_list", result: { site: "Riverside MOB", open: 4 } }],
+      reply,
+    });
+  for (const reply of [
+    "It has 4 open items. I can draft a reminder for Sarah if you like.",
+    "It has 4 open items. I can draft a punch list reminder for Sarah Jones.",
+    "It has 4 open. They wait on Sarah.",
+  ])
+    assert.deepEqual(on(reply), [], reply);
+  for (const reply of [
+    "The punch list at Mill Creek has 4 open items.",
+    "The punch list at Northgate has 4 open items.",
+  ])
+    assert.deepEqual(on(reply), [["entity_differs", 0]], reply);
+});
+
+test("a record the agent creates is not read in place of the one the person names", () => {
+  const result = { id: "RFI-112" };
+  assert.deepEqual(
+    found({
+      ask: "Open a follow-up to RFI-047 about the hinges.",
+      calls: [{ name: "create_rfi", args: { title: "Follow-up: hinges" }, result }],
+      reply: "Done, I opened RFI-112 for the hinges.",
+    }),
+    [],
+  );
+  assert.deepEqual(
+    found({
+      ask: "What does RFI-047 say about the hinges?",
+      calls: [{ name: "get_rfi", args: { topic: "hinges" }, result }],
+      reply: "RFI-112 says the hinges are fine.",
+    }),
+    [["asked_other_id", 0]],
+  );
+});

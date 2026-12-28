@@ -37,12 +37,20 @@ export function poolConfig(
   ssl: PoolConfig["ssl"],
   config: Pick<Config, "database"> = getConfig(),
 ): PoolConfig {
-  const { poolMax, connectTimeoutMs, queryTimeoutMs: queryTimeout } = config.database;
+  const {
+    poolMax,
+    connectTimeoutMs,
+    idleTimeoutMs,
+    queryTimeoutMs: queryTimeout,
+  } = config.database;
   return {
     connectionString: url,
     ssl,
     max: poolMax,
     connectionTimeoutMillis: connectTimeoutMs,
+    // pg-pool's own default is 10 s: after a short pause every batch of a burst opens a new TLS
+    // connection, which times out when the event loop of the task is busy.
+    idleTimeoutMillis: idleTimeoutMs,
     query_timeout: queryTimeout,
     ...(queryTimeout > SERVER_CANCEL_LEAD_MS
       ? { statement_timeout: queryTimeout - SERVER_CANCEL_LEAD_MS }

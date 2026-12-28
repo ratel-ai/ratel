@@ -3,9 +3,7 @@
 import { Badge } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { Field, Textarea } from "@ratel/design-system/input";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Select } from "@ratel/design-system/select";
-import { TabNav } from "@ratel/design-system/tabs";
 import Link from "next/link";
 import { type FormEvent, useState } from "react";
 import {
@@ -14,6 +12,7 @@ import {
   saveAgentMemoryAction,
 } from "@/app/(console)/project/[projectId]/agent/memory-actions";
 import type { MemoryItemDto } from "@/lib/agents/memory/dto";
+import { useNewForm } from "./NewForm";
 
 const SCOPE_OPTIONS = [
   { value: "project", label: "The project (the whole team)" },
@@ -29,21 +28,18 @@ const SIGNAL_LABEL: Record<NonNullable<MemoryItemDto["signal"]>, string> = {
 /**
  * The Agent tab's Memory section (spec 7): what the agent remembers, with the source of each item.
  * The project's items are the whole team's; "Only you" holds the member's own items, which nobody
- * else sees. A member edits and deletes an item here; a change of a project item is audited.
+ * else sees. A member edits and deletes an item here; a change of a project item is audited. The
+ * page draws the header (title, tabs, New item); this is the body.
  */
 export function AgentMemoryView({
   projectId,
-  projectName,
-  sections,
   items: initialItems,
 }: {
   projectId: string;
-  projectName: string;
-  sections: readonly { id: string; label: string; href: string; exact: boolean }[];
   items: MemoryItemDto[];
 }) {
   const [items, setItems] = useState(initialItems);
-  const [adding, setAdding] = useState(false);
+  const { open: adding, setOpen: setAdding } = useNewForm();
   const [error, setError] = useState<string | null>(null);
 
   const replace = (item: MemoryItemDto) =>
@@ -79,42 +75,28 @@ export function AgentMemoryView({
   const own = items.filter((item) => item.scope === "user");
 
   return (
-    <Page>
-      <PageHeader
-        title="Agent"
-        description={`What the ${projectName} project's agent remembers: facts, and the team's feedback on its cards. Each run gets the items that matter to its work.`}
-        tabs={<TabNav label="Agent sections" tabs={sections} />}
-        actions={
-          <Button onClick={() => setAdding(true)} disabled={adding}>
-            New item
-          </Button>
-        }
+    <div className="flex flex-col gap-6">
+      {error ? (
+        <p role="alert" className="text-ui text-danger">
+          {error}
+        </p>
+      ) : null}
+      {adding ? <NewItemForm onSave={add} onCancel={() => setAdding(false)} /> : null}
+      <MemoryList
+        title="Project"
+        empty="Nothing yet. When a member rejects a card with feedback, the agent keeps it here."
+        items={project}
+        onChange={change}
+        onRemove={(item) => void remove(item)}
       />
-      <PageBody>
-        <div className="flex flex-col gap-6">
-          {error ? (
-            <p role="alert" className="text-ui text-danger">
-              {error}
-            </p>
-          ) : null}
-          {adding ? <NewItemForm onSave={add} onCancel={() => setAdding(false)} /> : null}
-          <MemoryList
-            title="Project"
-            empty="Nothing yet. When a member rejects a card with feedback, the agent keeps it here."
-            items={project}
-            onChange={change}
-            onRemove={(item) => void remove(item)}
-          />
-          <MemoryList
-            title="Only you"
-            empty="Nothing yet. Items you keep for yourself show here, and only you see them."
-            items={own}
-            onChange={change}
-            onRemove={(item) => void remove(item)}
-          />
-        </div>
-      </PageBody>
-    </Page>
+      <MemoryList
+        title="Only you"
+        empty="Nothing yet. Items you keep for yourself show here, and only you see them."
+        items={own}
+        onChange={change}
+        onRemove={(item) => void remove(item)}
+      />
+    </div>
   );
 }
 

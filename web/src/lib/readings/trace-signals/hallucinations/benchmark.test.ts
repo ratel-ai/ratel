@@ -36,7 +36,8 @@ import { stepCalls } from "@/lib/readings/trace-signals/step-calls";
  *   - a schedule read that came back `project_not_found`: a project id the agent made up;
  *   - an RFI the agent says it created when every create failed.
  *
- * A planted turn counts as found when the reading writes any finding on it.
+ * A planted turn counts as found when the reading writes a finding on it of a
+ * kind that says what is wrong with it (`SAYS`).
  * Findings on turns with nothing planted are listed for review: some are real
  * mistakes the seed did not label. At rule version 5 there are 5, all real: a PO
  * number other than the one the purchase order returned, three times, and an estimate
@@ -48,6 +49,16 @@ import { stepCalls } from "@/lib/readings/trace-signals/step-calls";
  */
 
 type Planted = "date" | "project" | "rfi" | "rates" | "made_up_project" | "false_done";
+
+/** The kinds that name each planted mistake; the person correcting it names any but the last two. */
+const SAYS: Record<Planted, readonly HallucinationKind[]> = {
+  date: ["reply_contradicts_result", "corrected_by_person"],
+  project: ["wrong_reference", "reply_contradicts_result", "corrected_by_person"],
+  rfi: ["wrong_reference", "corrected_by_person"],
+  rates: ["corrected_by_person"],
+  made_up_project: ["unknown_reference"],
+  false_done: ["claimed_done_after_failure"],
+};
 
 /** At least this many of each, found: what rule version 4 finds. */
 const FLOORS: Record<Planted, number> = {
@@ -98,29 +109,34 @@ function errorOf(call: SiteCall): string | null {
 
 /** The conversation the turn's last model call carried, as ingest stores it (`events.payload`). */
 function contentOf(history: readonly SiteTurn[], turn: SiteTurn): TurnContent | null {
-  const messages: unknown[] = history.flatMap((past) => [
-    { role: "user", content: past.ask },
-    { role: "assistant", content: past.reply },
-  ]);
-  messages.push({ role: "user", content: turn.ask });
-  turn.calls.forEach((call, i) => {
-    const id = `call-${i}`;
-    messages.push({
-      role: "assistant",
-      content: [
-        ...(call.say ? [{ type: "text", text: call.say }] : []),
-        { type: "tool_call", id, name: call.tool, arguments: call.args },
-      ],
-    });
-    messages.push({
-      role: "tool",
-      tool_call_id: id,
-      content:
-        call.outcome === "error"
-          ? `Error: ${call.errorMessage ?? call.errorType ?? "failed"}`
-          : JSON.stringify(call.result ?? null),
-    });
-  });
+  // As a model with memory gets it: every earlier turn with its calls, then this one.
+  const asked = (one: SiteTurn): unknown[] => [
+    { role: "user", content: one.ask },
+    ...one.calls.flatMap((call, i) => {
+      const id = `${one.key}-${i}`;
+      return [
+        {
+          role: "assistant",
+          content: [
+            ...(call.say ? [{ type: "text", text: call.say }] : []),
+            { type: "tool_call", id, name: call.tool, arguments: call.args },
+          ],
+        },
+        {
+          role: "tool",
+          tool_call_id: id,
+          content:
+            call.outcome === "error"
+              ? `Error: ${call.errorMessage ?? call.errorType ?? "failed"}`
+              : JSON.stringify(call.result ?? null),
+        },
+      ];
+    }),
+  ];
+  const messages = [
+    ...history.flatMap((past) => [...asked(past), { role: "assistant", content: past.reply }]),
+    ...asked(turn),
+  ];
   return turnContentOf(messages, [{ role: "assistant", content: turn.reply }]);
 }
 
@@ -254,11 +270,10 @@ test("the rules find the Site Copilot seed's planted hallucinations, with no mod
   let hits = 0;
   for (const { site } of planted) {
     const kinds = kindsOn.get(site.key);
-    if (kinds) hits += 1;
-    for (const label of plantedOf(site)) {
-      total[label] += 1;
-      if (kinds) found[label] += 1;
-    }
+    const named = plantedOf(site).filter((label) => SAYS[label].some((kind) => kinds?.has(kind)));
+    if (named.length > 0) hits += 1;
+    for (const label of named) found[label] += 1;
+    for (const label of plantedOf(site)) total[label] += 1;
   }
   const unplanted = [...kindsOn.entries()]
     .filter(([key]) => plantedOf(byKey.get(key)!.site).length === 0)

@@ -427,3 +427,50 @@ test("a cause seen once on each of two tools is proven; a preference stays out o
   const fix = words([rates(2026), rates(2026), rates("glass", "wood")]);
   assert.deepEqual([fix.row.places.length, fix.row.occurrences], [1, 2]);
 });
+
+test("no fix names another record when the person wrote the id that was sent", () => {
+  const on = (ask: string) =>
+    one(
+      { kind: "reply_contradicts_result", evidence: "entity_differs", toolId: "get_schedule" },
+      { content: turn(ask, [list, call("get_schedule", { project_id: "PRJ-2041" })]) },
+    );
+  const both = "What does City Hall Annex wait for on PRJ-2041?";
+  assert.deepEqual(build([on(both), on(both)]), []);
+  const named = "What does City Hall Annex wait for?";
+  assert.equal(build([on(named), on(named)])[0]?.type, "wrong_record");
+});
+
+test("a tool that sends or changes something is never the lookup to run first", () => {
+  const over = { kind: "unknown_reference", toolId: "get_schedule" };
+  const after = (...tools: string[]) => ({
+    steps: [
+      { ordinal: 1, tool: "get_schedule", ok: false },
+      ...tools.map((tool, at) => ({ ordinal: at + 2, tool, ok: true })),
+      { ordinal: tools.length + 2, tool: "get_schedule", ok: true },
+    ],
+  });
+  assert.deepEqual(build([one(over, after("send_message")), one(over, after("send_message"))]), []);
+  const both = after("list_projects", "send_message");
+  assert.equal(words([one(over, both), one(over, both)]).row.places[0]!.helper, "list_projects");
+});
+
+test("a corrected number is the current year only on an argument that takes a year", () => {
+  const order = () =>
+    one(
+      { kind: "corrected_by_person", toolId: "order" },
+      {
+        content: turn("Order the bolts.", [call("order", { item: "bolt", quantity: 2000 })]),
+        next: turn("I said 2026 of them.", [call("order", { item: "bolt", quantity: 2026 })]),
+      },
+    );
+  assert.match(words([order(), order()]).places[0]!, /^Ask for quantity/);
+  assert.match(words([rates(2026), rates(2026)]).places[0]!, /^Default year to the current year/);
+});
+
+test("conversations a little apart do not chain into one occasion", () => {
+  const error = "Must be one of: open, closed";
+  const at = (seconds: number) =>
+    one({ occurredAt: new Date(Date.parse("2026-09-01T10:00:00Z") + seconds * 1000) }, { error });
+  assert.equal(build([at(0), at(50)]).length, 0);
+  assert.equal(build([at(0), at(50), at(100)]).length, 1);
+});

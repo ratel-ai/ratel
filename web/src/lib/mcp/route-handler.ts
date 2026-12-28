@@ -20,6 +20,7 @@ import {
   loopEvalSetReadOperations,
   loopEvalSetWriteOperations,
 } from "@/lib/mcp/operations/loop/eval-sets";
+import { fixRequestsForCaller } from "@/lib/mcp/operations/loop/fix-requests";
 import { loopTaskReadOperations, loopTaskWriteOperations } from "@/lib/mcp/operations/loop/tasks";
 import { describeCaller } from "@/lib/mcp/operations/scope";
 import {
@@ -28,9 +29,11 @@ import {
 } from "@/lib/mcp/operations/session-issue-tools";
 import { mcpOrigin, mcpResourceMetadataUrl } from "@/lib/mcp/public-origin";
 import { createRatelMcpServer } from "@/lib/mcp/server";
+import { type ShowCards, showCardsIn } from "@/lib/mcp/show/cards";
 import { toolStage } from "@/lib/mcp/stages";
 import { SingleMessageTransport } from "@/lib/mcp/transport";
 import { APP_NAME } from "@/lib/platform/app-config";
+import { getDb } from "@/lib/platform/db/client";
 import { clientAddress } from "@/lib/platform/http/client-address";
 import { readBodyWithCap } from "@/lib/platform/http/read-body-with-cap";
 import { currentLogContext, getLogger, setLogContext } from "@/lib/platform/logger";
@@ -137,8 +140,12 @@ export interface McpRouteDeps {
   evals?: (auth: McpAuthContext) => Promise<boolean>;
   /** `sessionIssues` and `sessionIssueModel`, for this caller: which session issue tools exist. */
   sessionIssueTools?: (auth: McpAuthContext) => Promise<SessionIssueTools>;
+  /** Whether the fix request tools exist for this caller (`fixRequests`). */
+  fixRequests?: (auth: McpAuthContext) => Promise<boolean>;
   /** The built views, checked against the registry (lib/mcp/apps/load.ts). */
   appCatalog?: () => McpAppCatalog;
+  /** Where the cards that show drew live, with `mcpApps` on (lib/mcp/show/cards.ts). */
+  showCards?: () => ShowCards;
   now?: () => number;
 }
 
@@ -154,6 +161,7 @@ export const defaultRouteDeps: McpRouteDeps = {
   // One switch for the deployment (mcpApps): nothing in the options changes it.
   mcpApps: (auth) => mcpAppsEnabled(auth),
   appCatalog: mcpAppCatalog,
+  showCards: () => showCardsIn(getDb()),
 };
 
 /**
@@ -493,19 +501,28 @@ async function runMessages(
   /** The client shows views: the model is told the person already sees the data. */
   clientRendersViews: boolean,
 ): Promise<JSONRPCMessage[]> {
-  const [evals, sessionIssueTools] = await Promise.all([
+  const [evals, sessionIssueTools, fixRequests] = await Promise.all([
     (deps.evals ?? evalsForCaller)(auth),
     (deps.sessionIssueTools ?? sessionIssueToolsForCaller)(auth),
+    (deps.fixRequests ?? fixRequestsForCaller)(auth),
   ]);
   const registry = buildRequestRegistry({
     evals,
     sessionIssues: sessionIssueTools.sessionIssues,
     issueArchive: sessionIssueTools.issueArchive,
+    fixRequests,
   });
   const server = createRatelMcpServer({
     auth,
     registry,
-    ...(apps ? { apps, clientRendersViews, ...(consoleOrigin ? { consoleOrigin } : {}) } : {}),
+    ...(apps
+      ? {
+          apps,
+          clientRendersViews,
+          ...(consoleOrigin ? { consoleOrigin } : {}),
+          ...(deps.showCards ? { cards: deps.showCards() } : {}),
+        }
+      : {}),
     describeCaller,
     projectOwner: async (projectId) => {
       const project = await getProjectById(projectId);

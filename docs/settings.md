@@ -71,6 +71,7 @@ Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404.
 | `DATABASE_SSL` | `database.ssl` | unset | `disable` turns TLS off; unset, TLS except for a localhost URL. |
 | `DATABASE_POOL_MAX` | `database.poolMax` | `10` | Connections of each process's pool. |
 | `DATABASE_CONNECT_TIMEOUT_MS` | `database.connectTimeoutMs` | `15000` | How long a new connection may take. |
+| `DATABASE_IDLE_TIMEOUT_MS` | `database.idleTimeoutMs` | `60000` | How long the pool keeps a connection that nothing uses. 0 keeps it for ever. |
 | `DATABASE_QUERY_TIMEOUT_MS` | `database.queryTimeoutMs` | `120000` | How long one query may wait for its answer, on the client side. |
 | `DATABASE_READ_TIMEOUT_MS` | `database.readTimeoutMs` | `15000` | The statement timeout of a page's reads. 0 turns the timeout off. |
 | `DATABASE_SUPPLEMENTARY_READ_TIMEOUT_MS` | `database.supplementaryReadTimeoutMs` | `5000` | The statement timeout of a page's optional reads, which the page shows without when they are slow. |
@@ -137,7 +138,7 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
 | `FF_RANKING_CATALOG_DRIFT` | `flags.rankingCatalogDrift` | unset | Adaptive ranking's catalog drift: a tool is gone only when a published catalog dropped it and it went unused. Values: `true`, `1`, `false` or `0`. |
-| `FF_MCP_APPS` | `flags.mcpApps` | unset | MCP Apps: the MCP server publishes interactive `ui://` views for hosts that show them. Values: `true`, `1`, `false` or `0`. |
+| `FF_MCP_APPS` | `flags.mcpApps` | unset | MCP Apps: the MCP server lists `show`, which draws Ratel figures as an interactive `ui://` card, for hosts that show views. Values: `true`, `1`, `false` or `0`. |
 | `FF_PII_REDACTION` | `flags.piiRedaction` | unset | PII Redaction (ADR-0024): a Privacy tab in a project's Settings, and masking of personal data before it is stored. Values: `true`, `1`, `false` or `0`. |
 | `FF_SENTIMENT_ANALYSIS` | `flags.sentimentAnalysis` | unset | Sentiment analysis: its page under Traces, task completion on Agent health, and the outcome reading. Values: `true`, `1`, `false` or `0`. |
 | `FF_EVALS` | `flags.evals` | unset | Ratel sandboxes and the evals that run on them. Needs a VM service (`SANDBOX_PROVIDER`). Values: `true`, `1`, `false` or `0`. |
@@ -145,9 +146,9 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_SESSION_ISSUES` | `flags.sessionIssues` | unset | Session issues: what goes wrong inside sessions, read from stored traces by rules, with fixes that have proof in the traces. Values: `true`, `1`, `false` or `0`. |
 | `FF_SESSION_ISSUE_MODEL` | `flags.sessionIssueModel` | unset | A model supports the session issues; its cause shows only after a check on the traces. Needs `sessionIssues` and a model. Values: `true`, `1`, `false` or `0`. |
 | `FF_UNIFIED_RUN_STATUS` | `flags.unifiedRunStatus` | unset | One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. Values: `true`, `1`, `false` or `0`. |
-| `FF_HEALTH_FIXED_WINDOW` | `flags.healthFixedWindow` | unset | Agent health figures read the window they show. Values: `true`, `1`, `false` or `0`. |
 | `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
-| `FF_ISOMETRIC_MAP` | `flags.isometricMap` | unset | The isometric map of the Overview in place of the flat agent flow map. Values: `true`, `1`, `false` or `0`. |
+| `FF_FIX_REQUESTS` | `flags.fixRequests` | unset | A fix that needs a person opens one request, with one card linked to the fix. Values: `true`, `1`, `false` or `0`. |
+| `FF_ALERT_INVESTIGATION` | `flags.alertInvestigation` | unset | The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. Values: `true`, `1`, `false` or `0`. |
 
 ## Models: Claude
 
@@ -162,7 +163,7 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `OPENAI_API_KEY` | `openai.apiKey` | unset | **Secret.** The OpenAI key: the decision model and the Playground's embeddings, unless another vendor is named. |
+| `OPENAI_API_KEY` | `openai.apiKey` | unset | **Secret.** The OpenAI key: the decision model and the embeddings, unless another vendor is named. |
 | `OPENAI_BASE_URL` | `openai.baseUrl` | unset | Another address for OpenAI's API, used with `apiKey`. |
 | `OPENAI_EMBEDDING_MODEL` | `openai.embeddingModel` | unset | The embedding model on OpenAI; unset, `text-embedding-3-small`. |
 | `OPENAI_DECISIONS_MODEL` | `openai.decisionsModel` | unset | The decision model on OpenAI's Decisions API; unset, the vendor's default. |
@@ -183,9 +184,11 @@ The vendor of the text and chat models (`lib/readings/models`); unset, Claude as
 | `MODEL_FEATURE_TOPICS_NAMES` | `modelVendor.features.topics_names` | unset | The model of `topics_names`: Names the topics people ask about |
 | `MODEL_FEATURE_MATCH_QUALITY_ANALYST` | `modelVendor.features.match_quality_analyst` | unset | The model of `match_quality_analyst`: Reads a match-quality run and proposes fixes |
 | `MODEL_FEATURE_EVAL_GATE_FIX_DRAFT` | `modelVendor.features.eval_gate_fix_draft` | unset | The model of `eval_gate_fix_draft`: Drafts a fix for one finding |
+| `MODEL_FEATURE_PROMPT_EDIT_DRAFT` | `modelVendor.features.prompt_edit_draft` | unset | The model of `prompt_edit_draft`: Drafts a minimal edit to a prompt from failed runs that used it |
 | `MODEL_FEATURE_EVAL_GATE_REPLAY` | `modelVendor.features.eval_gate_replay` | unset | The model of `eval_gate_replay`: Replays a recorded run with a fix applied |
 | `MODEL_FEATURE_EVAL_GATE_WHAT_IF` | `modelVendor.features.eval_gate_what_if` | unset | The model of `eval_gate_what_if`: Replays a session with a What-if change |
 | `MODEL_FEATURE_EVAL_GATE_STAND_IN` | `modelVendor.features.eval_gate_stand_in` | unset | The model of `eval_gate_stand_in`: Answers for a tool, and for the person, in a replay |
+| `MODEL_FEATURE_MCP_EVAL_AGENT` | `modelVendor.features.mcp_eval_agent` | unset | The model of `mcp_eval_agent`: The reference agent of an eval of an MCP server, at most 10 USD a day for an organization |
 | `MODEL_FEATURE_EVAL_GATE_JUDGE` | `modelVendor.features.eval_gate_judge` | unset | The model of `eval_gate_judge`: Judges a replayed run against its criteria |
 | `MODEL_FEATURE_EVAL_GATE_TASK_JUDGE` | `modelVendor.features.eval_gate_task_judge` | unset | The model of `eval_gate_task_judge`: Judges a live task run against its criteria |
 | `MODEL_FEATURE_EVAL_GATE_TASK_TEST_DRAFT` | `modelVendor.features.eval_gate_task_test_draft` | unset | The model of `eval_gate_task_test_draft`: Drafts a test from a run |
@@ -203,7 +206,7 @@ What each vendor of `modelVendor` or `decisions` is reached with, beside `anthro
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
 | `TYPESAFE_API_KEY` | `vendors.typesafeApiKey` | unset | **Secret.** The decision vendor `typesafe` (Jev). |
-| `SAGE_API_KEY` | `vendors.sageApiKey` | unset | **Secret.** The decision vendor `levanto` (Sage 2). |
+| `SAGE_API_KEY` | `vendors.sageApiKey` | unset | **Secret.** The decision vendor `levanto` (Sage 2.1). |
 | `GEMINI_API_KEY` | `vendors.geminiApiKey` | unset | **Secret.** The decision vendor `google` (the Gemini API, not Google Cloud). |
 | `OPENROUTER_API_KEY` | `vendors.openrouterApiKey` | unset | **Secret.** The text vendor `openrouter`: one key for many vendors' models, written `vendor/model`. |
 | `AI_GATEWAY_API_KEY` | `vendors.aiGatewayApiKey` | unset | **Secret.** The text vendor `vercel` (Vercel AI Gateway): one key for many vendors' models. |
@@ -222,11 +225,12 @@ The vendor of the decision model (`lib/readings/decisions`); unset, OpenAI as `o
 | `DECISION_BASE_URL` | `decisions.baseUrl` | unset | The address of a `custom` System One server, or another address for a hosted vendor. |
 | `DECISION_API_KEY` | `decisions.apiKey` | unset | **Secret.** Ahead of the vendor's own key, and the only one sent to `baseUrl`. |
 | `DECISION_MODEL` | `decisions.model` | unset | Another of the vendor's models; required for `custom`. |
-| `DECISION_MIN_CONFIDENCE` | `decisions.minConfidence` | unset | Below it the judge abstains; unset, the vendor's. |
+| `DECISION_MIN_CONFIDENCE` | `decisions.minConfidence` | unset | Below it the configured vendor's judge abstains; unset, the model's. |
+| `DECISION_MIN_CONFIDENCE_BY_VENDOR` | `decisions.minConfidenceByVendor` | unset | Each vendor's threshold, whichever vendor serves the call (`levanto=0.8,openai=0.8`): ahead of `minConfidence`, which counts for the configured vendor only. |
 
 ## Models: embeddings
 
-The Playground's embeddings; unset, OpenAI as `openai` says, else the local hash.
+The embeddings (checked in Settings › Models); unset, OpenAI as `openai` says, else the local hash.
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
@@ -296,6 +300,7 @@ Model overrides; unset, each job uses its own default.
 | `SANDBOX_ORG_SOURCE_BUILDS_PER_DAY` | `sandboxes.limits.sandbox_org_source_builds_per_day` | `50` | Builds from source of all projects of one organization per day. |
 | `SANDBOX_VM_IDLE_SECONDS` | `sandboxes.vmIdleSeconds` | `300` | A run VM with no run for this time is deleted. |
 | `SANDBOX_KEEP_VERSIONS` | `sandboxes.keepVersions` | `5` | The ready versions of each sandbox that keep their snapshots. The sweep retires each older version that no eval and no run holds, and deletes its snapshot (`snapshot-sweep.ts`). |
+| `MCP_EVALS_ON_LOCAL_DOCKER` | `sandboxes.mcpEvalsOnLocalDocker` | off | Lets evals of MCP servers run on `local-docker`, which applies no network policy to a VM: only the gateway of each server container closes its network. For development and proof only. Values: `true`, `1`, `false` or `0`. |
 
 ## Agents
 

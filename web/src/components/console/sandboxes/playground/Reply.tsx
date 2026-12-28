@@ -47,6 +47,7 @@ export function Reply({
   run,
   version,
   withId = false,
+  byCommit = false,
   canSave,
 }: {
   projectId: string;
@@ -56,6 +57,8 @@ export function Reply({
   version: VersionRow | undefined;
   /** Show the short version id: another version of the list has the same name. */
   withId?: boolean;
+  /** Name the version by its commit: a newer version of its origin carries the branch. */
+  byCommit?: boolean;
   canSave: boolean;
 }) {
   const { result } = run;
@@ -69,7 +72,12 @@ export function Reply({
       <div className="flex items-center gap-2 text-xs text-fg-subtle">
         {showLane ? <LaneMark lane={lane} /> : null}
         {version ? (
-          <VersionName version={version} withId={withId} className="max-w-full" />
+          <VersionName
+            version={version}
+            withId={withId}
+            byCommit={byCommit}
+            className="max-w-full"
+          />
         ) : (
           <span className="truncate font-mono">{run.versionId.slice(0, 8)}</span>
         )}

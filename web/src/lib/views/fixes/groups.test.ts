@@ -34,6 +34,7 @@ test("each table has its own anchor on Fixes", () => {
 test("each table is titled by what you do there, in plain words and sentence case", () => {
   assert.deepEqual(Object.values(FIX_GROUP_TITLES), [
     "Update descriptions",
+    "Edit prompts",
     "Change your tools",
     "Add skills",
     "Ranking settings",

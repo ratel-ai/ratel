@@ -6,11 +6,18 @@ import {
   PathnameContext,
   SearchParamsContext,
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
-import { createElement, type ReactElement, type ReactNode } from "react";
+import {
+  type ComponentProps,
+  createElement,
+  Fragment,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  RankingActions,
+  RankingBody,
   type RankingGraphView,
-  RankingView,
 } from "@/components/console/adaptive-ranking/RankingView";
 import type { EvaluableSelection } from "@/lib/synthesis/quality/ground-truth";
 import { buildBoostView } from "@/lib/views/adaptive-ranking/boost-view";
@@ -23,6 +30,18 @@ import {
 } from "@/lib/views/adaptive-ranking/ranking";
 
 const PROJECT = "p1";
+
+/** The page's actions and body, as the route draws them under its header. */
+function RankingView(
+  props: ComponentProps<typeof RankingActions> & ComponentProps<typeof RankingBody>,
+): ReactElement {
+  return createElement(
+    Fragment,
+    null,
+    createElement(RankingActions, props),
+    createElement(RankingBody, props),
+  );
+}
 
 function inApp(pathname: string, children: ReactNode, search = ""): ReactElement {
   const router = {
@@ -83,8 +102,6 @@ test("Adaptive ranking with no graph lays the setup out as a visible, numbered c
     inApp(
       `/project/${PROJECT}/improvement/adaptive-ranking`,
       createElement(RankingView, {
-        title: "Adaptive ranking",
-        crumbs: [{ label: "Improvements", href: `/project/${PROJECT}/improvement` }],
         choices: [],
         defaultKey: "cloud",
         graph: null,
@@ -93,8 +110,7 @@ test("Adaptive ranking with no graph lays the setup out as a visible, numbered c
       }),
     ),
   );
-  assert.match(html, /<h1[^>]*>Adaptive ranking<\/h1>/);
-  assert.match(html, /<a[^>]*href="\/project\/p1\/improvement"[^>]*>Improvements<\/a>/);
+  assert.doesNotMatch(html, /<h1/, "the route draws the header");
   assert.match(html, /aria-label="Set up adaptive ranking" data-ranking-empty=""/);
   assert.match(html, />No ranking to show yet</);
   assert.match(html, /<ol aria-label="Set up adaptive ranking"/);
@@ -190,8 +206,6 @@ test("Adaptive ranking leads with whether it is served and one plain headline; t
     inApp(
       `/project/${PROJECT}/improvement/adaptive-ranking`,
       createElement(RankingView, {
-        title: "Adaptive ranking",
-        crumbs: [{ label: "Improvements", href: `/project/${PROJECT}/improvement` }],
         choices: [],
         defaultKey: "cloud",
         graph: rankingGraph(),
@@ -246,8 +260,6 @@ test("with catalog drift on, a gone-tool warning is one sentence, its tools behi
     inApp(
       `/project/${PROJECT}/improvement/adaptive-ranking`,
       createElement(RankingView, {
-        title: "Adaptive ranking",
-        crumbs: [{ label: "Improvements", href: `/project/${PROJECT}/improvement` }],
         choices: [],
         defaultKey: "cloud",
         graph: {

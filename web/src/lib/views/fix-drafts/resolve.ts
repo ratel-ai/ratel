@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { type Config, getConfig } from "@/config";
 import { jobs } from "@/lib/jobs/schema";
 import { getDb } from "@/lib/platform/db/client";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import { changeOf, emptyChange, hasEffect } from "@/lib/views/eval-gate/change";
 import type { EvalDb } from "@/lib/views/eval-gate/runs";
 import type { FixChange } from "@/lib/views/eval-gate/types";
@@ -45,7 +46,8 @@ export async function resolveFixChange(
   if (fix.kind !== "rewrite" && fix.kind !== "tell-apart")
     return { status: "unsupported", change: fallback };
   // Owned (ADR-0004): with no model there is nothing to draft, so nothing is queued.
-  if (!draftModelAvailable(config, deps.environment))
+  const { claude } = await providersForProject(projectId, { db });
+  if (!draftModelAvailable(config, deps.environment, claude))
     return {
       status: "unsupported",
       change: { ...emptyChange(), unsupportedReason: NO_DRAFT_MODEL_MESSAGE },

@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { loadFixture } from "@/lib/ledger/turns/real-fixtures";
 import type { EnvelopeHandler } from "../port/envelope-queue";
 import {
+  committedOffsets,
   type Deployment,
   deploymentOver,
   drainLane,
@@ -25,9 +26,9 @@ import {
   type Sent,
   SHARED_KEY,
   setupDeployment,
+  testKafkaClients,
   usageOf,
 } from "../test-support";
-import { createKafkaClient } from "./client";
 import { createKafkaQueue } from "./kafka-queue";
 
 /**
@@ -97,7 +98,7 @@ async function tablesOf(deployment: Deployment): Promise<Record<string, string[]
 }
 
 async function broker(servers: string[]) {
-  const kafka = await createKafkaClient({ brokers: servers, security: "plaintext" });
+  const { client, kafka } = await testKafkaClients(servers);
   const admin = kafka.admin();
   await admin.connect();
   const topic = `stores-${randomUUID()}`;
@@ -109,7 +110,7 @@ async function broker(servers: string[]) {
     ],
   });
   const open = () =>
-    createKafkaQueue(kafka, {
+    createKafkaQueue(client, {
       topic,
       topics: async () => [topic],
       groupId,
@@ -117,11 +118,7 @@ async function broker(servers: string[]) {
       policy: FAST_POLICY,
     });
   const high = async (name: string) => Number((await admin.fetchTopicOffsets(name))[0]?.high ?? 0);
-  const committed = async () =>
-    Math.max(
-      0,
-      Number((await admin.fetchOffsets({ groupId, topics: [topic] }))[0].partitions[0].offset),
-    );
+  const committed = () => committedOffsets(admin, groupId, topic);
   return { admin, topic, open, high, committed };
 }
 

@@ -9,8 +9,11 @@ import {
   garbledId,
   idInstead,
   idsIn,
+  type NamedRecord,
   namedRecords,
   nearMiss,
+  ofThisTurn,
+  recordNamed,
   type TurnContent,
   unsourcedIds,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
@@ -80,22 +83,19 @@ export interface FindingEvidence {
   error: string | null;
 }
 
-/** A record's id and the tool that lists it, by its name in lower case. */
-export type RecordNames = ReadonlyMap<string, { id: string; tool: string }>;
+/** Every record a tool lists, with the tool that lists it. */
+export type RecordNames = ReadonlyArray<NamedRecord & { tool: string }>;
 
-/** The records every conversation's results list, by name; a name with two ids says nothing and is left out. */
+/** The records every conversation's results list, once each. */
 export function recordNames(contents: Iterable<TurnContent>): RecordNames {
-  const out = new Map<string, { id: string; tool: string }>();
-  const twice = new Set<string>();
+  const out = new Map<string, NamedRecord & { tool: string }>();
   for (const content of contents)
     for (const call of content.calls)
-      for (const [name, id] of namedRecords([call.result])) {
-        const seen = out.get(name);
-        if (seen && seen.id !== id) twice.add(name);
-        else if (!seen) out.set(name, { id, tool: call.name });
+      for (const record of namedRecords([call.result])) {
+        const key = `${record.name}\u0000${record.id}`;
+        if (!out.has(key)) out.set(key, { ...record, tool: call.name });
       }
-  for (const name of twice) out.delete(name);
-  return out;
+  return [...out.values()];
 }
 
 const MAX_QUOTE = 160;
@@ -117,11 +117,12 @@ const should = (change: Changed): string => `${change.argument}: ${quoted(change
 /** An id sent that is one slip away from the one the person wrote, which no call sent. */
 function mistyped(content: TurnContent): Cause | null {
   const asked = idsIn(content.ask);
+  const named = new Set([...asked, ...content.asks.flatMap(idsIn)]);
   const used = new Set(content.calls.flatMap((call) => idsIn(call.args)));
-  for (const call of content.calls)
+  for (const call of content.calls.filter((_, i) => ofThisTurn(content, i)))
     for (const [argument, value] of scalars(call)) {
       const id = idOf(value);
-      if (id === null || asked.includes(id)) continue;
+      if (id === null || named.has(id)) continue;
       const want = asked.find((one) => !used.has(one) && nearMiss(one, id));
       if (want) return idCause("mistyped_id", { tool: call.name, argument, from: id, to: want });
     }
@@ -144,16 +145,16 @@ const idCause = (
 
 /** The person named one record, and no call sent its id but one sent another of its kind. */
 function otherRecord(content: TurnContent, names: RecordNames): Cause | null {
-  const ask = content.ask.toLowerCase();
-  const named = [...names].filter(([name]) => ask.includes(name));
-  const [only] = named;
-  if (!only || named.length !== 1) return null;
-  const [, { id: want, tool: lister }] = only;
+  const record = recordNamed(content.ask, names);
+  if (!record) return null;
+  const { id: want, tool: lister } = record;
+  // The person wrote the id that was sent too: the name may be another word of the request.
+  const asked = idsIn(content.ask);
   if (content.calls.some((call) => idsIn(call.args).includes(want))) return null;
-  for (const call of content.calls)
+  for (const call of content.calls.filter((_, i) => ofThisTurn(content, i)))
     for (const [argument, value] of scalars(call)) {
       const id = idOf(value);
-      if (id !== null && prefixOf(id) === prefixOf(want))
+      if (id !== null && !asked.includes(id) && prefixOf(id) === prefixOf(want))
         return idCause(
           "wrong_record",
           { tool: call.name, argument, from: id, to: want },
@@ -175,7 +176,7 @@ function correctedCause(
   if (from && to) {
     if (nearMiss(from, to) && idsIn(content.ask).includes(to))
       return idCause("mistyped_id", change);
-    const record = [...names.values()].find((one) => one.id === to);
+    const record = names.find((one) => one.id === to);
     return record
       ? idCause(
           "wrong_record",
@@ -195,6 +196,12 @@ function correctedCause(
   };
 }
 
+/** Whether a tool can be the lookup: it reads. A name that doesn't say so counts only where the conversation proves the id. */
+function looksUp(tool: string, proven: boolean): boolean {
+  const action = actionClassOf(tool);
+  return action === "read" || (action === null && proven);
+}
+
 /** The retry that worked, after another tool gave the id: the lookup the first call needed. */
 function lookupCause(finding: PageFinding, evidence: FindingEvidence): Cause | null {
   const tool = catalogEntryOf(finding.toolId).id;
@@ -202,7 +209,13 @@ function lookupCause(finding: PageFinding, evidence: FindingEvidence): Cause | n
   const again = later.findIndex((step) => step.tool === finding.toolId && step.ok);
   const lookup = later
     .slice(0, Math.max(0, again))
-    .findLast((step) => step.ok && step.tool !== null && step.tool !== finding.toolId);
+    .findLast(
+      (step) =>
+        step.ok &&
+        step.tool !== null &&
+        step.tool !== finding.toolId &&
+        looksUp(step.tool, evidence.content !== null),
+    );
   if (!lookup?.tool) return null;
   const helper = catalogEntryOf(lookup.tool).id;
   const calls = evidence.content?.calls.filter((call) => toolName(call.name) === toolName(tool));

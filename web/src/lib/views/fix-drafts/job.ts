@@ -5,6 +5,7 @@ import { loadToolCorpus } from "@/lib/ingest/runtime-catalog/inventory";
 import { createBackgroundObservability } from "@/lib/jobs/observability";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import { parseAnalystResponse } from "@/lib/synthesis/match-quality/analyst";
 import { type AnalystContext, buildAnalystPrompt } from "@/lib/synthesis/match-quality/context";
 import { changeOf, emptyChange, hasEffect } from "@/lib/views/eval-gate/change";
@@ -66,7 +67,14 @@ export async function draftFixJob(projectId: string, payload: unknown, deps: Dra
   const corpus = (await loadToolCorpus(projectId, db)).filter((tool) => ids.has(tool.entryId));
   if (!corpus.length) return { status: "tool_not_found" };
   // Owned (ADR-0004): with no key there is no model, so nothing is reserved, written or sent.
-  const model = deps.model ?? draftModelFromEnv(config, deps.environment, corpus);
+  const model =
+    deps.model ??
+    draftModelFromEnv(
+      config,
+      deps.environment,
+      corpus,
+      (await providersForProject(projectId, { db })).claude,
+    );
   if (!model) {
     recordNoDraftKey(config);
     return { status: "no_model" };
@@ -266,7 +274,8 @@ export async function enqueueProjectFixDrafts(
   const config = deps.config ?? getConfig();
   const db = deps.db ?? getDb();
   // Owned (ADR-0004): with no model there is nothing to draft, so nothing is queued.
-  if (!draftModelAvailable(config, deps.environment)) return;
+  const { claude } = await providersForProject(projectId, { db });
+  if (!draftModelAvailable(config, deps.environment, claude)) return;
   const open = await (deps.loadOpenFixes ?? loadOpenFixes)(projectId);
   if (!open) return;
   for (const fix of open) {
