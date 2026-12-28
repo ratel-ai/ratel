@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { changeTaskEvalAction } from "@/app/(console)/(stage-spine)/project/[projectId]/tasks/[taskId]/eval-actions";
+import { revalidateProjectPages } from "@/lib/console/revalidate";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
@@ -45,7 +46,8 @@ export async function setContentOptInAction(
         { field: "session_replay_read_content", read_content: on },
       ),
   });
-  if (result.ok) revalidatePath(`/project/${encodeURIComponent(projectId)}`, "layout");
+  // Whether content is read shows across the project's pages.
+  if (result.ok) revalidateProjectPages();
   return result;
 }
 
@@ -84,11 +86,19 @@ function whatIfDeps(): WhatIfDeps {
       return { change: resolved.change, craft: context.fix.source === "craft" };
     },
     addToEvalSet: changeTaskEvalAction,
-    track: ({ externalId, projectId, organizationId, changeKind, k, method, runId }) =>
-      trackServerEvent(
+    // Called once a new run is queued: the session page lists the project's What-if runs. The
+    // session is not known here, so the route file names every session page; with a type, Next
+    // needs the route groups in the path.
+    track: async ({ externalId, projectId, organizationId, changeKind, k, method, runId }) => {
+      await trackServerEvent(
         "what_if_submitted",
         { externalId, projectId, orgId: organizationId },
         { change_kind: changeKind, k, method, run_id: runId, actor: externalId },
-      ),
+      );
+      revalidatePath(
+        "/(console)/(session-replay)/project/[projectId]/sessions/[sessionId]",
+        "page",
+      );
+    },
   };
 }

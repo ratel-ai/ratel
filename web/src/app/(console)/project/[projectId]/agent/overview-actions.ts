@@ -1,5 +1,6 @@
 "use server";
 
+import { invalidateAgentViews } from "@/lib/agents/invalidate";
 import { askOverview } from "@/lib/agents/overview/actions";
 import { slackSyncedCardStore } from "@/lib/agents/slack/synced-store";
 import { createDrizzleApprovalStore } from "@/lib/agents/threads/approvals";
@@ -37,6 +38,7 @@ export async function askOverviewAction(input: {
       cards: slackSyncedCardStore(getDb()),
       scheduleRun: (projectId) => scheduleProjectDrain(projectId),
     });
+    if (asked.ok) invalidateAgentViews(input.projectId);
     return asked.ok ? { ok: true, threadId: asked.threadId, started: asked.started } : asked;
   } catch (error) {
     logger.error({ err: error, project_id: input.projectId }, "overview_ask_failed");

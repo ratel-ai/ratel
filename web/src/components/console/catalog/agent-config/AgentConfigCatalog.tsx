@@ -191,6 +191,11 @@ export function AgentConfigCatalog<R extends ConfigRecord>({
       return;
     }
     apply(result.data);
+    // The row shows at once; the refresh clears the browser's copies of the pages that show it.
+    // This relies on `router.refresh()` dropping the whole client cache in this Next version (it
+    // bumps the segment cache and BFCache versions, not only this page's): that is what lets Back
+    // show the new status. Check it again on a Next upgrade.
+    startTransition(() => router.refresh());
     // Published and archived swap back exactly; nothing returns an item to draft.
     const back: ConfigTransition | null =
       from === "published" && next === "archive"
@@ -212,7 +217,11 @@ export function AgentConfigCatalog<R extends ConfigRecord>({
               const latest = byId.get(record.id) ?? result.data;
               void moveItem<R>(kind, projectId, record.id, back, result.data.version).then(
                 (undone) => {
-                  if (undone.ok) apply(undone.data);
+                  if (undone.ok) {
+                    apply(undone.data);
+                    // As after the move: the refresh drops the whole client cache.
+                    startTransition(() => router.refresh());
+                  }
                   toast(
                     undone.ok
                       ? { title: "Undone", description: latest.name }

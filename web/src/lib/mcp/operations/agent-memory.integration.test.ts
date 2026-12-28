@@ -22,6 +22,8 @@ const PROJECT = "11111111-1111-4111-8111-111111111111";
 
 let client: PGlite;
 let db: ReturnType<typeof getDb>;
+/** The projects whose agent pages an operation invalidated. */
+const invalidated: string[] = [];
 
 const auth: McpAuthContext = {
   kind: "oauth",
@@ -62,6 +64,7 @@ function operations() {
       store: createDrizzleMemoryStore(db),
       audit: createDrizzleAuditStore(db),
       surface: "mcp",
+      invalidate: (projectId) => invalidated.push(projectId),
       now: () => new Date("2026-11-30T10:00:00Z"),
     }),
   });
@@ -105,4 +108,6 @@ test("save, list with a query, change and delete an item through MCP, audited wi
     ["delete_agent_memory", "mcp"],
     ["save_agent_memory", "mcp"],
   ]);
+  // Each write invalidates the agent's pages, as the console's does; the lists do not.
+  assert.deepEqual(invalidated, [PROJECT, PROJECT, PROJECT]);
 });

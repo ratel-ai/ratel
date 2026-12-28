@@ -22,6 +22,8 @@ export interface MemoryActionDeps extends AgentAccessDeps {
   store: MemoryStore;
   audit: Pick<AuditStore, "record">;
   surface: AuditSurface;
+  /** Invalidates the pages that show the project's memory, after a write. */
+  invalidate(projectId: string): void;
   now(): Date;
 }
 
@@ -84,6 +86,7 @@ export async function saveAgentMemory(raw: unknown, deps: MemoryActionDeps): Pro
     deps.now(),
   );
   await audit(deps, subject, "save_agent_memory", { scope, content }, null, item);
+  deps.invalidate(subject.projectId);
   return { ok: true, item };
 }
 
@@ -116,6 +119,7 @@ export async function changeAgentMemory(
     item,
     changed,
   );
+  deps.invalidate(subject.projectId);
   return { ok: true, item: changed };
 }
 
@@ -129,6 +133,7 @@ export async function deleteAgentMemory(
   const { item, subject } = found;
   if (!(await deps.store.remove(item.id))) return MISSING;
   await audit(deps, subject, "delete_agent_memory", { itemId: item.id }, item, null);
+  deps.invalidate(subject.projectId);
   return { ok: true, item };
 }
 

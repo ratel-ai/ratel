@@ -27,7 +27,6 @@ import {
   deleteDestination,
   sealedDestination,
 } from "@/lib/views/alerts/destinations";
-import { alertsHref } from "@/lib/views/alerts/links";
 import { parseAlertQuery } from "@/lib/views/alerts/parse-rule";
 import { type AlertPreviewResult, loadAlertPreview } from "@/lib/views/alerts/preview";
 import { postTo } from "@/lib/views/alerts/slack";
@@ -37,6 +36,8 @@ import { channelAccess } from "@/lib/views/slack/channels";
 import { slackWorkspace } from "@/lib/views/slack/workspace";
 
 const logger = getLogger("alerts/actions");
+/** The alerts and each alert's pages, as a route pattern: with a type, route group included. */
+const ALERT_PAGES = "/(console)/project/[projectId]/alerts";
 
 const access: AlertAccessDeps = {
   getSession: getSessionContext,
@@ -57,7 +58,8 @@ export async function changeAlertAction(input: AlertActionInput): Promise<AlertA
           { externalId: fields.actor, projectId: fields.project_id, orgId: fields.organization_id },
           fields,
         );
-        revalidatePath(alertsHref(fields.project_id), "layout");
+        // With a type, the route file's path, route group included.
+        revalidatePath(ALERT_PAGES, "layout");
       },
       observeIncidentResolved: async (fields) => {
         logger.info(fields, "alert_incident_resolved");
@@ -94,8 +96,9 @@ export async function changeDestinationAction(
           { externalId: fields.actor, projectId: fields.project_id, orgId: fields.organization_id },
           fields,
         );
-        revalidatePath(projectSettingsRoot(fields.project_id), "layout");
-        revalidatePath(alertsHref(fields.project_id), "layout");
+        // The destinations show on the notifications settings and on the alerts.
+        revalidatePath(`${projectSettingsRoot(fields.project_id)}/notifications`);
+        revalidatePath(ALERT_PAGES, "layout");
       },
     }),
   );

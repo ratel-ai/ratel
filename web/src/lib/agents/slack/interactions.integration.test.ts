@@ -463,6 +463,7 @@ function deps(organizations: string[] = [ORG]): InteractionDeps {
         },
         postToThread: async () => {},
         surface: "slack",
+        invalidate: () => {},
         now: () => new Date(),
       }),
     openModal: async (_target, triggerId, view) => {

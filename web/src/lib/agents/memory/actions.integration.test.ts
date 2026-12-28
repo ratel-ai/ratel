@@ -24,6 +24,8 @@ let client: PGlite;
 let db: ReturnType<typeof getDb>;
 let store: MemoryStore;
 let audit: AuditStore;
+/** The projects whose agent pages a write invalidated, in order. */
+let invalidated: string[] = [];
 
 before(async () => {
   client = await createMigratedPGlite();
@@ -38,6 +40,7 @@ before(async () => {
 
 beforeEach(async () => {
   await client.exec("delete from agent_memory_items; delete from agent_audit_entries");
+  invalidated = [];
 });
 
 after(async () => {
@@ -55,6 +58,7 @@ function deps(user: "ana" | "ben", options: { restricted?: boolean } = {}): Memo
     store,
     audit,
     surface: "ui",
+    invalidate: (projectId) => invalidated.push(projectId),
     now: () => NOW,
   };
 }
@@ -184,4 +188,34 @@ test("an expired item no longer counts", async () => {
   const listed = await listAgentMemory({ projectId: PROJECT }, deps("ana"));
   assert.ok(listed.ok);
   assert.deepEqual(listed.items, []);
+});
+
+test("a save, a change and a delete invalidate the agent's pages; a list and a refusal do not", async () => {
+  const saved = await saveAgentMemory(
+    { projectId: PROJECT, scope: "project", content: "Errors above 2% matter." },
+    deps("ana"),
+  );
+  assert.ok(saved.ok);
+  assert.deepEqual(invalidated, [PROJECT]);
+
+  await listAgentMemory({ projectId: PROJECT }, deps("ana"));
+  await saveAgentMemory({ projectId: PROJECT, scope: "project", content: "" }, deps("ana"));
+  await saveAgentMemory(
+    { projectId: PROJECT, scope: "project", content: "Not now." },
+    deps("ana", { restricted: true }),
+  );
+  await changeAgentMemory({ projectId: PROJECT, itemId: saved.item.id }, deps("ana"));
+  assert.deepEqual(invalidated, [PROJECT]);
+
+  const changed = await changeAgentMemory(
+    { projectId: PROJECT, itemId: saved.item.id, content: "Errors above 3% matter." },
+    deps("ana"),
+  );
+  assert.ok(changed.ok);
+  const deleted = await deleteAgentMemory(
+    { projectId: PROJECT, itemId: saved.item.id },
+    deps("ana"),
+  );
+  assert.ok(deleted.ok);
+  assert.deepEqual(invalidated, [PROJECT, PROJECT, PROJECT]);
 });

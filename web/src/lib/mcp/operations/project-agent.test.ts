@@ -52,6 +52,7 @@ function setup() {
   const audit: AuditEntryInput[] = [];
   const applied: unknown[] = [];
   const scheduled: string[] = [];
+  const invalidated: string[] = [];
   const operations = new Map(
     [
       ...projectAgentOperations({
@@ -60,6 +61,7 @@ function setup() {
         scheduleRun: (projectId) => scheduled.push(projectId),
         usageByAgent: async () => [],
         checkBudget: async () => ({ allowed: true }) as never,
+        invalidate: (projectId) => invalidated.push(projectId),
         now: () => new Date(),
       }),
       ...agentApprovalOperations({
@@ -78,6 +80,7 @@ function setup() {
             applied.push(call);
             return { ok: true, data: { deleted: true } };
           },
+          invalidate: (projectId) => invalidated.push(projectId),
           now: () => new Date(),
         }),
       }),
@@ -88,7 +91,7 @@ function setup() {
     assert.ok(operation, id);
     return operation.execute(as, operation.params.parse({ projectId: PROJECT, ...params }));
   };
-  return { memory, approvals, audit, applied, scheduled, run };
+  return { memory, approvals, audit, applied, scheduled, invalidated, run };
 }
 
 test("ask_agent_in_background opens a private thread only its member lists and reads", async () => {
@@ -177,4 +180,22 @@ test("approve_agent_action and deny_agent_action decide a pending approval of th
   ).data as { approval: { status: string } };
   assert.equal(denied.approval.status, "denied");
   assert.equal(applied.length, 1);
+});
+
+test("a message, a background ask and an interactive ask invalidate the agent's pages; reads do not", async () => {
+  const { invalidated, run } = setup();
+  const sent = (await run("send_agent_message", ana, { text: "Hello." })).data as {
+    threadId: string;
+  };
+  await run("ask_agent_in_background", ana, { text: "Which alert is noisy?" });
+  const mine = (await run("ask_agent_interactively", ana, { text: "What am I looking at?" }))
+    .data as { threadId: string };
+  assert.deepEqual(invalidated, [PROJECT, PROJECT, PROJECT]);
+
+  await run("list_agent_threads", ana);
+  await run("get_agent_thread", ana, { threadId: sent.threadId });
+  await assert.rejects(
+    run("ask_agent_interactively", ben, { text: "Hi.", threadId: mine.threadId }),
+  );
+  assert.deepEqual(invalidated, [PROJECT, PROJECT, PROJECT]);
 });

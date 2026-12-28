@@ -27,6 +27,8 @@ export interface ApprovalActionDeps extends AgentAccessDeps {
   checkApprover(call: ApprovedCall, subject: AgentSubject): Promise<string | null>;
   /** Run the call as the Project Agent. */
   applyOperation(call: Pick<ApprovedCall, "projectId" | "action">): Promise<ApplyResult>;
+  /** Invalidates the pages that show the thread and what the call changed, after a decision. */
+  invalidate(projectId: string): void;
   now(): Date;
 }
 
@@ -92,6 +94,7 @@ export async function approveAgentAction(
       ? `${subject.name} approved ${approval.operationId}. It ran as the Project Agent.`
       : `${subject.name} approved ${approval.operationId}, but it failed: ${applied.message}`,
   );
+  deps.invalidate(approval.projectId);
   return { ok: true, approval: finished };
 }
 
@@ -126,6 +129,7 @@ export async function denyAgentAction(
   const denied = await deps.approvals.claim(approval.id, "denied", decider(subject, deps));
   if (!denied) return decided(await deps.approvals.get(approval.id));
   await say(deps, approval, `${subject.name} denied ${approval.operationId}. It did not run.`);
+  deps.invalidate(approval.projectId);
   return { ok: true, approval: denied };
 }
 

@@ -1,5 +1,6 @@
 "use server";
 
+import { invalidateAgentViews } from "@/lib/agents/invalidate";
 import {
   finishPageCommand,
   listPageCommands,
@@ -72,6 +73,7 @@ export async function sendAgentMessageAction(input: {
 }): Promise<SendActionResult> {
   try {
     const sent = await sendAgentMessage(input, deps());
+    if (sent.ok) invalidateAgentViews(input.projectId);
     return sent.ok ? { ok: true, threadId: sent.threadId, started: sent.started } : sent;
   } catch (error) {
     logger.error({ err: error, project_id: input.projectId }, "agent_message_failed");
@@ -89,6 +91,7 @@ export async function askAgentInBackgroundAction(input: {
 }): Promise<SendActionResult> {
   try {
     const asked = await askAgentInBackground(input, deps());
+    if (asked.ok) invalidateAgentViews(input.projectId);
     return asked.ok ? { ok: true, threadId: asked.threadId, started: asked.started } : asked;
   } catch (error) {
     logger.error({ err: error, project_id: input.projectId }, "agent_ask_failed");
@@ -109,6 +112,7 @@ export async function askAgentInteractivelyAction(input: {
 }): Promise<SendActionResult> {
   try {
     const asked = await askAgentInteractively(input, deps());
+    if (asked.ok) invalidateAgentViews(input.projectId);
     return asked.ok ? { ok: true, threadId: asked.threadId, started: asked.started } : asked;
   } catch (error) {
     logger.error({ err: error, project_id: input.projectId }, "agent_interactive_failed");

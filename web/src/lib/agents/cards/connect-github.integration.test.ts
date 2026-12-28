@@ -91,6 +91,7 @@ function deps({
       learned.push(signal.signal);
     },
     surface: "ui",
+    invalidate: () => {},
     now: () => new Date("2026-12-18T10:00:00Z"),
   };
 }

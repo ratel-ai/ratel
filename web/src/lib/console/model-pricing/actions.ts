@@ -1,7 +1,7 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { after } from "next/server";
+import { revalidateProjectPages } from "@/lib/console/revalidate";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { seenModels } from "@/lib/ingest/model-pricing/seen-models-cache";
 import {
@@ -30,7 +30,8 @@ export async function saveModelPriceAction(
   input: unknown,
 ): Promise<ModelPricingResult> {
   const result = await saveProjectModelPrice(projectId, input, deps());
-  if (result.ok) revalidatePath(`/project/${encodeURIComponent(projectId)}`, "layout");
+  // A price changes the costs that the project's pages show.
+  if (result.ok) revalidateProjectPages();
   return result;
 }
 
@@ -40,7 +41,7 @@ export async function resetModelPriceAction(
   model: string,
 ): Promise<ModelPricingResult> {
   const result = await resetProjectModelPrice(projectId, model, deps());
-  if (result.ok) revalidatePath(`/project/${encodeURIComponent(projectId)}`, "layout");
+  if (result.ok) revalidateProjectPages();
   return result;
 }
 

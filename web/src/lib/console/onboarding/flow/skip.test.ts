@@ -32,3 +32,19 @@ test("the name step and an unknown step are refused, and nothing is written", as
   assert.equal(unknown.ok, false);
   assert.deepEqual(s.writes, []);
 });
+
+test("several steps are skipped in one call, and one refused step writes none of them", async () => {
+  const s = store();
+  assert.deepEqual(await skipOnboardingStep("p-1", ["slack", "github"], true, s.deps), {
+    ok: true,
+  });
+  assert.deepEqual(s.writes, [
+    ["p-1", "slack", true],
+    ["p-1", "github", true],
+  ]);
+
+  const mixed = await skipOnboardingStep("p-1", ["evals", "name"], true, s.deps);
+  assert.equal(mixed.ok, false);
+  assert.equal((await skipOnboardingStep("p-1", [], true, s.deps)).ok, false);
+  assert.equal(s.writes.length, 2);
+});

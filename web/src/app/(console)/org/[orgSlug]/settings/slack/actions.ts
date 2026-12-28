@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { organizationSettingsRoot } from "@/lib/console/settings/tabs";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { secretBoxConfigured } from "@/lib/platform/secret-box";
@@ -34,7 +33,8 @@ export async function changeSlackAppAction(input: SlackAppInput): Promise<SlackA
           { externalId: fields.actor, orgId: fields.organization_id },
           fields,
         );
-        revalidatePath(organizationSettingsRoot(input.orgSlug), "layout");
+        // With a type, the route file's path, route group included.
+        revalidatePath("/(console)/org/[orgSlug]/settings", "layout");
       },
     });
   } catch (error) {

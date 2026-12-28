@@ -277,7 +277,7 @@ async function archiveAction(
       archiveEventProperties(event, kind, result.changed, "console"),
     );
     revalidatePath(`/project/${scope.project.id}/improvement/fixes`);
-    revalidatePath(`/project/${scope.project.id}/health`, "layout");
+    revalidatePath("/(console)/project/[projectId]/health", "layout");
     return { ok: true };
   } catch (err) {
     logger.error(
