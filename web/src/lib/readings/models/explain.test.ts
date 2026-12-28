@@ -196,7 +196,7 @@ test("the decision setup says why there is none, exactly when there is none", ()
   }
   const sage = explainDecisionSetup(cfg({ DECISION_PROVIDER: "levanto", SAGE_API_KEY: KEY }));
   assert.equal(sage.vendor, "Levanto (Sage)");
-  assert.equal(sage.model, "levanto-sage-2");
+  assert.equal(sage.model, "levanto-sage-2.1");
 });
 
 test("embeddings are always on: a server, OpenAI, or the local hash", () => {
@@ -220,7 +220,7 @@ test("the startup lines are one per kind, with no key in them", () => {
   assert.equal(lines.length, 3);
   assert.equal(lines[0].level, "warn");
   assert.match(lines[0].message, /^text models: off: MODEL_PROVIDER=bedrok/);
-  assert.match(lines[1].message, /^decision model: Levanto \(Sage\), levanto-sage-2 at https/);
+  assert.match(lines[1].message, /^decision model: Levanto \(Sage\), levanto-sage-2\.1 at https/);
   assert.match(lines[2].message, /^embeddings: OpenAI/);
   for (const line of lines) assert.ok(!line.message.includes(KEY));
 });
@@ -366,7 +366,7 @@ test("a decision error names the decision vendor's settings", () => {
     explainModelError(
       call(
         "match_quality_judge",
-        "levanto-sage-2",
+        "levanto-sage-2.1",
         new DecisionCallError("credentials", "x (401)", { status: 401 }),
       ),
       at(sage),
@@ -377,18 +377,18 @@ test("a decision error names the decision vendor's settings", () => {
     explainModelError(
       call(
         "topics_place",
-        "levanto-sage-2",
+        "levanto-sage-2.1",
         new DecisionCallError("unavailable", "x", { status: 404 }),
       ),
       at(sage),
     ),
-    /no model levanto-sage-2.*DECISION_MODEL/,
+    /no model levanto-sage-2\.1.*DECISION_MODEL/,
   );
   assert.match(
     explainModelError(
       call(
         "topics_place",
-        "levanto-sage-2",
+        "levanto-sage-2.1",
         new DecisionCallError("unavailable", "failed", { cause: new TypeError("fetch failed") }),
       ),
       at(sage),
