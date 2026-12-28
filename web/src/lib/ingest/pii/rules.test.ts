@@ -2,12 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PII_TYPE_IDS, PII_TYPES, type PiiType } from "@/lib/ingest/pii/catalogue";
 import { createCollector } from "@/lib/ingest/pii/collect";
-import {
-  detectSegment,
-  detectWithRules,
-  findWithRule,
-  ruleNeedsContext,
-} from "@/lib/ingest/pii/detect-rules";
+import { detectSegment, findWithRule, ruleNeedsContext } from "@/lib/ingest/pii/detect-rules";
 import { policyOf } from "@/lib/ingest/pii/presets";
 import { redactText } from "@/lib/ingest/pii/redact";
 import {
@@ -582,6 +577,49 @@ test("display_name and full_name are a person's name only in a record about a pe
     '{"rows":[{"full_name":"[NAME]","email":"[EMAIL]"},{"full_name":"[NAME]","ema',
   );
   assert.equal(redactText(CUT, all), CUT);
+});
+
+test("a government ID, a bank account or a card says the record is a person's", () => {
+  const all = policyOf({ preset: "standard", overrides: {}, maskStyle: "label" }, "s");
+  const names = (field: string, value: Record<string, unknown>) =>
+    JSON.parse(redactText(JSON.stringify({ [field]: "Ana Rios", ...value }), all))[field];
+  const ids = [
+    { ssn: "536-22-1234" },
+    { passport: "X1234567" },
+    { passport_number: "X1234567" },
+    { driver_license: "D1234567" },
+  ];
+  for (const id of ids) {
+    for (const field of ["full_name", "fullName", "display_name", "name"]) {
+      assert.equal(names(field, id), "[NAME]", `${field} ${JSON.stringify(id)}`);
+    }
+  }
+  const payer = [
+    { iban: "GB82WEST12345698765432" },
+    { card_number: "4111111111111111" },
+    { account_number: "000123456789" },
+  ];
+  for (const number of payer) {
+    assert.equal(names("full_name", number), "[NAME]", JSON.stringify(number));
+    // A company and a savings account have these too.
+    assert.equal(names("name", number), "Ana Rios", JSON.stringify(number));
+    assert.equal(names("display_name", number), "Ana Rios", JSON.stringify(number));
+  }
+  // The same in JSON inside a message.
+  assert.equal(
+    redactText('Got {"full_name":"Ana Rios","ssn":"536-22-1234"} ok', all),
+    'Got {"full_name":"[NAME]","ssn":"[US_SSN]"} ok',
+  );
+  // Software, a trip, a bank, and a holder that is a thing.
+  assert.equal(names("name", { license_number: "AB-1234-XYZ" }), "Ana Rios");
+  assert.equal(names("display_name", { license_number: "AB-1234-XYZ" }), "Ana Rios");
+  assert.equal(names("name", { requires_passport: true }), "Ana Rios");
+  assert.equal(names("full_name", { accepts_credit_card: true }), "Ana Rios");
+  assert.equal(names("full_name", { swift: "DEUTDEFF500" }), "Ana Rios");
+  const company = '{"company":{"full_name":"Acme Ltd","iban":"GB82WEST12345698765432"}}';
+  assert.match(redactText(company, all), /"full_name":"Acme Ltd"/);
+  // They say nothing about a city.
+  assert.match(redactText('{"city":"Madrid","ssn":"536-22-1234"}', all), /"city":"Madrid"/);
 });
 
 test("mobile is a phone number, not a count of mobile traffic", () => {

@@ -49,7 +49,8 @@ A rule is a pattern, plus what makes a match believable:
   offer it, and `pii:eval --strict` measures it.)
 - **Field names** (`field-names.ts`): `{"first_name": "Ana"}` is a name whatever it looks like.
   Addresses, cities and postal codes are found this way only. `name` alone counts next to a
-  field about a person and not under a place or a company. `display_name` and `full_name` are read
+  field about a person (an email, a phone, a passport) and not under a place or a company; an IBAN
+  or a card counts for `full_name` only (`isPersonsNumber`). `display_name` and `full_name` are read
   the same way (`SHARED_NAMES`), and also count under a holder named after a person (`user`), also in
   JSON inside other text (`objectsInText`). `mobile` needs a value that looks like a phone number.
   `city` needs a record about a person or an address (`isPersonalCity`).

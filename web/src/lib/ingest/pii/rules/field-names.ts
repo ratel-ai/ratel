@@ -203,6 +203,28 @@ const PERSON_SIBLINGS: ReadonlySet<Found> = new Set<Found>([
   "PERSON_NAME",
 ]);
 
+/**
+ * Numbers that only a person has. The key must say so: software has a `license_number`, and a trip
+ * has `requires_passport`.
+ */
+const ID_NUMBERS: ReadonlySet<Found> = new Set<Found>(["US_SSN", "PASSPORT", "DRIVER_LICENSE"]);
+/** Numbers of who pays: next to `full_name` it is a person's, next to `name` often a company's. */
+const PAYER_NUMBERS: ReadonlySet<Found> = new Set<Found>(["IBAN", "BANK_ACCOUNT", "CREDIT_CARD"]);
+/** A question about the document, and the number of a bank itself. */
+const NOT_A_NUMBER =
+  /^(?:is|has|needs?|requires?|accepts?|supports?|allows?|valid)_|(^|_)(?:swift|bic|routing_number|sort_code)$/;
+const FULL_NAME = /(^|_)full_?name$/;
+
+/** Whether a field next to the name `key` holds a number that says the record is a person's. */
+function isPersonsNumber(sibling: string, found: Found, key: string): boolean {
+  const id = ID_NUMBERS.has(found);
+  if (!id && !PAYER_NUMBERS.has(found)) return false;
+  const name = fieldName(sibling);
+  if (NOT_A_NUMBER.test(name)) return false;
+  if (FULL_NAME.test(fieldName(key))) return true;
+  return id && (found !== "DRIVER_LICENSE" || name.includes("driv"));
+}
+
 /** An object under one of these names is a place or a company: its `name` is not a person. */
 const NOT_A_PERSON =
   /(^|_)(store|shop|compan(?:y|ies)|organi[sz]ation|org|merchant|vendor|supplier|seller|business|restaurant|hotel|branch|office|venue|place|location|product|item|brand|bank|clinic|hospital|school|team|project|workspace|tenant|carrier|provider|agency|repo|repository|file|tool|model|package|service|function|app|host|server|domain|event|channel|campaign|page|group|bucket|table|column|field|plan|device|agent|skill)s?$/;
@@ -369,13 +391,14 @@ export function fitsField(type: PiiType, value: string, key: string): boolean {
  * The type that a segment's field name gives its whole value, or null.
  *
  * `name` alone is a tool name or a schema name far more often than a person: it counts only in an
- * object that also has a field about a person (an email, a phone), and that does not sit under a
- * name for a place or a company (`store`, `merchant`). `display_name` and `full_name` are read the
- * same way, and also count in an object named after a person (`user`, `customer`).
+ * object that also has a field about a person (an email, a phone, a passport), and that does not
+ * sit under a name for a place or a company (`store`, `merchant`). `display_name` and `full_name`
+ * are read the same way, and also count in an object named after a person (`user`, `customer`).
  */
 export function fieldType(segment: Segment): PiiType | null {
   if (segment.key === null) return null;
-  const found = lookUp(segment.key);
+  const own = segment.key;
+  const found = lookUp(own);
   if (found === null) return null;
   const either = found === "name" || found === "shared";
   if (segment.numeric && (found === "SECRET" || either)) return null;
@@ -396,6 +419,7 @@ export function fieldType(segment: Segment): PiiType | null {
         // Two names that a thing can have do not make it a person.
         return (
           PERSON_SIBLINGS.has(sibling) ||
+          isPersonsNumber(key, sibling, own) ||
           ((home || receiver) && sibling === "ADDRESS") ||
           (receiver && sibling === "POSTAL_CODE")
         );
