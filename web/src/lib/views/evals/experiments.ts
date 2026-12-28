@@ -615,7 +615,8 @@ async function endOfUnstarted(
   const { experiments } = deps;
   const read = await experiments.outageOf(experiment.id);
   const why = run.reason ?? "The run has no result.";
-  let outcome = unscored("invalid", `${run.status}: ${why}`);
+  const { traceId } = run;
+  let outcome = unscored("invalid", `${run.status}: ${why}`, { traceId });
   if (run.notStarted) {
     const next = withFailure(read, run.finishedAt ?? deps.now());
     if (next) await experiments.setOutage(experiment.id, read, next);
@@ -624,9 +625,11 @@ async function endOfUnstarted(
       await experiments.startAgain(trial);
       return null;
     }
-    outcome = unscored("invalid", `No machine started in ${failures} tries. ${why}`);
+    outcome = unscored("invalid", `No machine started in ${failures} tries. ${why}`, { traceId });
   }
-  const ended = read ? await experiments.endPending(experiment.id, outcome) : 0;
+  const ended = read
+    ? await experiments.endPending(experiment.id, { ...outcome, traceId: null })
+    : 0;
   logger.warn(
     {
       project_id: experiment.projectId,
