@@ -483,7 +483,10 @@ test("field names: one form for every spelling, read by the ending", () => {
     ["nombres", "PERSON_NAME"],
     ["nextToken", null],
     ["next_token", null],
-    ["previous_token", null],
+    ["previous_page_token", null],
+    // Where tokens rotate, the old credential.
+    ["previous_token", "SECRET"],
+    ["prevToken", "SECRET"],
     ["refresh_token", "SECRET"],
     ["owner_full_name", "PERSON_NAME"],
     ["tool_name", null],
@@ -634,9 +637,28 @@ test("ship_to is an address when its value looks like one, and an order is not a
   );
 });
 
+test("a name next to an address is a person's under billing, shipping and delivery", () => {
+  const all = policyOf({ preset: "standard", overrides: {}, maskStyle: "label" }, "s");
+  const nameIn = (holder: string, value: Record<string, unknown>) =>
+    JSON.parse(redactText(JSON.stringify({ [holder]: value }), all))[holder];
+  const address = "12 Elm Road, York";
+  for (const holder of ["billing", "shipping", "delivery", "billing_details", "shippingInfo"]) {
+    assert.equal(nameIn(holder, { name: "Ana Lopez", address }).name, "[NAME]", holder);
+  }
+  assert.equal(nameIn("shipping", { full_name: "Ana Lopez", address }).full_name, "[NAME]");
+  const parts = { name: "Ana Lopez", address: { line1: address, city: "York" } };
+  assert.equal(nameIn("shipping", parts).name, "[NAME]");
+  assert.equal(nameIn("shipping", { name: "Ana Lopez", postal_code: "28013" }).name, "[NAME]");
+  // No address: the name of a service. Another holder: a product, a shop, an ad account.
+  assert.equal(nameIn("shipping", { name: "Express Saver", price: 5 }).name, "Express Saver");
+  assert.equal(nameIn("order", { name: "Blue Lamp", address }).name, "Blue Lamp");
+  assert.equal(nameIn("account", { display_name: "Acme Ads", id: 7 }).display_name, "Acme Ads");
+});
+
 test("a paging token stays readable, a credential does not", () => {
   const all = policyOf({ preset: "standard", overrides: {}, maskStyle: "label" }, "s");
-  const page = '{"nextToken":"CAUQAA8xZ2h1","next_token":"b26v89c19zqg8o3f","prevToken":"abc123"}';
+  const page =
+    '{"nextToken":"CAUQAA8xZ2h1","next_token":"b26v89c19zqg8o3f","previousPageToken":"abc123"}';
   assert.equal(redactText(page, all), page);
   assert.match(redactText('{"token":"b26v89c19zqg8o3f"}', all), /"\[[A-Z_]+\]"/);
   assert.match(redactText('{"accessToken":"b26v89c19zqg8o3f"}', all), /"\[[A-Z_]+\]"/);

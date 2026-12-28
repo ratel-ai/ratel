@@ -148,9 +148,10 @@ const NOT_PERSONAL = new Set([
 
 /**
  * Names that end like a credential's and hold a page of results: `next_page_token`, `nextToken`.
- * Paging through an API is not signing in to it, and the value is what a reader follows.
+ * Paging through an API is not signing in to it, and the value is what a reader follows. Not
+ * `previous_token`: an API that rotates its tokens has the old credential there.
  */
-export const PAGING_NAME = /(^|_)((?:page|continuation|sync|next|prev|previous)_token|cursor)$/;
+export const PAGING_NAME = /(^|_)((?:page|continuation|sync|next)_token|cursor)$/;
 
 /** More names for a credential than the raw view's list has. */
 const MORE_CREDENTIALS = /(^|_)(jwt|otp|passcode|pin_code|bearer|session_key|signing_key)$/;
@@ -215,6 +216,9 @@ const SHARED_NAMES = new Set(["full_name", "fullname", "display_name", "nombre"]
 /** What a person is called in a record: `user_display_name`, `{"customer": {"full_name": …}}`. */
 const PERSON_WORD =
   /(^|_)(user|enduser|customer|contact|person|people|profile|member|patient|employee|lead|recipient|receiver|owner|author|sender|assignee|creator|reporter|manager|guest|client|student|driver|candidate|applicant|attendee|participant|subscriber|buyer|passenger|holder|signer|beneficiary|caller)s?$/;
+
+/** Who pays or who receives: `{"billing": {"name": …, "address": …}}`. */
+const SENDS_TO_PERSON = /(^|_)(?:billing|shipping|delivery)(?:_(?:details|info|contact))?$/;
 
 /** A name for traffic from phones as often as for a phone number: `{"desktop": 9, "mobile": 4}`. */
 const MOBILE = /(^|_)mobile$/;
@@ -381,12 +385,17 @@ export function fieldType(segment: Segment): PiiType | null {
     // In the object of a person or of an address, an address says that someone lives there.
     const home =
       person || (segment.scope.name !== null && lookUp(segment.scope.name) === "ADDRESS");
+    const receiver = SENDS_TO_PERSON.test(holder);
     const personal =
       (found === "shared" && person) ||
       segment.scope.keys.some((key) => {
         const sibling = lookUp(key);
         // Two names that a thing can have do not make it a person.
-        return PERSON_SIBLINGS.has(sibling) || (home && sibling === "ADDRESS");
+        return (
+          PERSON_SIBLINGS.has(sibling) ||
+          ((home || receiver) && sibling === "ADDRESS") ||
+          (receiver && sibling === "POSTAL_CODE")
+        );
       });
     if (!personal) return null;
     type = "PERSON_NAME";

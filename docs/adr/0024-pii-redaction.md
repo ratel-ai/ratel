@@ -61,7 +61,8 @@ phrase that introduces one ("my name is", "me llamo", "ich heiße"). The id of a
 `full_name` are the name of an ad network or a repository as often as of a person, and a masked
 value cannot be brought back. They count next to a field about a person or under a holder named
 after one, as `name` does. An address is no proof on its own: an order holds the name of a product
-next to where it goes. The cost: a person's name in a record that says nothing else about a
+next to where it goes. Under `billing`, `shipping` and `delivery` it is: the name is who pays or
+receives. The cost: a person's name in a record that says nothing else about a
 person stays readable, and a project that has such a field names it in a rule.
 
 **A card in a row of digits needs something that says card, and a city needs a record about a
