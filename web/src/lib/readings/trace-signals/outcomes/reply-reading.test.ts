@@ -37,21 +37,20 @@ test("an apology in a turn whose own call failed is about that call; a concessio
     assert.equal(replyReactionByRule(reply, { failedCall: true }), "corrects", reply);
 });
 
-test("a handoff says the person asked for a human; a welcome says they were satisfied; a retry that they asked again", () => {
-  assert.equal(
-    replyReactionByRule(
-      "I've passed this conversation to our billing team. They will email you within a day.",
-    ),
-    "asks_human",
-  );
-  assert.equal(
-    replyReactionByRule("You can reach our support team at support@example.com."),
-    "asks_human",
-  );
-  assert.equal(replyReactionByRule("Talebinizi müşteri temsilcisine aktardım."), "asks_human");
+test("a welcome says the person was satisfied", () => {
   assert.equal(replyReactionByRule("You're welcome."), "satisfied");
   assert.equal(replyReactionByRule("Glad that's sorted."), "satisfied");
-  assert.equal(replyReactionByRule("Let me try that again with the full list."), "repeats");
+});
+
+test("a handoff or a retry in a reply says nothing of the person", () => {
+  for (const reply of [
+    "I handed the build to a second agent. It reports back when the tests pass.",
+    "The new table lists 10 agents and what each one escalates.",
+    "You can reach our support team at support@example.com.",
+    "Let me try that again with the full list.",
+    "If the store is down, the batch is kept and trying again is safe.",
+  ])
+    assert.equal(replyReactionByRule(reply), null, reply);
 });
 
 test("a reply that says nothing about the message it answers reads as nothing", () => {

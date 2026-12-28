@@ -448,6 +448,61 @@ test("an apology for the reply's own failed call says nothing of the turn before
   );
 });
 
+// ---- A failed call in a turn that still answered --------------------
+
+test("a task that ends on a failed side call is unknown with an answer, and failed without one", async () => {
+  const read = async (reply: string | null, worked = true) => {
+    const builder = fresh({ session: "chat" });
+    if (worked) builder.invoke("update_plan");
+    const turns = signalTurns([builder.invoke("send_summary").error("send_summary")]);
+    let result: string | null = null;
+    const tasks: Array<[string, string | null]> = [];
+    const { run } = harness(turns, {
+      loadReplyTexts: async () => new Map(reply === null ? [] : [[turns[0]!.id, reply]]),
+      writeTurnResults: async (_projectId, rows) => {
+        result = rows[0]!.result;
+      },
+      replaceTurnRows: async (_projectId, _range, rows) => ({
+        written: rows.length,
+        sessions: ["chat"],
+      }),
+      loadSessionTurns: async () =>
+        new Map([
+          [
+            "chat",
+            [
+              {
+                turnId: turns[0]!.id,
+                startedAt: turns[0]!.startedAt,
+                endedAt: turns[0]!.endedAt,
+                okCalls: worked ? 1 : 0,
+                failedCalls: 1,
+                streaks: 1,
+                unmetSearches: 0,
+                catalogListings: 0,
+                calls: worked ? 2 : 1,
+                result,
+                resultSource: "rule",
+                cause: "other",
+              },
+            ],
+          ],
+        ]),
+      replaceTaskRows: async (_projectId, _sessions, rows) => {
+        tasks.push(...rows.map((row): [string, string | null] => [row.result, row.reason]));
+        return rows.length;
+      },
+    });
+    await run();
+    return [result, ...tasks];
+  };
+  const answer = "The plan is updated. The summary email was refused.";
+  assert.deepEqual(await read(answer), ["completed", ["unknown", null]]);
+  assert.deepEqual(await read(null), ["failed", ["not_completed", "failed_call"]]);
+  assert.deepEqual(await read("  "), ["failed", ["not_completed", "failed_call"]]);
+  assert.deepEqual(await read(answer, false), ["failed", ["not_completed", "failed_call"]]);
+});
+
 // ---- A record an earlier turn's tool gave --------------------------
 
 test("a record listed on an earlier turn and then not found is a tool fault; without content the cause stays", async () => {

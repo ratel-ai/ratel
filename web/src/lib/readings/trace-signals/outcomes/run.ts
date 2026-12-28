@@ -22,7 +22,11 @@ import {
   type FollowUpTurn,
   followUps,
 } from "@/lib/readings/trace-signals/outcomes/follow-ups";
-import { sessionOutcome, turnResult } from "@/lib/readings/trace-signals/outcomes/fusion";
+import {
+  failureInDoubt,
+  sessionOutcome,
+  turnResult,
+} from "@/lib/readings/trace-signals/outcomes/fusion";
 import { referenceWasGiven } from "@/lib/readings/trace-signals/outcomes/given-reference";
 import {
   FAILURE_FOLLOWED,
@@ -544,13 +548,20 @@ export async function recordOutcomes(
     deps.loadTurnContents ? (turnIds) => turnAsks(projectId, turnIds, stepEvents, deps) : undefined,
   );
   // The fusion, turn by turn: the rule facts just read and the answers, where there are any.
-  const fused = rows.map((row) => ({
-    turnId: row.turnId,
-    ...turnResult(
-      { ...row, ending: endings?.byTurn.get(row.turnId) },
-      model?.answers.get(row.turnId) ?? NO_ANSWERS,
-    ),
+  const facts = rows.map((row) => ({
+    ...row,
+    ending: endings?.byTurn.get(row.turnId),
+    replied: (ownReplies?.get(row.turnId) ?? "").trim() !== "",
   }));
+  const fused = facts.map((turn) => ({
+    turnId: turn.turnId,
+    ...turnResult(turn, model?.answers.get(turn.turnId) ?? NO_ANSWERS),
+  }));
+  // The turns that may have failed or may have answered rightly: a task that ends on one is `unknown`.
+  const cantTell = new Set([
+    ...(endings?.cantTell ?? []),
+    ...facts.filter(failureInDoubt).map((turn) => turn.turnId),
+  ]);
   if (fused.length > 0)
     await deps.writeTurnResults?.(
       projectId,
@@ -635,7 +646,7 @@ export async function recordOutcomes(
         turns.map((turn) => ({
           ...turn,
           followUp: follow.get(turn.turnId) ?? null,
-          cantTell: endings?.cantTell.has(turn.turnId) ?? false,
+          cantTell: cantTell.has(turn.turnId),
         })),
       ).map((task): TaskOutcomeRowDraft => {
         // The model was asked about the task as it cut it, before a rule joined more turns to it.

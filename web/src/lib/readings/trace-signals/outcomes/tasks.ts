@@ -51,8 +51,10 @@ import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/re
  *      achieved (goal_missed), partly (did_part); unsure or can't tell is
  *      `unknown`;
  *   6. unknown: the last reply only says something was not found, seen or
- *      reached (`cantTell`), and neither the person nor the model took it as
- *      an answer;
+ *      reached, or it came after a failed call among calls that worked
+ *      (`cantTell`), or only the agent's next reply suggests that the person
+ *      objected (`replyReaction`), and neither the person nor the model took
+ *      it as an answer;
  *   7. completed after friction: a call failed, or a turn was objected to on
  *      the way. Searching again is not friction: it is how an agent looks;
  *   8. completed: a call worked, or a model said the work was done;
@@ -89,7 +91,8 @@ export interface TaskTurn {
   followUp?: FollowUp | null;
   /**
    * The turn's reply only says something was not found, seen or reached
-   * (`CANT_TELL`): a failure or a right answer. Read again with each reading, never stored.
+   * (`CANT_TELL`), or it came after a failed call among calls that worked
+   * (`failureInDoubt`): a failure or a right answer. Read again with each reading, never stored.
    */
   cantTell?: boolean;
 }
@@ -192,9 +195,19 @@ export function segmentTasks(turns: readonly TaskTurn[]): Array<TaskDraft & { tu
 /** How the person took the turn: their own words, else what the agent's next reply shows. */
 const reactionOf = (turn: TaskTurn): string | null => turn.reaction ?? turn.replyReaction ?? null;
 
-const objected = (turn: TaskTurn): boolean =>
+/** The person objected to the turn, in their own words. */
+const saidObjection = (turn: TaskTurn): boolean =>
   reactionOf(turn) !== "new_request" &&
-  (turn.satisfaction === "unsatisfied" || ["corrects", "repeats"].includes(reactionOf(turn) ?? ""));
+  (turn.satisfaction === "unsatisfied" || ["corrects", "repeats"].includes(turn.reaction ?? ""));
+
+/** Only the agent's next reply suggests that the person objected or asked for a human: a hint, not a proof. */
+const inferredObjection = (turn: TaskTurn): boolean =>
+  (turn.reaction ?? null) === null &&
+  turn.satisfaction !== "satisfied" &&
+  ["corrects", "repeats", "asks_human"].includes(turn.replyReaction ?? "");
+
+const objected = (turn: TaskTurn): boolean =>
+  saidObjection(turn) || (inferredObjection(turn) && turn.replyReaction !== "asks_human");
 
 /** How much the task could be read from. */
 export function tierOf(goalSource: GoalSource, turns: readonly TaskTurn[]): TaskTier {
@@ -237,7 +250,7 @@ export function taskOutcome(
   if (!last) return { result: "unknown", reason: null, cause: null, checked: false, tier, source };
 
   // 1. The person walked away, on any turn of the task.
-  if (ordered.some((turn) => reactionOf(turn) === "asks_human")) return no("escalated");
+  if (ordered.some((turn) => turn.reaction === "asks_human")) return no("escalated");
   if (reactionOf(last) === "gives_up") return no("gave_up");
   if (reactionOf(last) === "takes_over") return no("took_over");
   // 2. A correct refusal.
@@ -259,7 +272,7 @@ export function taskOutcome(
   if (last.result === "completed_wrong")
     return no(last.cause === "incomplete" ? "did_part" : "wrong_action", last.cause ?? null);
   // A correction says the work was the wrong thing, even with no cause named.
-  if (objected(last))
+  if (saidObjection(last))
     return no(
       last.cause === "incomplete"
         ? "did_part"
@@ -282,7 +295,8 @@ export function taskOutcome(
     last.satisfaction === "satisfied" ||
     reactionOf(last) === "satisfied" ||
     verdict?.answer === "achieved";
-  if (last.cantTell && !saidGood)
+  // The same holds where only the next reply suggests an objection.
+  if ((last.cantTell || inferredObjection(last)) && !saidGood)
     return { result: "unknown", reason: null, cause: null, checked, tier, source };
   const worked = last.okCalls > 0 || last.result === "completed" || verdict?.answer === "achieved";
   if (!worked) return { result: "unknown", reason: null, cause: null, checked, tier, source };
@@ -311,7 +325,7 @@ function frictionOf(
       turn.result === "completed_wrong" || (objected(turn) && reactionOf(turn) !== "repeats"),
   );
   if (corrected) return { reason: "corrected", cause: corrected.cause ?? null };
-  const repeated = turns.find((turn) => reactionOf(turn) === "repeats");
+  const repeated = turns.find((turn) => objected(turn) && reactionOf(turn) === "repeats");
   if (repeated) return { reason: "repeated", cause: repeated.cause ?? null };
   const failed = turns.find((turn) => turn.streaks > 0 || turn.result === "failed");
   if (failed) return { reason: "recovered_call", cause: failed.cause ?? null };

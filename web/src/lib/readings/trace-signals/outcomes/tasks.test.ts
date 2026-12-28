@@ -459,3 +459,35 @@ test("a task that ends on a reply that something is missing is one we can't tell
   assert.equal(others.length, 0);
   assert.equal(taskOutcome(task!, task!.turns, null).result, "completed");
 });
+
+test("an objection guessed from the next reply fails no task: it is unknown until the person or the model says more", () => {
+  const of = (turns: TaskTurn[], verdict: TaskVerdict | null = null) => {
+    const { result, reason } = taskOutcome({ goalSource: "none" }, turns, verdict);
+    return [result, reason];
+  };
+  for (const replyReaction of ["corrects", "repeats", "asks_human"]) {
+    assert.deepEqual(of([turn({ replyReaction })]), ["unknown", null], replyReaction);
+    assert.deepEqual(
+      of([turn({ replyReaction })], { answer: "achieved", probability: 0.9 })[0] === "unknown",
+      false,
+      replyReaction,
+    );
+    // The person's own words decide it.
+    assert.deepEqual(of([turn({ replyReaction, satisfaction: "satisfied" })])[0], "completed");
+  }
+  assert.deepEqual(of([turn({ replyReaction: "corrects", satisfaction: "unsatisfied" })]), [
+    "not_completed",
+    "wrong_action",
+  ]);
+  assert.deepEqual(of([turn({ reaction: "corrects" })]), ["not_completed", "wrong_action"]);
+  // A failure the trace shows still fails.
+  assert.deepEqual(
+    of([turn({ replyReaction: "corrects", okCalls: 0, failedCalls: 1, result: "failed" })]),
+    ["not_completed", "failed_call"],
+  );
+  // Corrected on the way, then done: friction, as before.
+  assert.deepEqual(of([turn({ replyReaction: "corrects" }), turn({ result: "completed" })]), [
+    "completed_after_friction",
+    "corrected",
+  ]);
+});

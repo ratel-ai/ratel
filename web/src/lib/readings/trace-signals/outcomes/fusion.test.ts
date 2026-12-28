@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   type FusionSessionTurn,
   type FusionTurnFacts,
+  failureInDoubt,
   isFalseCompletion,
   objectedTo,
   sessionOutcome,
@@ -697,4 +698,32 @@ test("a claim no call made fails the turn and counts as a false completion, by r
     turnResult({ ...WORKED, ending: "hidden_error" }, NO_ANSWERS).falseCompletion,
     false,
   );
+});
+
+// ---- A failed call in a turn that still answered ---------------------------
+
+test("a call that failed after others worked does not fail a turn that gave its answer", () => {
+  const replied: FusionTurnFacts = { ...ERRORED, replied: true };
+  assert.equal(failureInDoubt(replied), true);
+  assert.deepEqual(result(replied), ["completed", "rule"]);
+  // Saying done is no false completion: the error proves nothing about the work.
+  assert.equal(turnResult(replied, answers({ claims: "yes" })).falseCompletion, false);
+  // The person and the model still decide.
+  assert.deepEqual(result(replied, { completed: "no" }), ["failed", "model"]);
+  assert.deepEqual(result(replied, { satisfied: "no", reaction: "corrects" }), [
+    "completed_wrong",
+    "model",
+  ]);
+});
+
+test("the error stands with no answer, with no call that worked, or with a silent cause", () => {
+  const none = { ...ERRORED, okCalls: 0, replied: true };
+  const pending: FusionTurnFacts = { ...ERRORED, replied: true, ending: "tool_pending" };
+  for (const facts of [ERRORED, { ...ERRORED, replied: false }, none, pending]) {
+    assert.equal(failureInDoubt(facts), false);
+    assert.deepEqual(result(facts), ["failed", "rule"]);
+  }
+  // A failure that was recovered, or none at all, is not in doubt.
+  assert.equal(failureInDoubt({ ...FIXED, replied: true }), false);
+  assert.equal(failureInDoubt({ ...WORKED, replied: true }), false);
 });

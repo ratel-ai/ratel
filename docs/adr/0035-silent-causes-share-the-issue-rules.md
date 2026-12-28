@@ -114,7 +114,7 @@ We accept the cost: a run that dies without a last record is `unknown`, not fail
 waits for the person and reports only after the answer can still look like `tool_pending`, because
 the trace does not name the tool that never reported.
 
-## Changes on 2026-12-28: three rules give `unknown`
+## Changes on 2026-12-28: five rules give `unknown`
 
 On two weeks of real traffic, three rules failed 45 tasks. We read each reply, and none had clearly
 failed. All three were under the bar, so they now give `unknown`. The versions stay 6 and 8, because
@@ -130,5 +130,17 @@ no release has them yet.
 3. **`abandoned` needs a turn that only asked.** When a call that may change something worked, or an
    answer of more than 240 characters came before the question, the task is `unknown`. "I found two
    accounts. Which one?" still fails.
+
+4. **A failed call among calls that worked does not fail a task that has an answer.** On labelled real
+   traffic, 1 of 26 such tasks had failed. The call is mostly a side step after the work was done, such
+   as a summary email that was refused. The task still fails when no call worked, or when no answer was
+   captured. This rule does not depend on `sessionIssues`.
+
+5. **A guess from the agent's next reply fails no task.** "You're right" or "I was wrong" in the next
+   reply suggests that the person objected. On labelled real traffic it was a real admission in 19 of
+   26 cases, but only 13 of those tasks had failed. The task is `unknown`, unless the person's own
+   words or the model decide it. The rules that read "the person asked for a human" and "the person
+   asked again" from a reply are removed: they were wrong in all 7 cases, because agents hand work to
+   other agents and retry on their own.
 
 We accept the cost: a real false claim, or a change that failed silently, is `unknown`, not failed.

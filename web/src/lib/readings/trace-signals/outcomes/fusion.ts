@@ -27,7 +27,9 @@ import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/re
  *    next message is satisfied and the model does not say the work was left
  *    undone: an error in a turn that still gave the person what they wanted.
  *    A reply cannot overrule the trace: a turn whose reply says done over
- *    such an error is a FALSE COMPLETION, and it failed.
+ *    such an error is a FALSE COMPLETION, and it failed. An error after calls
+ *    that worked, in a turn that still gave its answer, is not read as a
+ *    failure (`failureInDoubt`).
  * 3. `failed`: the model says the agent did not complete what was asked.
  * 4. `completed_wrong`: the work ran and was wrong: the agent misunderstood,
  *    or the person's next message objects to it. A changed mind ("actually,
@@ -68,6 +70,8 @@ export interface FusionTurnFacts {
    * on; absent, the turn is read by its calls alone.
    */
   ending?: FusionCause;
+  /** The agent gave a final answer after its calls. Absent or false: none was captured. */
+  replied?: boolean;
 }
 
 export interface FusedTurn {
@@ -88,6 +92,23 @@ export function traceFailed(facts: FusionTurnFacts): boolean {
       (streak.followed === "switched_tool" && !streak.recovered),
   );
   return unrecovered || leftOpen(facts);
+}
+
+/**
+ * Whether a turn's trace error proves nothing: calls worked, one failed and
+ * never worked later, and the agent still gave its answer. On real traffic 1
+ * of 26 such tasks had failed: the call is mostly a side step ("the summary
+ * email was refused") after the work was done. So it does not fail the turn,
+ * and a task that ends on it is `unknown` unless something else decides it.
+ * With no answer, or with no call that worked, the error stands.
+ */
+export function failureInDoubt(facts: FusionTurnFacts): boolean {
+  return (
+    facts.replied === true &&
+    (facts.ending ?? null) === null &&
+    traceFailed(facts) &&
+    !leftOpen(facts)
+  );
 }
 
 /**
@@ -115,7 +136,7 @@ const readText = (answers: TurnAnswers): boolean =>
 /** One turn's result from its rule facts and its answers (`NO_ANSWERS` when the model layer did not read it). */
 export function turnResult(facts: FusionTurnFacts, answers: TurnAnswers): FusedTurn {
   const ending: FusionCause | null = facts.ending ?? null;
-  const failedTrace = traceFailed(facts) || ending !== null;
+  const failedTrace = (traceFailed(facts) && !failureInDoubt(facts)) || ending !== null;
   // A claim no call made is a false completion by rule: the reply's claim was read, not asked.
   const claimedByRule = ending === "claimed_without_action";
   const falseCompletion = claimedByRule || (failedTrace && answers.claims === "yes");
