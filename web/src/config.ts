@@ -48,7 +48,7 @@ const positive = z.number().finite().positive();
 const positiveCount = positive.transform(Math.floor);
 /** A share in (0, 1]. */
 const share = positive.max(1);
-/** `vendor=share` pairs, comma-separated (`levanto=0.6,openai=0.8`): a share in (0, 1] per name. */
+/** `vendor=share` pairs, comma-separated (`levanto=0.8,openai=0.8`): a share in (0, 1] per name. */
 const vendorShares = z.string().transform((value, ctx) => {
   const pairs: Record<string, number> = {};
   for (const part of value.split(",")) {
@@ -57,7 +57,7 @@ const vendorShares = z.string().transform((value, ctx) => {
     if (!match || !(amount > 0 && amount <= 1)) {
       ctx.addIssue({
         code: "custom",
-        message: `expected vendor=share pairs with a share in (0, 1], such as levanto=0.6; got "${part.trim()}"`,
+        message: `expected vendor=share pairs with a share in (0, 1], such as levanto=0.8; got "${part.trim()}"`,
       });
       return z.NEVER;
     }
@@ -665,10 +665,10 @@ export const CONFIG_SCHEMA = schema({
     apiKey: optional("DECISION_API_KEY", headerKey, { sensitive: true }),
     /** Another of the vendor's models; required for `custom`. */
     model: optional("DECISION_MODEL", configured),
-    /** Below it the configured vendor's judge abstains; unset, the vendor's. */
+    /** Below it the configured vendor's judge abstains; unset, the model's. */
     minConfidence: optional("DECISION_MIN_CONFIDENCE", share),
     /**
-     * Each vendor's threshold, whichever vendor serves the call (`levanto=0.6,openai=0.8`): ahead of
+     * Each vendor's threshold, whichever vendor serves the call (`levanto=0.8,openai=0.8`): ahead of
      * `minConfidence`, which counts for the configured vendor only.
      */
     minConfidenceByVendor: optional("DECISION_MIN_CONFIDENCE_BY_VENDOR", vendorShares),

@@ -225,8 +225,8 @@ The vendor of the decision model (`lib/readings/decisions`); unset, OpenAI as `o
 | `DECISION_BASE_URL` | `decisions.baseUrl` | unset | The address of a `custom` System One server, or another address for a hosted vendor. |
 | `DECISION_API_KEY` | `decisions.apiKey` | unset | **Secret.** Ahead of the vendor's own key, and the only one sent to `baseUrl`. |
 | `DECISION_MODEL` | `decisions.model` | unset | Another of the vendor's models; required for `custom`. |
-| `DECISION_MIN_CONFIDENCE` | `decisions.minConfidence` | unset | Below it the configured vendor's judge abstains; unset, the vendor's. |
-| `DECISION_MIN_CONFIDENCE_BY_VENDOR` | `decisions.minConfidenceByVendor` | unset | Each vendor's threshold, whichever vendor serves the call (`levanto=0.6,openai=0.8`): ahead of `minConfidence`, which counts for the configured vendor only. |
+| `DECISION_MIN_CONFIDENCE` | `decisions.minConfidence` | unset | Below it the configured vendor's judge abstains; unset, the model's. |
+| `DECISION_MIN_CONFIDENCE_BY_VENDOR` | `decisions.minConfidenceByVendor` | unset | Each vendor's threshold, whichever vendor serves the call (`levanto=0.8,openai=0.8`): ahead of `minConfidence`, which counts for the configured vendor only. |
 
 ## Models: embeddings
 
