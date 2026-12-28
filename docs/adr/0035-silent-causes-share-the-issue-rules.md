@@ -113,3 +113,22 @@ rules read these as failures. Three general rules, shared by the issues and task
 We accept the cost: a run that dies without a last record is `unknown`, not failed. A tool that
 waits for the person and reports only after the answer can still look like `tool_pending`, because
 the trace does not name the tool that never reported.
+
+## Changes on 2026-12-28: three rules give `unknown`
+
+On two weeks of real traffic, three rules failed 45 tasks. We read each reply, and none had clearly
+failed. All three were under the bar, so they now give `unknown`. The versions stay 6 and 8, because
+no release has them yet.
+
+1. **`claimed_without_action` fails no task.** Words alone do not prove a false claim: "the change is
+   merged" reports on something else, and "added" can be the work of a tool named `update`. When a
+   rule for false claims passes the bar, it can fail a task again.
+2. **`hidden_error` fails no task.** All the hits were lookups and shell commands that printed an
+   error, or results over a size limit. A lookup that the agent went on from is not read at all. The
+   task is `unknown` when a call that changes something, or the run's last call, holds the error.
+   The Agent health issue does not change: it still lists every hidden error.
+3. **`abandoned` needs a turn that only asked.** When a call that may change something worked, or an
+   answer of more than 240 characters came before the question, the task is `unknown`. "I found two
+   accounts. Which one?" still fails.
+
+We accept the cost: a real false claim, or a change that failed silently, is `unknown`, not failed.

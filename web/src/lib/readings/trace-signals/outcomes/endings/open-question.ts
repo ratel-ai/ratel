@@ -37,7 +37,7 @@ const CLOSING =
 
 /** A request for a detail, a choice or a confirmation: the agent waits on it, with or without a question mark. */
 const ASKS_FOR =
-  /\b(please (?:confirm|clarify|specify|provide|share|send|tell me|let me know (?:which|what|whether|if|how|when|where))|let me know (?:which|what|whether|how|when|where)|i need (?:your|the|a|to know)|could you (?:please )?(?:confirm|clarify|specify|provide|share|send|tell)|can you (?:please )?(?:confirm|clarify|specify|provide|share|send|tell)|lütfen [^.?!]*?(?:belirt|paylaş|onayla|gönder|ilet)\p{L}*|(?:belirtebilir|paylaşabilir|onaylayabilir|gönderebilir|iletebilir) misiniz|podr[ií]as? (?:confirmar|indicar|decirme|compartir|enviar|especificar)|puede(?:s)? (?:confirmar|indicarme|decirme|compartir|enviar)|por favor,? (?:confirm|indic|especific|proporcion|comparte|envía|dime)\p{L}*|(?:könnten|können) sie [^.?!]*?(?:bestätigen|angeben|mitteilen|sagen|nennen|schicken)|kannst du [^.?!]*?(?:bestätigen|angeben|sagen|nennen|schicken)|bitte (?:bestätigen|geben sie|teilen sie|nennen sie|schicken sie|sag mir|senden sie)\b)/iu;
+  /\b(please (?:confirm|clarify|specify|provide|share|send|tell me|let me know (?:which|what|whether|if|how|when|where))|let me know (?:which|what|whether|how|when|where)|i need (?:your|the|to know)|could you (?:please )?(?:confirm|clarify|specify|provide|share|send|tell)|can you (?:please )?(?:confirm|clarify|specify|provide|share|send|tell)|lütfen [^.?!]*?(?:belirt|paylaş|onayla|gönder|ilet)\p{L}*|(?:belirtebilir|paylaşabilir|onaylayabilir|gönderebilir|iletebilir) misiniz|podr[ií]as? (?:confirmar|indicar|decirme|compartir|enviar|especificar)|puede(?:s)? (?:confirmar|indicarme|decirme|compartir|enviar)|por favor,? (?:confirm|indic|especific|proporcion|comparte|envía|dime)\p{L}*|(?:könnten|können) sie [^.?!]*?(?:bestätigen|angeben|mitteilen|sagen|nennen|schicken)|kannst du [^.?!]*?(?:bestätigen|angeben|sagen|nennen|schicken)|bitte (?:bestätigen|geben sie|teilen sie|nennen sie|schicken sie|sag mir|senden sie)\b)/iu;
 
 /** A question that asks the person to choose or to say what they meant. Read only before a question mark. */
 const CLARIFIES =
@@ -70,6 +70,19 @@ export function openQuestionByRule(reply: string | null | undefined): OpenQuesti
   if (!QUESTION_END.test(last)) return "not_question";
   if (CLARIFIES.test(last)) return "question";
   return null;
+}
+
+/** More text than this before the question, and the reply gave an answer first. */
+export const ASK_ONLY_MAX_CHARS = 240;
+
+/**
+ * Whether the reply is the question and little else: a sentence or two that
+ * lead up to it ("I found two accounts. Which one?"). A long reply that ends
+ * by asking what to do next gave its answer already.
+ */
+export function onlyAsks(reply: string): boolean {
+  const text = reply.replace(/\s+/g, " ").trim();
+  return text.length - lastSentence(text).length <= ASK_ONLY_MAX_CHARS;
 }
 
 /** Below this, the model's yes reads as no: a task is never called open on a guess. */

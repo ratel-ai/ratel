@@ -47,12 +47,12 @@ test("the silent causes are rule version 4 of the turn rows; the task rows are 6
   assert.equal(TASK_RULE_VERSION, 8);
 });
 
-test("a turn row of rule version 3 is read again: the claim it called completed fails with its silent cause", async () => {
+test("a turn row of rule version 3 is read again: the refusal it called completed fails with its silent cause", async () => {
   const { client, db } = await setupDb();
-  const claimed = fresh({ session: "s-v", turnId: "v1", traceId: "tr-v1", start: BASE }).invoke(
+  const refused = fresh({ session: "s-v", turnId: "v1", traceId: "tr-v1", start: BASE }).invoke(
     "get_project",
   );
-  await seedLedger(client, db, [claimed]);
+  await seedLedger(client, db, [refused]);
   await client.query(
     `insert into events (project_id, received_at, occurred_at, trace_id, payload) values ($1::uuid, $2::timestamptz, $2::timestamptz, $3, $4::jsonb)`,
     [
@@ -61,13 +61,18 @@ test("a turn row of rule version 3 is read again: the claim it called completed 
       "tr-v1",
       JSON.stringify({
         messages: [
-          { role: "user", content: "[not sent]" },
-          { role: "assistant", content: [{ type: "text", text: "Archived Onboarding v2." }] },
+          { role: "user", content: "Book a boom lift for Thursday." },
+          {
+            role: "assistant",
+            content: [
+              { type: "text", text: "I can't book rentals: there's no rental tool connected." },
+            ],
+          },
         ],
       }),
     ],
   );
-  // Version 3 had only no_answer and answer_cut: the claim reads as a completed turn and task.
+  // Version 3 had only no_answer and answer_cut: the refusal reads as a completed turn and task.
   await read(db, { endingReaders: [noAnswer] });
   const rows = () =>
     client.query<{ result: string | null; cause: string | null; rule_version: number }>(
@@ -83,14 +88,14 @@ test("a turn row of rule version 3 is read again: the claim it called completed 
   await read(db);
   assert.deepEqual(
     (await rows()).rows.map((row) => [row.result, row.cause, row.rule_version]),
-    [["failed", "claimed_without_action", OUTCOME_RULE_VERSION]],
+    [["failed", "could_not_do", OUTCOME_RULE_VERSION]],
   );
   const tasks = await client.query<{ result: string; reason: string | null; rule_version: number }>(
     `select result, reason, rule_version from trace_task_outcomes`,
   );
   assert.deepEqual(
     tasks.rows.map((row) => [row.result, row.reason, row.rule_version]),
-    [["not_completed", "claimed_without_action", TASK_RULE_VERSION]],
+    [["not_completed", "could_not_do", TASK_RULE_VERSION]],
   );
   await client.close();
 });

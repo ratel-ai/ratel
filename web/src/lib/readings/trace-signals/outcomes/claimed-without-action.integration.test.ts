@@ -15,14 +15,14 @@ import { fresh } from "@/lib/readings/trace-signals/signals/test-fixtures";
 /**
  * A reply that claims an action no call made, read end to end: the turns'
  * replies from captured content (Postgres `events`, the events from
- * ClickHouse), the claim read in memory, and only the cause kept on the
- * turn's row, as a failed turn and a false completion.
+ * ClickHouse), and the claim read in memory. The words alone do not prove a
+ * false claim, so the turn stands as its calls say and its task is `unknown`.
  */
 
 const BASE = Date.parse("2026-09-03T09:00:00Z");
 const NOW = new Date(BASE + 3_600_000);
 
-test("a turn whose reply claims an action of a kind no call made fails with claimed_without_action; no words are stored", async () => {
+test("a task whose reply claims an action of a kind no call made is unknown, not failed; no words are stored", async () => {
   const { client, db } = await setupDb();
   const claimed = fresh({ session: "s-c", turnId: "c1", traceId: "tr-c1", start: BASE }).invoke(
     "get_project",
@@ -72,14 +72,21 @@ test("a turn whose reply claims an action of a kind no call made fails with clai
   assert.deepEqual(
     rows.rows.map((row) => [row.turn_key, row.result, row.cause]),
     [
-      ["declared:c1", "failed", "claimed_without_action"],
+      ["declared:c1", "completed", null],
       ["declared:c2", "completed", null],
     ],
   );
+  const tasks = await client.query<{ result: string; reason: string | null }>(
+    `select result, reason from trace_task_outcomes order by started_at`,
+  );
+  assert.deepEqual(tasks.rows, [
+    { result: "unknown", reason: null },
+    { result: "completed", reason: null },
+  ]);
   const run = await latestSignalRun(PROJECT_ID, db);
   const fusion = (run?.summary as { outcomes?: { fusion?: Record<string, unknown> } })?.outcomes
     ?.fusion;
-  assert.equal(fusion?.falseCompletions, 1);
+  assert.equal(fusion?.falseCompletions, 0);
   // The window has no model call, so only the loop reader had nothing to read.
   assert.deepEqual(fusion?.endingsUnread, ["looped_out"]);
   // No reply text is kept anywhere on the outcome rows.

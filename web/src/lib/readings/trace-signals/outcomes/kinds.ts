@@ -291,7 +291,8 @@ export type FrictionReason = (typeof FRICTION_REASONS)[number];
  *      (`follow-ups.ts`), and a session that ends on searches alone, or on a
  *      reply that only says something was not found, is `unknown`
  *   8  a task that ends on a run that does not say how it ended, or that the session went on
- *      from at once, is `unknown` (`OUTCOME_RULE_VERSION` 6)
+ *      from at once, is `unknown`; so is one that ends on a claim no call matches, on a hidden
+ *      error, or on a question asked after the work (`OUTCOME_RULE_VERSION` 6)
  */
 export const TASK_RULE_VERSION = 8;
 

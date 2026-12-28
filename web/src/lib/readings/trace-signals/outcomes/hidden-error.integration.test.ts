@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import { hiddenError } from "@/lib/readings/trace-signals/outcomes/endings/hidden-error";
+import { CANT_TELL } from "@/lib/readings/trace-signals/outcomes/endings/types";
 import { loadRunToolCalls } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integration-support";
 
@@ -50,16 +51,16 @@ function seed(): Promise<void> {
     await setupDb();
     // Went on past a denied save: the save's last word is the hidden error.
     await toolCall("trace-hidden", 0, "list_items");
-    await toolCall("trace-hidden", 1_000, "save_item", { resultError: "denied" });
+    await toolCall("trace-hidden", 1_000, "update_item", { resultError: "denied" });
     await toolCall("trace-hidden", 2_000, "read_item");
     // Tried again at once, and it worked.
-    await toolCall("trace-retried", 0, "save_item", { resultError: "error" });
-    await toolCall("trace-retried", 1_000, "save_item");
+    await toolCall("trace-retried", 0, "update_item", { resultError: "error" });
+    await toolCall("trace-retried", 1_000, "update_item");
     // Ingested before result_error existed: no class, never read.
-    await toolCall("trace-old", 0, "save_item", { captured: false });
+    await toolCall("trace-old", 0, "update_item", { captured: false });
     // A failed call says so itself; a class ingest never writes is not loaded.
-    await toolCall("trace-failed-call", 0, "save_item", { error: "Error: name is required" });
-    await toolCall("trace-odd", 0, "save_item", { resultError: "something else" });
+    await toolCall("trace-failed-call", 0, "update_item", { error: "Error: name is required" });
+    await toolCall("trace-odd", 0, "update_item", { resultError: "something else" });
   })();
   return seeded;
 }
@@ -77,7 +78,7 @@ test("each run's tool calls come back in order, with only the closed error class
   assert.deepEqual(runs.get("trace-hidden"), [
     { toolId: "list_items", traceId: "trace-hidden", at: AT, ok: true, resultError: null },
     {
-      toolId: "save_item",
+      toolId: "update_item",
       traceId: "trace-hidden",
       at: AT + 1_000,
       ok: true,
@@ -94,7 +95,7 @@ test("each run's tool calls come back in order, with only the closed error class
   assert.equal(runs.has("trace-none"), false);
 });
 
-test("only the turn whose run ends on an unretried hidden error is read as hidden_error", async () => {
+test("only the turn whose changing call holds an unretried hidden error is in doubt", async () => {
   await seed();
   const ids = ["trace-hidden", "trace-retried", "trace-old", "trace-failed-call", "trace-odd"];
   const turns = ids.map((runId) => ({ turnId: `turn-${runId}`, sessionId: "ses-1", runId }));
@@ -104,5 +105,5 @@ test("only the turn whose run ends on an unretried hidden error is read as hidde
     endingsRead: null,
     toolCalls: () => loadRunToolCalls(PROJECT_ID, ids),
   });
-  assert.deepEqual([...read], [["turn-trace-hidden", "hidden_error"]]);
+  assert.deepEqual([...read], [["turn-trace-hidden", CANT_TELL]]);
 });

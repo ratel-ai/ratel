@@ -110,7 +110,7 @@ test("the run readers: a cut-off run is no_answer, a run stopped at its limit is
   assert.equal(unread.byTurn.size, 0);
 });
 
-test("hidden_error: a run whose tool's last call hides an error unretried is read; a working retry, a failed run and no tool calls are not", async () => {
+test("hidden_error: a run whose changing call, or last call, hides an error unretried can't be told; a lookup the agent went on from, a working retry, a failed run and no tool calls are not read", async () => {
   const call = (toolId: string, resultError: string | null = null) => ({
     toolId,
     at: 0,
@@ -118,21 +118,26 @@ test("hidden_error: a run whose tool's last call hides an error unretried is rea
     resultError,
   });
   const tools = new Map([
-    ["hidden", [call("list"), call("save", "denied"), call("read")]],
-    ["retried", [call("save", "error"), call("save")]],
-    ["old", [call("list"), call("save")]],
-    ["failed", [call("save", "error")]],
+    ["hidden", [call("list"), call("update_item", "denied"), call("read")]],
+    ["retried", [call("update_item", "error"), call("update_item")]],
+    ["old", [call("list"), call("update_item")]],
+    ["lookup", [call("Bash:grep", "exception"), call("get_plan", "error"), call("update_item")]],
+    ["ends-on-lookup", [call("update_item"), call("Bash:grep", "exception")]],
+    ["failed", [call("update_item", "error")]],
   ]);
   const runs = new Map<string, RunEndings>([["failed", { failed: true, calls: [] }]]);
-  const turns = ["hidden", "retried", "old", "failed"].map((id) => turn(`t-${id}`, id));
+  const turns = ["hidden", "retried", "old", "lookup", "ends-on-lookup", "failed"].map((id) =>
+    turn(`t-${id}`, id),
+  );
   const read = await readEndings(turns, {
     projectId: "p-1",
     runs,
     endingsRead: "finish_reason",
     toolCalls: async () => tools,
   });
-  assert.deepEqual(Object.fromEntries(read.byTurn), { "t-hidden": "hidden_error" });
-  assert.equal(read.turns.hidden_error, 1);
+  // No labelled case shows that a hidden error failed a task, so none fails one.
+  assert.equal(read.byTurn.size, 0);
+  assert.deepEqual([...read.cantTell].sort(), ["t-ends-on-lookup", "t-hidden"]);
   // Without tool calls in the context, the reader reads nothing.
   const none = await readEndings(turns, NO_RUNS);
   assert.equal(none.byTurn.size, 0);
@@ -175,7 +180,7 @@ test("tool_pending: a run whose last model call asked for a tool that never star
   assert.equal(blind.byTurn.size, 0);
 });
 
-test("claimed_without_action: a reply claiming an action no OK call of its kind made is read; without captured replies the reader is unread", async () => {
+test("claimed_without_action: a reply claiming an action no OK call of its kind made can't be told, and fails nothing; without captured replies the reader is unread", async () => {
   const turns: EndingTurn[] = [
     { ...turn("t-sent"), okTools: ["search_contacts"] },
     { ...turn("t-real"), okTools: ["send_email"] },
@@ -191,10 +196,8 @@ test("claimed_without_action: a reply claiming an action no OK call of its kind 
     ["t-done", "Done."],
   ]);
   const read = await readEndings(turns, { ...NO_RUNS, replies });
-  assert.deepEqual(Object.fromEntries(read.byTurn), {
-    "t-sent": "claimed_without_action",
-    "t-tr": "claimed_without_action",
-  });
+  assert.equal(read.byTurn.size, 0);
+  assert.deepEqual([...read.cantTell].sort(), ["t-sent", "t-tr"]);
   // No run here has a model call, so nothing could show that a loop went unanswered.
   // The asks are not loaded here, so a refusal cannot be told from a right answer.
   assert.deepEqual(read.unread, ["looped_out", "could_not_do"]);

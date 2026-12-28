@@ -537,3 +537,26 @@ test("cause fixes: two tasks on a costlier model are two fixes, listed with prov
     tier: "supported",
   });
 });
+
+test("cause fixes: a call sent again with the same arguments after it returned gets its earlier result, on Fixes too", () => {
+  const repeated = issue("repeated_call", ["match_record"], {
+    tier: "supported",
+    duplicates: 125,
+    sameArgsAfterAnswer: 125,
+    laterRunRepeats: 3,
+    repeatedMs: 240_000,
+  });
+  const fix = causeFix(repeated);
+  assert.equal(fix?.kind, "enrich");
+  assert.equal(
+    fix!.suggestion.what,
+    "Return the earlier result of match_record, or say in its result that the agent already has it.",
+  );
+  const open = buildFixes(fixesInput({ sessionIssues: [repeated], provenOnly: true })).open;
+  assert.ok(open.some((one) => one.id === `session:${repeated.id}`));
+  // The same tool called again with other arguments is no waste.
+  assert.equal(
+    causeFix({ ...repeated, metrics: { ...repeated.metrics, sameArgsAfterAnswer: 0 } }),
+    null,
+  );
+});

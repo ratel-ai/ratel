@@ -9,10 +9,11 @@ import {
   openQuestionByRule,
   openQuestionOf,
 } from "@/lib/readings/trace-signals/outcomes/endings/open-question";
-import type {
-  EndingContext,
-  EndingTurn,
-  EndingWords,
+import {
+  CANT_TELL,
+  type EndingContext,
+  type EndingTurn,
+  type EndingWords,
 } from "@/lib/readings/trace-signals/outcomes/endings/types";
 import type { RunEndings } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import { taskOutcome } from "@/lib/readings/trace-signals/outcomes/tasks";
@@ -29,6 +30,8 @@ const cases: Array<
   ["en", "I found two accounts named Acme. Which one do you mean?", "question"],
   ["en", "I can cancel it. Please confirm the order number.", "question"],
   ["en", "Could you share the invoice ID?", "question"],
+  ["en", "I need the order number to cancel it.", "question"],
+  ["en", "No, I need an internet connection to work.", "not_question"],
   ["en", "Should I delete all three files?", "question"],
   [
     "en",
@@ -89,6 +92,7 @@ const turn = (turnId: string, runId: string | null = `run-${turnId}`): EndingTur
   turnId,
   sessionId: `s-${turnId}`,
   runId,
+  okTools: ["list_accounts"],
 });
 
 function context(
@@ -131,6 +135,44 @@ test("a quiet session's last run that ends on a clarifying question is abandoned
   ]);
   const read = await abandoned.read([turn("a"), turn("b")], ctx);
   assert.deepEqual([...read], [["a", "abandoned"]]);
+});
+
+test("a turn that may have delivered before it asked is not abandoned: a call that may change something worked, or the answer came first", async () => {
+  const answer = `The three plans differ in price and limits. ${"The first one fits a small team. ".repeat(10)}`;
+  const ctx = context(
+    {
+      "run-made": "The picture is ready. Should I change the text?",
+      "run-unknown-kind": "The date is live now. Shall I check the old posts?",
+      "run-answered": `${answer}Which one should I set up?`,
+      "run-model": `${answer}Do you want me to write it up?`,
+      "run-no-calls-known": "Which account do you mean?",
+      "run-confirms": "I can cancel ORD-7. Should I cancel it?",
+    },
+    ["made", "unknown-kind", "answered", "model", "no-calls-known", "confirms"],
+    {
+      ask: async (asks) =>
+        new Map(asks.map((ask) => [ask.key, { answer: "yes", probability: 0.95 }])),
+    },
+  );
+  const read = await abandoned.read(
+    [
+      { ...turn("made"), okTools: ["search_images", "create_image"] },
+      { ...turn("unknown-kind"), okTools: ["deploy_logs"] },
+      turn("answered"),
+      turn("model"),
+      { ...turn("no-calls-known"), okTools: undefined },
+      turn("confirms"),
+    ],
+    ctx,
+  );
+  assert.deepEqual(Object.fromEntries(read), {
+    made: CANT_TELL,
+    "unknown-kind": CANT_TELL,
+    answered: CANT_TELL,
+    model: CANT_TELL,
+    "no-calls-known": CANT_TELL,
+    confirms: "abandoned",
+  });
 });
 
 test("a run whose session is not yet quiet, or not its last, is not read", async () => {
