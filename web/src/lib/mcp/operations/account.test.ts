@@ -298,7 +298,6 @@ test("get_flag_status reports each switch as the flags port decides it for this 
       ["unifiedRunStatus", false],
       ["agentConnect", false],
       ["piiRedaction", false],
-      ["isometricMap", false],
       ["fixRequests", false],
     ],
   );
@@ -313,7 +312,6 @@ test("get_flag_status reports each switch as the flags port decides it for this 
     ["unifiedRunStatus", subject],
     ["agentConnect", subject],
     ["piiRedaction", subject],
-    ["isometricMap", subject],
     ["fixRequests", subject],
   ]);
 });

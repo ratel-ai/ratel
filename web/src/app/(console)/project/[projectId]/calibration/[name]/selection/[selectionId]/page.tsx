@@ -18,7 +18,6 @@ import {
   type SelectionRankingView,
   selectionQuery,
 } from "@/lib/synthesis/experiments/selection-view";
-import { playgroundHref } from "@/lib/synthesis/playground/links";
 import {
   calibrationMismatchesPath,
   comparisonSearchParams,
@@ -155,18 +154,7 @@ async function SelectionInspectorPageContent({
         }
       />
 
-      <QueryPanel
-        query={queryText}
-        playgroundHref={
-          queryText
-            ? playgroundHref(project.id, {
-                query: queryText,
-                selectionId: detail.selectionId,
-                experimentName: name,
-              })
-            : null
-        }
-      />
+      <QueryPanel query={queryText} />
 
       {ranking && <AgreementStrip ranking={ranking} />}
 
@@ -191,13 +179,7 @@ async function SelectionInspectorPageContent({
   );
 }
 
-function QueryPanel({
-  query,
-  playgroundHref: href,
-}: {
-  query: string | null;
-  playgroundHref: string | null;
-}) {
+function QueryPanel({ query }: { query: string | null }) {
   return (
     <section
       aria-labelledby="selection-query-title"
@@ -207,15 +189,6 @@ function QueryPanel({
         <h2 id="selection-query-title" className="eyebrow">
           Query
         </h2>
-        {href && (
-          <Link
-            href={href}
-            title="Re-rank this query against the live catalog and try different descriptions"
-            className="ml-auto font-mono text-xs text-warm-muted transition-colors hover:text-violet"
-          >
-            open in playground →
-          </Link>
-        )}
       </div>
       <p
         className={cn(

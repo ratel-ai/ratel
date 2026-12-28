@@ -5,6 +5,7 @@ import { chTime } from "@/lib/platform/clickhouse/write";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import { CLOSED_SINCE_SLACK_MS } from "@/lib/readings/trace-signals/sweep";
 import { settledBefore } from "@/lib/synthesis/traces/summary-refresh";
 import type { EvalDb } from "@/lib/views/eval-gate/runs";
@@ -143,11 +144,38 @@ export async function sweepScorers(
     lockContended: false,
   };
 
-  const judge = { ...options.judge };
-  if (judge.engine === undefined) judge.engine = resolveJudgeEngine();
-  let pending = (await activeScorers(db, new Date(startedAt))).filter(
-    (scorer) => scorer.kind !== "judge" || judge.engine !== null,
-  );
+  // Each project's judge asks its organization's decision vendor (ADR-0034): read once per sweep.
+  const judges = new Map<string, JudgeDeps>();
+  const judgeOf = async (projectId: string): Promise<JudgeDeps> => {
+    const known = judges.get(projectId);
+    if (known) return known;
+    const given = options.judge ?? {};
+    const judge =
+      given.engine === undefined
+        ? {
+            ...given,
+            engine: resolveJudgeEngine((await providersForProject(projectId)).decisions),
+          }
+        : given;
+    judges.set(projectId, judge);
+    return judge;
+  };
+  const active = await activeScorers(db, new Date(startedAt));
+  let pending: Scorer[] = [];
+  for (const scorer of active) {
+    try {
+      if (scorer.kind !== "judge" || (await judgeOf(scorer.projectId)).engine !== null) {
+        pending.push(scorer);
+      }
+    } catch (err) {
+      // The routing port failed for this project: the next tick tries it again, the others go on.
+      result.failedScorers += 1;
+      logger.error(
+        { err, project_id: scorer.projectId, scorer_id: scorer.id },
+        "scorer judge routing failed",
+      );
+    }
+  }
   result.scorers = pending.length;
   pending = await withTracesToRead(pending, settleMs, db);
   while (pending.length > 0) {
@@ -160,7 +188,14 @@ export async function sweepScorers(
         result.tracesScanned += batch.scanned;
         result.scoresWritten += batch.written;
         result.skipped += batch.skipped;
-        const answered = await judgeBatch(scorer, batch, judge, result, db, now);
+        const answered = await judgeBatch(
+          scorer,
+          batch,
+          await judgeOf(scorer.projectId),
+          result,
+          db,
+          now,
+        );
         if (batch.more && answered) behind.push(scorer);
       } catch (err) {
         // The next tick tries this scorer again from its cursor; the others go on now.

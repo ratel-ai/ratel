@@ -14,6 +14,8 @@ import {
 } from "@/lib/views/sandboxes";
 import { listScorers } from "@/lib/views/scorers/store";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
+import { mcpServerPort } from "../mcp-evals/eval-port";
+import { mcpEvalDeps } from "../mcp-evals/wiring";
 import { createDrizzleCaseStore } from "./adapters/drizzle-case-store";
 import { createDrizzleDatasetStore } from "./adapters/drizzle-dataset-store";
 import { createDrizzleEvalStore } from "./adapters/drizzle-eval-store";
@@ -54,6 +56,7 @@ export function experimentDeps(): ExperimentDeps {
         return sources.filter(({ source }) => source === "missing").map(({ name }) => name);
       },
     },
+    mcpServers: mcpServerPort(mcpEvalDeps),
     judge: judgeDeps(),
     now: () => new Date(),
   };

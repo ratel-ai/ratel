@@ -287,8 +287,6 @@ test("the panel body: the right tool and its outcome, how we know, the ranking, 
     html,
     /<li data-rank="4" data-right-tool="true" data-outcome="lower" class="[^"]*bg-warning-subtle[\s\S]*vercel_promote_deployment[\s\S]*Right tool/,
   );
-  // A plain recorded search opens the Playground on click; its words are not in the markup's attributes.
-  assert.match(html, /<button type="button"[^>]*>[\s\S]*Test this search<\/button>/);
   assert.doesNotMatch(html, /href="[^"]*[?&;]q=/, "no ask in any link");
   assert.match(html, /<a[^>]*href="\/project\/p1\/traces\/abc"[^>]*>[\s\S]*Open trace<\/a>/);
   assert.match(
@@ -303,7 +301,6 @@ test("the panel body: the right tool and its outcome, how we know, the ranking, 
         rank: null,
         evidence: "judged",
         traceHref: null,
-        test: { kind: "selection", selectionId: "sel-9", experimentName: "tool-search" },
         rewrite: "pending",
         comparison: {
           arm: "legacy",
@@ -334,11 +331,6 @@ test("the panel body: the right tool and its outcome, how we know, the ranking, 
     missing,
     /<li data-rank="1" data-right-tool="true" data-outcome="first" class="[^"]*bg-success-subtle/,
     "the other variant had it first",
-  );
-  // An experiment's search reopens by its ids alone.
-  assert.match(
-    missing,
-    /<a[^>]*href="\/project\/p1\/playground\?selection=sel-9&amp;experiment=tool-search"[^>]*>[\s\S]*Test this search<\/a>/,
   );
   assert.match(missing, /data-rewrite="pending"[^>]*>[\s\S]*Review its rewrite<\/a>/);
   assert.doesNotMatch(missing, /Open trace/);

@@ -78,7 +78,6 @@ export function missRow(overrides: Partial<MissRow> = {}): MissRow {
     comparison: null,
     comparisonRank: null,
     traceHref: null,
-    test: { kind: "query", query: "deploy to staging" },
     rewrite: null,
     ...overrides,
   };

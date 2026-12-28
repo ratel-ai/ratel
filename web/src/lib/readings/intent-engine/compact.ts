@@ -1,7 +1,8 @@
-import { indexClusters, MEMBER_CAP } from "@/lib/readings/intent-engine/engine";
+import { runNow, type Steps } from "@/lib/platform/paced";
+import { indexClustersSteps, MEMBER_CAP } from "@/lib/readings/intent-engine/engine";
 import {
   COMPACT_SETTLE_MS,
-  compactIntents,
+  compactIntentsSteps,
   SUPPORT_FULL,
 } from "@/lib/readings/intent-graph/compact";
 import type {
@@ -45,13 +46,22 @@ export function compactEngine(
   now: number,
   options: EngineCompactionOptions = {},
 ): EngineCompaction {
+  return runNow(compactEngineSteps(clusters, now, options));
+}
+
+/** {@link compactEngine} in steps (`platform/paced.ts`). */
+export function* compactEngineSteps(
+  clusters: readonly EngineCluster[],
+  now: number,
+  options: EngineCompactionOptions = {},
+): Steps<EngineCompaction> {
   const settleMs = options.settleMs ?? COMPACT_SETTLE_MS;
   const merges: EngineMerge[] = [];
 
   // Edge lane: the adaptive-ranking pass over the served clusters.
   const served = clusters.filter(isServed);
   const byId = new Map(clusters.map((c) => [c.id, c]));
-  const edged = compactIntents(served, now, { settleMs });
+  const edged = yield* compactIntentsSteps(served, now, { settleMs });
   const absorbed = new Set<string>();
   const merged = new Map<string, EngineCluster>();
   for (const out of edged.intents) merged.set(out.uuid, out);
@@ -79,7 +89,7 @@ export function compactEngine(
     )
     .sort((a, b) => a.asks - b.asks || a.id.localeCompare(b.id, "en", { numeric: true }));
   if (fragments.length > 0 && current.length > 1) {
-    const index = indexClusters(current);
+    const index = yield* indexClustersSteps(current);
     const byUuid = new Map(current.map((c) => [c.uuid, c]));
     const gone = new Set<string>();
     const receiving = new Set<string>();
@@ -87,6 +97,7 @@ export function compactEngine(
       if (gone.has(fragment.uuid) || receiving.has(fragment.uuid)) continue;
       let best: { uuid: string; wording: number } | null = null;
       for (const member of fragment.members) {
+        yield;
         for (const c of index.candidates(member, new Set())) {
           if (c.key === fragment.uuid || gone.has(c.key) || c.wording < tau) continue;
           const target = byUuid.get(c.key)!;

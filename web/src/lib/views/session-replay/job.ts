@@ -3,6 +3,7 @@ import { loadJobPriceBook } from "@/lib/ingest/model-pricing/price-book";
 import { loadToolCorpus } from "@/lib/ingest/runtime-catalog/inventory";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import type { CorpusEntry } from "@/lib/readings/decisions/judge";
 import { loadModelCalls, type ModelCall } from "@/lib/views/eval-gate/calls";
 import { type EvalModels, resolveEvalModels, SpendMeter } from "@/lib/views/eval-gate/models";
@@ -80,7 +81,13 @@ export async function whatIfStepJob(
     const sample = await sampleStep(step.run, step.calls, run.step, variant, {
       models:
         deps.models ??
-        resolveEvalModels(undefined, "eval_gate_judge", undefined, "eval_gate_what_if"),
+        resolveEvalModels(
+          undefined,
+          "eval_gate_judge",
+          undefined,
+          "eval_gate_what_if",
+          (await providersForProject(projectId, { db })).claude,
+        ),
       spend,
       k: run.k,
       toolDefs: new Map(),

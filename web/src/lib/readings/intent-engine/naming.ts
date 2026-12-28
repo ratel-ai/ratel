@@ -1,3 +1,4 @@
+import { runNow, type Steps } from "@/lib/platform/paced";
 import {
   maskArguments,
   stem,
@@ -148,20 +149,35 @@ export function distinguishingTerms(
   clusters: ReadonlyArray<readonly string[]>,
   top = 5,
 ): string[][] {
-  const tfs = clusters.map((members) => {
+  return runNow(distinguishingTermsSteps(clusters, top));
+}
+
+/** {@link distinguishingTerms} in steps (`platform/paced.ts`). */
+export function* distinguishingTermsSteps(
+  clusters: ReadonlyArray<readonly string[]>,
+  top = 5,
+): Steps<string[][]> {
+  const tfs: Map<string, number>[] = [];
+  for (const members of clusters) {
     const tf = new Map<string, number>();
     for (const m of members)
       for (const t of tokenizeForRelevance(m)) tf.set(t, (tf.get(t) ?? 0) + 1);
-    return tf;
-  });
+    tfs.push(tf);
+    yield;
+  }
   const df = new Map<string, number>();
   for (const tf of tfs) for (const t of tf.keys()) df.set(t, (df.get(t) ?? 0) + 1);
   const n = clusters.length;
-  return tfs.map((tf) =>
-    [...tf.entries()]
-      .map(([t, f]) => [t, f * Math.log(1 + n / (df.get(t) ?? 1))] as const)
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .slice(0, top)
-      .map(([t]) => t),
-  );
+  const out: string[][] = [];
+  for (const tf of tfs) {
+    out.push(
+      [...tf.entries()]
+        .map(([t, f]) => [t, f * Math.log(1 + n / (df.get(t) ?? 1))] as const)
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, top)
+        .map(([t]) => t),
+    );
+    yield;
+  }
+  return out;
 }

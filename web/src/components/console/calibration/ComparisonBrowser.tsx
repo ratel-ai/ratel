@@ -10,7 +10,6 @@ import type {
   RankingComparisonRowView,
 } from "@/lib/synthesis/experiments/calibration-types";
 import { createComparisonPageCache } from "@/lib/synthesis/experiments/comparison-cache";
-import { playgroundHref } from "@/lib/synthesis/playground/links";
 import {
   COMPARISON_PAGE_SIZES,
   type ComparisonBrowserView,
@@ -161,16 +160,6 @@ export function ComparisonBrowser({
   const contentMode = comparisonContentMode(status, page.rows.length);
   const selectionHref = (selectionId: string) =>
     `${calibrationSelectionPath(basePath, experimentName, selectionId)}?${search}`;
-  // A row without a query has nothing to reproduce, so it gets no Playground
-  // link rather than one that lands on an empty prompt.
-  const toPlayground = (row: RankingComparisonRowView) =>
-    row.query
-      ? playgroundHref(projectId, {
-          query: row.query,
-          selectionId: row.selectionId,
-          experimentName,
-        })
-      : null;
 
   return (
     <section
@@ -260,7 +249,6 @@ export function ComparisonBrowser({
               index={index}
               animate={animateRows}
               href={row.selectionId === null ? null : selectionHref(row.selectionId)}
-              playgroundHref={toPlayground(row)}
               open={openRow === rowKey(row, index)}
               onToggle={(next) =>
                 // Functional update: the closing row's event arrives after the

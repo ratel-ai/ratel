@@ -1,6 +1,7 @@
 import type { Registration } from "@/lib/contracts/registry";
 import { JOB_ASKS, jobAskFor } from "@/lib/jobs/job-ask";
 import { inProjectLogContext } from "@/lib/jobs/project-context";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import { evalGateSeams } from "@/lib/views/eval-gate/seams";
 import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
 import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
@@ -29,7 +30,10 @@ export const promptEditsRegistration: Registration = {
       async (job) => {
         if (!(await fixRequestsEnabled({ projectId: job.projectId }))) return { status: "off" };
         const payload = (job.payload ?? {}) as ProposePayload;
-        const report = await proposePromptEdits(job.projectId, liveProposeDeps(payload));
+        const report = await proposePromptEdits(
+          job.projectId,
+          liveProposeDeps(payload, await providersForProject(job.projectId)),
+        );
         // A new proposal is a new fix: it can need a person (`fixRequests`).
         await queueFixRequestsReconcile(job.projectId);
         return report;

@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import {
+  PROVIDER_ROUTING_KNOWN_ORGANIZATION,
+  providerRoutingContract,
+} from "./provider-routing.contract";
+import { createFakeProviderRouting } from "./provider-routing.fake";
 import { BUILD_REQUEST, fakeBuildTools, sandboxBuilderContract } from "./sandbox-builder.contract";
 import { createFakeSandboxBuilder } from "./sandbox-builder.fake";
 import { SIMULATOR_REQUEST, simulatorModelContract } from "./simulator-model.contract";
@@ -42,4 +47,23 @@ test("the fake answers with its function and keeps each request it read", async 
   });
   assert.deepEqual(answer, { result: { echo: "lookup_order" }, usage: { usd: 0.002 } });
   assert.deepEqual(model.requests, [SIMULATOR_REQUEST]);
+});
+
+providerRoutingContract("in-memory fake", () =>
+  createFakeProviderRouting({
+    [PROVIDER_ROUTING_KNOWN_ORGANIZATION]: { decisions: "typesafe", claude: "bedrock" },
+  }),
+);
+
+test("the fake routes each organization on its own and keeps each id it was asked about", async () => {
+  const routing = createFakeProviderRouting(
+    { "org-eu": { decisions: "levanto", claude: "bedrock" } },
+    { decisions: "openai", claude: "api" },
+  );
+  assert.deepEqual(await routing.forOrganization("org-eu"), {
+    decisions: "levanto",
+    claude: "bedrock",
+  });
+  assert.deepEqual(await routing.forOrganization("org-us"), { decisions: "openai", claude: "api" });
+  assert.deepEqual(routing.asked, ["org-eu", "org-us"]);
 });
