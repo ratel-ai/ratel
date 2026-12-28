@@ -125,3 +125,39 @@ test("a record's name is matched as a whole name, not inside a word or as a comm
   assert.deepEqual(on("What is the main budget this year?"), []);
   assert.deepEqual(on("What is the budget of Main this year?"), [["named_other_entity", 1]]);
 });
+
+test("an ordinal that counts something is not a date", () => {
+  const on = (reply: string) =>
+    found({
+      ask: "When is the concrete inspection?",
+      calls: [{ name: "get_inspection", result: "Concrete inspection: the 21st" }],
+      reply,
+    });
+  for (const reply of [
+    "The concrete inspection covers the 2nd floor.",
+    "The concrete inspection starts at the 2nd office.",
+    "This is the 3rd concrete pour this month.",
+    "It is the 4th-floor concrete inspection.",
+  ])
+    assert.deepEqual(on(reply), [], reply);
+  for (const reply of [
+    "The concrete inspection is on the 19th.",
+    "The concrete inspection on the 19th is on track.",
+    "The concrete inspection is on the 19th of March.",
+  ])
+    assert.deepEqual(on(reply), [["date_differs", 0]], reply);
+});
+
+test("a sentence that gives the tool's date may add a date of its own", () => {
+  const on = (reply: string) =>
+    found({
+      ask: "When does the drywall arrive?",
+      calls: [{ name: "get_order", result: { item: "drywall", promised: "Monday" } }],
+      reply,
+    });
+  assert.deepEqual(
+    on("The drywall is promised for Monday, so the crew can start hanging it on Tuesday."),
+    [],
+  );
+  assert.deepEqual(on("The drywall is promised for Tuesday."), [["date_differs", 0]]);
+});

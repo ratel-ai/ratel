@@ -264,8 +264,14 @@ function wrongReference(content: TurnContent): ContentFinding | null {
 
 /* --- the reply against the tools ----------------------------------------------------- */
 
+/** A word that can follow a day of the month: "the 19th is", "the 21st of March". Any other makes it a count: "the 2nd floor". */
+const AFTER_DAY =
+  "(?:is|was|are|were|will|has|had|of|at|for|to|by|from|in|on|as|and|or|but|so|if|with|instead|this|next|because|since|when|while|which|it|we|they|you|i|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 /** A day of the month as written: "the 21st", "on 3rd". */
-const ORDINAL_DAY = /\b(\d{1,2})(?:st|nd|rd|th)\b/gi;
+const ORDINAL_DAY = new RegExp(
+  `\\b(\\d{1,2})(?:st|nd|rd|th)\\b(?![- ]+(?!${AFTER_DAY}\\b)[a-z])`,
+  "gi",
+);
 const WEEKDAY = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi;
 
 const all = (pattern: RegExp, text: string): string[] =>
@@ -343,11 +349,18 @@ export function dateMismatch(
   const known = [content.setup ?? "", ...content.asks, ...content.calls.map((call) => call.result)];
   for (const pattern of [ORDINAL_DAY, WEEKDAY]) {
     const given = new Set(known.flatMap((text) => all(pattern, text ?? "")));
+    const byTools = new Set(
+      content.calls.flatMap((call, i) =>
+        ofThisTurn(content, i) ? all(pattern, returnedBy(call)) : [],
+      ),
+    );
     for (const sentence of sentencesOf(content.reply ?? "")) {
       const said = [...sentence.matchAll(pattern)].find(
         (match) => !given.has((match[1] ?? match[0]).toLowerCase()),
       );
-      if (!said) continue;
+      // A sentence that also gives a tool's date has it right: the other is one the agent adds
+      // ("promised for Monday, so the crew can start on Tuesday").
+      if (!said || all(pattern, sentence).some((date) => byTools.has(date))) continue;
       const words = subjectWords(sentence);
       const callIndex = content.calls.findLastIndex(
         (call, i) =>
