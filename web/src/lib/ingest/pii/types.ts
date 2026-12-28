@@ -82,6 +82,11 @@ export interface Segment {
    */
   identity: boolean;
   /**
+   * The text names a thing, as the name of a span does. The rules read it; a value found in
+   * another text is not looked for in it (`repeats.ts`).
+   */
+  title?: true;
+  /**
    * An object or array nested deeper than the collector walks (`MAX_NESTING`). Its text is empty;
    * the whole value is replaced with `[REDACTION_FAILED]` and counted as failed.
    */
@@ -105,6 +110,12 @@ export interface PiiFinding {
   source: "rule" | "key" | "model";
   /** Which rule, for the evaluation. */
   rule?: string;
+  /**
+   * The name of the field that gave a value of JSON inside a text. Absent when no brace says
+   * which record the field is in, so what stands near it may belong to something else, and for a
+   * number with no quotes.
+   */
+  field?: string;
   /**
    * The range is a part of what was found: another finding won the rest (`mergeFindings`). A part
    * is masked as its label in every style, because a partial form or a token of a part says

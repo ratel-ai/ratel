@@ -1,4 +1,5 @@
 import type { PiiType } from "@/lib/ingest/pii/catalogue";
+import type { Scope } from "@/lib/ingest/pii/types";
 
 /**
  * One pattern rule: a pattern, an optional check of the match, and optional context words.
@@ -33,6 +34,9 @@ export interface MatchPlace {
   text: string;
   index: number;
   strict: boolean;
+  /** The name of the field that holds the text, and the object around it, when it has one. */
+  key?: string | null;
+  scope?: Scope | null;
 }
 
 /** A check digit and a shape. */

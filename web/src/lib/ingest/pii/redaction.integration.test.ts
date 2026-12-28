@@ -242,7 +242,7 @@ test("a project's choice is stored, and its salt is made once", async () => {
     enabled: true,
     preset: "standard",
     overrides: { CITY: false },
-    maskStyle: "label",
+    maskStyle: "hashed",
     rules: [{ kind: "terms", label: "PROJECT", values: ["Bluebird"] }],
   };
   await savePiiSettings(PROJECT_ID, choice, "user_2", deployment.db as never);
@@ -284,7 +284,7 @@ test("traces: nothing that was sent is in a table, and the raw body is not kept"
     await assertNothingSentIsStored(fresh);
     assert.equal(await count(fresh, "otlp_raw_exports"), 0);
     // The search does find what is stored.
-    for (const mask of ["[EMAIL]", "[CARD]", "[PHONE]", "[NAME]"]) {
+    for (const mask of ["[EMAIL_", "[CARD]", "[PHONE_", "[NAME_"]) {
       assert.ok((await tablesWith(fresh, mask)).length > 0, mask);
     }
     // A session that is an email is a token, the same on every row: sessions still group.
@@ -324,8 +324,8 @@ test("logs and runtime events: nothing that was sent is in a table", async () =>
     assert.equal(await count(fresh, "trace_events"), 1);
     await assertNothingSentIsStored(fresh);
     assert.equal(await count(fresh, "otlp_raw_exports"), 0);
-    assert.ok((await tablesWith(fresh, "[EMAIL]")).includes("otel_logs"));
-    assert.ok((await tablesWith(fresh, "refund for [EMAIL], phone [PHONE]")).length > 0);
+    assert.ok((await tablesWith(fresh, "[EMAIL_")).includes("otel_logs"));
+    assert.ok((await tablesWith(fresh, "refund for [EMAIL_")).length > 0);
   } finally {
     await fresh.client.close();
   }
@@ -366,15 +366,15 @@ test("a project's own rules: its words, fields and patterns are masked, its neve
     const telemetryWith = async (text: string) =>
       (await tablesWith(fresh, text)).filter((table) => table !== "pii_redaction_settings");
     assert.deepEqual(await telemetryWith("refund"), []);
-    assert.ok((await tablesWith(fresh, "asked for a [TICKET]")).includes("otel_logs"));
-    assert.ok((await tablesWith(fresh, "[TICKET] for [EMAIL]")).includes("trace_events"));
+    assert.ok((await tablesWith(fresh, "asked for a [TICKET_")).includes("otel_logs"));
+    assert.ok((await tablesWith(fresh, "] for [EMAIL_")).includes("trace_events"));
     // A field of the project's, in JSON in a tool result.
-    assert.ok((await tablesWith(fresh, "[ORDERS]")).includes("otel_spans"));
+    assert.ok((await tablesWith(fresh, "[ORDERS_")).includes("otel_spans"));
     // A pattern of the project's (RE2), in a span's name.
-    assert.ok((await tablesWith(fresh, "execute_tool [TOOL_REF]")).includes("otel_spans"));
+    assert.ok((await tablesWith(fresh, "execute_tool [TOOL_REF_")).includes("otel_spans"));
     // A value the project keeps readable, though the phone rule finds it.
     assert.ok((await telemetryWith(PHONE)).length > 0);
-    assert.deepEqual(await tablesWith(fresh, "[PHONE]"), []);
+    assert.deepEqual(await tablesWith(fresh, "[PHONE_"), []);
   } finally {
     await fresh.client.close();
   }

@@ -163,7 +163,7 @@ function lookAgain(
     }
     if (key === null) return;
     const type = fieldNameType(key);
-    if (type && fitsField(type, value)) {
+    if (type && fitsField(type, value, key)) {
       seen.field(`${fieldName(key)} (${type})`);
     }
   }

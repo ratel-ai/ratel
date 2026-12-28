@@ -60,6 +60,33 @@ test("a field rule masks the whole value of the field, in every spelling of its 
   assert.deepEqual(attributes, { policy_number: "[POLICY_NUMBER]", "claim.count": 998877 });
 });
 
+test("a field rule wins over what the built-in rules leave readable", () => {
+  const rules: PiiCustomRule[] = [
+    {
+      kind: "fields",
+      label: "HIDDEN",
+      values: ["full name", "display name", "mobile", "nextToken"],
+    },
+  ];
+  const sent = {
+    full_name: "acme/shop",
+    displayName: "TikTok Ads",
+    mobile: 125000,
+    nextToken: "ab",
+  };
+  const hidden = Object.fromEntries(Object.keys(sent).map((key) => [key, "[HIDDEN]"]));
+  assert.deepEqual(JSON.parse(redactText(JSON.stringify(sent), policy(rules))), hidden);
+  // The whole value, also where a built-in rule finds a part of it.
+  assert.equal(
+    redactText('{"display_name":"Ana, ana@example.com, Madrid"}', policy(rules)),
+    '{"display_name":"[HIDDEN]"}',
+  );
+  assert.equal(
+    redactText('Got {"display_name":"TikTok Ads"} ok', policy(rules)),
+    'Got {"display_name":"[HIDDEN]"} ok',
+  );
+});
+
 test("a words rule masks whole words in any case, and a phrase across spaces and dashes", () => {
   assert.equal(
     redactText("Status of project falcon and PROJECT-FALCON for Bluebird.", policy()),
