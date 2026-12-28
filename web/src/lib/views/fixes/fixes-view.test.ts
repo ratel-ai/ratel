@@ -755,7 +755,9 @@ test("a tested tool to build shows the refused requests it did, and no gain in t
       }),
     );
   const html = table(list(0), "tested");
-  assert.match(visibleText(html), /7 of 8 refused requests done/);
+  // An icon, as the other effects: its figure is in the tooltip and read out to a screen reader.
+  assert.match(html, /data-effect-measure="requests"/);
+  assert.match(html, /the agent did 7 of 8 requests it had refused/);
   assert.doesNotMatch(visibleText(html), /Task completion|Cost per successful task/);
   // One good run broken, and it waits with the others.
   assert.doesNotMatch(table(list(1), "untested"), /data-test-requests/);

@@ -9,6 +9,7 @@ import {
   Clock,
   Hash,
   type LucideIcon,
+  MessageSquareCheck,
   Repeat,
   Upload,
 } from "lucide-react";
@@ -102,8 +103,8 @@ export function ProblemValue({
 }
 
 /**
- * What a test on past runs says to expect, bold: a tool to build by the refused requests it
- * did; the cases a sandbox test fixed and regressed ("3 fixed ·
+ * What a test on past runs says to expect, bold: a tool to build by an icon, with the refused
+ * requests it did in the tooltip; the cases a sandbox test fixed and regressed ("3 fixed ·
  * 0 regressed"), else the savings over the URL's period, else a replay of past searches ("+46 pts
  * found"), else a fix eval's passes before and after ("4 → 7 of 10 passed"). A dash when nothing
  * was measured, never a guess. With `icons` (`sessionIssues`), savings show one icon per measure.
@@ -138,13 +139,17 @@ export function MeasuredEffectValue({
     );
   if (measured?.kind === "requests")
     return (
-      <span
-        className={cn("font-medium text-fg tabular-nums", className)}
-        data-test-requests=""
-        title={testText({ ...measured, broken: 0 })}
-      >
-        {measured.solved} of {measured.refused}{" "}
-        <span className="text-fg-subtle">refused requests done</span>
+      <span className={cn("inline-flex", className)} data-test-requests="">
+        <EffectIcon
+          id="requests"
+          icon={MessageSquareCheck}
+          label="Refused requests"
+          read={testText({ ...measured, broken: 0 })}
+        >
+          <span>
+            {measured.solved} of {measured.refused} done in simulation
+          </span>
+        </EffectIcon>
       </span>
     );
   if (measured?.kind === "eval")
