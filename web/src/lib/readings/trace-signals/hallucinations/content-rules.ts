@@ -255,17 +255,26 @@ export function recordNamed<T extends NamedRecord>(text: string, records: readon
   return new Set(named.map(({ id }) => id)).size === 1 ? named[0]! : null;
 }
 
+/** Whether a request is for a named record: "the status for City Hall Annex", not "for City Hall Annex's neighbour". */
+const asksFor = (ask: string, name: string): boolean =>
+  new RegExp(
+    `\\b(?:for|at|on|in|of|about)\\s+(?:the\\s+)?${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}]|['\u2019]s)`,
+    "iu",
+  ).test(ask);
+
 /**
  * The person named a record a result lists by name, and a later call sent another record of the
  * same kind and never the named one: "for City Hall Annex" when `list_projects` gave
  * City Hall Annex as PRJ-2063, and the call sent PRJ-2041. Naming a record is not always asking
  * for it ("which ones other than City Hall Annex"), so it is no slip when the calls went through
- * several records, or when the reply says which other one it is about.
+ * several records, or when the reply says which other one it is about; but "for City Hall Annex"
+ * does ask for it, whatever the reply says.
  */
 function namedOther(content: TurnContent): ContentFinding | null {
   const records = namedRecords(content.calls.map((call) => call.result));
-  const want = recordNamed(content.ask, records)?.id;
-  if (want === undefined) return null;
+  const wanted = recordNamed(content.ask, records);
+  if (!wanted) return null;
+  const want = wanted.id;
   const sent = content.calls.map((call) => idsIn(call.args));
   if (sent.some((ids) => ids.includes(want))) return null;
   const others = sent.map((ids, i) =>
@@ -277,7 +286,7 @@ function namedOther(content: TurnContent): ContentFinding | null {
   const told =
     idsIn(reply).includes(other) ||
     records.some(({ id, name }) => id === other && mentions(reply, name));
-  if (told && !mentions(reply, recordNamed(content.ask, records)!.name)) return null;
+  if (told && !mentions(reply, wanted.name) && !asksFor(content.ask, wanted.name)) return null;
   return {
     kind: "wrong_reference",
     evidence: "named_other_entity",

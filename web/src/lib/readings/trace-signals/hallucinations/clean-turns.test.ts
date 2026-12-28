@@ -328,6 +328,15 @@ test("a person or a project named beside the request is not the record to act on
   );
   const both = [list, schedule("PRJ-2041"), schedule("PRJ-2050")];
   assert.deepEqual(found({ ask, calls: both, reply: "Two are 6 days behind." }), []);
+  // The request is for the named one: the wrong one, however openly the reply says so.
+  assert.deepEqual(
+    found({
+      ask: "Check the schedule for City Hall Annex.",
+      calls: [list, schedule("PRJ-2041")],
+      reply: "Harbor Point is 6 days behind.",
+    }),
+    [["named_other_entity", 1]],
+  );
   // The reply passes the other project's number off as the named one's.
   for (const reply of ["It is 6 days behind.", "City Hall Annex is 6 days behind."])
     assert.deepEqual(
