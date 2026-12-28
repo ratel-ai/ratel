@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { DecodedSpan } from "@/lib/ingest/otlp/types";
 import { PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
 import { createCollector } from "@/lib/ingest/pii/collect";
 import { policyOf } from "@/lib/ingest/pii/presets";
 import { redactCollected } from "@/lib/ingest/pii/redact";
+import { redactSpans } from "@/lib/ingest/pii/telemetry";
 import type { PiiPolicy } from "@/lib/ingest/pii/types";
 
 const policy = (over: Partial<PiiPolicy> = {}): PiiPolicy => ({
@@ -54,8 +56,9 @@ test("a full name, a phone and a postcode are hidden where they repeat", async (
   });
   const [, text] = await batch([fields, "Refund Ana Sousa, 612345678, near LS2 7EQ."]);
   assert.equal(text, "Refund [NAME], [PHONE], near [POSTAL_CODE].");
-  const [, intro] = await batch(["my name is Mara Lindqvist", "Call Mara Lindqvist back"]);
-  assert.equal(intro, "Call [NAME] back");
+  // An assistant introduces itself in the same words.
+  const intro = ["my name is Site Copilot", "Ask Site Copilot for help"];
+  assert.deepEqual(await batch(intro), ["my name is [NAME]", "Ask Site Copilot for help"]);
 });
 
 test("what is short, common or uncertain does not spread", async () => {
@@ -120,6 +123,8 @@ test("a company, an app, a unit or a warehouse in a personal field is masked the
     [{ ship_to: "Warehouse 3" }, "Stock moved from Warehouse 3 to Warehouse 4"],
     [{ ship_to: "2 large boxes" }, "Pack it in 2 large boxes"],
     [{ postcode: "Zone 4" }, "Trains in Zone 4 are late"],
+    [{ postcode: "1234 ab" }, "We sold 1234 ab units"],
+    [{ mobile: 1700000000 }, "Created at 1700000000"],
   ];
   for (const [field, text] of cases) {
     assert.equal((await batch([JSON.stringify(field), text]))[1], text, text);
@@ -127,6 +132,48 @@ test("a company, an app, a unit or a warehouse in a personal field is masked the
   // Cut JSON: no brace says that the email and the name are one record's.
   const log = 'log "email": "a@b.co", "full_name": "Ad Network"';
   assert.equal((await batch([log, "The Ad Network is up"]))[1], "The Ad Network is up");
+});
+
+test("a value found in a span is not looked for in names, ids and URLs of the batch", async () => {
+  const span = (attributes: Record<string, unknown>): DecodedSpan =>
+    ({
+      name: "invoke_agent Ana Sousa",
+      attributes: { "gen_ai.agent.name": "Ana Sousa", ...attributes },
+      events: [],
+      links: [],
+      resourceAttributes: { "service.name": "Ana Sousa" },
+    }) as unknown as DecodedSpan;
+  const person = JSON.stringify({ full_name: "Ana Sousa", email: "a@b.co", phone: "612345678" });
+  const kept = {
+    "app.order_id": "612345678",
+    "url.full": "https://shop.example/o/612345678",
+    "gen_ai.response.id": "612345678",
+  };
+  const first = span({ "gen_ai.tool.call.result": person });
+  const second = span({
+    ...kept,
+    "gen_ai.input.messages": [{ role: "user", content: "I am Ana Sousa, call 612345678" }],
+    "gen_ai.tool.call.arguments": JSON.stringify({
+      order_id: "612345678",
+      agent: { name: "Ana Sousa" },
+      to: "Ana Sousa",
+      note: "see https://shop.example/o/612345678 or 612345678",
+    }),
+  });
+  await redactSpans([first, second], policy());
+  assert.equal(second.name, "invoke_agent Ana Sousa");
+  assert.equal(second.attributes["gen_ai.agent.name"], "Ana Sousa");
+  assert.deepEqual(second.resourceAttributes, { "service.name": "Ana Sousa" });
+  for (const [key, value] of Object.entries(kept)) assert.equal(second.attributes[key], value, key);
+  assert.deepEqual(second.attributes["gen_ai.input.messages"], [
+    { role: "user", content: "I am [NAME], call [PHONE]" },
+  ]);
+  assert.deepEqual(JSON.parse(String(second.attributes["gen_ai.tool.call.arguments"])), {
+    order_id: "612345678",
+    agent: { name: "Ana Sousa" },
+    to: "[NAME]",
+    note: "see https://shop.example/o/612345678 or [PHONE]",
+  });
 });
 
 test("a street with its number spreads from every field for one", async () => {

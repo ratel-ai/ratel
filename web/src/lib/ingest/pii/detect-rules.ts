@@ -236,7 +236,7 @@ function fieldsInText(text: string, types: ReadonlySet<PiiType>): PiiFinding[] {
       confidence: FIELD_CONFIDENCE,
       source: "key",
       rule: "FIELD_IN_TEXT",
-      ...(scopes[i].parent === null ? {} : { field: match[2] }),
+      ...(scopes[i].parent === null || match[3] === undefined ? {} : { field: match[2] }),
     });
   }
   return out;

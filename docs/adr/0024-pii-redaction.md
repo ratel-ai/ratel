@@ -73,8 +73,9 @@ field that says what it is, stays readable. A card printed in groups is masked a
 
 **A value that a field gives away is masked in the whole request.** An address is found by the name
 of its field only, so the same address in a sentence could be read next to its mask. The exact text
-of a street with its number, a `full_name`, a phone or a postcode with letters is masked again in the same
-batch (`repeats.ts`). On one recorded lab run this and `ship_to` took hidden addresses from 20 to 62
+of a street with its number, a `full_name`, a phone or a postcode with letters is masked again in the
+messages and the tool inputs and outputs of the same batch (`repeats.ts`). Not in the name of an
+agent or a service, an id or a URL: one agent would have two names, by what else was in the batch. On one recorded lab run this and `ship_to` took hidden addresses from 20 to 62
 of 155. Looking at the whole session would find more, and was rejected: a memory of values is a
 store of personal data, and masking at the end of a session breaks the promise to mask before
 storage. Short, common and uncertain values do not spread, because a wrong match would too: a
