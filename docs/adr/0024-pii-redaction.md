@@ -72,11 +72,14 @@ field that says what it is, stays readable. A card printed in groups is masked a
 
 **A value that a field gives away is masked in the whole request.** An address is found by the name
 of its field only, so the same address in a sentence could be read next to its mask. The exact text
-of a full address, a full name, a phone or a postcode with letters is masked again in the same
+of a street with its number, a `full_name`, a phone or a postcode with letters is masked again in the same
 batch (`repeats.ts`). On one recorded lab run this and `ship_to` took hidden addresses from 20 to 62
 of 155. Looking at the whole session would find more, and was rejected: a memory of values is a
 store of personal data, and masking at the end of a session breaks the promise to mask before
-storage. Short, common and uncertain values do not spread, because a wrong match would too.
+storage. Short, common and uncertain values do not spread, because a wrong match would too: a
+`customer_name` is a company as often as a person, and "Suite 200" is in many addresses. The cost:
+such a name stays readable in a sentence. At one word at most 32 lengths are looked for, so that no
+batch can make a long text slow.
 
 **A project starts from one template** with every type on, and switches types off and on; it
 stores only the switches. A mode that takes a digit-only ID on its check

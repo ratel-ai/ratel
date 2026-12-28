@@ -106,6 +106,11 @@ export interface PiiFinding {
   /** Which rule, for the evaluation. */
   rule?: string;
   /**
+   * The name of the field that gave a value of JSON inside a text. Absent when no brace says
+   * which record the field is in, so what stands near it may belong to something else.
+   */
+  field?: string;
+  /**
    * The range is a part of what was found: another finding won the rest (`mergeFindings`). A part
    * is masked as its label in every style, because a partial form or a token of a part says
    * nothing true about the value.

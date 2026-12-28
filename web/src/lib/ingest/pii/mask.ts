@@ -24,9 +24,16 @@ export function label(type: PiiType): string {
   return `[${piiTypeInfo(type).placeholder}]`;
 }
 
-/** Spaces, case and separators do not make a different email or a different card. */
+const EDGES = /^[\s.,;:!?"'…]+|[\s.,;:!?"'…]+$/g;
+
+/** A value without the punctuation of the sentence around it: `3 Elm Road, York.` */
+export function trimEdges(value: string): string {
+  return value.replace(EDGES, "") || value;
+}
+
+/** Spaces, case, separators and a full stop at the end do not make a different value. */
 function canonical(value: string): string {
-  const text = value.trim().toLowerCase();
+  const text = trimEdges(value).toLowerCase();
   return /[a-z@]/.test(text) ? text : text.replace(/[\s().-]/g, "");
 }
 

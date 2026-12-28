@@ -245,6 +245,11 @@ const ADDRESS_ID = /^(?=.*\d)[\x21-\x7e]+$/;
 /** A field that holds a customer's id or the name of a place as often as an address. */
 const SENT_TO = /(^|_)(?:ship|shipping|deliver|delivery|bill)_to$/;
 
+/** Whether a field says where something is sent: `ship_to`, `deliver_to`. */
+export function isSentTo(key: string): boolean {
+  return SENT_TO.test(fieldName(key));
+}
+
 const CACHE_LIMIT = 5000;
 /** A type; a name that is a person's only in a record about one (`name`, a shared name); or nothing. */
 type Found = PiiType | "name" | "shared" | null;

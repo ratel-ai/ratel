@@ -31,7 +31,7 @@ Some field names are used for things as often as for people. Ratel reads them wi
 - `ship_to`, `deliver_to`, `bill_to` and the like are an address when the value has a number and more than one word. A customer id (`CUST-1042`) under any address field stays.
 - A paging token (`nextToken`, `next_page_token`, `cursor`) is not a credential, and stays.
 
-When a field gives away a full address, a full name, a phone number or a postcode with letters, the same text is masked everywhere else in the same request, with the same code. So "I moved to 3 Elm Road, York" is masked when a tool call in that request has `{"address": "3 Elm Road, York"}`. A text that arrives in another request stays readable: Ratel does not remember values, because that memory would hold the data you want to keep out. Cities, single names, dates and keys do not spread like this.
+When a field gives away a street with its number, a `full_name`, a phone number or a postcode with letters, the same text is masked everywhere else in the same request, with the same code. So "I moved to 3 Elm Road, York" is masked when a tool call in that request has `{"address": "3 Elm Road, York"}`. A text that arrives in another request stays readable: Ratel does not remember values, because that memory would hold the data you want to keep out. Cities, single names, dates and keys do not spread like this. Nor does what is a company or a place as often: a `customer_name`, a `display_name`, "Suite 200" or "Warehouse 3" is masked in its own field only.
 
 The id of a record (`span_id`, `order_id`) is left alone.
 
