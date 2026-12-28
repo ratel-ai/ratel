@@ -24,6 +24,7 @@ import { getMetric, type MetricUnit } from "@/lib/synthesis/metrics/catalog";
 import type { QueryResult } from "@/lib/synthesis/metrics/query";
 import { RQL_VERSION } from "@/lib/synthesis/rql/compile";
 import type { RunSummary } from "@/lib/synthesis/traces/v2/run-summary";
+import type { FeedbackItem } from "@/lib/views/agent-feedback/model";
 import { formatMetric } from "@/lib/views/dashboards/chart-model";
 import { rangeWindow } from "@/lib/views/dashboards/links";
 import { formAsMetric } from "@/lib/views/dashboards/sql-chart";
@@ -90,6 +91,11 @@ const serverBlock = z.strictObject({
     .describe("An MCP server of the code, from evals_server_list."),
 });
 
+const feedbackBlock = z.strictObject({
+  kind: z.literal("feedback"),
+  windowDays: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional(),
+});
+
 export const blockSchema = z.discriminatedUnion("kind", [
   numberBlock,
   chartBlock,
@@ -99,6 +105,7 @@ export const blockSchema = z.discriminatedUnion("kind", [
   dashboardBlock,
   cardsBlock,
   serverBlock,
+  feedbackBlock,
 ]);
 export type Block = z.infer<typeof blockSchema>;
 
@@ -110,6 +117,7 @@ const TALL: ReadonlySet<Block["kind"]> = new Set([
   "dashboard",
   "cards",
   "server",
+  "feedback",
 ]);
 
 /** The card's own rules: at most two blocks that are not number, and a dashboard alone. */
@@ -118,7 +126,7 @@ export const blocksParam = z
   .min(1)
   .max(4)
   .describe(
-    'number: one figure (compare "previous" adds the change on the window before). chart: spark (a line and its last value), line or bar. table: 5 rows at most. run: status, totals and steps. health: score and top issues. dashboard: its first figures, the grid on a click; alone in its card. cards: the open Needs you cards, which the person accepts, dismisses or defers in the card. server: the evals of an MCP server, its image, tools and refused hosts. At most 2 blocks that are not number.',
+    'number: one figure (compare "previous" adds the change on the window before). chart: spark (a line and its last value), line or bar. table: 5 rows at most. run: status, totals and steps. health: score and top issues. dashboard: its first figures, the grid on a click; alone in its card. cards: the open Needs you cards, which the person accepts, dismisses or defers in the card. server: the evals of an MCP server, its image, tools and refused hosts. feedback: what agents report about their own tools, where agent feedback is on. At most 2 blocks that are not number.',
   )
   .superRefine((blocks, ctx) => {
     if (blocks.filter((block) => TALL.has(block.kind)).length > 2)
@@ -250,6 +258,16 @@ export type ShownBlock =
       evals: { name: string; kind: string }[];
       moreEvals: number;
       facts: { label: string; value: string; bad: boolean }[];
+      href: string;
+      source: string;
+    }
+  | {
+      kind: "feedback";
+      title: string;
+      line: string;
+      /** The newest reports. `message` is null when the caller may not read captured text. */
+      reports: { id: string; tool: string | null; message: string | null; at: string }[];
+      more: number;
       href: string;
       source: string;
     };
@@ -896,6 +914,41 @@ async function resolveServer(
   };
 }
 
+/** The newest agent feedback. The words of an agent stay out of the line: it says only how much there is. */
+async function resolveFeedback(
+  index: number,
+  block: z.infer<typeof feedbackBlock>,
+  call: OperationCall,
+): Promise<{ block: ShownBlock; line: string }> {
+  const params = { limit: 3, ...(block.windowDays ? { windowDays: block.windowDays } : {}) };
+  const data = ok(index, await call("list_agent_feedback", params)) as unknown as {
+    total: number;
+    items: FeedbackItem[];
+    href: string;
+  };
+  const line =
+    data.total === 0
+      ? "No report from an agent about its tools."
+      : `${data.total} ${data.total === 1 ? "report" : "reports"} from agents about their tools.`;
+  return {
+    block: {
+      kind: "feedback",
+      title: "Agent feedback",
+      line,
+      reports: data.items.map(({ traceId, spanId, target, message, at }) => ({
+        id: `${traceId}:${spanId}`,
+        tool: target?.name ?? null,
+        message,
+        at,
+      })),
+      more: data.total - data.items.length,
+      href: data.href,
+      source: "Ratel · Agent feedback",
+    },
+    line: `Agent feedback: ${line} list_agent_feedback has the messages.`,
+  };
+}
+
 /** Resolve every block, in order; the first one that fails fails the whole call. */
 export async function resolveShow(
   params: ShowParams,
@@ -920,6 +973,8 @@ export async function resolveShow(
           return resolveCards(index, block, call, projectId);
         case "server":
           return resolveServer(index, block, call, projectId);
+        case "feedback":
+          return resolveFeedback(index, block, call);
       }
     }),
   );

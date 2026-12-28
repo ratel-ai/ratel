@@ -14,7 +14,7 @@ An organization holds projects, and each project is one agent's view. The projec
 | Investigate | **Traces** | Every run step by step, with spans, operations and logs, a session replayed as a chat, and two traces side by side. |
 | | **Systems** | **All Systems** lists each agent, workflow and MCP server the spans name. **Agents** and **Workflows** split the systems: a workflow is a system whose runs start at an `invoke_workflow` span. **MCP Servers** shows each MCP server. |
 | | **Intents** | What people ask for. **All intents** lists the topics, **Flows** shows what people want next, ask after ask, and **Map** lays the intents out. |
-| | **Insights** | **Tasks** (what people tried to do, down to each session, by tools or by steps), **Self-corrections** (the times the agent retried, switched tools, gave up or apologized), **Hallucinations** and **Sentiment**. The group opens on Tasks. |
+| | **Insights** | **Tasks** (what people tried to do, down to each session, by tools or by steps), **Self-corrections** (the times the agent retried, switched tools, gave up or apologized), **Hallucinations**, **Agent feedback** and **Sentiment**. The group opens on Tasks. |
 | | **Dashboards** | **List** holds your own charts and widgets. A dashboard exports and imports as JSON. **Explore** runs ad hoc queries and charts over the project's data. |
 | Set up | **Evals** | **Suites**, **Sandboxes** and **Datasets**. |
 | | **Monitoring** | **Scorers** lists each scorer and where it is used. **Alerts** are rules on the project's figures, with destinations such as Slack. |
@@ -33,6 +33,7 @@ These pages appear only with their [feature](#features-and-flags) on:
 | **Evals**, **Datasets**, **Sandboxes** | Project rail | `FF_EVALS` |
 | **Sentiment** | Under Insights | `FF_SENTIMENT_ANALYSIS` |
 | **Hallucinations** | Under Insights | `FF_HALLUCINATION_DETECTION` |
+| **Agent feedback** | Under Insights | `FF_AGENT_FEEDBACK` |
 
 ## Features and flags
 
@@ -49,6 +50,7 @@ Tasks, Ship, the eval gate, session replay and the improvement-loop MCP tools ar
 | Catalog drift (`rankingCatalogDrift`) | `FF_RANKING_CATALOG_DRIFT` | experimental | Nothing |
 | One failed-run rule (`unifiedRunStatus`) | `FF_UNIFIED_RUN_STATUS` | experimental | Nothing |
 | PII Redaction (`piiRedaction`) | `FF_PII_REDACTION` | experimental | `TRACE_SIGNALS_HASH_SALT`, which keys the hashed tokens ([guide](pii-redaction.md)) |
+| Agent feedback (`agentFeedback`) | `FF_AGENT_FEEDBACK` | experimental | An agent that has a feedback tool (`give_feedback`, `agentweb_feedback` or `agent-feedback`) and sends the arguments of its tool calls |
 | `ratel connect` (`agentConnect`) | `FF_AGENT_CONNECT` | experimental | Nothing |
 
 An opt-in feature that is off shows what to set on its page. [docs/settings.md](settings.md#feature-flags-one-by-one) describes each flag.

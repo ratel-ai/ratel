@@ -483,6 +483,35 @@ const fixtures: ViewFixtures = {
     { blocks: [{ kind: "server" }] },
     ["MCP server orders…"],
   ),
+  feedback: card(
+    [
+      {
+        kind: "feedback",
+        title: "Agent feedback",
+        line: "5 reports from agents about their tools.",
+        reports: [
+          {
+            id: "t1:s1",
+            tool: "search_materials",
+            message:
+              "Expected materials for the supplier filter, got an empty list with no error. I searched again without the filter.",
+            at: "2026-12-15T10:00:00.000Z",
+          },
+          {
+            id: "t2:s2",
+            tool: null,
+            message: "No tool can move a delivery to another day.",
+            at: "2026-12-14T10:00:00.000Z",
+          },
+        ],
+        more: 3,
+        href: `/project/${PROJECT}/health/agent-feedback`,
+        source: "Ratel · Agent feedback",
+      },
+    ],
+    { blocks: [{ kind: "feedback" }] },
+    ["Agent feedback: 5 reports…"],
+  ),
   "three numbers": card(
     [
       cost,

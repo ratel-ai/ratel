@@ -6,6 +6,7 @@ import { accountOperations } from "@/lib/mcp/operations/account";
 import { agentApprovalOperations } from "@/lib/mcp/operations/agent-approvals";
 import { agentCardOperations } from "@/lib/mcp/operations/agent-cards";
 import { agentConfigOperations } from "@/lib/mcp/operations/agent-config";
+import { agentFeedbackOperations } from "@/lib/mcp/operations/agent-feedback";
 import { agentMemoryOperations } from "@/lib/mcp/operations/agent-memory";
 import { agentRoutineOperations } from "@/lib/mcp/operations/agent-routines";
 import { agentSlackOperations } from "@/lib/mcp/operations/agent-slack";
@@ -132,6 +133,8 @@ export interface AssembleOptions {
   sessionIssueAgent?: boolean;
   /** List `list_fix_requests` and `decide_fix_request` (`fixRequests` of the caller). Off, they do not exist. */
   fixRequests?: boolean;
+  /** List `list_agent_feedback` (`agentFeedback` of the caller). Off, it does not exist. */
+  agentFeedback?: boolean;
 }
 
 /** The session issues tool `sessionIssues` lists; the rest of Agent health's tools are always listed. */
@@ -165,6 +168,7 @@ export function assembleOperations(
     ...healthOperations().filter(
       (operation) => options.sessionIssues || operation.id !== SESSION_ISSUES_OPERATION,
     ),
+    ...(options.agentFeedback ? agentFeedbackOperations() : []),
     ...(options.issueArchive ? archiveOperations() : []),
     ...(options.projectAgentToolset && options.sessionIssueAgent ? issueFindingOperations() : []),
     ...intentsOperations(),
@@ -260,6 +264,7 @@ const TOOL_SWITCHES = {
   sessionIssues: "sessionIssues",
   issueArchive: "sessionIssues",
   fixRequests: "fixRequests",
+  agentFeedback: "agentFeedback",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
 
 /**
