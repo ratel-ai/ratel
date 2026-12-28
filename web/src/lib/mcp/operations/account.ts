@@ -87,6 +87,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "fixRequests",
     note: "Improvements ask a person to act through one request per fix: a fix that is ready or blocked opens a request and one linked card. list_fix_requests reads them, decide_fix_request answers one, and list_fixes and get_fix give each fix's stage.",
   },
+  {
+    key: "missingParentRuns",
+    note: "A run whose parent span was not received: the agent's own span says how it ended, and its duration covers all its spans. list_traces, get_run_stats, get_run_summary, the Runs page and the trace page read it so.",
+  },
 ];
 
 export interface AccountOperationDeps {

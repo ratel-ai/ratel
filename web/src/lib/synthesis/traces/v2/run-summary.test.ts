@@ -125,6 +125,47 @@ test("a run whose top-level span has not arrived is incomplete, never completed"
   assert.equal(failing.status, "failed", "a failed step is a failure even before the run ends");
 });
 
+const agentUnderHttp = span({
+  spanId: "agent",
+  parentSpanId: "http",
+  name: "ai.streamText",
+  at: 20,
+  durationMs: 500,
+});
+const search = span({ spanId: "search", parentSpanId: "http", name: "ratel.search", at: 0 });
+const call = span({ spanId: "call", parentSpanId: "agent", spanClass: "llm_call", at: 30 });
+
+test("a run under a span that was not received names that span", () => {
+  const missing = (spans: RunSpan[]) => buildRunSummary(spans).missingParent;
+  assert.deepEqual(missing([call, search, agentUnderHttp]), {
+    spanId: "http",
+    firstSpanName: "ratel.search",
+  });
+  assert.equal(missing([root, call]), undefined, "a run with its top-level span misses nothing");
+});
+
+test("with missingParentRuns, the agent's own span ends a run whose parent was not received", () => {
+  const status = (spans: RunSpan[], missingParentRuns = true, unifiedRunStatus = false) =>
+    buildRunSummary(spans, undefined, null, { missingParentRuns, unifiedRunStatus }).status;
+  const invoke = { ...agentUnderHttp, name: "chat bot" };
+  invoke.attributes = { "gen_ai.operation.name": "invoke_agent" };
+  const failed = { ...agentUnderHttp, attributes: { "ratel.run.outcome": "error" } };
+  for (const unified of [false, true]) {
+    assert.equal(status([search, agentUnderHttp, call], true, unified), "completed");
+    assert.equal(status([search, invoke, call], true, unified), "completed");
+    assert.equal(status([search, agentUnderHttp, call], false, unified), "incomplete");
+    assert.equal(status([call], true, unified), "incomplete", "only children: no guess");
+  }
+  assert.equal(
+    status([search, failed, call], true, true),
+    "failed",
+    "the agent's word, not the search's",
+  );
+  // A sub-agent ends before the tool that called it and before the run above that tool.
+  const subAgent = span({ spanId: "sub", parentSpanId: "tool", name: "ai.generateText", at: 60 });
+  assert.equal(status([call, subAgent]), "incomplete", "a sub-agent does not end the run above it");
+});
+
 test("a run that failed at the root alone says so once", () => {
   const summary = buildRunSummary([
     { ...root, statusCode: 2, attributes: { "error.type": "cancelled" } },

@@ -22,6 +22,11 @@ import {
 } from "@/lib/mcp/windows";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import {
+  type MissingParentRunsRead,
+  missingParentRunsFor,
+  readMissingParentRuns,
+} from "@/lib/readings/trace-signals/missing-parent-gate";
+import {
   readUnifiedRunStatus,
   type UnifiedRunStatusRead,
   unifiedRunStatusFor,
@@ -142,6 +147,8 @@ export interface RunsOperationDeps extends ContentAccessDeps {
   ) => Promise<TraceAggregateSummary>;
   /** The `unifiedRunStatus` switch for the project; absent reads as off. */
   unifiedRunStatus?: UnifiedRunStatusRead;
+  /** The `missingParentRuns` switch for the project; absent reads as off. */
+  missingParentRuns?: MissingParentRunsRead;
   loadTurnDetail: (projectId: string, turnId: string) => Promise<TurnDetail | null>;
   /** The turn page's gate. Retired to always-on, kept so the two cannot drift. */
   agentHealthEnabled: (projectId: string, organizationId: string | null) => Promise<boolean>;
@@ -171,6 +178,7 @@ export const defaultRunsDeps: RunsOperationDeps = {
       operation: "mcp_trace_filtered_aggregates",
     }),
   unifiedRunStatus: readUnifiedRunStatus,
+  missingParentRuns: readMissingParentRuns,
   loadTurnDetail: (projectId, turnId) =>
     withStatementTimeout((db) => loadTurnDetail(projectId, turnId, db), {
       operation: "mcp_trace_turn_detail",
@@ -542,12 +550,14 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       }),
       async execute(ctx, params) {
         const { traceId, load } = await loadTrace(ctx.projectId, params.traceId, "run");
-        const [payload, unified] = await Promise.all([
+        const [payload, unified, missingParentRuns] = await Promise.all([
           deps.loadPayloadContent(ctx.projectId, traceId),
           unifiedRunStatusFor(ctx, deps),
+          missingParentRunsFor(ctx, deps),
         ]);
         const summary = buildRunSummary(load.spans, params.maxSteps, payload, {
           unifiedRunStatus: unified,
+          missingParentRuns,
         });
         const content = await mayReadContent(ctx, deps);
         const tracker = new TruncationTracker();
@@ -576,6 +586,8 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
             contentCaptured: summary.contentCaptured,
             ...withheldMarker(content),
             runError: summary.runError,
+            // The parent that was not received: the duration covers only the spans below it.
+            ...(summary.missingParent ? { missingParent: summary.missingParent } : {}),
             totals: { ...summary.totals, costUsd: round(summary.totals.costUsd, 6) },
             steps: summary.steps.map((step) => ({
               spanId: step.id,
@@ -1236,13 +1248,17 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
         const query = resolveRunListQuery(ctx.projectId, params, window);
         const days = (window.until.getTime() - window.since.getTime()) / DAY_MS;
         const hourly = params.bucket === "hour" && days <= HOURLY_VOLUME_MAX_DAYS;
-        const unified = await unifiedRunStatusFor(ctx, deps);
+        const [unified, missingParentRuns] = await Promise.all([
+          unifiedRunStatusFor(ctx, deps),
+          missingParentRunsFor(ctx, deps),
+        ]);
         const aggregate = await deps.getTraceAggregates(ctx.projectId, {
           ...query.queryOptions,
           since: window.since,
           until: window.until,
           volumeBucket: hourly ? "hour" : "day",
           ...(unified ? { unifiedRunStatus: true } : {}),
+          ...(missingParentRuns ? { missingParentRuns: true } : {}),
         });
 
         const hints = [

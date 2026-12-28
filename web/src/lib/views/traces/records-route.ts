@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import { readMissingParentRuns } from "@/lib/readings/trace-signals/missing-parent-gate";
 import { readUnifiedRunStatus } from "@/lib/readings/trace-signals/run-status-gate";
 import { listSpans, listTraces } from "@/lib/synthesis/traces/queries";
 import { listSessionsById } from "@/lib/synthesis/traces/v2/sessions-list";
@@ -61,9 +62,19 @@ export async function loadRecords(
 ): Promise<Records> {
   switch (request.kind) {
     case "trace": {
+      const missingParentRuns = await readMissingParentRuns(projectId, organizationId);
       const [page, unified, profile] = await Promise.all([
         withStatementTimeout(
-          (db) => listTraces(projectId, { traceIds: request.ids, limit: request.ids.length }, db),
+          (db) =>
+            listTraces(
+              projectId,
+              {
+                traceIds: request.ids,
+                limit: request.ids.length,
+                ...(missingParentRuns ? { missingParentRuns: true } : {}),
+              },
+              db,
+            ),
           { operation: "trace_records" },
         ),
         readUnifiedRunStatus(projectId, organizationId),

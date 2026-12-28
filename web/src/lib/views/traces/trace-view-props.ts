@@ -1,4 +1,5 @@
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import { missingParentRunsEnabled } from "@/lib/readings/trace-signals/missing-parent-gate";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { unifiedRunStatusEnabled } from "@/lib/readings/trace-signals/run-status-gate";
 import { loadPayloadContentSafely } from "@/lib/synthesis/traces/payload-content";
@@ -46,10 +47,12 @@ export async function loadTraceViewProps(
      * absent, it is read for the project alone.
      */
     unifiedRunStatus?: boolean;
+    /** The `missingParentRuns` switch, read like `unifiedRunStatus`. */
+    missingParentRuns?: boolean;
   },
 ): Promise<TraceViewProps | null> {
   const id = traceId.toLowerCase();
-  const [load, lifecycle, payload, unified] = await Promise.all([
+  const [load, lifecycle, payload, unified, missingParentRuns] = await Promise.all([
     withStatementTimeout((db) => getTraceSpansWithTruncation(projectId, id, db), {
       operation: "trace_detail",
     }),
@@ -58,10 +61,14 @@ export async function loadTraceViewProps(
     }),
     loadPayloadContentSafely(projectId, id, "trace_payload"),
     options.unifiedRunStatus ?? unifiedRunStatusEnabled({ projectId }),
+    options.missingParentRuns ?? missingParentRunsEnabled({ projectId }),
   ]);
   if (load.spans.length === 0) return null;
   const runtimeEventsEnabled = true;
-  const summary = buildRunSummary(load.spans, 0, payload, { unifiedRunStatus: unified });
+  const summary = buildRunSummary(load.spans, 0, payload, {
+    unifiedRunStatus: unified,
+    missingParentRuns,
+  });
   const root = load.spans.find((span) => span.parentSpanId === null) ?? load.spans[0];
   return {
     projectId,
@@ -70,12 +77,13 @@ export async function loadTraceViewProps(
     service: root?.serviceName ?? null,
     startedAt: summary.startedAt,
     status: summary.status,
+    ...(summary.missingParent ? { missingParent: summary.missingParent } : {}),
     totals: summary.totals,
     waterfall: buildTraceWaterfall(load.spans),
     // AOBS-5: the run's agents with each subtree's totals, when it handed work to a sub-agent.
     agents: subAgentRows(agentSubtrees(load.spans)),
     // AOBS-7: how the run ran.
-    runMetrics: shownRunMetrics(buildRunMetrics(load.spans)),
+    runMetrics: shownRunMetrics(buildRunMetrics(load.spans, { missingParentRuns })),
     truncated: load.truncated,
     payloadContent: payload?.view ?? null,
     lifecycle: lifecycle.map((event) => ({

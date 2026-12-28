@@ -246,6 +246,20 @@ const sparkCard = card(
 const runCard = card([run], { blocks: [{ kind: "run", traceId: "0257d3a1c9e84b7f" }] }, [
   "Run orders.lookup (0257d3a1c9e84b7f): error, 7 steps, 1 failed, error: refund_payment: 502 Bad Gateway.",
 ]);
+const missingParentRun: ShownBlock = {
+  ...run,
+  summary: {
+    ...run.summary,
+    status: "completed",
+    runError: null,
+    missingParent: { spanId: "00f067aa0ba902b7", firstSpanName: "ai.streamText" },
+  },
+};
+const missingParentCard = card(
+  [missingParentRun],
+  { blocks: [{ kind: "run", traceId: "0257d3a1c9e84b7f" }] },
+  ["Run orders.lookup (0257d3a1c9e84b7f): completed, 7 steps, parent span not received."],
+);
 const tableCard = card(
   [byTool],
   {
@@ -456,6 +470,7 @@ const fixtures: ViewFixtures = {
   ]),
   table: tableCard,
   run: runCard,
+  "run without its parent": missingParentCard,
   dashboard: dashboardCard,
   health: card([health], { blocks: [{ kind: "health" }] }, ["Agent health…"]),
   server: card(

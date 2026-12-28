@@ -215,6 +215,24 @@ test("list_traces stays compatible with a bare call and adds run details on requ
   assert.ok(row.ask.length <= 241);
   assert.equal(row.tools.length, 15);
   assert.equal(detailed.truncated, true);
+
+  // With `missingParentRuns`, the list's own read says whether the run's top span arrived.
+  for (const on of [true, false]) {
+    const run = { ...TRACE_ROW, errorCount: 0, statusCode: 1, topSpanReceived: on || undefined };
+    const listed = (await dispatchWith(
+      "list_traces",
+      { includeDetails: true },
+      {
+        listTraces: (async (_project: string, options: { missingParentRuns?: boolean }) => {
+          assert.equal(options.missingParentRuns, on || undefined);
+          return { items: [run], hasMore: false, nextCursor: null };
+        }) as never,
+        listRunAsks: async () => new Map([[TRACE, { prompt: null, hasRoot: false }]]),
+        missingParentRuns: async () => on,
+      },
+    )) as typeof detailed;
+    assert.equal(listed.data.traces[0].status, on ? "completed" : "incomplete");
+  }
 });
 
 test("get_trace rows carry the step facts the inspector shows, and no payloads", async () => {
@@ -243,7 +261,9 @@ test("get_trace rows carry the step facts the inspector shows, and no payloads",
     {
       getTraceSpansWithTruncation: (async () => ({ spans: [tool], truncated: false })) as never,
     },
-  )) as DispatchSuccess & { data: { traceId: string; spans: Record<string, unknown>[] } };
+  )) as DispatchSuccess & {
+    data: { traceId: string; missingParentSpanId?: string; spans: Record<string, unknown>[] };
+  };
 
   assert.equal(result.data.traceId, TRACE);
   const row = result.data.spans[0];
@@ -253,6 +273,7 @@ test("get_trace rows carry the step facts the inspector shows, and no payloads",
   assert.equal(row.costUsd, 0.0005);
   assert.ok(!JSON.stringify(row).includes("secret-ish payload"));
   assert.match(result.hint ?? "", /get_span/);
+  assert.equal(result.data.missingParentSpanId, "root", "the parent that was not received");
 });
 
 /**

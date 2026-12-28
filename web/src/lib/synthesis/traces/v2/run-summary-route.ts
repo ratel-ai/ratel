@@ -1,4 +1,8 @@
 import {
+  type MissingParentRunsRead,
+  missingParentRunsFor,
+} from "@/lib/readings/trace-signals/missing-parent-gate";
+import {
   type UnifiedRunStatusRead,
   unifiedRunStatusFor,
 } from "@/lib/readings/trace-signals/run-status-gate";
@@ -42,6 +46,8 @@ export interface RunSummaryRouteDeps {
   aborted?: () => boolean;
   /** The `unifiedRunStatus` switch for the project; absent reads as off. */
   unifiedRunStatus?: UnifiedRunStatusRead;
+  /** The `missingParentRuns` switch for the project; absent reads as off. */
+  missingParentRuns?: MissingParentRunsRead;
 }
 
 /** Nginx's "client closed request": nobody reads this response. */
@@ -70,16 +76,20 @@ export async function runSummaryResponse(
 
   const traceId = params.traceId.toLowerCase();
   try {
-    const [load, payload, unified] = await Promise.all([
+    const [load, payload, unified, missingParentRuns] = await Promise.all([
       deps.loadSpans(project.projectId, traceId),
       loadPayload(deps, project.projectId, traceId),
       unifiedRunStatusFor(project, deps),
+      missingParentRunsFor(project, deps),
     ]);
     if (load.spans.length === 0)
       return json(404, { ok: false, message: "This run is no longer retained." });
     return json(200, {
       ok: true,
-      summary: buildRunSummary(load.spans, undefined, payload, { unifiedRunStatus: unified }),
+      summary: buildRunSummary(load.spans, undefined, payload, {
+        unifiedRunStatus: unified,
+        missingParentRuns,
+      }),
       truncated: load.truncated,
     });
   } catch (err) {

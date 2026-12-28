@@ -28,6 +28,7 @@ import type { RunStep, RunSummary } from "@/lib/synthesis/traces/v2/run-summary"
 import type { RunSummaryResult } from "@/lib/synthesis/traces/v2/run-summary-route";
 import { INCOMPLETE_HINT, RUN_STATUS_LABEL, type RunRow } from "@/lib/synthesis/traces/v2/runs";
 import { KIND_DOT } from "./kind";
+import { MissingParentNotice } from "./MissingParentNotice";
 import { CaptureDocsLink, ProfileAskNotice } from "./ProfileAskNotice";
 
 export { CONTENT_CAPTURE_DOCS } from "./ProfileAskNotice";
@@ -147,6 +148,7 @@ export function RunPanel({
             summary={result.summary}
             truncated={result.truncated}
             fullTraceHref={shownId ? traceHref(shownId) : null}
+            traceId={shownId}
             profile={profile}
           />
         ) : (
@@ -192,11 +194,14 @@ export function RunSummaryBody({
   summary,
   truncated,
   fullTraceHref,
+  traceId = null,
   profile = null,
 }: {
   summary: RunSummary;
   truncated: boolean;
   fullTraceHref: string | null;
+  /** The run's id, for the prompt about a missing parent span; without it there is no copy button. */
+  traceId?: string | null;
   /** What content the traces hold (ADR-0020); null keeps today's copy. */
   profile?: ReadProfile | null;
 }) {
@@ -214,6 +219,10 @@ export function RunSummaryBody({
           },
         ]}
       />
+
+      {summary.missingParent ? (
+        <MissingParentNotice missing={summary.missingParent} traceId={traceId} />
+      ) : null}
 
       {!summary.contentCaptured ? (
         <ProfileAskNotice

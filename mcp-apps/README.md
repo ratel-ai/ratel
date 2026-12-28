@@ -145,4 +145,5 @@ The card of the `show` tool (`web/src/lib/mcp/operations/show.ts`), from the blo
   and its footer's "Show all" opens it full screen. A run's steps and a dashboard's grid
   (`views/show/dashboard`) open full screen on a click; a host without fullscreen
   keeps the card inline. Its fixtures in the harness: `number`, `spark`, `chart`, `table`, `run`,
+  `run without its parent`,
   `dashboard`, `health`, cards of several blocks, `tallest card` and `loading`.

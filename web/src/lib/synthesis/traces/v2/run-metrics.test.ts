@@ -85,6 +85,18 @@ test("splits a run's time between the model, a person, the tools and idle", () =
   });
 });
 
+test("with missingParentRuns, a run without its parent splits the time of all its spans", () => {
+  const spans = [chat("c1", 0, 20_000), tool("t1", 20_000, 40_000), chat("c2", 65_000, 10_000)];
+  assert.deepEqual(buildRunMetrics(spans, { missingParentRuns: true }).timeSplit, {
+    totalMs: 75_000,
+    modelMs: 30_000,
+    humanWaitMs: 0,
+    toolMs: 40_000,
+    idleMs: 5_000,
+  });
+  assert.equal(buildRunMetrics(spans).timeSplit?.totalMs, 20_000);
+});
+
 // RP-1804: a gap with nothing open is idle, not tool time.
 test("tools count only tool time; the gaps are idle", () => {
   const metrics = buildRunMetrics([
