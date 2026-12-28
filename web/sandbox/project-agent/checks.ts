@@ -159,7 +159,7 @@ function isWrong(claim: string, { windows }: ToolFigures, asked: readonly number
   // "failed 26 times", "26 failed": more than the most of each window.
   const most = Math.max(...windows.map(({ failed }) => failed[1]));
   const counts = claim.matchAll(
-    /failed (\d[\d,]*) times|(\d[\d,]*) (?:failed|failures?|errors?)\b/g,
+    /failed (\d[\d,]*) times|(?<!\bof (?:the |its |all )*)\b(\d[\d,]*) (?:failed|failures?|errors?)\b/g,
   );
   if ([...counts].some(([, a, b]) => numberOf((a ?? b) as string).value > most)) return true;
 
