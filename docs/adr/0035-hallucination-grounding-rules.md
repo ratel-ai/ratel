@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted 2026-12-16. Rule version 4 of the hallucination reading
+Accepted 2026-12-16. Rule version 5 of the hallucination reading
 (`web/src/lib/readings/trace-signals/hallucinations/`).
 
 ## Context
@@ -32,10 +32,12 @@ reply. A benchmark on the local demo databases showed:
    group by it. The result's text is not kept. The reading reads `error_text` first.
 3. **Codes are read as words.** `result:http_404:project_not_found` reads as "project not found",
    and `not_a_saved_task` as "not a saved task".
-4. **The conversation is read in memory.** For turns with a call, the reading loads the last model
-   call's messages and output (`events.payload`). These hold the person's messages, each call's
-   arguments and result, and the reply. The text is dropped after the page. A row keeps kinds and
-   ids only, as before.
+4. **The conversation is read in memory.** For turns with a call, the reading loads the messages,
+   output and system prompt of the trace's model calls (`events.payload`). The last one holds the
+   person's messages, each call's arguments and result, and the reply; the others hold what a helper
+   agent's tools returned. Each call repeats the conversation so far, so they are read in small
+   batches and only what each adds is kept. The text is dropped after the page. A row keeps kinds
+   and ids only, as before.
 5. **New kinds.**
    - Input: `wrong_reference`. The call sent an id that is a near miss of the one the person asked
      for (one swap or one changed character), or another id than the one a result gave for the
@@ -51,7 +53,9 @@ reply. A benchmark on the local demo databases showed:
        an answer: it has words, the last call worked, and the reply admits nothing.
 6. **`unknown_reference` needs proof that the agent made up the id.** "Not found" alone does not say
    whose the id was. Where content exists, the id must be in no message, no earlier result and not
-   in the system prompt, and the error must not name an id that the person gave. Without content, it
+   in the system prompt, and the error must not name an id that the person gave. An error that names
+   none may be about any id of the call, so each of them must have no source. The person's number
+   with a prefix ("ticket 4521" for `TKT-4521`) or in another writing is theirs. Without content, it
    is a finding only when the agent then looked the id up with another tool and the same call worked.
 7. **No `unsupported_reference` kind.** An id that no message or earlier result gave is common
    (ids from the system prompt or from memory): in Site Copilot, 70% of traces send one. So it does
@@ -100,7 +104,16 @@ reply. A benchmark on the local demo databases showed:
     never in an offer. An ordinal is a date only where no counted thing follows ("the 2nd floor").
     `clean-turns.test.ts` keeps each right answer that a rule once flagged, beside the mistake it
     looks like.
-17. **Rates are compared only between windows read with the same rules.** Each run stores its rule
+17. **When the trace does not settle it, there is no finding.** A wrong finding on a right answer
+    costs more trust than a missed mistake.
+    - An id that a tool gave first is one the agent chose, unless two digits are swapped. A record
+      picked from a list, or named openly in the reply, does not stand in for the one the person
+      mentions, unless the request is for that one ("for City Hall Annex").
+    - A reply that gives a tool's date may add one it worked out. Full dates count as their weekday
+      and day too.
+    - An id written another way, a public one (`CVE-2021-44228`), or one in a turn with an image or
+      a file is not called made up.
+18. **Rates are compared only between windows read with the same rules.** Each run stores its rule
     version, and the change from the window before is shown only when full readings with today's
     version covered it.
 
@@ -110,6 +123,10 @@ reply. A benchmark on the local demo databases showed:
   turns are real mistakes the seed did not label.
 - The content rules run only for projects that send content. Projects that send no tool content
   see these kinds as not checked. Content capture or checks in the SDK is a product decision.
-- Precision wins over recall: a real invented id with no proof in the trace is not shown.
+- Precision wins over recall: a real invented id with no proof in the trace is not shown. Nor is a
+  wrong date beside a right one, or an invented id in a conversation with an attachment.
+- Known false alarms: a product name shaped like an id ("RTX-4080" beside a catalog's `RTX-5080`), an
+  id only in the model's reasoning, which ingest keeps with the reply, and a wider name for a place
+  ("Northern California" for San Francisco).
 - `corrected_by_person` needs the next turn's conversation. A correction with none is not shown.
 - The version bump makes the next reading rewrite each window.
