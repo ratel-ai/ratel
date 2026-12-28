@@ -65,10 +65,11 @@ const STATUS_LINE = /^(?:http(?:\/[\d.]+)?\s*)?(?:\d{3}\s*[:—–-]?\s*)?not fo
 
 /**
  * A state the record is in, not a value the field never takes: "a closed ticket cannot be set to
- * resolved. Reopen the ticket first." The value is allowed once the state changes.
+ * resolved. Reopen the ticket first." The value is allowed once the state changes. "First" and
+ * "already" count only as an instruction and a state: both are also values and plain words.
  */
 const STATE =
-  /\bcannot be (?:set|changed|moved|updated)\b|\bcan'?t be (?:set|changed|moved|updated)\b|\breopen\b|\balready\b|\bfirst\b|\bwhile (?:it is|in)\b/i;
+  /\bcannot be (?:set|changed|moved|updated)\b|\bcan'?t be (?:set|changed|moved|updated)\b|\breopen\b|\b(?:is|are|was|were|has|have|been) already\b|\balready been\b|\b(?:it|them|(?:the|this|that|its)(?: [\w-]+){1,3}) first\s*(?:[.;!)]|$)|\bwhile (?:it is|in)\b/i;
 
 /** "<field> is not valid: …" lists values only when a list follows: commas, "or", "one of". */
 const NOT_VALID_COLON = /\bnot valid:\s*(.*)$/i;
