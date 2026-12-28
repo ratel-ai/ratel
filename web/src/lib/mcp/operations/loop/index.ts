@@ -112,7 +112,7 @@ export interface LoopOperationDeps {
   taskEvalViewFor: (projectId: string, taskId: string) => ReturnType<typeof taskEvalViewFor>;
   loadOpenInsights: (projectId: string) => Promise<InsightView[]>;
   loadInsight: (projectId: string, insightId: string) => Promise<InsightView | null>;
-  loadProjectFixes: (projectId: string) => Promise<FixesModel | null>;
+  loadProjectFixes: (projectId: string, fixId?: string) => Promise<FixesModel | null>;
   /** The fixes with the intents each serves, as Fixes reads them, for list_fixes' intent filter. */
   loadProjectFixesWithIntents: (projectId: string) => Promise<FixesModel | null>;
   /** Each simulated fix's eval badge, by fix id, as Fixes shows it (eval gate on). */
@@ -164,7 +164,7 @@ export const defaultLoopDeps: LoopOperationDeps = {
   loadProjectFixes,
   loadProjectFixesWithIntents: async (projectId) => {
     const organization = await getOrganizationByProjectId(projectId);
-    return organization ? loadFixes({ projectId, organization }) : null;
+    return organization ? loadFixes({ projectId, organization, hallucinations: true }) : null;
   },
   listEvalBadges: (projectId) => listEvalBadges(projectId),
   runSimulation,
@@ -238,15 +238,19 @@ function eventContext(ctx: OperationContext) {
     : { externalId: ctx.auth.externalUserId, projectId: ctx.projectId, ...orgId };
 }
 
-async function requireFixes(deps: LoopOperationDeps, projectId: string): Promise<FixesModel> {
-  const model = await deps.loadProjectFixes(projectId);
+async function requireFixes(
+  deps: LoopOperationDeps,
+  projectId: string,
+  fixId?: string,
+): Promise<FixesModel> {
+  const model = await deps.loadProjectFixes(projectId, fixId);
   if (!model) throw notFound("project");
   return model;
 }
 
 /** A fix by its id, an id merged into it, or `issue:<insight id>`; open or applied. */
 async function requireFix(deps: LoopOperationDeps, projectId: string, id: string): Promise<Fix> {
-  const model = await requireFixes(deps, projectId);
+  const model = await requireFixes(deps, projectId, id);
   const fix = findFix([...model.open, ...model.applied], id);
   if (!fix) throw notFound("fix");
   return fix;
@@ -367,6 +371,18 @@ function changeOf(fix: Fix, tracker: TruncationTracker) {
           name: crafted.name,
           json: tracker.text(crafted.json, 2_000),
         })),
+      };
+    case "hallucination":
+      return {
+        type: "agent_change",
+        steps: [detail.change, ...detail.steps],
+        places: detail.places.map(({ tool, change, occurrences }) => ({
+          tool,
+          change,
+          occurrences,
+        })),
+        test: detail.test,
+        examples: detail.cases.map((one) => ({ turnId: one.turnId, href: one.href })),
       };
     case "issue":
     case "intent":

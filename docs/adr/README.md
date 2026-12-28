@@ -39,6 +39,7 @@ history holds the earlier records and how they changed.
 | [0032](0032-alert-incidents.md) | An alert fire opens an incident that its recovery resolves; it follows the rule's `firing`, keeps the condition of its fire, and shows the pinned and related dashboards |
 | [0033](0033-alert-investigations.md) | The project agent's event triage run of an alert fire is tied to its incident: the finding (or the triage's reason) is stored on the incident and replied once in the Slack thread of the alert message (behind `alertInvestigation`) |
 | [0034](0034-per-organization-provider-routing.md) | Each model call asks one port, with its organization, which decision vendor and which Claude backend serve it; the open-source adapter answers the configuration |
+| [0035](0035-hallucination-grounding-rules.md) | Hallucination detection reads what the tools returned, with rules and no model: error words kept at ingest, codes read as words, wrong records, replies that contradict a result and answers the person corrected |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here

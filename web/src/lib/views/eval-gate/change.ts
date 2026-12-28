@@ -159,6 +159,13 @@ export function changeOf(
   if (draft && hasEffect(draft)) return draft;
   const change = emptyChange();
   const tools = fix.subject.tools.map((tool) => tool.id);
+  // Its kind says what to do, but not a change a stored run can replay: its test is the requests it lists.
+  if (fix.detail.source === "hallucination")
+    return {
+      ...change,
+      unsupportedReason:
+        "A stored run can't show this change. Send the requests in its test again instead.",
+    };
   const unsupported = UNSUPPORTED[fix.kind];
   if (unsupported) return { ...change, unsupportedReason: unsupported };
   const replay = replayOf({ ...fix, short: fix.short ?? fix.title }, tools);

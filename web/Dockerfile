@@ -51,14 +51,14 @@ RUN rm -rf "web/src/app/(ee)"
 # SKIP_TYPECHECK=1 (--build-arg) skips the type check of `next build` (next.config.ts), about half
 # of its time. Set it only where another job checks the types of the same source. Default: check.
 ARG SKIP_TYPECHECK=
-# NODE_OPTIONS raises the heap to 4 GB, as upstream's image does: the Next type-check worker
-# needs more than the default.
+# NODE_OPTIONS raises the heap to 6 GB, as build-cloud does: the Next type-check worker needs
+# more than 4 GB.
 # NEXT_SERVER_ACTIONS_ENCRYPTION_KEY (optional BuildKit secret `server_actions_key`): the same key
 # in each build gives the same server action ids and the same client chunks for the same source,
 # so a tab from an older deploy can still call them. Without it, Next makes a new random key per
 # build. A secret, never an ARG or ENV: it must not be in the image history.
 RUN --mount=type=secret,id=server_actions_key,env=NEXT_SERVER_ACTIONS_ENCRYPTION_KEY \
-  NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @ratel/platform build
+  NODE_OPTIONS=--max-old-space-size=6144 pnpm --filter @ratel/platform build
 # The MCP Apps views (@ratel/mcp-apps, built first) are read from disk at runtime
 # (lib/mcp/apps/load.ts): the server build copies them into .next/server/assets.
 # Without the file the server runs and serves no views, with only a warning in the

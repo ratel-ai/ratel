@@ -7234,6 +7234,7 @@
             "limit",
             "direct",
             "model",
+            "check",
             "agent_fix",
             "prompt-edit"
           ]

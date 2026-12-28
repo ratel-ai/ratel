@@ -9,6 +9,7 @@ import { evidenceSpanDays } from "@/lib/readings/trace-signals/signals/project-m
 import { latestSignalRun, listOpenSignals } from "@/lib/readings/trace-signals/signals/queries";
 import { SIGNAL_KINDS, type SignalKind } from "@/lib/readings/trace-signals/view";
 import { loadWorkflowLabels } from "@/lib/readings/trace-signals/workflows/label-queries";
+import { isHallucinationFix } from "@/lib/views/fixes/hallucination-fixes";
 import { issueHref } from "@/lib/views/fixes/href";
 import { loadFixes } from "@/lib/views/fixes/load";
 import type { FixesModel } from "@/lib/views/fixes/types";
@@ -168,9 +169,17 @@ export async function loadInsight(
   return insight ?? null;
 }
 
-/** The project's fixes, as the Fixes page reads them; null when the project has no organization. */
-export async function loadProjectFixes(projectId: string): Promise<FixesModel | null> {
+/**
+ * The project's fixes, as the Fixes page reads them; null when the project has no organization.
+ * For one fix by its id, `fixId` leaves the hallucinations' fixes out unless it is one of them:
+ * reading them opens the conversations behind them.
+ */
+export async function loadProjectFixes(
+  projectId: string,
+  fixId?: string,
+): Promise<FixesModel | null> {
   const organization = await getOrganizationByProjectId(projectId);
   if (!organization) return null;
-  return loadFixes({ projectId, organization, topics: false });
+  const hallucinations = fixId === undefined || isHallucinationFix(fixId);
+  return loadFixes({ projectId, organization, topics: false, hallucinations });
 }

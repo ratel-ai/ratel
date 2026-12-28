@@ -1,16 +1,12 @@
 import { cn } from "@ratel/design-system/cn";
 import { ArrowRight, CircleCheck } from "lucide-react";
 import Link from "next/link";
-import {
-  formatHallucinationRate,
-  GROUP_COLOR,
-  GROUP_SHORT,
-} from "@/components/console/hallucinations/copy";
+import { formatHallucinationRate } from "@/components/console/hallucinations/copy";
 import { percent, plural, STATUS_COLOR } from "@/components/console/sentiment/copy";
 import { RootCauseLink } from "@/components/console/sentiment/RootCausesHost";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { windowPhrase } from "@/lib/readings/trace-signals/view";
-import { NONE_FOUND, TRUSTWORTHY } from "@/lib/views/health/hallucinations/clean";
+import { NONE_FOUND } from "@/lib/views/health/hallucinations/clean";
 import type { HallucinationRateCard } from "@/lib/views/health/hallucinations/rate-card";
 import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import { TASK_FILTER_LABEL, TASK_FILTER_MEANING } from "@/lib/views/traces/sentiment/page-kinds";
@@ -22,7 +18,8 @@ const ROW = "flex h-8 items-center gap-2 text-ui";
 
 /**
  * What the window's tasks came to, beside the score: a bar where only what went wrong has a
- * color, the count of each status, and the hallucinations when detection is on. The statuses that
+ * color, the count of each status, and, on their own under them, the hallucinations when detection
+ * is on. The statuses that
  * need explaining open Root cause analysis, a panel, narrowed to them.
  */
 export function TaskStrip({
@@ -37,11 +34,9 @@ export function TaskStrip({
   windowDays: TaskCompletionCard["windowDays"];
 }) {
   return (
-    <div>
+    <div className="flex flex-col gap-6">
       {card ? <Tasks card={card} /> : null}
-      {hallucinations ? (
-        <Hallucinations card={hallucinations} windowDays={windowDays} ruled={card !== null} />
-      ) : null}
+      {hallucinations ? <Hallucinations card={hallucinations} windowDays={windowDays} /> : null}
     </div>
   );
 }
@@ -124,79 +119,132 @@ function swatch(filter: TaskCompletionCard["statuses"][number]["filter"]): strin
   return filter === "completed" ? "bg-mark" : STATUS_COLOR[filter].bg;
 }
 
-/** Hallucinations in words: the turns with one and their share, then what kind they were. */
+/**
+ * Hallucinations on their own under the tasks, with no box: the share of turns with at least one,
+ * how it moved from the window before, and its trend by day as a turquoise line. A rate where lower
+ * is better gets no ring or bar, which would read as something to fill. Before a reading, or where
+ * nothing could be checked, a line says why there is no share; a window without any says so.
+ */
 function Hallucinations({
   card,
   windowDays,
-  ruled,
 }: {
   card: HallucinationRateCard;
   windowDays: TaskCompletionCard["windowDays"];
-  /** Under the task rows: a rule above it. */
-  ruled: boolean;
 }) {
   const measured = card.read && card.checked && card.turns > 0;
   const hint = !card.read
     ? "Not read yet"
     : !card.checked
       ? "Checks start when your agent sends error text or replies"
-      : card.turns === 0
-        ? `No turns ${windowPhrase(windowDays)}`
-        : `${formatCount(card.turnsAffected)} of ${plural(card.turns, "turn")} had at least one`;
-  // Only what was checked: a group the traces carry nothing for says nothing here.
-  const groups = card.groups.filter((group) => group.checked);
+      : `No turns ${windowPhrase(windowDays)}`;
   const clean = measured && card.occurrences === 0;
+  const change = measured ? rateChange(card.rate, card.previousRate, windowDays) : null;
   return (
-    <div className={cn(ruled && "border-t border-line")} data-health-hallucination-rate="">
-      <Link
-        href={card.href}
-        className={cn(ROW, LINK, "text-fg-muted")}
-        data-health-hallucination-open=""
-      >
-        <span aria-hidden className="size-2 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">Turns with hallucinations</span>
-        {measured ? (
-          <>
-            <span className="font-medium text-fg tabular-nums">
-              {formatCount(card.turnsAffected)}
-            </span>
-            <span className="w-10 text-right text-fg-subtle tabular-nums">
+    <div data-health-hallucination-rate="">
+      <div className="flex h-7 items-center justify-between gap-3 text-ui text-fg-muted">
+        <span>{`Turns with hallucinations ${windowPhrase(windowDays)}`}</span>
+        <Link
+          href={card.href}
+          className={cn(LINK, "inline-flex items-center gap-1")}
+          data-health-hallucination-open=""
+        >
+          See hallucinations
+          <ArrowRight aria-hidden className="size-3" />
+        </Link>
+      </div>
+      {measured ? (
+        <div className="mt-1 flex items-end justify-between gap-4">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-2xl font-semibold text-fg tabular-nums">
               {formatHallucinationRate(card.rate)}
             </span>
-          </>
-        ) : (
-          <span aria-hidden className="text-fg-faint">
-            –
-          </span>
-        )}
-      </Link>
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 pl-4 text-xs text-fg-subtle">
-        {clean ? (
-          <span className="inline-flex items-center gap-1.5" data-health-hallucination-clean="">
-            <CircleCheck aria-hidden className="size-3.5 text-success" />
-            {card.byNameOnly ? NONE_FOUND : TRUSTWORTHY}
-          </span>
-        ) : (
-          <span>{hint}</span>
-        )}
-        {measured && !clean ? (
-          <span
-            className="inline-flex flex-wrap gap-x-3 gap-y-0.5"
-            data-health-hallucination-groups=""
-          >
-            {groups.map((group) => (
-              <span key={group.group} className="inline-flex items-center gap-1.5">
-                <span
-                  aria-hidden
-                  className={cn("size-1.5 rounded-[1px]", GROUP_COLOR[group.group])}
-                />
-                {GROUP_SHORT[group.group]}
-                <span className="tabular-nums">{formatCount(group.occurrences)}</span>
+            {clean ? (
+              <span
+                className="inline-flex items-center gap-1.5 text-xs text-fg-subtle"
+                data-health-hallucination-clean=""
+              >
+                <CircleCheck aria-hidden className="size-3.5 text-success" />
+                {NONE_FOUND}
               </span>
-            ))}
-          </span>
-        ) : null}
-      </p>
+            ) : change ? (
+              <span
+                className={cn("text-xs font-medium tabular-nums", change.tone)}
+                data-health-hallucination-change={change.direction}
+              >
+                {change.text}
+              </span>
+            ) : null}
+          </div>
+          <Trend rates={card.trend} />
+        </div>
+      ) : (
+        <p className="text-xs text-fg-subtle">{hint}</p>
+      )}
     </div>
+  );
+}
+
+/** How the rate moved from the window before, in percentage points: down is good. */
+function rateChange(
+  rate: number | null,
+  previous: number | null,
+  windowDays: TaskCompletionCard["windowDays"],
+): { direction: "down" | "up" | "flat"; text: string; tone: string } | null {
+  if (rate === null || previous === null) return null;
+  const points = Math.round((rate - previous) * 1000) / 10;
+  const before = `vs the ${plural(windowDays, "day")} before`;
+  if (points === 0)
+    return { direction: "flat", text: `No change ${before}`, tone: "text-fg-subtle" };
+  return points < 0
+    ? { direction: "down", text: `▼ ${Math.abs(points)} pt ${before}`, tone: "text-success" }
+    : { direction: "up", text: `▲ ${points} pt ${before}`, tone: "text-danger" };
+}
+
+const TREND_W = 120;
+const TREND_H = 32;
+/** One trend per page, so a fixed id is unique. */
+const TREND_FADE = "health-hallucination-trend-fade";
+
+/** The rate by day, oldest first, as a line; a day with no turns is skipped. Its own scale, from 0. */
+function Trend({ rates }: { rates: ReadonlyArray<number | null> }) {
+  const points = rates.flatMap((rate, day) => (rate === null ? [] : [{ day, rate }]));
+  if (points.length < 2) return null;
+  const top = Math.max(...points.map((point) => point.rate)) * 1.2 || 1;
+  const xy = points.map(({ day, rate }) => ({
+    x: (day / (rates.length - 1)) * TREND_W,
+    y: TREND_H - (rate / top) * TREND_H,
+  }));
+  const last = xy[xy.length - 1]!;
+  const first = xy[0]!;
+  const line = xy.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  return (
+    <svg
+      aria-hidden
+      width={TREND_W}
+      height={TREND_H}
+      className="shrink-0 overflow-visible text-chart-3"
+      data-health-hallucination-trend=""
+    >
+      <defs>
+        {/* The area under the line: its color, fading out toward the bottom. */}
+        <linearGradient id={TREND_FADE} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="currentColor" stopOpacity={0.25} />
+          <stop offset="100%" stopColor="currentColor" stopOpacity={0} />
+        </linearGradient>
+      </defs>
+      <polygon
+        points={`${first.x.toFixed(1)},${TREND_H} ${line} ${last.x.toFixed(1)},${TREND_H}`}
+        fill={`url(#${TREND_FADE})`}
+      />
+      <polyline
+        points={line}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+      />
+      <circle cx={last.x} cy={last.y} r={2.5} fill="currentColor" />
+    </svg>
   );
 }
