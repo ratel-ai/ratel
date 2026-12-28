@@ -732,6 +732,49 @@ test("a scoring that fails one time is tried again, and its trial gets its resul
   assert.equal((await t.trials(experiment.id))[0]?.result, "pass");
 });
 
+test("a trial that is scored again gives the judge each tool call again", async () => {
+  const t = await setup();
+  t.deps.judge.limits = { dailyBudgetUsd: async () => null };
+  await t.addCase("one", {}, [], await t.evalWith("judged", [NO_REFUND, JUDGE]));
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  for (const run of t.runs.values()) {
+    t.end(run);
+    run.result?.toolCalls.push(
+      { name: "search", arguments: {}, result: "x".repeat(200_000), source: "fake" },
+      { name: "cancel_order", arguments: { id: "A200" }, result: "cancelled", source: "fake" },
+    );
+  }
+  const read: string[] = [];
+  const judge = await t.deps.judge.judge.judgeFor(SUBJECT);
+  assert.ok(judge);
+  t.deps.judge.judge.judgeFor = async () => ({
+    ...judge,
+    ask: async (request) => {
+      read.push(request.input);
+      if (read.length === 1) throw new Error("the judge is away");
+      return judge.ask(request);
+    },
+  });
+  const { finish } = t.deps.experiments;
+  t.deps.experiments.finish = async () => {
+    throw new Error("database gone");
+  };
+  assert.equal((await t.step(experiment)).finished, 0);
+  assert.equal(read.length, 1);
+  t.deps.experiments.finish = finish;
+  t.pass(CLAIM_STOPPED_MS + 1000);
+  assert.deepEqual(await t.step(experiment), { started: 0, finished: 1, closed: true });
+  assert.ok(read.length > 1);
+  for (const input of read) {
+    assert.match(input, /search/);
+    assert.match(input, /cancel_order.*A200/);
+    assert.match(input, /cancelled/);
+  }
+  const [trial] = await t.trials(experiment.id);
+  assert.equal(trial?.scorers.find(({ kind }) => kind === "judge")?.status, "pass");
+});
+
 test("a run that cannot be read, and a scoring whose process always ends, close their run too", async () => {
   const t = await setup();
   await t.addCase("one");
