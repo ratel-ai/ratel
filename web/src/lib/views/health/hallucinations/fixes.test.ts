@@ -375,3 +375,16 @@ test("a tool that sends or changes something is never the lookup to run first", 
   const both = after("list_projects", "send_message");
   assert.equal(words([one(over, both), one(over, both)]).row.places[0]!.helper, "list_projects");
 });
+
+test("a corrected number is the current year only on an argument that takes a year", () => {
+  const order = () =>
+    one(
+      { kind: "corrected_by_person", toolId: "order" },
+      {
+        content: turn("Order the bolts.", [call("order", { item: "bolt", quantity: 2000 })]),
+        next: turn("I said 2026 of them.", [call("order", { item: "bolt", quantity: 2026 })]),
+      },
+    );
+  assert.match(words([order(), order()]).places[0]!, /^Ask for quantity/);
+  assert.match(words([rates(2026), rates(2026)]).places[0]!, /^Default year to the current year/);
+});

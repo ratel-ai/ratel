@@ -154,8 +154,11 @@ export function buildFixes(
           argument: shared(at.map(({ cause }) => cause.argument)),
           value,
           helper: shared(at.map(({ cause }) => cause.helper)),
+          // 2026 bolts are no year: the argument has to say that it takes one.
           currentYear: at.every(
-            ({ finding }) => value === String(finding.occurredAt.getUTCFullYear()),
+            ({ finding, cause }) =>
+              /year|date|period|season/i.test(cause.argument ?? "") &&
+              value === String(finding.occurredAt.getUTCFullYear()),
           ),
           valuesVary: new Set(at.flatMap(({ cause }) => cause.listed ?? [])).size > 1,
           closest: type === "other_action" && value ? closestTool(value, tools) : null,
