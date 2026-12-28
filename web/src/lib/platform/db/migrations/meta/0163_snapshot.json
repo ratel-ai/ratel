@@ -1,5 +1,5 @@
 {
-  "id": "b27fae62-0a62-4af0-9eab-aac892fd473c",
+  "id": "e1f2aedd-c1ef-4311-8a42-01a764d1014d",
   "prevId": "e8079596-d986-47bc-b07e-eff7543d90f3",
   "version": "7",
   "dialect": "postgresql",
@@ -7214,6 +7214,34 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "trace_turn_steps_tool_calls_idx": {
+          "name": "trace_turn_steps_tool_calls_idx",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "turn_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "target_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"trace_turn_steps\".\"kind\" = 'invoke' and \"trace_turn_steps\".\"target_type\" = 'tool' and \"trace_turn_steps\".\"target_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -14288,24 +14316,6 @@
         "answer_probability": {
           "name": "answer_probability",
           "type": "real",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "cost_usd": {
-          "name": "cost_usd",
-          "type": "numeric(12, 6)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tokens": {
-          "name": "tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "priced": {
-          "name": "priced",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },

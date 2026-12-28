@@ -4,6 +4,7 @@ import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { createDrizzleEvalStore } from "../adapters/drizzle-eval-store";
 import type { CaseContent, EvalCase } from "../domain/case";
 import type { EvalContent, EvalDefinition, EvalScorer } from "../domain/eval";
+import { type EvalTarget, SANDBOX_TARGET } from "../domain/target";
 import type { CaseStore, NewCase } from "../ports/case-store";
 import type { ScorerLibrary } from "../ports/scorer-library";
 import type { TraceSource } from "../ports/trace-source";
@@ -42,7 +43,7 @@ export function content(over: Partial<CaseContent> = {}): CaseContent {
   };
 }
 
-export function evalContent(over: Partial<EvalContent> = {}): EvalContent {
+export function evalContent(over: Partial<EvalContent> = {}): EvalContent & { target: EvalTarget } {
   return {
     datasetId: null,
     sandboxVersionId: null,
@@ -52,6 +53,7 @@ export function evalContent(over: Partial<EvalContent> = {}): EvalContent {
     trials: 3,
     scorers: [NO_REFUND],
     ...over,
+    target: over.target ?? SANDBOX_TARGET,
   };
 }
 

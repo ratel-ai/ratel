@@ -42,8 +42,8 @@ test("the default: Metrics, then Topology, then Health with Needs attention besi
   assert.ok(sameLayout(readLayout(storeLayout(DEFAULT_LAYOUT)), DEFAULT_LAYOUT));
 });
 
-test("the default is 16 rows, and no widget is below its minimum", () => {
-  assert.equal(Math.max(...DEFAULT_LAYOUT.map(({ y, h }) => y + h)), 16);
+test("the default is 20 rows, and no widget is below its minimum", () => {
+  assert.equal(Math.max(...DEFAULT_LAYOUT.map(({ y, h }) => y + h)), 20);
   for (const { min, place } of WIDGET_CATALOG) assert.ok(place.w >= min.w && place.h >= min.h);
 });
 
@@ -76,7 +76,7 @@ test("a widget that is not offered is not drawn; a missing one is at the end and
     ],
   });
   assert.deepEqual(order(layout), ["topology", "health", "attention", "metrics"]);
-  assert.deepEqual(places(layout).topology, [0, 0, 12, 7], "nothing is left free for it");
+  assert.deepEqual(places(layout).topology, [0, 0, 12, 11], "nothing is left free for it");
   // With nothing known, all of them are new.
   assert.deepEqual(
     order(readLayout({ version: 1, widgets: [] })).toSorted(),
@@ -181,7 +181,7 @@ test("a change from outside is checked", () => {
 test("the alerts are under the rest, and no widget is below its minimum", () => {
   assert.deepEqual(places(defaultLayout(EVERY_WIDGET)), {
     ...places(DEFAULT_LAYOUT),
-    alerts: [0, 16, 12, 4],
+    alerts: [0, 20, 12, 4],
   });
   for (const { min, place } of EVERY_WIDGET) assert.ok(place.w >= min.w && place.h >= min.h);
 });
@@ -191,7 +191,7 @@ test("the alerts are under the rest, and no widget is below its minimum", () => 
 const ALERTS = "alerts" satisfies OverviewWidgetId;
 const FIVE: OfferedWidgets = [
   ...WIDGET_CATALOG,
-  { id: ALERTS, min: { w: 3, h: 3 }, place: { x: 0, y: 16, w: 6, h: 4 } },
+  { id: ALERTS, min: { w: 3, h: 3 }, place: { x: 0, y: 20, w: 6, h: 4 } },
 ];
 /** One visit: the page reads the row, a person changes it, the row is saved. */
 const visit = (row: unknown, offered: OfferedWidgets, ...changes: OverviewLayoutChange[]) =>
@@ -276,7 +276,7 @@ test("reset is the default of the offered widgets, and forgets the kept entries"
   assert.ok(Array.isArray(drawn(reset, FIVE).alerts), "the fifth joins as new");
   assert.deepEqual(
     places(changeLayout(DEFAULT_LAYOUT, { kind: "reset" }, FIVE)).alerts,
-    [0, 16, 6, 4],
+    [0, 20, 6, 4],
   );
 });
 

@@ -21,7 +21,7 @@ import {
 import { INTENT_BOX, IntentTable } from "@/components/console/health/focused/TaskEconomics";
 import { TASK_DETAILS_TITLE } from "@/components/console/health/v2/SummaryView";
 import { TaskStrip } from "@/components/console/health/v2/TaskStrip";
-import { RootCauses } from "@/components/console/sentiment/RootCauses";
+import { RootCausesPanelOf } from "@/components/console/sentiment/RootCauses";
 import { taskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import { taskEconomicsReport } from "@/lib/views/health/task-economics/model";
 import {
@@ -131,10 +131,9 @@ function inlineSegments(html: string): string {
   }
 }
 
-/** The Task details panel's host and its body, as Agent health builds them. */
+/** The Task details panel and its body, as Agent health builds them. */
 function panel() {
-  const host = RootCauses({
-    projectId: PROJECT,
+  const host = RootCausesPanelOf({
     windowDays: 7,
     model: unavailableSentimentPage(PROJECT, 7, {
       filters: NO_SENTIMENT_FILTERS,
@@ -154,7 +153,6 @@ function panel() {
         economics: Promise.resolve(REPORT),
       }),
     },
-    children: null,
   }) as ReactElement<{
     title?: string;
     closeOnOutsideClick?: boolean;
@@ -200,15 +198,13 @@ test("Task details shows the numbers, the days, the intents, the status rows, th
 
 test("Task details closes on a click outside it; Root cause analysis alone keeps the old behavior", () => {
   assert.equal(panel().closeOnOutsideClick, true);
-  const alone = RootCauses({
-    projectId: PROJECT,
+  const alone = RootCausesPanelOf({
     windowDays: 7,
     model: null,
     host: { path: `/project/${PROJECT}/traces/sentiment`, query: "" },
     otherParam: "peek",
     now: "2026-12-13T00:00:00Z",
     turn: null,
-    children: null,
   }) as ReactElement<{ title?: string; closeOnOutsideClick?: boolean }>;
   assert.equal(alone.props.closeOnOutsideClick, undefined);
   assert.equal(alone.props.title, undefined, "named Root cause analysis by default");

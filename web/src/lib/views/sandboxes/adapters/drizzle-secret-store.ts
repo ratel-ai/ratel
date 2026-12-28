@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
 import { secretNamesOf } from "../domain/config";
+import { isServerName } from "../domain/server-image";
 import type { SecretStore } from "../ports/secret-store";
 import { sandboxes, sandboxSecrets, sandboxVersions } from "../schema";
 
@@ -79,6 +80,8 @@ function atLevel(sandboxName: string | null): SQL {
 /** The secret names of the newest version of a sandbox, of any status. Null: no such sandbox. */
 export function createDrizzleDeclaredSecrets(db: Pick<Db, "select">) {
   return async (projectId: string, sandboxName: string): Promise<string[] | null> => {
+    // The secrets of an MCP server belong to its eval profile (`views/mcp-evals`).
+    if (isServerName(sandboxName)) return null;
     const [sandbox] = await db
       .select({ id: sandboxes.id })
       .from(sandboxes)

@@ -1,6 +1,6 @@
-import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
+import { requestNow } from "@/lib/console/request-now";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { timed } from "@/lib/contracts/timing-spans";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -40,6 +40,25 @@ import { askCopy, firstMessageFallback, readsAsRuns } from "@/lib/views/project-
 import { withReleaseSideFilter } from "@/lib/views/traces/release-side-filter";
 import { SessionListView } from "./SessionListView";
 
+type SessionsSearchParams = { [SESSIONS_FILTER_PARAM]?: string | readonly string[] } & Readonly<
+  Record<string, string | readonly string[] | undefined>
+>;
+
+/**
+ * The Sessions header's right side, from the address alone (no read): the tab's window for the
+ * time range picker, and the same sessions' turns in Explore.
+ */
+export function sessionsHeader(projectId: string, searchParams: SessionsSearchParams, now: Date) {
+  return {
+    timeWindow: traceTimeWindow(searchParams, resolveTraceRange(searchParams, now), now),
+    exploreHref: exploreTracesHref(
+      projectId,
+      searchFromParams(searchParams),
+      resolveWidgetRange(searchParams, now),
+    ),
+  };
+}
+
 /**
  * The Sessions tab (RC-503): the first page of
  * sessions, newest last update first, under All or Failed, whose last activity is in the tab's
@@ -51,16 +70,14 @@ export async function SessionListPage({
   searchParams,
 }: {
   projectId: string;
-  searchParams: { [SESSIONS_FILTER_PARAM]?: string | readonly string[] } & Readonly<
-    Record<string, string | readonly string[] | undefined>
-  >;
+  searchParams: SessionsSearchParams;
 }) {
   if (!(await dbConfigured())) return <TracesUnavailable />;
   // Checked here too, as upstream does: the list shows each session's ask.
   const { project } = await requireProjectScope(projectId);
 
   const filter = parseSessionsFilter(searchParams[SESSIONS_FILTER_PARAM]);
-  const now = new Date();
+  const now = requestNow();
   // RTL-25: the tab's one window, the same interval for the list, the facets and the summary.
   const range = resolveTraceRange(searchParams, now);
   // RC-506: the property filters, matched on the per-trace rollup.
@@ -157,11 +174,6 @@ export async function SessionListPage({
   return (
     <SessionListView
       projectId={project.id}
-      actions={
-        <ExploreLink
-          href={exploreTracesHref(project.id, search, resolveWidgetRange(searchParams, now))}
-        />
-      }
       timeWindow={traceTimeWindow(searchParams, range, now)}
       latestAt={latestSessionAt}
       widerPreset={

@@ -215,6 +215,9 @@ test("a key the vendor refuses marks the vendor down; a bad answer does not", as
 
 test("a model that serves every feature passes every check, and each says what it read", async () => {
   const results = await runAll(GOOD, "find_booking", "right");
+  // The one feature that runs on Claude only: another vendor is told so.
+  assert.equal(results.get("mcp_eval_agent")?.refused, true);
+  results.delete("mcp_eval_agent");
   for (const [id, result] of results) assert.equal(result.ok, true, `${id}: ${result.answer}`);
   assert.equal(results.get("workflow_label")?.answer, "Close out a release");
   assert.equal(results.get("intent_names")?.answer, "Create a task · Refund an order");

@@ -1,10 +1,11 @@
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { Callout } from "@ratel/design-system/states";
-import { notFound, redirect } from "next/navigation";
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { TextPlaceholder } from "@ratel/design-system/states";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { SESSION_ISSUES_TITLE } from "@/components/console/session-issues/copy";
 import { IssueStory } from "@/components/console/session-issues/IssueStory";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { SessionSkeleton } from "@/components/console/tasks/TasksSkeleton";
+import { projectCrumb } from "@/lib/console/crumbs";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import {
@@ -23,7 +24,6 @@ import {
   parseIssueParam,
   parseIssueTime,
   problemPeekHref,
-  problemsHref,
 } from "@/lib/views/health/session-issues/paths";
 import {
   issueTimeWindow,
@@ -42,13 +42,32 @@ const DAY_MS = 86_400_000;
  * the time the issue happened (`?at=`), so it shows whether or not the session
  * has turns. Nothing is stored.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the page draws its header (the session's id in a small Suspense), then the story in
+ * its own, so a click shows the header before any read. The crumb is Agent health: the way back
+ * to the issue it was opened from is the story's own link.
  */
-export default function IssueSessionPage(props: IssueSessionPageProps) {
+export default function IssueSessionPage({ params, searchParams }: IssueSessionPageProps) {
   return (
-    <Suspense fallback={<SessionSkeleton />}>
-      <IssueSessionPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title="Session"
+        crumbs={[projectCrumb("Agent health", undefined, "/health")]}
+        description={
+          <Suspense fallback={<TextPlaceholder className="w-96 max-w-full" />}>
+            {params.then(
+              ({ sessionId }) => `Session ${sessionId}, told around the issue it was opened from.`,
+            )}
+          </Suspense>
+        }
+      />
+      <PageBody>
+        <Suspense fallback={<SessionSkeleton />}>
+          {Promise.all([params, searchParams]).then(([{ projectId, sessionId }, query]) => (
+            <IssueSessionPageContent projectId={projectId} sessionId={sessionId} query={query} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
 }
 
@@ -57,8 +76,15 @@ type IssueSessionPageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-async function IssueSessionPageContent({ params, searchParams }: IssueSessionPageProps) {
-  const [{ projectId, sessionId }, query] = await Promise.all([params, searchParams]);
+async function IssueSessionPageContent({
+  projectId,
+  sessionId,
+  query,
+}: {
+  projectId: string;
+  sessionId: string;
+  query: Record<string, string | string[] | undefined>;
+}) {
   const issueId = parseIssueParam(query.issue);
   if (!issueId || !(await dbConfigured())) notFound();
   const { project, organization } = await getProjectScope(projectId);
@@ -96,27 +122,13 @@ async function IssueSessionPageContent({ params, searchParams }: IssueSessionPag
     }),
   ]);
   return (
-    <Page>
-      <PageHeader
-        title="Session"
-        crumbs={[
-          { label: "Agent health", href: agentHealthHref(project.id) },
-          ...(grouped
-            ? []
-            : [{ label: SESSION_ISSUES_TITLE, href: problemsHref(project.id, { days }) }]),
-        ]}
-        description={`Session ${sessionId}, told around the issue it was opened from.`}
-      />
-      <PageBody>
-        <IssueStory
-          projectId={project.id}
-          marks={marks}
-          backHref={
-            grouped ? agentHealthHref(project.id) : problemPeekHref(project.id, { days }, issueId)
-          }
-          names={Object.fromEntries(names)}
-        />
-      </PageBody>
-    </Page>
+    <IssueStory
+      projectId={project.id}
+      marks={marks}
+      backHref={
+        grouped ? agentHealthHref(project.id) : problemPeekHref(project.id, { days }, issueId)
+      }
+      names={Object.fromEntries(names)}
+    />
   );
 }

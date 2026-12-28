@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -11,6 +12,7 @@ import type { ToolStep } from "@/lib/views/intents/map/tool-network";
 import { topicMapModel } from "@/lib/views/intents/topics-map-model";
 import { readTopics } from "@/lib/views/intents/topics-read";
 import type { IntentsReading } from "@/lib/views/intents/topics-view";
+import { parseSourceParam } from "@/lib/views/sources/param";
 
 /**
  * What the Intents pages read: the latest topic reading (`assign_topics`), the
@@ -74,6 +76,15 @@ export async function loadIntentsPage(
     },
   };
 }
+
+/**
+ * `loadIntentsPage` once per request (React `cache`): a page reads in more than one Suspense (its
+ * header's status and its body). `source` is the page's `?source=` value, a plain key.
+ */
+export const readIntentsPage = cache(
+  (projectId: string, source: string | null): Promise<IntentsPageData> =>
+    loadIntentsPage(projectId, parseSourceParam(source)),
+);
 
 /**
  * The Map's model from a reading, and the "came next" steps between its tools

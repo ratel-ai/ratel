@@ -1,8 +1,16 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Suspense } from "react";
-import { SessionView } from "@/components/console/tasks/SessionView";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import {
+  SESSION_DESCRIPTION,
+  SESSION_TITLE,
+  SessionTimeline,
+  sessionDescription,
+} from "@/components/console/tasks/SessionView";
 import { SessionSkeleton } from "@/components/console/tasks/TasksSkeleton";
-import { TASKS_TITLE, TasksNoDatabase } from "@/components/console/tasks/TasksView";
-import { agentHealthCrumbs } from "@/lib/console/crumbs";
+import { TASKS_TITLE } from "@/components/console/tasks/TasksView";
+import { agentHealthCrumbs, projectCrumb } from "@/lib/console/crumbs";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import {
@@ -28,19 +36,48 @@ type TaskSessionPageProps = {
  * One conversation turn by turn, opened from a task's example run, with the task's steps marked.
  * Owned (ADR-0004): the project comes from the console scope.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the page draws its header (whether the task's steps are marked comes from the
+ * address, in a small Suspense), then the session in its own, so a click shows the header before
+ * any read.
  */
-export default function TaskSessionPage(props: TaskSessionPageProps) {
+export default function TaskSessionPage({ params, searchParams }: TaskSessionPageProps) {
   return (
-    <Suspense fallback={<SessionSkeleton />}>
-      <TaskSessionPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title={SESSION_TITLE}
+        crumbs={[...agentHealthCrumbs(), projectCrumb(TASKS_TITLE, undefined, "/health/tasks")]}
+        description={
+          <Suspense fallback={SESSION_DESCRIPTION}>
+            {searchParams.then((query) => sessionDescription(parseMarkedTools(query.tools)))}
+          </Suspense>
+        }
+      />
+      <PageBody>
+        <Suspense fallback={<SessionSkeleton />}>
+          {Promise.all([params, searchParams]).then(([{ projectId, sessionId }, query]) => (
+            <TaskSessionPageContent projectId={projectId} sessionId={sessionId} query={query} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
 }
 
-async function TaskSessionPageContent({ params, searchParams }: TaskSessionPageProps) {
-  const [{ projectId, sessionId }, query] = await Promise.all([params, searchParams]);
-  if (!(await dbConfigured())) return <TasksNoDatabase />;
+async function TaskSessionPageContent({
+  projectId,
+  sessionId,
+  query,
+}: {
+  projectId: string;
+  sessionId: string;
+  query: Record<string, string | string[] | undefined>;
+}) {
+  if (!(await dbConfigured()))
+    return (
+      <DatabaseUnavailableNotice>
+        Tasks become available once setup finishes.
+      </DatabaseUnavailableNotice>
+    );
   const { project } = await requireProjectScope(projectId);
   const distinctId = `project:${project.id}`;
   const [turns, names] = await Promise.all([
@@ -65,18 +102,13 @@ async function TaskSessionPageContent({ params, searchParams }: TaskSessionPageP
     }),
   ]);
   const task = typeof query.task === "string" && TASK_ID.test(query.task) ? query.task : null;
-  const crumbs = [
-    ...agentHealthCrumbs(project.id),
-    { label: TASKS_TITLE, href: tasksHref(project.id) },
-  ];
   return (
-    <SessionView
+    <SessionTimeline
       projectId={project.id}
       sessionId={sessionId}
       turns={turns}
       names={Object.fromEntries(names)}
       highlight={parseMarkedTools(query.tools)}
-      crumbs={crumbs}
       backHref={task ? taskHref(project.id, task) : tasksHref(project.id)}
       backLabel={task ? "Back to the task" : "Back to Tasks"}
     />

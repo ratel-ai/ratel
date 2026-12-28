@@ -1,12 +1,10 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { LinkPending } from "@ratel/design-system/link-pending";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
 import { Change } from "@/components/console/self-corrections/Change";
-import { SELF_CORRECTIONS_DESCRIPTION } from "@/components/console/self-corrections/copy";
 import { DetailsPanel } from "@/components/console/self-corrections/DetailsPanel";
 import { Filters } from "@/components/console/self-corrections/Filters";
 import type { FixAction } from "@/components/console/self-corrections/fix-actions";
@@ -14,7 +12,6 @@ import { Hero } from "@/components/console/self-corrections/Hero";
 import { Said } from "@/components/console/self-corrections/Said";
 import { Where } from "@/components/console/self-corrections/Where";
 import { LinkSwitch, type LinkSwitchOption } from "@/components/console/settings/LinkSwitch";
-import { insightsCrumbs } from "@/lib/console/crumbs";
 import { agentHealthHref, windowPhrase } from "@/lib/readings/trace-signals/view";
 import { analysisPending, type SectionProgress } from "@/lib/views/freshness/model";
 import type { SelfCorrectionsPageModel } from "@/lib/views/health/self-corrections/page-model";
@@ -31,17 +28,18 @@ import type { SelfCorrectionsPageModel } from "@/lib/views/health/self-correctio
 
 export { SELF_CORRECTIONS_DESCRIPTION } from "@/components/console/self-corrections/copy";
 
+/**
+ * The page's body: the filters, then the reading or the state before one. The page draws the
+ * header itself (title, crumbs, description, `SelfCorrectionsActions`), outside its Suspense.
+ */
 export function SelfCorrectionsView({
   model,
-  windows,
   clearHref,
   now,
   actions = {},
   progress = null,
 }: {
   model: SelfCorrectionsPageModel;
-  /** The time windows the plan allows, as links. */
-  windows: readonly LinkSwitchOption[];
   /** This page without filters, on the same window. */
   clearHref: string;
   /** The request's time, so relative times match between server and client. */
@@ -52,33 +50,35 @@ export function SelfCorrectionsView({
   progress?: SectionProgress | null;
 }) {
   return (
-    <Page>
-      <PageHeader
-        title="Self-corrections"
-        crumbs={insightsCrumbs(model.projectId)}
-        description={SELF_CORRECTIONS_DESCRIPTION}
-        actions={
-          <>
-            <AnalysisStatus
-              projectId={model.projectId}
-              section="self_corrections"
-              initial={progress}
-            />
-            {windows.length > 1 ? <LinkSwitch label="Time window" options={windows} /> : null}
-          </>
-        }
+    <>
+      <Filters filters={model.filters} clearHref={clearHref} />
+      <Body
+        model={model}
+        clearHref={clearHref}
+        now={now}
+        actions={actions}
+        working={analysisPending(progress)}
       />
-      <PageBody>
-        <Filters filters={model.filters} clearHref={clearHref} />
-        <Body
-          model={model}
-          clearHref={clearHref}
-          now={now}
-          actions={actions}
-          working={analysisPending(progress)}
-        />
-      </PageBody>
-    </Page>
+    </>
+  );
+}
+
+/** The header's actions: where the analysis stands, and the time windows the plan allows. */
+export function SelfCorrectionsActions({
+  projectId,
+  progress = null,
+  windows,
+}: {
+  projectId: string;
+  progress?: SectionProgress | null;
+  /** The time windows the plan allows, as links. */
+  windows: readonly LinkSwitchOption[];
+}) {
+  return (
+    <>
+      <AnalysisStatus projectId={projectId} section="self_corrections" initial={progress} />
+      {windows.length > 1 ? <LinkSwitch label="Time window" options={windows} /> : null}
+    </>
   );
 }
 

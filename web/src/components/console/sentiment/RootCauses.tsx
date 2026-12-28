@@ -19,7 +19,7 @@ import { ReasonBars } from "@/components/console/sentiment/ReasonBars";
 import { ReasonIssueBars } from "@/components/console/sentiment/ReasonIssueBars";
 import { ReasonTable } from "@/components/console/sentiment/ReasonTable";
 import { RootCauseFilters } from "@/components/console/sentiment/RootCauseFilters";
-import { RootCausesHost } from "@/components/console/sentiment/RootCausesHost";
+import { RootCausesHost, RootCausesPanel } from "@/components/console/sentiment/RootCausesHost";
 import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { type WindowDays, windowPhrase } from "@/lib/readings/trace-signals/view";
@@ -44,9 +44,6 @@ export function RootCauses({
   otherParam,
   now,
   turn,
-  issues = null,
-  reasonIssues = null,
-  details = null,
   children,
 }: {
   projectId: string;
@@ -57,6 +54,46 @@ export function RootCauses({
   /** The parameter of the host page's own panel. */
   otherParam: string;
   /** The request's time, so relative times match between server and client. */
+  now: string;
+  turn: PanelTurn | null;
+  children: ReactNode;
+}) {
+  return (
+    <RootCausesHost
+      panel={
+        <RootCausesPanelOf
+          windowDays={windowDays}
+          model={model}
+          host={host}
+          otherParam={otherParam}
+          now={now}
+          turn={turn}
+        />
+      }
+      key={projectId}
+    >
+      {children}
+    </RootCausesHost>
+  );
+}
+
+/** The panel alone, for a host page that draws it in its own Suspense (`RootCausesHost`). */
+export function RootCausesPanelOf({
+  windowDays,
+  model,
+  host,
+  otherParam,
+  now,
+  turn,
+  issues = null,
+  reasonIssues = null,
+  details = null,
+}: {
+  windowDays: WindowDays;
+  /** Null while the panel is closed, or while its read is in flight. */
+  model: SentimentPageModel | null;
+  host: RootCauseHost;
+  otherParam: string;
   now: string;
   turn: PanelTurn | null;
   /** The issues each root cause opens on the host page, read on their own; absent, no cause links to one. */
@@ -71,11 +108,10 @@ export function RootCauses({
    * The panel then closes on a click outside it. Absent, the panel is Root cause analysis alone.
    */
   details?: { lead: ReactNode; title: string; subtitle?: string } | null;
-  children: ReactNode;
 }) {
   const links = model ? sentimentLinks(model, "root-causes", host) : null;
   return (
-    <RootCausesHost
+    <RootCausesPanel
       content={
         model && links ? (
           details ? (
@@ -104,10 +140,7 @@ export function RootCauses({
       issues={issues}
       reasonIssues={reasonIssues}
       otherParam={otherParam}
-      key={projectId}
-    >
-      {children}
-    </RootCausesHost>
+    />
   );
 }
 

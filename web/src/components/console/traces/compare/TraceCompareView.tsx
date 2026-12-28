@@ -7,6 +7,10 @@ import { formatCount } from "@/lib/synthesis/traces/format";
 export const TRACE_COMPARE_TITLE = "Compare traces";
 export const TRACE_COMPARE_BACK_LABEL = "All traces";
 
+/**
+ * Compare's body, under the header the page draws: the load-cap notice when a trace was cut, the
+ * two traces' properties side by side, then their spans.
+ */
 export function TraceCompareView({
   left,
   right,
@@ -28,20 +32,13 @@ export function TraceCompareView({
 
   return (
     <div className="flex flex-col gap-5">
-      <TraceCompareHeader
-        left={{ name: left.rootName, traceId: left.traceId }}
-        right={{ name: right.rootName, traceId: right.traceId }}
-      >
-        {truncatedLabels.length > 0 && (
-          <p className="mt-3 rounded-lg border border-accent-mark/35 bg-accent-mark/10 px-3 py-2 font-mono text-[11px] text-cream-dim">
-            {truncatedLabels.length === 1 ? "Trace" : "Traces"} {truncatedLabels.join(" and ")}{" "}
-            exceed
-            {truncatedLabels.length === 1 ? "s" : ""} the {formatCount(spanLimit, "span")} load cap.
-            Totals and statuses reflect loaded spans only.
-          </p>
-        )}
-      </TraceCompareHeader>
-
+      {truncatedLabels.length > 0 && (
+        <p className="rounded-lg border border-accent-mark/35 bg-accent-mark/10 px-3 py-2 font-mono text-[11px] text-cream-dim">
+          {truncatedLabels.length === 1 ? "Trace" : "Traces"} {truncatedLabels.join(" and ")} exceed
+          {truncatedLabels.length === 1 ? "s" : ""} the {formatCount(spanLimit, "span")} load cap.
+          Totals and statuses reflect loaded spans only.
+        </p>
+      )}
       <TraceComparePropertiesTable left={left} right={right} />
       {spanComparison}
     </div>
@@ -51,42 +48,43 @@ export function TraceCompareView({
 type Identity = { name: ReactNode; traceId: ReactNode };
 
 /**
- * Compare's header: the eyebrow, the title, the two traces side by side and one line, then what
- * the page adds below it (the load-cap notice). Drawn by the page and by its skeleton, which
- * passes a `TextPlaceholder` for each trace's name and id and does not enter with the cards.
+ * Compare's header, drawn by the page outside its Suspense: the back link to the traces list, the
+ * eyebrow, the title, the two traces side by side and one line. Each trace's name and id are data:
+ * the page passes each in a small Suspense.
  */
 export function TraceCompareHeader({
+  back,
   left,
   right,
-  enter = true,
-  children,
 }: {
+  /** The link back to the traces list, above the header. */
+  back: ReactNode;
   left: Identity;
   right: Identity;
-  enter?: boolean;
-  children?: ReactNode;
 }) {
   return (
-    <header className={enter ? "pixel-header card-enter" : "pixel-header"}>
-      <div className="eyebrow">Trace comparison</div>
-      <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-cream">
-        {TRACE_COMPARE_TITLE}
-      </h1>
-      <div className="mt-3 grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-        <TraceIdentity trace={left} align="left" />
-        <span
-          className="mx-auto grid size-8 place-items-center rounded-full border border-violet/25 bg-violet/10 font-mono text-xs text-violet"
-          aria-hidden
-        >
-          ↔
-        </span>
-        <TraceIdentity trace={right} align="right" />
-      </div>
-      <p className="mt-3 max-w-3xl text-sm text-warm-muted">
-        Compare trace-level telemetry across two selected runs.
-      </p>
-      {children}
-    </header>
+    <>
+      {back}
+      <header className="pixel-header">
+        <div className="eyebrow">Trace comparison</div>
+        <h1 className="mt-1 font-display text-2xl font-bold tracking-tight text-cream">
+          {TRACE_COMPARE_TITLE}
+        </h1>
+        <div className="mt-3 grid items-center gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+          <TraceIdentity trace={left} align="left" />
+          <span
+            className="mx-auto grid size-8 place-items-center rounded-full border border-violet/25 bg-violet/10 font-mono text-xs text-violet"
+            aria-hidden
+          >
+            ↔
+          </span>
+          <TraceIdentity trace={right} align="right" />
+        </div>
+        <p className="mt-3 max-w-3xl text-sm text-warm-muted">
+          Compare trace-level telemetry across two selected runs.
+        </p>
+      </header>
+    </>
   );
 }
 

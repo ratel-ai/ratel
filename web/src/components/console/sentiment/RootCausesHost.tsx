@@ -34,11 +34,14 @@ import {
   withoutRootCauses,
 } from "@/lib/views/traces/sentiment/page-paths";
 
-const OpenRootCauses = createContext<((href: string) => void) | null>(null);
+/** What the host gives its links and its panel: open the analysis, and whether it is loading. */
+const OpenRootCauses = createContext<{ open: (href: string) => void; loading: boolean } | null>(
+  null,
+);
 
 /** A link into Root cause analysis: inside a host page it opens the panel there at once; elsewhere it is a link. */
 export function RootCauseLink({ href, onClick, ...rest }: ComponentProps<typeof Link>) {
-  const open = useContext(OpenRootCauses);
+  const open = useContext(OpenRootCauses)?.open;
   return (
     <Link
       {...rest}
@@ -56,13 +59,33 @@ export function RootCauseLink({ href, onClick, ...rest }: ComponentProps<typeof 
 }
 
 /**
- * Root cause analysis as a panel over its host page (Agent health, Sentiment
- * analysis): the reasons and their root causes, then, in the same panel, one
- * root cause, then one of its turns. What is open is in the address. It opens
- * on the click and fills when the server has read it; opening another of the
+ * Root cause analysis over its host page (Agent health, Sentiment analysis): the page, with its
+ * links into the analysis, and the panel (`RootCausesPanel`). A link opens the panel at once,
+ * which fills when the server has read it. The panel is a slot, so a page may draw it in its own
+ * Suspense and never wait for the analysis.
+ */
+export function RootCausesHost({ panel, children }: { panel: ReactNode; children: ReactNode }) {
+  const router = useRouter();
+  const [loading, startLoading] = useTransition();
+  return (
+    <OpenRootCauses.Provider
+      value={{
+        open: (href) => startLoading(() => router.push(href, { scroll: false })),
+        loading,
+      }}
+    >
+      {children}
+      {panel}
+    </OpenRootCauses.Provider>
+  );
+}
+
+/**
+ * Root cause analysis as a panel: the reasons and their root causes, then, in the same panel, one
+ * root cause, then one of its turns. What is open is in the address. Opening another of the
  * host's panels lets it go.
  */
-export function RootCausesHost({
+export function RootCausesPanel({
   content,
   groups,
   subtitle,
@@ -73,9 +96,8 @@ export function RootCausesHost({
   otherParam,
   title = "Root cause analysis",
   closeOnOutsideClick = false,
-  children,
 }: {
-  /** The analysis, read on the server; null while the address does not open it. */
+  /** The analysis, read on the server; null while the address does not open it or it loads. */
   content: ReactNode | null;
   groups: readonly ReasonGroupView[];
   subtitle: string;
@@ -91,12 +113,10 @@ export function RootCausesHost({
   title?: string;
   /** Close on a click on the page outside it (Escape always closes it). */
   closeOnOutsideClick?: boolean;
-  children: ReactNode;
 }) {
   const pathname = usePathname() ?? "";
   const search = useSearchParams();
-  const router = useRouter();
-  const [loading, startLoading] = useTransition();
+  const loading = useContext(OpenRootCauses)?.loading ?? false;
   const open = search?.get(ROOT_CAUSES_PARAM) === "1";
   const other = search?.get(otherParam) ?? null;
   // The host's own panel when this one opened; another one since then takes over.
@@ -140,69 +160,64 @@ export function RootCausesHost({
     if (next) show(next.key);
   };
   return (
-    <OpenRootCauses.Provider
-      value={(href) => startLoading(() => router.push(href, { scroll: false }))}
-    >
-      {children}
-      <Panel
-        open={(open || loading) && !replaced}
-        onOpenChange={(next) => {
-          if (!next) close();
-        }}
-        size="wide"
-        closeOnOutsideClick={closeOnOutsideClick}
-        title={
-          inTurn ? (
-            panel.title
-          ) : entry || rest ? (
-            <span className="flex min-w-0 items-center gap-2">
-              <IconButton
-                label={`Back to ${title}`}
-                size="icon-sm"
-                icon={<ArrowLeft />}
-                onClick={() => show(null)}
-                data-root-cause-back=""
-              />
-              <span className="truncate">{label}</span>
-            </span>
-          ) : (
-            label
-          )
-        }
-        subtitle={inTurn || entry || rest || !subtitle ? undefined : subtitle}
-        actions={inTurn ? panel.actions : null}
-        onPrevious={!inTurn && entry && index > 0 ? () => step(-1) : undefined}
-        onNext={!inTurn && entry && index < entries.length - 1 ? () => step(1) : undefined}
-      >
-        {inTurn ? (
-          panel.body
-        ) : entry ? (
-          <RootCauseDetail
-            group={entry.group}
-            row={entry.row}
-            now={now}
-            issues={issues}
-            onOpenTurn={panel.onOpen}
-          />
-        ) : rest && reasonIssues ? (
-          <Suspense fallback={<Skeleton className="h-56" />}>
-            <RestTasks issues={reasonIssues} group={rest} now={now} onOpenTurn={panel.onOpen} />
-          </Suspense>
-        ) : content && open ? (
-          <div
-            className={loading ? "opacity-60 transition-opacity duration-160" : undefined}
-            data-root-causes=""
-          >
-            {content}
-          </div>
+    <Panel
+      open={(open || loading) && !replaced}
+      onOpenChange={(next) => {
+        if (!next) close();
+      }}
+      size="wide"
+      closeOnOutsideClick={closeOnOutsideClick}
+      title={
+        inTurn ? (
+          panel.title
+        ) : entry || rest ? (
+          <span className="flex min-w-0 items-center gap-2">
+            <IconButton
+              label={`Back to ${title}`}
+              size="icon-sm"
+              icon={<ArrowLeft />}
+              onClick={() => show(null)}
+              data-root-cause-back=""
+            />
+            <span className="truncate">{label}</span>
+          </span>
         ) : (
-          <div className="flex flex-col gap-4" aria-busy="true">
-            <Skeleton className="h-24" />
-            <Skeleton className="h-40" />
-            <Skeleton className="h-56" />
-          </div>
-        )}
-      </Panel>
-    </OpenRootCauses.Provider>
+          label
+        )
+      }
+      subtitle={inTurn || entry || rest || !subtitle ? undefined : subtitle}
+      actions={inTurn ? panel.actions : null}
+      onPrevious={!inTurn && entry && index > 0 ? () => step(-1) : undefined}
+      onNext={!inTurn && entry && index < entries.length - 1 ? () => step(1) : undefined}
+    >
+      {inTurn ? (
+        panel.body
+      ) : entry ? (
+        <RootCauseDetail
+          group={entry.group}
+          row={entry.row}
+          now={now}
+          issues={issues}
+          onOpenTurn={panel.onOpen}
+        />
+      ) : rest && reasonIssues ? (
+        <Suspense fallback={<Skeleton className="h-56" />}>
+          <RestTasks issues={reasonIssues} group={rest} now={now} onOpenTurn={panel.onOpen} />
+        </Suspense>
+      ) : content && open ? (
+        <div
+          className={loading ? "opacity-60 transition-opacity duration-160" : undefined}
+          data-root-causes=""
+        >
+          {content}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4" aria-busy="true">
+          <Skeleton className="h-24" />
+          <Skeleton className="h-40" />
+          <Skeleton className="h-56" />
+        </div>
+      )}
+    </Panel>
   );
 }

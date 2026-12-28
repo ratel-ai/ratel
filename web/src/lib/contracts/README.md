@@ -51,7 +51,7 @@ shows it on its signed-out landing.
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`:
 `rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`,
-`agentConnect`, `sessionIssues`, `sessionIssueModel`, `isometricMap`, `fixRequests`, `alertInvestigation`) and the
+`agentConnect`, `sessionIssues`, `sessionIssueModel`, `fixRequests`, `alertInvestigation`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
@@ -207,6 +207,22 @@ person who made a workspace for its name, prefilled from the edition's `proposal
 project renames it through `rename` (the edition's settings rules). The open-source edition has none:
 its organization is named by `RATEL_ORG_NAME`, and the step never asks.
 
+`providerRouting` (`provider-routing.ts`) is an optional port (ADR-0034): the decision vendor and
+the Claude backend (`api`, `bedrock` for the EU profiles, `bedrock-us` for the US ones) of one
+organization, or `null` for none, and an optional `forPlatform()` for a call with no organization
+(null keeps the configuration). `DECISION_VENDOR_NAMES` and `CLAUDE_BACKENDS` are the lists both
+sides name. `provider-routing.contract.ts` is what every adapter must do, and
+`provider-routing.fake.ts` routes each organization from a table, for tests. The open-source
+adapter answers the configuration for every organization.
+
+`claude-bedrock.ts` is not a port: it is where Claude runs on Amazon Bedrock, in the EU or the US.
+`CLAUDE_BEDROCK_US_REGION`, `CLAUDE_US_PROFILES` and `claudeUsProfile` are the US side;
+`bedrockAreaOf`, `bedrockRegionOf` and `claudeBedrockProfile` pick by geography.
+`CLAUDE_BEDROCK_REGION` is the Region that signs the call, `CLAUDE_EU_PROFILES` maps each model id
+to its EU inference profile, and `claudeEuProfile` gives the profile of a model id (a dated snapshot
+included), or null when it has none. The core's Claude client (`readings/anthropic`) and the
+edition's model proxy read the same table, so a model never goes to a global or US profile.
+
 `closedQuestions` (`closed-questions.ts`) is an optional port: an edition's question engine, which
 answers closed questions (yes/no, choice) about one piece of content with a probability. The file
 holds the request, answer and usage types, the failure (`ClosedQuestionError`, one class on both
@@ -259,10 +275,16 @@ shortcuts, and the optional `AccountMenuEndItems` after them, so an edition can 
 (its profile and feedback first, its tools and sign-out last). Without `AccountMenuEndItems`
 nothing follows the shortcuts.
 
-`ProjectPages` fills `/project/<id>/models/<key>` by key, `{ title, Page }`, with `Page` given the
-project id and showing its own loading state; any other key is a 404. `ProjectPageSkeleton` is
-what the route shows while such a page loads, so the project Overview's skeleton never flashes
-first. Its rail entries come from `composition.projectNav`. The open-source edition has none of them.
+`ProjectPages` fills `/project/<id>/models/<key>` by key, `{ title, description?, Actions?, Page }`;
+any other key is a 404. The route draws the header from `title`, `description` and `Actions`, and
+`Page`, given the project id, draws only the body. `ProjectPageSkeleton` is the body's skeleton
+while such a page loads, so the project Overview's skeleton never flashes first. Its rail entries
+come from `composition.projectNav`. The open-source edition has none of them.
+
+The edition's console pages draw only their body: the console page draws the header. So
+`OrganizationsPage`, `MembersPage` and `OrganizationBillingPage` are bodies, and the data parts of
+their headers are slots of their own: `OrganizationsPageActions`, `MembersPageActions` and
+`OrganizationBillingDescription`, each in a small Suspense of the header. The open-source edition has none of them.
 
 `linkPreview` gives the root layout the canonical origin, the words a shared link unfurls into and, optionally, its social card image
 (`metadataBase`, OpenGraph, Twitter card); without it they name this deployment (`APP_NAME`,

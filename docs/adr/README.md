@@ -39,9 +39,10 @@ history holds the earlier records and how they changed.
 | [0031](0031-kafka-client-confluent.md) | The Kafka client moves from KafkaJS to `@confluentinc/kafka-javascript`; KafkaJS and `INGEST_KAFKA_CLIENT` are removed after a week in production (changes 0010's client) |
 | [0032](0032-alert-incidents.md) | An alert fire opens an incident that its recovery resolves; it follows the rule's `firing`, keeps the condition of its fire, and shows the pinned and related dashboards |
 | [0033](0033-alert-investigations.md) | The project agent's event triage run of an alert fire is tied to its incident: the finding (or the triage's reason) is stored on the incident and replied once in the Slack thread of the alert message (behind `alertInvestigation`) |
-| [0034](0034-task-economics.md) | Traffic, successful tasks (friction counts), success rate and the cost per successful task (spend of all priced tasks, failed ones included, ÷ priced successes; null, never $0) live in one pure function and one loader, behind `sentimentAnalysis` |
+| [0034](0034-per-organization-provider-routing.md) | Each model call asks one port, with its organization, which decision vendor and which Claude backend serve it; the open-source adapter answers the configuration |
 | [0035](0035-silent-causes-share-the-issue-rules.md) | Task completion reads silent failures (spans end OK, the work did not happen) with the same rule as the Agent health issue or hallucination kind each matches; one reader per cause, behind `sessionIssues` |
 | [0036](0036-tasks-and-issues-share-one-connection.md) | Each failed or slowed-down task has at most one main issue, so shares add up to 100%; the gain of a fix is a ceiling ("up to") over the union of the tasks; a missing ability is an issue; computed when read, one report for the console and MCP |
+| [0037](0037-task-economics.md) | Traffic, successful tasks (friction counts), success rate and the cost per successful task (spend of all priced tasks, failed ones included, ÷ priced successes; null, never $0) live in one pure function and one loader, behind `sentimentAnalysis` |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here

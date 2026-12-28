@@ -11,6 +11,7 @@ import { toast } from "@ratel/design-system/toast";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useState, useTransition } from "react";
+import { isMcpTarget } from "@/lib/views/evals/domain/target";
 import {
   checkEvalDraft,
   type DatasetDraft,
@@ -166,93 +167,95 @@ export function EvalDialog({
             )}
           </Field>
         </div>
-        <Group title="Runtime">
-          <Choice
-            legend="Runs on"
-            name="eval-runtime"
-            value={draft.runtime.kind}
-            error={errors.runtime}
-            onChange={(kind) =>
-              setDraft({
-                ...draft,
-                runtime:
-                  kind === "production"
-                    ? { kind }
-                    : { kind, sandboxName: dialog.sandboxes[0]?.name ?? "", version: "latest" },
-              })
-            }
-            options={[
-              {
-                value: "sandbox",
-                label: "A sandbox",
-                description:
-                  dialog.sandboxes.length === 0 ? (
-                    <>
-                      No sandbox has a ready version.{" "}
-                      <Link
-                        href={sandboxesHref(projectId)}
-                        className="text-accent-mark hover:underline"
-                      >
-                        Open Sandboxes
-                      </Link>
-                    </>
-                  ) : (
-                    "Each trial runs in a new instance of the sandbox."
-                  ),
-              },
-              {
-                value: "production",
-                label: "Production agent",
-                description: "Runs against your deployed agent.",
-                disabled: true,
-                mark: <Badge tone="neutral">Coming soon</Badge>,
-              },
-            ]}
-          />
-          {draft.runtime.kind === "sandbox" && dialog.sandboxes.length > 0 ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Sandbox">
-                {(control) => (
-                  <Select
-                    id={control.id}
-                    aria-label="Sandbox"
-                    value={draft.runtime.kind === "sandbox" ? draft.runtime.sandboxName : ""}
-                    onValueChange={(sandboxName) =>
-                      setDraft({
-                        ...draft,
-                        runtime: { kind: "sandbox", sandboxName, version: "latest" },
-                        params: {},
-                        matrix: {},
-                      })
-                    }
-                    options={dialog.sandboxes.map(({ name }) => ({ value: name, label: name }))}
-                  />
-                )}
-              </Field>
-              <Field label="Version">
-                {(control) => (
-                  <Select
-                    id={control.id}
-                    aria-label="Version"
-                    value={draft.runtime.kind === "sandbox" ? draft.runtime.version : "latest"}
-                    onValueChange={(version) =>
-                      draft.runtime.kind === "sandbox"
-                        ? setDraft({ ...draft, runtime: { ...draft.runtime, version } })
-                        : undefined
-                    }
-                    options={[
-                      { value: "latest", label: "Newest ready version" },
-                      ...(sandbox?.versions ?? []).map(({ id, label }) => ({
-                        value: id,
-                        label: `Pinned: ${label}`,
-                      })),
-                    ]}
-                  />
-                )}
-              </Field>
-            </div>
-          ) : null}
-        </Group>
+        {draft.runtime.kind === "mcp_server" ? null : (
+          <Group title="Runtime">
+            <Choice
+              legend="Runs on"
+              name="eval-runtime"
+              value={draft.runtime.kind}
+              error={errors.runtime}
+              onChange={(kind) =>
+                setDraft({
+                  ...draft,
+                  runtime:
+                    kind === "production"
+                      ? { kind }
+                      : { kind, sandboxName: dialog.sandboxes[0]?.name ?? "", version: "latest" },
+                })
+              }
+              options={[
+                {
+                  value: "sandbox",
+                  label: "A sandbox",
+                  description:
+                    dialog.sandboxes.length === 0 ? (
+                      <>
+                        No sandbox has a ready version.{" "}
+                        <Link
+                          href={sandboxesHref(projectId)}
+                          className="text-accent-mark hover:underline"
+                        >
+                          Open Sandboxes
+                        </Link>
+                      </>
+                    ) : (
+                      "Each trial runs in a new instance of the sandbox."
+                    ),
+                },
+                {
+                  value: "production",
+                  label: "Production agent",
+                  description: "Runs against your deployed agent.",
+                  disabled: true,
+                  mark: <Badge tone="neutral">Coming soon</Badge>,
+                },
+              ]}
+            />
+            {draft.runtime.kind === "sandbox" && dialog.sandboxes.length > 0 ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Sandbox">
+                  {(control) => (
+                    <Select
+                      id={control.id}
+                      aria-label="Sandbox"
+                      value={draft.runtime.kind === "sandbox" ? draft.runtime.sandboxName : ""}
+                      onValueChange={(sandboxName) =>
+                        setDraft({
+                          ...draft,
+                          runtime: { kind: "sandbox", sandboxName, version: "latest" },
+                          params: {},
+                          matrix: {},
+                        })
+                      }
+                      options={dialog.sandboxes.map(({ name }) => ({ value: name, label: name }))}
+                    />
+                  )}
+                </Field>
+                <Field label="Version">
+                  {(control) => (
+                    <Select
+                      id={control.id}
+                      aria-label="Version"
+                      value={draft.runtime.kind === "sandbox" ? draft.runtime.version : "latest"}
+                      onValueChange={(version) =>
+                        draft.runtime.kind === "sandbox"
+                          ? setDraft({ ...draft, runtime: { ...draft.runtime, version } })
+                          : undefined
+                      }
+                      options={[
+                        { value: "latest", label: "Newest ready version" },
+                        ...(sandbox?.versions ?? []).map(({ id, label }) => ({
+                          value: id,
+                          label: `Pinned: ${label}`,
+                        })),
+                      ]}
+                    />
+                  )}
+                </Field>
+              </div>
+            ) : null}
+          </Group>
+        )}
         <Group title="Dataset">
           <Choice
             legend="Rows from"
@@ -262,7 +265,10 @@ export function EvalDialog({
             onChange={(kind) =>
               setDraft({ ...draft, dataset: datasetDraftOf(kind, draft.dataset, dialog) })
             }
-            options={DATASET_KINDS}
+            options={
+              // The rows of an eval of a server are not trace turns, so no query finds them.
+              draft.runtime.kind === "mcp_server" ? DATASET_KINDS.slice(0, 1) : DATASET_KINDS
+            }
           />
           {draft.dataset.kind === "existing" ? (
             <Field
@@ -391,9 +397,11 @@ function initialDraft(dialog: DialogData, edit: EditDraft | null): EvalDraft {
   return {
     name: edit.name,
     taskId: edit.taskId,
-    runtime: edit.sandboxName
-      ? { kind: "sandbox", sandboxName: edit.sandboxName, version: edit.versionId ?? "latest" }
-      : empty.runtime,
+    runtime: isMcpTarget(edit.target)
+      ? { kind: "mcp_server" }
+      : edit.sandboxName
+        ? { kind: "sandbox", sandboxName: edit.sandboxName, version: edit.versionId ?? "latest" }
+        : empty.runtime,
     dataset: { kind: "existing", datasetId: edit.datasetId },
     params: Object.fromEntries(
       Object.entries(edit.params).map(([key, value]) => [

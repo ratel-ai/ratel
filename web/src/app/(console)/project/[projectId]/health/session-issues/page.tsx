@@ -1,7 +1,16 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton } from "@ratel/design-system/states";
 import { notFound } from "next/navigation";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { SessionIssuesSkeleton } from "@/components/console/session-issues/SessionIssuesSkeleton";
-import { SessionIssuesView } from "@/components/console/session-issues/SessionIssuesView";
+import {
+  SESSION_ISSUES_DESCRIPTION,
+  SESSION_ISSUES_TITLE,
+  SessionIssuesBody,
+} from "@/components/console/session-issues/SessionIssuesView";
+import { LinkSwitch } from "@/components/console/settings/LinkSwitch";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { projectCrumb } from "@/lib/console/crumbs";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
@@ -52,31 +61,79 @@ export const metadata = { title: "Session issues" };
  * (`sessionFixesEnabled`); off, the page lists the session issues alone and
  * makes none of those reads.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the page draws its header (the window links in a small Suspense), then the body in
+ * its own, so a click shows the header before any read.
  */
-export default function SessionIssuesPage(props: SessionIssuesPageProps) {
+export default function SessionIssuesPage({ params, searchParams }: SessionIssuesPageProps) {
   return (
-    <Suspense fallback={<SessionIssuesSkeleton />}>
-      <SessionIssuesPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title={SESSION_ISSUES_TITLE}
+        crumbs={[projectCrumb("Agent health", undefined, "/health")]}
+        description={SESSION_ISSUES_DESCRIPTION}
+        actions={
+          <Suspense fallback={<Skeleton className="h-8 w-44" />}>
+            {params.then(({ projectId }) => (
+              <WindowLinks projectId={projectId} searchParams={searchParams} />
+            ))}
+          </Suspense>
+        }
+      />
+      <PageBody>
+        <Suspense fallback={<SessionIssuesSkeleton />}>
+          {params.then(({ projectId }) => (
+            <SessionIssuesPageContent projectId={projectId} searchParams={searchParams} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
 }
 
+type Search = Record<string, string | string[] | undefined>;
+
 type SessionIssuesPageProps = {
   params: Promise<{ projectId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  searchParams: Promise<Search>;
 };
 
-async function SessionIssuesPageContent({ params, searchParams }: SessionIssuesPageProps) {
+type At = { projectId: string; searchParams: Promise<Search> };
+
+/** The scope, the gates and the query, once per request: the header and the body read them. */
+const readSessionIssuesScope = cache(async (projectId: string, searchParams: Promise<Search>) => {
   if (!(await dbConfigured())) notFound();
-  const { projectId } = await params;
   const { project, organization } = await getProjectScope(projectId);
   if (!(await sessionIssuesEnabled(organization))) notFound();
   // With the grouped list, Agent health lists these issues: this page is gone.
   if (await healthOneIssueListEnabled(organization)) notFound();
   const limits = getAgentHealthLimits(organization);
   const search = await searchParams;
-  const query = parseProblemsQuery(search, limits.agentHealthWindowDays);
+  return {
+    project,
+    organization,
+    limits,
+    search,
+    query: parseProblemsQuery(search, limits.agentHealthWindowDays),
+  };
+});
+
+async function WindowLinks({ projectId, searchParams }: At) {
+  const { project, limits, query } = await readSessionIssuesScope(projectId, searchParams);
+  const windows = windowOptionsForPlan(limits.agentHealthWindowDays)
+    .filter((option) => !option.locked)
+    .map((option) => ({
+      href: problemsHref(project.id, { ...query, days: option.days }),
+      label: `${option.days} days`,
+      active: option.days === query.days,
+    }));
+  return windows.length > 1 ? <LinkSwitch label="Time window" options={windows} /> : null;
+}
+
+async function SessionIssuesPageContent({ projectId, searchParams }: At) {
+  const { project, organization, search, query } = await readSessionIssuesScope(
+    projectId,
+    searchParams,
+  );
   const distinctId = `project:${project.id}`;
   // Fail closed: a switch that cannot be read judges every tool's speed, as before.
   const skipWaits = await sessionIssueWaitsEnabled(organization);
@@ -182,14 +239,6 @@ async function SessionIssuesPageContent({ params, searchParams }: SessionIssuesP
     withFixes &&
     (search.health === "1" || (typeof peek === "string" && peek.startsWith("health:")));
 
-  const windows = windowOptionsForPlan(limits.agentHealthWindowDays)
-    .filter((option) => !option.locked)
-    .map((option) => ({
-      href: problemsHref(project.id, { ...query, days: option.days }),
-      label: `${option.days} days`,
-      active: option.days === query.days,
-    }));
-
   // Agent health's archived issues, for "Archived (N)". Not read, the page's own archived issues are still listed.
   const archivedHealth = archive
     ? await loadOrFallback({
@@ -201,9 +250,8 @@ async function SessionIssuesPageContent({ params, searchParams }: SessionIssuesP
     : null;
 
   return (
-    <SessionIssuesView
+    <SessionIssuesBody
       model={model}
-      windows={windows}
       now={new Date().toISOString()}
       fixLinks={listedFixLinks}
       health={health}

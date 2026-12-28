@@ -4,7 +4,6 @@ import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout } from "@ratel/design-system/states";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { consoleWidgetBodies } from "@/components/console/home/focused/console-widget-bodies";
 import {
   AddWidgetDialog,
   EditBar,
@@ -22,7 +21,7 @@ import {
   type LayoutActions,
   OverviewLayoutProvider,
 } from "@/components/console/home/focused/OverviewLayout";
-import type { WidgetBodies } from "@/components/console/home/focused/widget-bodies";
+import { type WidgetBodies, widgetBodies } from "@/components/console/home/focused/widget-bodies";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import type { FocusedOverviewBase, FocusedOverviewData } from "@/lib/views/home/focused-load";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
@@ -143,12 +142,7 @@ export function OverviewFrame({
         <EditBar />
         <HeaderInEditMode>
           <PageHeader
-            title={
-              <span className="inline-flex items-center gap-2">
-                {project.name}
-                {project.isDemo ? <Badge tone="info">Sample data</Badge> : null}
-              </span>
-            }
+            title={<OverviewTitle project={project} />}
             actions={
               <>
                 {status}
@@ -159,16 +153,92 @@ export function OverviewFrame({
         </HeaderInEditMode>
         {/* Wide: the widget grid and the map use the whole screen, not a 1200px column. */}
         <PageBody wide>
-          {onboarding}
-          {agentPanel}
-          {project.isDemo ? <DemoNotice projectId={project.id} projectName={project.name} /> : null}
-          {body}
+          <OverviewContent
+            project={project}
+            onboarding={onboarding}
+            agentPanel={agentPanel}
+            body={body}
+          />
         </PageBody>
         {contextPanel}
         <AddWidgetDialog />
         <HistoryDialog />
       </Page>
     </OverviewLayoutProvider>
+  );
+}
+
+/** The header's title: the project's name, and Sample data on the demo project. */
+export function OverviewTitle({
+  project,
+}: {
+  project: Pick<FocusedOverviewData["project"], "name" | "isDemo">;
+}) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      {project.name}
+      {project.isDemo ? <Badge tone="info">Sample data</Badge> : null}
+    </span>
+  );
+}
+
+/**
+ * The Overview's body for a page that draws its header first (`OverviewLayoutHost`): the layout's
+ * provider around the setup steps, the agent panel, the widgets, the context panel and the
+ * dialogs. The header reads the provider's state through the host.
+ */
+export function OverviewSections({
+  project,
+  initial,
+  layoutActions,
+  telemetry,
+  agentPanel,
+  onboarding,
+  body,
+  contextPanel,
+}: {
+  project: FocusedOverviewData["project"];
+  initial: LayoutSnapshot;
+  layoutActions: LayoutActions | null;
+  telemetry: boolean | Promise<boolean>;
+  agentPanel?: ReactNode;
+  onboarding?: ReactNode;
+  body: ReactNode;
+  contextPanel?: ReactNode;
+}) {
+  return (
+    <OverviewLayoutProvider initial={initial} actions={layoutActions} telemetry={telemetry}>
+      <OverviewContent
+        project={project}
+        onboarding={onboarding}
+        agentPanel={agentPanel}
+        body={body}
+      />
+      {contextPanel}
+      <AddWidgetDialog />
+      <HistoryDialog />
+    </OverviewLayoutProvider>
+  );
+}
+
+function OverviewContent({
+  project,
+  onboarding,
+  agentPanel,
+  body,
+}: {
+  project: FocusedOverviewData["project"];
+  onboarding?: ReactNode;
+  agentPanel?: ReactNode;
+  body: ReactNode;
+}) {
+  return (
+    <>
+      {onboarding}
+      {agentPanel}
+      {project.isDemo ? <DemoNotice projectId={project.id} projectName={project.name} /> : null}
+      {body}
+    </>
   );
 }
 
@@ -213,9 +283,7 @@ export function OverviewBody({
   return (
     <OverviewWidgets
       hasTelemetry={read}
-      bodies={
-        read ? { ...consoleWidgetBodies(data, linked), ...itemBodies(data) } : ({} as WidgetBodies)
-      }
+      bodies={read ? { ...widgetBodies(data, linked), ...itemBodies(data) } : ({} as WidgetBodies)}
       items={read ? itemFrames(data) : {}}
       setup={setup}
       notice={notice}

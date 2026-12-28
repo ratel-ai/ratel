@@ -11,16 +11,19 @@ import { AgentBudgetMeter } from "@/components/console/agent/AgentBudgetMeter";
 import { OverviewSetupPanel } from "@/components/console/agent/OverviewSetupPanel";
 import { ContextBreakdown } from "@/components/console/home/ContextBreakdown";
 import { ContextPanel } from "@/components/console/home/ContextPanel";
-import { consoleWidgetBody } from "@/components/console/home/focused/console-widget-bodies";
 import {
   agentInGrid,
-  OverviewFrame,
+  OverviewSections,
   OverviewStatus,
   OverviewWidgets,
 } from "@/components/console/home/focused/FocusedOverviewView";
 import { itemBodies, itemFrames } from "@/components/console/home/focused/item-bodies";
 import { OverviewGrid } from "@/components/console/home/focused/OverviewGrid";
-import type { WidgetBodies, WidgetData } from "@/components/console/home/focused/widget-bodies";
+import {
+  type WidgetBodies,
+  type WidgetData,
+  widgetBody,
+} from "@/components/console/home/focused/widget-bodies";
 import { NoModelCallsNotice } from "@/components/console/home/NoModelCallsNotice";
 import { OverviewStatusSkeleton, WidgetSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { SetupGuide } from "@/components/console/home/SetupGuide";
@@ -79,23 +82,22 @@ type AgentLimitUpsellComponent = NonNullable<
 type LoadOrganization = LimitOrganization;
 
 /**
- * Overview: the widgets, as this person arranged them. Only the layout is read before the first
- * byte: the header and the widgets' frames go out with it. Each section (the header's status, the
- * agent panel, each widget, the context Panel) then calls its own reads and streams in behind its
- * own Suspense boundary as soon as they are back: a slow widget holds back only its own card. The
- * reads are cached per request (`overview-page-reads`), so one that several sections call runs once.
+ * Overview's body: the widgets, as this person arranged them. The page draws the header first
+ * (`OverviewLayoutHost`, with `OverviewHeaderStatus`); here only the layout is read before the
+ * widgets' frames go out. Each section (the agent panel, each widget, the context Panel) then
+ * calls its own reads and streams in behind its own Suspense boundary as soon as they are back: a
+ * slow widget holds back only its own card. The reads are cached per request
+ * (`overview-page-reads`), so one that several sections call runs once.
  */
 export async function FocusedOverviewPage({
   project,
   organization,
   peek,
-  offerTour,
   inSupportSession,
 }: {
   project: OverviewProject;
   organization: LoadOrganization;
   peek: string | string[] | undefined;
-  offerTour: boolean;
   inSupportSession: boolean;
 }) {
   const window = DEFAULT_OVERVIEW_WINDOW;
@@ -129,7 +131,7 @@ export async function FocusedOverviewPage({
   // With the agent's block in the layout, the agent's panel is a cell of the grid.
   const inGrid = agentInGrid(layout);
   return (
-    <OverviewFrame
+    <OverviewSections
       project={project}
       initial={{ layout, revision, undo }}
       // Read-only until the data says the project has telemetry, as the loaded page always was.
@@ -144,23 +146,6 @@ export async function FocusedOverviewPage({
               history: loadOverviewHistory.bind(null, project.id),
               dashboardWidgets: loadOverviewDashboardWidgets.bind(null, project.id),
             }
-      }
-      status={
-        <Suspense fallback={<OverviewStatusSkeleton />}>
-          <StatusSection {...at} now={now} />
-        </Suspense>
-      }
-      actions={
-        // The tour points at the rail, which is a drawer below md.
-        <span className="max-md:hidden">
-          <TourLauncher
-            autoStart={offerTour}
-            isDemoProject={project.isDemo}
-            agentHasModel={agentModelConfig() !== null}
-            surface="project_home"
-            record={!inSupportSession}
-          />
-        </span>
       }
       onboarding={
         // No skeleton: the checklist shows only with steps left.
@@ -225,6 +210,41 @@ function readAgent(projectId: string, now: Date) {
     timed("overview.agent", () => agentOnOverview(projectId, now)),
     composition.ui?.(),
   ]);
+}
+
+/**
+ * The header's status (how data arrives, and Edit) for the page that draws its header first: its
+ * own read, in its own Suspense, beside the title.
+ */
+export function OverviewHeaderStatus({ projectId }: { projectId: string }) {
+  return (
+    <Suspense fallback={<OverviewStatusSkeleton />}>
+      <StatusSection projectId={projectId} window={DEFAULT_OVERVIEW_WINDOW} now={requestNow()} />
+    </Suspense>
+  );
+}
+
+/** The header's Take the tour, after the status. The tour points at the rail, a drawer below md. */
+export function OverviewHeaderTour({
+  isDemo,
+  offerTour,
+  inSupportSession,
+}: {
+  isDemo: boolean;
+  offerTour: boolean;
+  inSupportSession: boolean;
+}) {
+  return (
+    <span className="max-md:hidden">
+      <TourLauncher
+        autoStart={offerTour}
+        isDemoProject={isDemo}
+        agentHasModel={agentModelConfig() !== null}
+        surface="project_home"
+        record={!inSupportSession}
+      />
+    </span>
+  );
 }
 
 async function StatusSection({ projectId, window, now }: At & { now: Date }) {
@@ -383,7 +403,7 @@ async function WidgetSection({ id, projectId, window }: At & { id: ReadWidgetId 
     WIDGET_READS[id](projectId, window),
   ]);
   // The Agents and MCP servers pages always exist: the map links to them.
-  return consoleWidgetBody(id, { ...base, [id]: data } as WidgetData, true);
+  return widgetBody(id, { ...base, [id]: data } as WidgetData, true);
 }
 
 async function ContextSection({ projectId, window, subtitle }: At & { subtitle: string }) {

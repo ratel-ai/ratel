@@ -1,7 +1,10 @@
 import { composition } from "@/lib/composition/ports";
 import type { ClosedQuestionsPort } from "@/lib/contracts/closed-questions";
 import { listClosedTurnsPage, TURN_PAGE_SIZE } from "@/lib/ledger/closed-turns";
-import { closedQuestionsPort } from "@/lib/readings/decisions/closed-questions";
+import {
+  closedQuestionsPort,
+  projectClosedQuestions,
+} from "@/lib/readings/decisions/closed-questions";
 import { loadTurnContents } from "@/lib/readings/trace-signals/hallucinations/content-queries";
 import {
   type AskDeps,
@@ -170,11 +173,19 @@ export function outcomeRunDeps(
   };
 }
 
-/** One outcome reading of a signal run's window, against the app database. */
-export function recordOutcomesForRun(
+/**
+ * One outcome reading of a signal run's window, against the app database. The core's question
+ * engine asks the decision vendor of the project's organization (ADR-0034).
+ */
+export async function recordOutcomesForRun(
   projectId: string,
   input: OutcomeRunInput,
   budget: OutcomeBudget,
 ): Promise<OutcomeRunResult> {
-  return recordOutcomes(projectId, input, outcomeRunDeps(budget));
+  const port = await projectClosedQuestions(projectId);
+  return recordOutcomes(
+    projectId,
+    input,
+    outcomeRunDeps(budget, (id) => modelReadDeps(id, budget, port)),
+  );
 }

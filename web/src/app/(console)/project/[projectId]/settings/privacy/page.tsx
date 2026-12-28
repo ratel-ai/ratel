@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { PiiRedactionSection } from "@/components/console/settings/PiiRedactionSection";
 import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { piiRedactionOffForAll, piiRedactionOn } from "@/lib/platform/pii-redaction-flag";
@@ -27,9 +27,9 @@ export default function PrivacySettingsPage(props: PrivacySettingsPageProps) {
 async function PrivacySettingsContent({ params }: PrivacySettingsPageProps) {
   if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title="Settings">
+      <DatabaseUnavailableNotice>
         Privacy settings become available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   }
   // Off for every project: not found before any project is read.

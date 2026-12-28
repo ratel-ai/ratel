@@ -47,7 +47,7 @@ export const MAX_LOG_CHARS = 64 * 1024;
 export const MAX_RESPONSE_BYTES = 1024 * 1024;
 /** The longest `error.message` of an answer or of a tool call. */
 export const MAX_ERROR_MESSAGE_CHARS = 4000;
-const REDACTED = "[redacted]";
+export const REDACTED = "[redacted]";
 
 const errorCode = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const errorBodySchema = z

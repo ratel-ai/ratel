@@ -4,7 +4,7 @@ import { Button } from "@ratel/design-system/button";
 import { type Column, DataTable, type SortDirection } from "@ratel/design-system/data-table";
 import { FilterBar, FilterChip, SearchInput } from "@ratel/design-system/filter-bar";
 import { Menu, MenuContent, MenuGroup, MenuItem, MenuTrigger } from "@ratel/design-system/menu";
-import { PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { PageBody } from "@ratel/design-system/page-header";
 import { Panel, usePeek } from "@ratel/design-system/panel";
 import { stepIndex } from "@ratel/design-system/peek";
 import { StatRow } from "@ratel/design-system/stat-row";
@@ -51,7 +51,6 @@ export interface AgentConfigCatalogProps<R extends ConfigRecord> {
   projectId: string;
   now: string;
   records: readonly R[];
-  title: string;
   /** "prompt" / "model": the noun in buttons, toasts and counts. */
   noun: "prompt" | "model";
   createSubtitle: string;
@@ -92,7 +91,6 @@ export function AgentConfigCatalog<R extends ConfigRecord>({
   projectId,
   now,
   records,
-  title,
   noun,
   createSubtitle,
   emptyDescription,
@@ -128,6 +126,15 @@ export function AgentConfigCatalog<R extends ConfigRecord>({
   const creating = searchParams.get("new") === "1";
   const editing = searchParams.get("edit") === "1";
   const root = `/project/${encodeURIComponent(projectId)}`;
+  // The page's title, which its header draws: the table's caption and the section's name.
+  const title = noun === "prompt" ? "Prompts" : "Models";
+  // The page header's New button (`NewItemButton`) opens the form through the address: it starts
+  // clean, as one opened here does.
+  const [wasCreating, setWasCreating] = useState(creating);
+  if (wasCreating !== creating) {
+    setWasCreating(creating);
+    if (creating) resetForm();
+  }
 
   function apply(record: R) {
     setLocal((current) => ({
@@ -345,11 +352,6 @@ export function AgentConfigCatalog<R extends ConfigRecord>({
 
   return (
     <>
-      <PageHeader
-        crumbs={[{ label: "Catalog", href: `${root}/catalogs` }]}
-        title={title}
-        actions={newButton}
-      />
       <PageBody wide>
         {all.length === 0 ? (
           <EmptyState

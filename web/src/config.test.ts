@@ -265,7 +265,6 @@ test("each flag has its own env var and file key", () => {
     FF_SESSION_ISSUE_MODEL: "1",
     FF_UNIFIED_RUN_STATUS: "1",
     FF_AGENT_CONNECT: "1",
-    FF_ISOMETRIC_MAP: "1",
     FF_FIX_REQUESTS: "1",
     FF_ALERT_INVESTIGATION: "1",
   };
@@ -295,7 +294,6 @@ test("one flag, evals, gates Ratel sandboxes and evals: no other flag is theirs"
       "sessionIssueModel",
       "unifiedRunStatus",
       "agentConnect",
-      "isometricMap",
       "fixRequests",
       "alertInvestigation",
     ],

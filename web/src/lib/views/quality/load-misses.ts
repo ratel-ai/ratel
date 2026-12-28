@@ -32,7 +32,6 @@ import {
 } from "./misses";
 import { previousWindow } from "./model";
 import { experimentTraceIds, searchTraceIds, tracesWithSpans } from "./queries";
-import { searchTest } from "./test-search";
 
 /**
  * The header's headline and the Misses tab, from one read: every recorded
@@ -287,7 +286,6 @@ export async function loadMissRows({
     }),
   ]);
   const root = projectRoot(projectId);
-  const telemetry = evidence.source.kind === "telemetry";
   const rewrites = rewriteStatusByTool(proposals);
   return toMissRows(evidence.groups, {
     name: (id) => names.get(id) ?? id,
@@ -295,14 +293,6 @@ export async function loadMissRows({
       const traceId = traces.get(group.id);
       return traceId ? `${root}/traces/${encodeURIComponent(traceId)}` : null;
     },
-    // A calibration selection reopens by its ids, rankings and all; a plain
-    // search by its words, put in the address only on click.
-    test: (group) =>
-      searchTest({
-        query: group.query,
-        selectionId: telemetry ? null : group.id,
-        experimentName: telemetry ? null : evidence.experimentName,
-      }),
     rewrite: (id) => rewrites.get(id) ?? null,
   });
 }

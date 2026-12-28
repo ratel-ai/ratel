@@ -9,6 +9,7 @@ import {
   valueRowSchema,
 } from "./domain/dataset";
 import {
+  currentVersion,
   type EvalDefinition,
   type EvalScorer,
   evalContentSchema,
@@ -19,6 +20,7 @@ import {
 } from "./domain/eval";
 import type { Experiment } from "./domain/experiment";
 import type { CaseFromTurn } from "./domain/from-turn";
+import { isMcpTarget } from "./domain/target";
 import { MAX_PICKED_TURNS } from "./eval-form";
 import { type EvalRunChanges, startEvalRun } from "./eval-runs";
 import type { ExperimentDeps, StartRefusal } from "./experiments";
@@ -89,7 +91,8 @@ const datasetChoiceSchema = z.union([
 ]);
 
 export const evalBodySchema = evalDetailsSchema.extend({
-  sandboxName: z.string().trim().min(1).max(200),
+  /** Null only for an eval of an MCP server, which keeps its server. */
+  sandboxName: z.string().trim().min(1).max(200).nullable(),
   sandboxVersionId: z.uuid().nullable().default(null),
   dataset: datasetChoiceSchema,
   params: z.record(z.string(), paramValue).default({}),
@@ -205,6 +208,7 @@ export async function createEval(
   if (await deps.evals.getByName(projectId, body.name)) {
     return refused("name_taken", "Another eval of the project has this name.");
   }
+  if (body.sandboxName === null) return refused("invalid", "Choose a sandbox.");
   const content = await contentOf(projectId, actor, body, deps);
   if (!content.ok) return content;
   const made = await deps.evals.create({
@@ -230,6 +234,9 @@ export async function editEval(
 ): Promise<Done<{ eval: EvalDefinition }>> {
   const found = await deps.evals.get(projectId, evalId);
   if (!found) return refused("not_found", "There is no such eval.");
+  if (body.sandboxName === null && !isMcpTarget(currentVersion(found).target)) {
+    return refused("invalid", "Choose a sandbox.");
+  }
   const content = await contentOf(projectId, actor, body, deps);
   if (!content.ok) return content;
   const saved = await deps.evals.update(
