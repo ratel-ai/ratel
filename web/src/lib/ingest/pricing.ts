@@ -248,6 +248,9 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
   "gemini-4-argon": { input: 4, output: 20, cachedInput: 0.2 }, // checked 2026-12-24
   "gemini-3.8-flash": { input: 0.75, output: 3.75, cachedInput: 0.075 }, // 1.5/7.5/0.15 from 2027-01-01
   "gemini-3.6-flash": { input: 0.75, output: 3.75, cachedInput: 0.075 }, // 1.5/7.5/0.15 from 2027-01-01
+  // Global endpoint, checked 2026-12-28; other endpoints cost 10% more:
+  // https://cloud.google.com/vertex-ai/generative-ai/pricing
+  "gemini-3.5-flash": { input: 1.5, output: 9, cachedInput: 0.15 },
   "gemini-3.5-flash-lite": { input: 0.3, output: 2.5, cachedInput: 0.03 },
   "gemini-3.1-flash-lite": { input: 0.25, output: 1.5, cachedInput: 0.025 },
   "gemini-3.1-pro-preview": {

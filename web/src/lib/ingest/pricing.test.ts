@@ -439,6 +439,8 @@ for (const [model, base, cached, written, atThreshold, over] of [
   ["gpt-5.5-pro", 21, 3, 3, 9.96, 20.7],
   // $4/$20, cache $0.20; no long rate.
   ["gemini-4-argon", 2.4, 0.02, 0.4, 1.288, 1.4],
+  // $1.50/$9, cache $0.15; no long rate.
+  ["gemini-3.5-flash", 1.05, 0.015, 0.15, 0.498, 0.54],
 ] as const) {
   test(`${model} is priced at its official rates of December 2026`, () => {
     const input_tokens = 100_000;
