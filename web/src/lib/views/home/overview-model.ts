@@ -151,7 +151,8 @@ export interface ContextSplit {
 /**
  * Where the prompt's tokens come from, largest first, with the measurable
  * waste inside each source: tool definitions never called, and history the
- * provider re-read uncached. Null without SDK context reports.
+ * provider re-read uncached. No waste where too little is measured (`BreakdownView`).
+ * Null without SDK context reports.
  */
 export function buildContextSplit(model: DashboardModel): ContextSplit | null {
   if (!model.hasData) return null;
@@ -165,9 +166,9 @@ export function buildContextSplit(model: DashboardModel): ContextSplit | null {
     tokens: bySource[source],
     share: bySource[source] / total,
     waste:
-      source === "tools" && breakdown.toolsUnusedRate > 0
+      source === "tools" && breakdown.toolsUnusedRate
         ? { label: "never called", share: breakdown.toolsUnusedRate }
-        : source === "history" && breakdown.historyUncachedRate > 0
+        : source === "history" && breakdown.historyUncachedRate
           ? { label: "re-read uncached", share: breakdown.historyUncachedRate }
           : null,
   }))

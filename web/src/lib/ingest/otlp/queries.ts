@@ -70,6 +70,11 @@ export type DailyAggregateRow = {
   spend: SourceSums;
   /** History cached/uncached + tools used/unused, summed for the day. */
   splits: CategorySplits;
+  /**
+   * The part of `splits.history_uncached` from calls that reported their cache use, a reported 0
+   * included. The rest is history of calls that did not say, so it is unknown, not uncached.
+   */
+  historyUncachedReported: number;
   outputTokens: number;
   latencyMs: number;
   costUsd: number;
@@ -211,8 +216,10 @@ export async function hasProjectIngestedEvents(
  * numbers. Uses event_metrics_project_time_idx. An optional `until` (exclusive)
  * caps the window's top end for past ranges.
  *
- * With `accurate`, `runs` counts distinct runs (joined to `events` for the trace
- * id), and the {@link AccurateDayFigures} join each day. A run that crosses
+ * Joined to `events`, which alone holds whether a call reported its cache use.
+ *
+ * With `accurate`, `runs` counts distinct runs (by the trace id), and the
+ * {@link AccurateDayFigures} join each day. A run that crosses
  * midnight counts on each of its days.
  */
 export async function getDailyAggregates(
@@ -228,7 +235,7 @@ export async function getDailyAggregates(
     sql<number>`coalesce(sum((${col} ->> ${k})::numeric), 0)::float8`;
   const tokenless = sql`coalesce(${eventMetrics.inputTokens}, 0) = 0 and coalesce(${eventMetrics.outputTokens}, 0) = 0`;
 
-  const query = db
+  const rows = await db
     .select({
       day,
       spend_skills: sumSrc(eventMetrics.tokensByCategory, "skills"),
@@ -240,6 +247,7 @@ export async function getDailyAggregates(
       spend_unattributed: sumSrc(eventMetrics.tokensByCategory, "unattributed"),
       history_cached: sumSrc(eventMetrics.splits, "history_cached"),
       history_uncached: sumSrc(eventMetrics.splits, "history_uncached"),
+      history_uncached_reported: sql<number>`coalesce(sum((${eventMetrics.splits} ->> 'history_uncached')::numeric) filter (where ${events.cachedTokens} is not null), 0)::float8`,
       tools_used: sumSrc(eventMetrics.splits, "tools_used"),
       tools_unused: sumSrc(eventMetrics.splits, "tools_unused"),
       outputTokens: sql<number>`coalesce(sum(${eventMetrics.outputTokens}), 0)::float8`,
@@ -253,14 +261,11 @@ export async function getDailyAggregates(
       tokenlessCalls: sql<number>`(count(*) filter (where ${tokenless}))::int`,
     })
     .from(eventMetrics)
-    .$dynamic();
-  const joined = options.accurate
-    ? query.innerJoin(events, eq(events.id, eventMetrics.eventId))
-    : query;
-  const rows = await joined
+    .innerJoin(events, eq(events.id, eventMetrics.eventId))
     .where(
       and(
         eq(eventMetrics.projectId, projectId),
+        eq(events.projectId, projectId),
         gte(eventTime, since),
         until ? lt(eventTime, until) : undefined,
       ),
@@ -284,6 +289,7 @@ export async function getDailyAggregates(
       tools_used: r.tools_used,
       tools_unused: r.tools_unused,
     },
+    historyUncachedReported: r.history_uncached_reported,
     outputTokens: r.outputTokens,
     latencyMs: r.latencyMs,
     costUsd: r.costUsd,
@@ -300,7 +306,12 @@ export async function getDailyAggregates(
 }
 
 /** Cached and total input tokens over a window, for the prompt cache hit rate. */
-export type PromptCacheTotals = { cachedTokens: number; inputTokens: number };
+export type PromptCacheTotals = {
+  cachedTokens: number;
+  inputTokens: number;
+  /** The input tokens of the calls that reported their cache use, a reported 0 included. */
+  reportedInputTokens: number;
+};
 
 /**
  * The window's summed `cached_tokens` and `input_tokens` (RC-382). Reads
@@ -320,6 +331,7 @@ export async function getPromptCacheTotals(
     .select({
       cachedTokens: sql<number>`coalesce(sum(${events.cachedTokens}), 0)::float8`,
       inputTokens: sql<number>`coalesce(sum(${events.inputTokens}), 0)::float8`,
+      reportedInputTokens: sql<number>`coalesce(sum(${events.inputTokens}) filter (where ${events.cachedTokens} is not null), 0)::float8`,
     })
     .from(events)
     .where(
@@ -329,7 +341,11 @@ export async function getPromptCacheTotals(
         until ? lt(eventTime, until) : undefined,
       ),
     );
-  return { cachedTokens: row?.cachedTokens ?? 0, inputTokens: row?.inputTokens ?? 0 };
+  return {
+    cachedTokens: row?.cachedTokens ?? 0,
+    inputTokens: row?.inputTokens ?? 0,
+    reportedInputTokens: row?.reportedInputTokens ?? 0,
+  };
 }
 
 /** Every run's per-tool footprint in the window, one map per `event_metrics` row (the Tools tab folds them). */

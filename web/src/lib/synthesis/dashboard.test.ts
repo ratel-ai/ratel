@@ -6,6 +6,7 @@ import {
   buildDashboardModel,
   buildEfficiency,
   buildKpis,
+  buildSuggestions,
   buildToolUsage,
   fmtCost,
   fmtDelta,
@@ -24,6 +25,7 @@ function row(over: Partial<DailyAggregateRow> = {}): DailyAggregateRow {
       history_cached: 600,
       history_uncached: 200,
     },
+    historyUncachedReported: 200,
     outputTokens: 0,
     latencyMs: 1000,
     costUsd: 12,
@@ -237,4 +239,88 @@ test("cost distributes across split categories by token weight", () => {
   assert.ok(Math.abs(totalCost - 12) < 1e-9);
   // Cost tracks the token ratio: unused tools cost 3× used tools (300 vs 100).
   assert.ok(Math.abs(costCat.tools_unused - costCat.tools_used * 3) < 1e-9);
+});
+
+const historyRow = (over: Partial<DailyAggregateRow> & { unattributed?: number } = {}) => {
+  const { unattributed = 0, ...rest } = over;
+  return row({
+    spend: { skills: 0, tools: 0, history: 1_000, memory: 0, user_input: 0, unattributed },
+    splits: { tools_used: 0, tools_unused: 0, history_cached: 100, history_uncached: 900 },
+    historyUncachedReported: 900,
+    ...rest,
+  });
+};
+
+test("history says it is read uncached only on calls that reported their cache use", () => {
+  const measured = buildDashboardModel([historyRow()], [DAY]);
+  assert.equal(measured.breakdown.historyUncachedRate, 0.9);
+  assert.equal(buildSuggestions(measured)[0]?.title, "90% of history is read uncached");
+
+  const silent = buildDashboardModel(
+    [
+      historyRow({
+        splits: { tools_used: 0, tools_unused: 0, history_cached: 0, history_uncached: 1_000 },
+        historyUncachedReported: 0,
+      }),
+    ],
+    [DAY],
+  );
+  assert.equal(silent.breakdown.historyUncachedRate, null, "not reported, not 100%");
+  const [suggestion] = buildSuggestions(silent);
+  assert.equal(suggestion?.title, "History keeps growing");
+  assert.doesNotMatch(`${suggestion?.hint} ${suggestion?.body}`, /uncached/);
+
+  const zero = buildDashboardModel(
+    [
+      historyRow({
+        splits: { tools_used: 0, tools_unused: 0, history_cached: 0, history_uncached: 1_000 },
+        historyUncachedReported: 1_000,
+      }),
+    ],
+    [DAY],
+  );
+  assert.equal(zero.breakdown.historyUncachedRate, 1, "a reported 0 is a real 0");
+});
+
+test("a waste share needs 5% of the window's input tokens behind it", () => {
+  const history = (unattributed: number) =>
+    buildDashboardModel([historyRow({ unattributed })], [DAY]);
+  assert.equal(history(19_000).breakdown.historyUncachedRate, 0.9, "1,000 of 20,000 is enough");
+  assert.equal(history(19_001).breakdown.historyUncachedRate, null);
+  assert.deepEqual(buildSuggestions(history(5_000_000)), []);
+
+  const tools = (unattributed: number) =>
+    buildDashboardModel(
+      [
+        historyRow({
+          spend: { skills: 0, tools: 1_000, history: 0, memory: 0, user_input: 0, unattributed },
+          splits: { tools_used: 0, tools_unused: 1_000, history_cached: 0, history_uncached: 0 },
+          historyUncachedReported: 0,
+        }),
+      ],
+      [DAY],
+    );
+  assert.equal(tools(19_000).breakdown.toolsUnusedRate, 1);
+  assert.equal(tools(19_001).breakdown.toolsUnusedRate, null);
+  assert.deepEqual(buildSuggestions(tools(5_000_000)), []);
+});
+
+test("history that grows on a tiny sample raises no suggestion", () => {
+  const days = ["2026-06-21", "2026-06-22", "2026-06-23", DAY];
+  const rows = days.map((day, i) =>
+    historyRow({
+      day,
+      spend: {
+        skills: 0,
+        tools: 0,
+        history: 10 ** (i + 1),
+        memory: 0,
+        user_input: 0,
+        unattributed: 5_000_000,
+      },
+    }),
+  );
+  const model = buildDashboardModel(rows, days);
+  assert.equal(model.trend.history, "up");
+  assert.deepEqual(buildSuggestions(model), []);
 });

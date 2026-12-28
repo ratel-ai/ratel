@@ -590,6 +590,7 @@ const COST_DAY = {
   day: "2026-07-01",
   spend: { skills: 0, tools: 0, history: 0, memory: 0, user_input: 0, unattributed: 0 },
   splits: { history_cached: 0, history_uncached: 0, tools_used: 0, tools_unused: 0 },
+  historyUncachedReported: 0,
   outputTokens: 0,
   latencyMs: 0,
   costUsd: 0.3,

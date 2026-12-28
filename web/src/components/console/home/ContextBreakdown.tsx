@@ -2,7 +2,7 @@ import { DotMeter } from "@ratel/design-system/dot-matrix";
 import { EmptyState } from "@ratel/design-system/states";
 import { fmtCount } from "@/lib/platform/format";
 import { formatSharePercent } from "@/lib/readings/trace-signals/claims";
-import { fmtTokens, type Suggestion } from "@/lib/synthesis/dashboard";
+import { fmtTokens, type PromptCacheUse, type Suggestion } from "@/lib/synthesis/dashboard";
 import type { ContextSplit } from "@/lib/views/home/overview-model";
 
 const DOCS_URL = "https://docs.ratel.sh";
@@ -11,20 +11,19 @@ const DOCS_URL = "https://docs.ratel.sh";
  * What used to be the Dashboards page, at the depth it deserves: the prompt
  * split by source with the measurable waste inside each, then what to do
  * about the biggest parts. It also says how much of the input the prompt
- * cache served (`promptCacheHitRate`).
+ * cache served, or that the calls do not report it (`promptCacheUse`).
  */
 export function ContextBreakdown({
   split,
   suggestions,
-  promptCacheHitRate = null,
+  promptCache = null,
 }: {
   split: ContextSplit | null;
   suggestions: readonly Suggestion[];
-  /** 0 to 1; null hides the line (flag off, or no input in the window). */
-  promptCacheHitRate?: number | null;
+  /** Null hides the line: no input in the window, or too little of it reported. */
+  promptCache?: PromptCacheUse | null;
 }) {
-  const cacheLine =
-    promptCacheHitRate === null ? null : <PromptCacheLine rate={promptCacheHitRate} />;
+  const cacheLine = promptCache === null ? null : <PromptCacheLine use={promptCache} />;
   if (!split) {
     const empty = (
       <EmptyState
@@ -121,11 +120,16 @@ export function ContextBreakdown({
   );
 }
 
-function PromptCacheLine({ rate }: { rate: number }) {
+function PromptCacheLine({ use }: { use: PromptCacheUse }) {
+  if (use.kind === "not_reported") {
+    return (
+      <p className="text-sm text-fg-muted">Your model calls do not report prompt cache use.</p>
+    );
+  }
   return (
     <p className="text-sm text-fg-muted">
-      <span className="font-medium text-fg tabular-nums">{formatSharePercent(rate)}</span> of input
-      served from the prompt cache.
+      <span className="font-medium text-fg tabular-nums">{formatSharePercent(use.rate)}</span> of
+      input served from the prompt cache.
     </p>
   );
 }

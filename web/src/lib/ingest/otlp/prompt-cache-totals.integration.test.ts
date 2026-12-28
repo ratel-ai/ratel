@@ -6,7 +6,7 @@ import { PROJECT_ID, setupDb } from "@/lib/readings/trace-signals/signals/integr
 
 /** RC-382: the window's cached and input tokens, read from `events` on the event time. */
 
-test("sums cached and input tokens of the window by event time", async () => {
+test("sums cached and input tokens of the window by event time, apart for the calls that reported cache use", async () => {
   const { client, db } = await setupDb();
   await client.exec(`
     insert into events (project_id, occurred_at, received_at, input_tokens, cached_tokens) values
@@ -21,7 +21,11 @@ test("sums cached and input tokens of the window by event time", async () => {
     new Date("2026-10-16T00:00:00Z"),
     db as unknown as BoundReadDb,
   );
-  assert.deepEqual(totals, { cachedTokens: 900, inputTokens: 1_550 });
+  assert.deepEqual(totals, {
+    cachedTokens: 900,
+    inputTokens: 1_550,
+    reportedInputTokens: 1_050,
+  });
 });
 
 test("an empty window is zero, not null", async () => {
@@ -32,5 +36,5 @@ test("an empty window is zero, not null", async () => {
     undefined,
     db as unknown as BoundReadDb,
   );
-  assert.deepEqual(totals, { cachedTokens: 0, inputTokens: 0 });
+  assert.deepEqual(totals, { cachedTokens: 0, inputTokens: 0, reportedInputTokens: 0 });
 });

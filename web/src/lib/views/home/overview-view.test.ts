@@ -6,6 +6,7 @@ import { AttentionList } from "@/components/console/home/AttentionList";
 import { ContextBreakdown } from "@/components/console/home/ContextBreakdown";
 import { focusedStats } from "@/components/console/home/overview-stats";
 import type { HealthTile } from "@/lib/readings/trace-signals/view";
+import type { PromptCacheUse } from "@/lib/synthesis/dashboard";
 import type { TraceAggregateSummary } from "@/lib/synthesis/traces/queries";
 import type { AttentionItem } from "@/lib/views/home/attention";
 import type { MetricsData } from "@/lib/views/home/focused-load";
@@ -218,6 +219,16 @@ test("the context breakdown explains itself without SDK reports", () => {
   );
   assert.match(html, /No context breakdown yet/);
   assert.match(html, /href="https:\/\/docs.ratel.sh"/);
+});
+
+test("the context breakdown says when cache use is not reported, never 0%", () => {
+  const html = (promptCache: PromptCacheUse | null) =>
+    renderToStaticMarkup(
+      createElement(ContextBreakdown, { split: null, suggestions: [], promptCache }),
+    );
+  assert.match(html({ kind: "not_reported" }), /Your model calls do not report prompt cache use\./);
+  assert.match(html({ kind: "rate", rate: 0 }), /0%<\/span> of input served from the prompt cache/);
+  assert.doesNotMatch(html(null), /prompt cache/);
 });
 
 test("the context breakdown shows each source as a meter with its waste", () => {

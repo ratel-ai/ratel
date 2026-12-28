@@ -316,11 +316,11 @@ function isJson(text: string): boolean {
 }
 
 function addUsage(a: ModelUsage, b: ModelUsage): ModelUsage {
-  const cached = (a.cachedTokens ?? 0) + (b.cachedTokens ?? 0);
+  const reported = a.cachedTokens !== undefined || b.cachedTokens !== undefined;
   return {
     inputTokens: a.inputTokens + b.inputTokens,
     outputTokens: a.outputTokens + b.outputTokens,
-    ...(cached > 0 ? { cachedTokens: cached } : {}),
+    ...(reported ? { cachedTokens: (a.cachedTokens ?? 0) + (b.cachedTokens ?? 0) } : {}),
   };
 }
 
