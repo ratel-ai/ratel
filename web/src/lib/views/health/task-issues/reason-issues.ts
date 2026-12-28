@@ -1,4 +1,3 @@
-import { shortAbilityTitle } from "@/lib/views/health/missing-abilities/model";
 import { healthPeekHref } from "@/lib/views/health/session-issues/paths";
 import { type ReasonGroup, ROW_EXAMPLES } from "@/lib/views/traces/sentiment/overview";
 import type { TaskIssuesReport } from "./load";
@@ -41,13 +40,12 @@ export function reasonIssues(
   listed: ListedRows = {},
 ): IssuesByReason {
   const titles = issueTitles(report);
-  const abilities = new Map(report.abilities.rows.map((row) => [row.id, shortAbilityTitle(row)]));
   const rowOf = (taskId: string): { id: string; title: string } | null => {
     const main = report.matched.get(taskId)?.main;
     if (!main) return null;
     const home = listed[main];
     if (home) return { id: home.peek, title: home.title };
-    const title = abilities.get(main) ?? titles.get(main);
+    const title = titles.get(main);
     return title === undefined ? null : { id: main, title };
   };
   return Object.fromEntries(

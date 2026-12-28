@@ -7,10 +7,10 @@ import {
 } from "@/lib/views/health/missing-abilities/model";
 import { issueFixLinks } from "@/lib/views/health/session-issues/fix-links";
 import { insightIdOf } from "@/lib/views/lineage/loop-refs";
-import { type AbilityFixes, abilityFixInputs, abilityFixLinks, solvedAsks } from "./ability-fixes";
+import { type AbilityFixes, abilityFixInputs, abilityFixLinks, provenTest } from "./ability-fixes";
 import { measureAbility } from "./ability-measure";
 import { buildFixes } from "./build";
-import { isTested, measuredEffect } from "./review";
+import { isTested, measuredEffect, testMeasures } from "./review";
 import { findFix } from "./select";
 
 const DAY = 86_400_000;
@@ -58,21 +58,18 @@ test("a named ability is a tool to build, in the shape of every other fix", () =
   assert.equal(rest.length, 0);
   assert.equal(fix.title, "Build a tool to schedule inspections");
   assert.deepEqual([fix.kind, fix.group, fix.source], ["build", "tools", "ability"]);
-  assert.equal(fix.why, "In 7 tasks the agent replied that it cannot schedule inspections.");
-  assert.equal(fix.evidence?.detail, "Seen in 7 sessions · 7 failed tasks");
+  assert.equal(fix.why, "The agent refused 7 requests because it cannot schedule inspections.");
+  assert.equal(fix.evidence?.detail, "Seen in 7 sessions · 7 refused requests");
   assert.match(fix.actions.copy?.text ?? "", /Give the agent a tool to schedule inspections/);
   assert.equal(fix.issues[0]?.sessions?.length, 5);
 });
 
-test("it can be archived, and says what it can gain without counting as tested", () => {
-  const gain = { completion: { from: 0.9, to: 0.94 }, cost: null, coverage: null };
-  const [input] = read(refused(7)).inputs;
-  const fix = model([{ ...input!, gain }]).open[0]!;
+test("it can be archived, and claims no gain: a refusal is no failed task", () => {
+  const fix = model(read(refused(7)).inputs).open[0]!;
   assert.equal(fix.actions.dismiss, true);
   assert.equal(fix.actions.markApplied, undefined);
-  assert.deepEqual(fix.taskGain, gain);
   assert.equal(isTested(fix), false);
-  assert.match(fix.actions.copy?.text ?? "", /Task completion up to 94% \(from 90%\)/);
+  assert.doesNotMatch(JSON.stringify(fix), /task completion|successful task|failed task/i);
 });
 
 const TOOL = {
@@ -89,6 +86,8 @@ const TOOL = {
   replaces: [],
   added: true,
 };
+/** 7 of 8 refused requests done, and 5 good runs that stayed good. */
+const TESTED = { refused: 8, solved: 7, good: 5, broken: 0 };
 const drafted = (over: object = {}) => {
   const [input] = read(refused(7)).inputs;
   return model([{ ...input!, tool: TOOL, ...over }]).open[0]!;
@@ -107,16 +106,16 @@ test("the instructions hold the very definition that was tested, as JSON", () =>
 });
 
 test("the instructions say what the test measured, and what it did not", () => {
-  const text = drafted({ test: { before: 5, after: 12, total: 13 } }).actions.copy?.text ?? "";
+  const text = drafted({ test: TESTED }).actions.copy?.text ?? "";
   assert.match(
     text,
-    /replayed 13 past runs\. The agent had failed 8 of them; with the tool 7 of those passed/,
+    /replayed 13 past runs\. With the tool, the agent did 7 of 8 requests it had refused\. All 5 good runs/,
   );
   assert.match(text, /the connection to the real system is not tested yet/);
 });
 
 test("the steps look for the real system first, and never fake it or make a real booking", () => {
-  const text = drafted({ test: { before: 5, after: 12, total: 13 } }).actions.copy?.text ?? "";
+  const text = drafted({ test: TESTED }).actions.copy?.text ?? "";
   assert.match(text, /stop and ask the user which one to use\. Do not build a stand-in/);
   assert.match(text, /first asks the person to confirm/);
   assert.match(text, /never with a real booking or payment/);
@@ -140,7 +139,6 @@ const tasksOf = (name: string, total: number, failed: number, from: number, to: 
     taskId: `${name}${i}`,
     sessionId: `${name}${i}`,
     endedAt: new Date(NOW - (from - ((from - to) * (i + 0.5)) / total) * DAY),
-    result: (i < failed ? "not_completed" : "completed") as "not_completed" | "completed",
     failed: i < failed,
   }));
 const measure = (sinceTotal: number, sinceFailed: number, shippedDays = 10) => {
@@ -157,7 +155,7 @@ const measure = (sinceTotal: number, sinceFailed: number, shippedDays = 10) => {
   });
 };
 
-test("a shipped tool is measured on its failed tasks before and since", () => {
+test("a shipped tool is measured on its refused requests before and since", () => {
   const worked = measure(100, 1);
   assert.equal(worked.verdict, "working");
   assert.equal(worked.before?.times, 60);
@@ -211,23 +209,43 @@ test("no fix without a name to build, for a reader who may not see it, or for an
   }
 });
 
-test("the asks a test solved: of the runs that failed without the tool", () => {
-  assert.deepEqual(solvedAsks({ before: 5, after: 12, total: 13 }), { solved: 7, of: 8 });
-  assert.equal(solvedAsks({ before: 5, after: 5, total: 13 }), null);
-  assert.equal(solvedAsks({ before: 13, after: 13, total: 13 }), null);
+test("a test proves a tool only when it did refused requests, clearly, and broke no good run", () => {
+  assert.deepEqual(provenTest("better", TESTED), TESTED);
+  for (const [verdict, over] of [
+    ["same", {}],
+    ["worse", {}],
+    ["too-few", {}],
+    ["better", { solved: 0 }],
+    ["better", { broken: 1 }],
+  ] as const)
+    assert.equal(provenTest(verdict, { ...TESTED, ...over }), null, verdict);
+  assert.equal(provenTest("better", null), null);
 });
 
-test("a tested tool's effect is in tasks, not in passes", () => {
-  const gain = {
-    completion: { from: 0.9, to: 0.93 },
-    cost: { from: 0.02, to: 0.019 },
-    coverage: 1,
-    tested: { solved: 7, of: 8 },
-  };
-  const fix = drafted({ gain });
-  const measures = new Map([
-    [fix.id, { kind: "eval" as const, verdict: "better", before: 5, after: 12, total: 13 }],
-  ]);
-  assert.deepEqual(measuredEffect(fix, "month", measures), { kind: "tasks", gain });
+test("a proven test makes the fix tested, told in requests; one that broke a good run does not", () => {
+  const fix = drafted({ test: TESTED });
+  const measures = (over: object) =>
+    testMeasures({
+      tests: {},
+      evals: {
+        [fix.id]: {
+          state: "done",
+          verdict: "better",
+          before: { passed: 5, total: 13, passRate: null, score: null },
+          after: { passed: 12, total: 13, passRate: null, score: null },
+          runs: 13,
+          finishedAt: null,
+          stale: false,
+          newTool: { ...TESTED, ...over },
+        },
+      },
+    });
+  assert.deepEqual(measuredEffect(fix, "month", measures({})), {
+    kind: "requests",
+    solved: 7,
+    refused: 8,
+    good: 5,
+  });
+  assert.equal(isTested(fix, measures({ broken: 1 })), false);
   assert.equal(measuredEffect(fix), null, "without its test, nothing is claimed");
 });

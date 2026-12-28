@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { resolveConfig } from "@/config";
 import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/queries";
+import { runtimeCatalogEntries } from "@/lib/ingest/runtime-catalog/schema";
 import { jobs } from "@/lib/jobs/schema";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
@@ -16,7 +17,7 @@ import {
   NO_DRAFT_MODEL_MESSAGE,
   resolveFixChange,
 } from "@/lib/views/fix-drafts/resolve";
-import { fixDraftSpendSince, latestFixDraft } from "@/lib/views/fix-drafts/store";
+import { coveredAbilities, fixDraftSpendSince, latestFixDraft } from "@/lib/views/fix-drafts/store";
 import type { Fix } from "@/lib/views/fixes/types";
 
 /** The draft of a "Build a tool to …" fix: one tool definition, behind the same caps as a rewrite's. */
@@ -186,4 +187,55 @@ test("a request that a tool already does gets no tool: one the agent has, or one
   assert.match(nothingToSimulate("build", same.change) ?? "", /drafted for another request/);
   // Nothing more is queued for it.
   assert.equal((await db.select().from(jobs)).length, 0);
+});
+
+test("a request another tool may do is asked again when the tools changed, or when its fix is listed again", async () => {
+  const db = await setup();
+  let calls = 0;
+  const model = {
+    model: "claude-sonnet-5-5",
+    async complete() {
+      calls += 1;
+      const first = calls === 1;
+      return {
+        text: JSON.stringify({
+          existing: first ? "get_purchase_order" : "",
+          name: first ? "" : "book_equipment_rental",
+          description: first ? "" : "Books a rental.",
+          parameters: [],
+        }),
+        usage: { inputTokens: 1_000, outputTokens: 20 },
+      };
+    },
+  };
+  await draftAbilityFix(PROJECT, FIX, "user_1", { ...deps(db), model });
+  assert.deepEqual([...(await coveredAbilities(PROJECT, db))], [[FIX.id, NOW]]);
+  // The same draft answers until the fix is listed again.
+  await draftAbilityFix(PROJECT, FIX, "user_1", { ...deps(db), model });
+  assert.equal(calls, 1);
+
+  await db.insert(runtimeCatalogEntries).values({
+    projectId: PROJECT,
+    kind: "tool",
+    entryId: "list_yards",
+    name: "list_yards",
+    description: "Lists the yards.",
+    searchableDescription: "Lists the yards.",
+    searchableDescriptionOverridden: false,
+    tags: [],
+    contentHash: "test-2",
+    firstSeenAt: NOW,
+    lastSeenAt: NOW,
+  });
+  assert.equal((await coveredAbilities(PROJECT, db)).size, 0, "another tool list: ask again");
+
+  const again = { ...FIX, recheck: true } as Fix;
+  const asked = await resolveFixChange(PROJECT, again, { db, config: ON, environment: "test" });
+  assert.equal(asked.status, "drafting");
+  const later = new Date(NOW.getTime() + 60_000);
+  await draftAbilityFix(PROJECT, again, "user_1", { ...deps(db), now: () => later, model });
+  assert.equal(calls, 2);
+  const ready = await resolveFixChange(PROJECT, again, { db, config: ON, environment: "test" });
+  assert.equal(ready.status, "ready");
+  assert.equal(ready.change.replay?.tools[0]?.name, "book_equipment_rental");
 });

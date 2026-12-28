@@ -74,7 +74,7 @@ test("abilities, the other things and the ones below the minimum add up to the c
     },
   );
   const stored = await client.query<{ n: number }>(
-    `select count(*)::int as n from trace_task_outcomes where reason = 'could_not_do'`,
+    `select count(*)::int as n from trace_task_outcomes where result = 'unknown' and cause = 'could_not_do'`,
   );
   const signals = () =>
     client.query(`select id, kind, status, severity from trace_signals order by id`);
@@ -123,8 +123,8 @@ test("abilities, the other things and the ones below the minimum add up to the c
     sessionId: `s${n}`,
     turnIds: [],
     endedAt: new Date(BASE + n),
-    result: "not_completed",
-    reason: "could_not_do",
+    result: "unknown" as const,
+    cause: "could_not_do",
   }));
   const capped = await loadAbilityGroups({
     projectId: PROJECT_ID,
@@ -135,13 +135,12 @@ test("abilities, the other things and the ones below the minimum add up to the c
   assert.equal(capped.partial, true);
   assert.equal(capped.grouped.groups[0]?.tasks.length, turns.length);
 
-  // Its fix: open with what it can gain, archived and put back, then shipped and measured.
+  // Its fix: open, archived and put back, then shipped and measured.
   const fixes = () => loadAbilityFixes(PROJECT_ID, 30, NOW, db as never);
   const issueId = read.rows[0]!.id;
   const [open] = (await fixes()).open;
   assert.equal(open?.row.id, issueId);
   assert.equal((await fixes()).open.length, 1);
-  assert.ok((open?.gain?.completion?.to ?? 0) > (open?.gain?.completion?.from ?? 1));
   const archive = (archived: boolean) =>
     setFixArchived(
       {

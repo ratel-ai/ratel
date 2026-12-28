@@ -10,7 +10,8 @@ const report = taskIssuesReportOf([
   { issue: "error_group:a|x", result: "not_completed", count: 6 },
   { issue: "error_group:a|y", result: "not_completed", count: 2 },
   { issue: "error_group:b|z", result: "completed_after_friction", count: 5 },
-  { issue: "missing_ability:book rooms", result: "not_completed", count: 2 },
+  { issue: "missing_ability:book rooms", result: "unknown", count: 2 },
+  { issue: null, result: "not_completed", count: 2 },
   { issue: null, result: "completed", count: 85 },
 ]);
 const match = (signalId: string) => ({ signalId, title: signalId, href: "" });
@@ -55,6 +56,11 @@ test("two issues of one row give it their tasks together, and no task counts twi
   assert.ok(view.others.some((row) => row.id === "error_group:a|x" && row.failed === 6));
 });
 
+test("a missing ability with a fix is a row, and no failed task is counted under it", () => {
+  const [row] = taskIssuesView(report, {}, { "missing_ability:book rooms": {} }).rows;
+  assert.deepEqual([row?.id, row?.failed, row?.gain], ["missing_ability:book rooms", 0, null]);
+});
+
 test("an issue is a row only with a fix; without one it still opens with its tasks", () => {
   const view = taskIssuesView(report, {}, { "error_group:a|x": {}, "error_group:gone|x": {} });
   assert.deepEqual(
@@ -64,7 +70,7 @@ test("an issue is a row only with a fix; without one it still opens with its tas
   assert.deepEqual(
     view.others.map((row) => [row.id, row.failed + row.slowed]),
     [
-      ["missing_ability:book rooms", 2],
+      ["missing_ability:book rooms", 0],
       ["error_group:a|y", 2],
       ["error_group:b|z", 5],
     ],

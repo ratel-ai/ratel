@@ -40,7 +40,7 @@ import {
   traceIdsOf,
 } from "@/lib/views/eval-gate/runs";
 import type { FixEvalRunRow, FixEvalSetRow } from "@/lib/views/eval-gate/schema";
-import { summarize } from "@/lib/views/eval-gate/score";
+import { newToolTally, summarize } from "@/lib/views/eval-gate/score";
 import { resolveFixChange } from "@/lib/views/eval-gate/seams";
 import { affects } from "@/lib/views/eval-gate/simulate";
 import { simulateCases } from "@/lib/views/eval-gate/simulation";
@@ -60,6 +60,7 @@ import {
   organizationModelSpendSince,
   parseEvidence,
   parseMethods,
+  parseResults,
   parseSpend,
   parseStatus,
   parseTally,
@@ -942,6 +943,7 @@ export function badgeOf(
   const before = parseTally(run.before) ?? { passed: 0, total: 0, passRate: null, score: null };
   const after = parseTally(run.after) ?? { passed: 0, total: 0, passRate: null, score: null };
   const finished = run.finishedAt ?? run.createdAt;
+  const newTool = newToolTally(parseResults(run.results));
   return {
     state: "done",
     verdict: parseVerdict(run.verdict) ?? "too-few",
@@ -951,6 +953,7 @@ export function badgeOf(
     finishedAt: run.finishedAt ? run.finishedAt.toISOString() : null,
     stale: set.updatedAt.getTime() > finished.getTime(),
     ...(methodOfRun(run) ? { method: methodOfRun(run)! } : {}),
+    ...(newTool ? { newTool } : {}),
   };
 }
 

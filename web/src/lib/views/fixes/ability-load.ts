@@ -1,14 +1,15 @@
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
-import { listSetsWithLatestRun, parseTally } from "@/lib/views/eval-gate/store";
+import { DEFAULT_PROBLEM_THRESHOLDS } from "@/lib/readings/trace-problems/thresholds";
+import { newToolTally } from "@/lib/views/eval-gate/score";
+import { listSetsWithLatestRun, parseResults, parseVerdict } from "@/lib/views/eval-gate/store";
 import { coveredAbilities, draftedAbilityTools } from "@/lib/views/fix-drafts/store";
 import {
   abilityIssueId,
   loadAbilityGroups,
   missingAbilitiesView,
 } from "@/lib/views/health/missing-abilities/load";
+import { stillCovered } from "@/lib/views/health/missing-abilities/model";
 import { readArchivedIssueKeys } from "@/lib/views/health/session-issues/stored";
-import { issueGain } from "@/lib/views/health/task-issues/gain";
-import type { TaskIssue } from "@/lib/views/health/task-issues/model";
 import type { PageTask } from "@/lib/views/traces/sentiment/page-model";
 import { loadPageTasks } from "@/lib/views/traces/sentiment/page-queries";
 import {
@@ -19,12 +20,11 @@ import {
   abilityFixInputs,
   abilityFixTitle,
   abilitySubject,
-  solvedAsks,
+  provenTest,
 } from "./ability-fixes";
 import { measureAbility } from "./ability-measure";
 import { abilityShipments } from "./ability-shipments";
 import { FIX_KIND_LABELS } from "./kinds";
-import { UNMEASURED } from "./review";
 
 const DAY_MS = 86_400_000;
 /** A shipped tool is measured this long; after that, an ability people still miss is an open fix again. */
@@ -32,8 +32,8 @@ export const ABILITY_MEASURE_DAYS = 60;
 
 /**
  * The tools to build for the missing abilities of the last days, as Agent
- * health lists them: what each can gain at most, the shipped ones measured and
- * the archived ones apart. Their names come from replies read in memory.
+ * health lists them: how often each was asked for and refused, the shipped ones
+ * measured and the archived ones apart. Their names come from replies read in memory.
  */
 export async function loadAbilityFixes(
   projectId: string,
@@ -90,24 +90,15 @@ export async function loadAbilityFixes(
   }
   const shipped = new Set(applied.map(({ input }) => input.row.id));
 
-  const mainIssue = new Map<string, TaskIssue>(
-    recent.grouped.groups.flatMap((group) =>
-      group.tasks.map((task): [string, TaskIssue] => [
-        task.taskId,
-        { main: idOf(group.key), also: [] },
-      ]),
-    ),
-  );
+  const groups = new Map(recent.grouped.groups.map((group) => [idOf(group.key), group]));
   const drafted = await draftedAbilityTools(projectId, db);
   const covered = await coveredAbilities(projectId, db);
+  const minSessions = DEFAULT_PROBLEM_THRESHOLDS.minIssueSessions;
   const tests = new Map(
     (await listSetsWithLatestRun(projectId, db)).flatMap(({ set, run }) => {
-      const [before, after] = [parseTally(run?.before), parseTally(run?.after)];
-      if (run?.status !== "completed" || !before || !after) return [];
-      if (UNMEASURED.has(run.verdict ?? "")) return [];
-      return [
-        [set.fixId, { before: before.passed, after: after.passed, total: after.total }] as const,
-      ];
+      if (run?.status !== "completed") return [];
+      const test = provenTest(parseVerdict(run.verdict), newToolTally(parseResults(run.results)));
+      return test ? [[set.fixId, test] as const] : [];
     }),
   );
   const open: AbilityFixInput[] = [];
@@ -124,15 +115,17 @@ export async function loadAbilityFixes(
         label: FIX_KIND_LABELS.build,
         archivedAt,
       });
-    } else if (!shipped.has(id) && !covered.has(abilityFixId(id))) {
-      const test = tests.get(abilityFixId(id)) ?? null;
-      open.push({
-        ...input,
-        gain: issueGain(tasks, mainIssue, new Set([id]), test && solvedAsks(test)),
-        tool: drafted.get(abilityFixId(id)) ?? null,
-        test,
-      });
+      continue;
     }
+    const coveredAt = covered.get(abilityFixId(id));
+    const group = groups.get(id);
+    if (shipped.has(id) || (group && stillCovered(group, coveredAt, minSessions))) continue;
+    open.push({
+      ...input,
+      tool: drafted.get(abilityFixId(id)) ?? null,
+      test: tests.get(abilityFixId(id)) ?? null,
+      ...(coveredAt ? { recheck: true } : {}),
+    });
   }
   return { open, applied, archived };
 }

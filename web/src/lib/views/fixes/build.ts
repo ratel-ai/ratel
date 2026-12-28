@@ -9,6 +9,7 @@ import {
   unknownToolStanding,
 } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
 import { agentHealthHref } from "@/lib/readings/trace-signals/view";
+import type { NewToolTally } from "@/lib/views/eval-gate/types";
 import {
   checkSentence,
   findingMark,
@@ -381,8 +382,9 @@ interface Seed {
   session?: FixSessionEvidence;
   /** What the session issues of a session fix are expected to save together, each at its target: its expected effect. */
   waste?: StoredWaste;
-  /** What it can gain in tasks, at most (`Fix.taskGain`). */
-  taskGain?: IssueGain | null;
+  /** What a test on past runs proved of a tool to build (`Fix.toolTest`). */
+  toolTest?: NewToolTally | null;
+  recheck?: boolean;
 }
 
 export function buildFixes(raw: FixesInput): FixesModel {
@@ -1170,8 +1172,7 @@ function abilitySeed(projectId: string, input: AbilityFixInput): Seed {
   const { row } = input;
   const ref = abilityIssueRef(projectId, input);
   const title = abilityFixTitle(row);
-  // Every one of its tasks failed.
-  const rank = sessionFixRank({ severity: "high", sessions: row.sessions });
+  const rank = sessionFixRank({ severity: "medium", sessions: row.sessions });
   const prompt = abilityPrompt(input, ref.claim);
   const strength = strengthOf(row.sessions);
   return {
@@ -1194,20 +1195,21 @@ function abilitySeed(projectId: string, input: AbilityFixInput): Seed {
     evidence: {
       strength,
       label: EVIDENCE_LABEL[strength],
-      detail: `Seen in ${plural(row.sessions, "session", "sessions")} · ${plural(row.tasks, "failed task", "failed tasks")}`,
+      detail: `Seen in ${plural(row.sessions, "session", "sessions")} · ${plural(row.tasks, "refused request", "refused requests")}`,
     },
     copy: prompt ? { label: "Copy prompt", text: prompt } : null,
     apply: false,
     dismiss: true,
     revert: false,
-    taskGain: input.gain ?? null,
+    toolTest: input.test ?? null,
+    recheck: input.recheck ?? false,
     detail: {
       source: "session",
       changes: [row.suggestion.what],
       caveat: null,
       figures: [
         { label: "Sessions", value: row.sessions.toLocaleString("en-US") },
-        { label: "Failed tasks", value: row.tasks.toLocaleString("en-US") },
+        { label: "Refused requests", value: row.tasks.toLocaleString("en-US") },
       ],
       suggestions: [abilitySuggestion(input)],
     },
@@ -1373,7 +1375,7 @@ function finish(
         projectId,
         fixId: seed.id,
         evidence: evidence ? `${evidence.label}: ${evidence.detail}` : null,
-        effect: seed.taskGain ? gainText(seed.taskGain) : fixSavingsText(seed.gain, "month"),
+        effect: fixSavingsText(seed.gain, "month"),
         sessionIds: [
           ...new Set(issueRefs.flatMap((ref) => (ref.sessions ?? []).map((session) => session.id))),
         ],
@@ -1433,7 +1435,8 @@ function finish(
     ...(intent ? { intent } : {}),
     effect: seed.effect,
     gain: seed.gain,
-    ...(seed.taskGain ? { taskGain: seed.taskGain } : {}),
+    ...(seed.toolTest ? { toolTest: seed.toolTest } : {}),
+    ...(seed.recheck ? { recheck: true as const } : {}),
     evidence,
     issues: issueRefs,
     actions,

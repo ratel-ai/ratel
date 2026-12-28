@@ -19,7 +19,7 @@ const report = (main: Record<string, string | null>) =>
       issue("ended_on_failure", "search", ["search"]),
       issue("tool_pending", "runs", []),
     ],
-    abilities: { rows: [{ id: "missing_ability:a", title: "People ask to book rentals" }] },
+    abilities: { rows: [] },
   }) as unknown as TaskIssuesReport;
 const row = (cause: RootCause | null, tool: string | null, taskIds: string[]) => ({
   key: `${cause ?? ""}|${tool ?? ""}`,
@@ -60,16 +60,12 @@ test("a cause opens the main issues of its tasks, most tasks first, each about i
   );
 });
 
-test("a silent cause opens the issue of its rule, and could_not_do its abilities", () => {
+test("a silent cause opens the issue of its rule", () => {
   const got = rootCauseIssues(
-    [
-      { key: "a", rows: [row("tool_pending", null, ["t1"])] },
-      { key: "b", rows: [row("could_not_do", null, ["t2"])] },
-    ],
-    report({ t1: "tool_pending:runs", t2: "missing_ability:a" }),
+    [{ key: "a", rows: [row("tool_pending", null, ["t1"])] }],
+    report({ t1: "tool_pending:runs" }),
   );
-  assert.deepEqual(Object.keys(got), ["a:tool_pending|", "b:could_not_do|"]);
-  assert.equal(got["b:could_not_do|"]?.[0]?.title, "People ask to book rentals");
+  assert.deepEqual(Object.keys(got), ["a:tool_pending|"]);
 });
 
 test("no link for a claim, a person who left, wrong work, or an issue that is not listed", () => {

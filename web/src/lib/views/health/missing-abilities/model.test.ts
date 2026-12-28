@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { missingAbilityOf } from "@/lib/readings/trace-signals/outcomes/refusal-reading";
-import { groupAbilities, missingAbilityRows, type RefusedTask } from "./model";
+import { groupAbilities, missingAbilityRows, type RefusedTask, stillCovered } from "./model";
 
 /** Tasks from made-up replies, each in a session of its own. */
 let made = 0;
@@ -102,14 +102,32 @@ test("no tool to build is linked for an ability another tool covers", () => {
     refused("I can't book equipment rentals. Please ask the yard.", 5),
     5,
   );
-  const fixable = (covered?: ReadonlySet<string>) =>
+  const newest = grouped.groups[0]!.lastSeenAt;
+  const fixable = (coveredAt?: Date) =>
     missingAbilityRows(grouped, {
       windowDays: 30,
       mayRead: true,
       idOf: () => "missing_ability:hash",
-      ...(covered ? { covered } : {}),
+      recent: { since: new Date(0), minSessions: 5 },
+      coveredAt: () => coveredAt,
     })[0]?.hasFix;
   assert.equal(fixable(), true);
-  assert.equal(fixable(new Set()), true);
-  assert.equal(fixable(new Set(["missing_ability:hash"])), false);
+  assert.equal(fixable(newest), false);
+  assert.equal(fixable(new Date(0)), true, "refused in five sessions since: listed again");
+});
+
+test("a tool a draft found counts as doing it until as many new sessions as an issue needs are refused", () => {
+  const at = new Date("2026-12-20T00:00:00Z");
+  const task = (n: number, minutes: number) => ({
+    taskId: `t${n}`,
+    sessionId: `s${n}`,
+    endedAt: new Date(at.getTime() + minutes * 60_000),
+    ability: null,
+  });
+  const before = [1, 2, 3, 4, 5, 6].map((n) => task(n, -n));
+  const after = (count: number) => Array.from({ length: count }, (_, n) => task(10 + n, n + 1));
+  assert.equal(stillCovered({ tasks: before }, at, 5), true);
+  assert.equal(stillCovered({ tasks: [...before, ...after(4)] }, at, 5), true);
+  assert.equal(stillCovered({ tasks: [...before, ...after(5)] }, at, 5), false);
+  assert.equal(stillCovered({ tasks: before }, undefined, 5), false, "no draft found a tool");
 });

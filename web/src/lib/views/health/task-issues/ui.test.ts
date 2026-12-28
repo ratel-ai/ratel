@@ -6,7 +6,6 @@ import {
   type ShownCategory,
 } from "@/components/console/health/focused/IssueCategories";
 import { IssueTasks } from "@/components/console/health/focused/IssueTasks";
-import { GainVisual } from "@/components/console/health/focused/TaskVisuals";
 import { pointedRow } from "@/components/console/health/focused/use-pointed-row";
 import { RootCauseDetail } from "@/components/console/sentiment/RootCauseDetail";
 import type { IssueRow } from "@/lib/views/health/issue-rows";
@@ -159,27 +158,6 @@ test("an issue's panel draws its share of the tasks, and leaves what a fix can g
   assert.doesNotMatch(said, /7 failed tasks|Also seen|See tasks/);
   // Friction alone: nothing about failed tasks.
   assert.doesNotMatch(text(drawTasks({ failed: 0, failedShare: 0 })), /failed task/);
-});
-
-test("what a fix can gain: completion as one bar, the cost as one percentage", () => {
-  const gainOf = (gain: IssueGain) => render(createElement(GainVisual, { gain }));
-  const html = gainOf(GAIN);
-  const said = text(html);
-  assert.match(said, /Task completion up to 10 pts Now 84% → If fixed 94%/);
-  // One bar: what stays, then the part that is won.
-  assert.match(
-    html,
-    /width:84%[^>]*><\/span><span class="[^"]*bg-success[^"]*" style="width:(10|9\.9)/,
-  );
-  // The cost is one percentage, no bar; it can go up, and says so.
-  assert.match(said, /Cost per successful task Higher by at most ↑ 10%/);
-  assert.match(html, /data-cost-change="up"/);
-  assert.doesNotMatch(said, /\$0\.02/);
-  // Both effects say something even when nothing moves.
-  assert.match(
-    text(gainOf({ ...GAIN, completion: { from: 0.97, to: 0.97 }, cost: null })),
-    /Task completion No change Now 97% Cost per successful task No cost data/,
-  );
 });
 
 test("once a fix shipped, what it changed takes the place of the estimate", () => {

@@ -18,16 +18,7 @@ const report = (main: Record<string, string | null>) =>
       issue("error_group", "track|b", ["track"]),
       issue("tool_pending", "runs", []),
     ],
-    abilities: {
-      rows: [
-        {
-          id: "missing_ability:a",
-          title: "People ask to book rentals, but the agent has no tool for it",
-          ability: "book rentals",
-          other: false,
-        },
-      ],
-    },
+    abilities: { rows: [] },
   }) as unknown as TaskIssuesReport;
 const group = (key: string, taskIds: string[], examples: string[] = []) => ({
   key,
@@ -41,12 +32,12 @@ const group = (key: string, taskIds: string[], examples: string[] = []) => ({
 
 test("a reason's issues and its tasks in no issue add up to its tasks", () => {
   const got = reasonIssues(
-    [group("not_completed:could_not_do", ["t1", "t2", "t3", "t4"], ["t3", "t4", "t1"])],
-    report({ t1: "missing_ability:a", t2: "missing_ability:a", t3: null, t4: "gone:x" }),
-  )["not_completed:could_not_do"];
+    [group("not_completed:tool_pending", ["t1", "t2", "t3", "t4"], ["t3", "t4", "t1"])],
+    report({ t1: "tool_pending:runs", t2: "tool_pending:runs", t3: null, t4: "gone:x" }),
+  )["not_completed:tool_pending"];
   assert.deepEqual(
     got?.issues.map((one) => [one.title, one.tasks, one.href]),
-    [["No tool to book rentals", 2, "/project/p1/health?days=30&peek=missing_ability%3Aa"]],
+    [["Stopped before a tool ran", 2, "/project/p1/health?days=30&peek=tool_pending%3Aruns"]],
   );
   // An issue the list does not show is no issue here; the newest task comes first.
   assert.equal(got?.rest, 2);

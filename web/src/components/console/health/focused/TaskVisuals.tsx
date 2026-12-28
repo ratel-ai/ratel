@@ -5,7 +5,6 @@ import { percent, STATUS_COLOR } from "@/components/console/sentiment/copy";
 import { formatInteger } from "@/lib/synthesis/traces/v2/format";
 import {
   costText,
-  gainPoints,
   type IssueGain,
   type MeasuredTasks,
   rateText,
@@ -196,37 +195,6 @@ function CostChange({
           )}
         </span>
       </Tooltip>
-    </div>
-  );
-}
-
-const NOW_FIXED = ["Now", "If fixed"] as const;
-
-/** What a fix can gain at most, in task completion and in the cost per successful task. */
-export function GainVisual({ gain }: { gain: IssueGain }) {
-  const { completion, cost, coverage } = gain;
-  const points = completion ? gainPoints(completion) : 0;
-  return (
-    <div className={cn("grid gap-x-6 gap-y-3", completion && "sm:grid-cols-2")} data-issue-gain="">
-      {completion ? (
-        <ChangeBar
-          title="Task completion"
-          {...completion}
-          text={rateText}
-          words={NOW_FIXED}
-          change={points === 0 ? null : gain.tested ? `${points} pts` : `up to ${points} pts`}
-          good
-          scale={1}
-        />
-      ) : null}
-      {cost ? (
-        <CostChange {...cost} coverage={coverage} atMost={!gain.tested} />
-      ) : (
-        <div className="flex min-w-0 flex-col gap-1" data-cost-change="unknown">
-          <span className="truncate text-ui text-fg-muted">Cost per successful task</span>
-          <span className="text-ui text-fg-subtle">No cost data</span>
-        </div>
-      )}
     </div>
   );
 }

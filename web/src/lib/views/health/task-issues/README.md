@@ -30,14 +30,13 @@ failed or slowed-down task has at most one main issue:
    of the last failed call. Where no listed issue tells it, an error the list left out as unclear or
    too small stands in, when it hurt tasks in at least 5 sessions.
 2. A task that failed silently: the issue of the same rule (`cause-issues.ts`).
-3. A task the agent could not do: the ability it is missing (`views/health/missing-abilities/`).
 
 A task with the wrong work, a claim with no action, a person who went away or a correction by the
-person has no main issue. A task with none says why (`NoIssueReason`): its error was in too few
+person has no main issue. "I can't" fails no task, so a missing ability is never one. A task with none says why (`NoIssueReason`): its error was in too few
 sessions, its error is not listed, or no call failed. The main issue always has a panel, so no link is dead. The
 other issues that happened in the task are "also seen", and count in no share and no estimate.
 
-`missing-abilities/` groups the `could_not_do` tasks by what the agent said it cannot do. Its rows,
+`missing-abilities/` groups the refused tasks (`unknown`, `could_not_do` in doubt) by what the agent said it cannot do. Its rows,
 the row for the other things and the tasks under the 5-session minimum add up to all of them.
 
 ## Where an issue stands
@@ -45,13 +44,14 @@ the row for the other things and the tasks under the 5-session minimum add up to
 There is one Issues list, never a second one for tasks. An issue that a listed row already tells
 shows its tasks in that row's panel: their tasks are read together, so nothing counts twice. Any other issue
 that hurt a task is a row of its own in the group it belongs to ("Errors", "Tool related") when it has an
-open fix, the gate of every session issue there. Without one it has no row: Root cause analysis names it
+open fix, the gate of every session issue there. A missing ability with an open fix is a
+row too, with its sessions and no failed task. An issue without a fix has no row: Root cause analysis names it
 and opens its panel. The
 list shows at once and takes the tasks in when they are matched; the rows already there keep their
 place.
 
 The console draws the share as a bar (`components/console/health/focused/TaskVisuals.tsx`), in the side
-panels only: the table keeps its columns. What a fix can gain is drawn with the fix, on Fixes. In an issue's panel the
+panels only: the table keeps its columns. In an issue's panel the
 share is added over what it already shows and replaces none of it; its own traces stay the one list to look at. MCP gives the same numbers as text.
 
 Root cause analysis in Details of tasks lists no root causes of its own. Each reason opens on the issues
@@ -67,9 +67,11 @@ no row only opens.
 Fixes with the other fixes, and in `list_fixes` for a caller that may read captured text. The issue shows
 only the Fix button that opens it.
 
-Like every fix, it is under "Not tested yet" until a simulation on past runs measured it, and then under
-"Tested" with what it does for task completion and the cost per successful task. An ability that another
-tool covers has no fix (`fix-drafts/store.ts#coveredAbilities`). The instructions hold the drafted
+It says how many requests the agent refused, and nothing about task completion or cost: a refusal can be
+the right answer. It is under "Not tested yet" until a simulation on past runs proves it. The test counts
+refused requests and good runs apart (`newToolTally`), and it proves the tool only when requests are done,
+the verdict is "better" and no good run broke (`provenTest`). An ability that another tool may cover has no
+fix (`fix-drafts/store.ts#coveredAbilities`), until the agent's tools change or 5 more sessions are refused. The instructions hold the drafted
 definition as JSON and what the test measured, and tell the coding agent to find the real system first,
 to ask when there is none, and to have the person confirm a booking or a payment.
 

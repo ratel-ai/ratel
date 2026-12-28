@@ -1,6 +1,5 @@
 import type { IssueWhereabouts, ProblemKind } from "@/lib/readings/trace-problems/types";
 import { isFusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
-import { MISSING_ABILITY_KIND } from "@/lib/views/health/missing-abilities/model";
 import { type TaskFilter, taskFilterOf } from "@/lib/views/traces/sentiment/page-paths";
 import { CAUSE_ISSUES } from "./cause-issues";
 
@@ -16,9 +15,8 @@ import { CAUSE_ISSUES } from "./cause-issues";
  *     issue of the last call that failed (its tool and its error). Where no
  *     listed issue tells it, an error the list leaves out stands in, when it
  *     hurt tasks in enough sessions (`provenByTasks`);
- *   - it failed silently: the issue that shares the cause's rule (`CAUSE_ISSUES`);
- *   - the agent could not do it: the ability it is missing.
- * A correction by the person, the wrong work, a claim with no action and a
+ *   - it failed silently: the issue that shares the cause's rule (`CAUSE_ISSUES`).
+ * A missing ability is never one: "I can't" fails no task. A correction by the person, the wrong work, a claim with no action and a
  * person who went away have none: no issue tells them. The main issue is
  * always one with a panel of its own, so a link to it always opens. A failed or
  * slowed-down task with none says why (`NoIssueReason`). Pure.
@@ -69,8 +67,6 @@ export interface TaskIssuesInput {
   /** The sessions an issue needs. */
   minSessions: number;
   whereabouts: IssueWhereabouts;
-  /** The missing ability of each `could_not_do` task that has a listed one, by task id. */
-  abilityOf: ReadonlyMap<string, string>;
 }
 
 /** Issues about the same failing calls, told only where the error itself is not listed. */
@@ -139,7 +135,6 @@ export function matchTaskIssues(input: TaskIssuesInput): Map<string, TaskIssue> 
       if (!isFusionCause(cause)) return null;
       const kinds = CAUSE_ISSUES[cause];
       if (kinds === null) return null;
-      if (kinds === MISSING_ABILITY_KIND) return input.abilityOf.get(task.taskId) ?? null;
       for (const kind of kinds) {
         const found = placed.findLast(({ issue }) => issue.kind === kind);
         if (found) return found.issue.id;

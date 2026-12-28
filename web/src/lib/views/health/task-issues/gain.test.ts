@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { gainPoints, gainText, issueGain, measuredTasks, measuredText } from "./gain";
+import { gainText, issueGain, measuredTasks, measuredText } from "./gain";
 import type { TaskIssue } from "./model";
 
 /** What fixing issues can gain, recomputed here from the tasks. */
@@ -114,25 +114,4 @@ test("after a fix, the failed tasks before and since, when both sides have enoug
     "Since the fix it failed 1 of 50 tasks (2%). Before: 10 of 100 (10%).",
   );
   assert.equal(measure(51), null);
-});
-
-test("a tested fix counts only the share of the asks its test solved, and says about", () => {
-  const all = gainOf(WINDOW, "a")!;
-  const half = issueGain(WINDOW, matchedOf(WINDOW), new Set(["a"]), { solved: 4, of: 8 })!;
-  assert.ok(Math.abs(half.completion!.to - 0.89) < 1e-12);
-  // Half of the ten failed tasks and half of the slowed-down ones, at the usual cost.
-  const spend = 80 * 0.02 + 6 * 0.03 + (4 * 0.05 + 10 * 0.01) / 2 + (14 * 0.02) / 2;
-  assert.ok(Math.abs(half.cost!.to - spend / 89) < 1e-12);
-  assert.match(
-    gainText(half),
-    /^Task completion about 89% \(from 84%\), cost per successful task about /,
-  );
-  const whole = issueGain(WINDOW, matchedOf(WINDOW), new Set(["a"]), { solved: 8, of: 8 })!;
-  assert.ok(Math.abs(whole.completion!.to - all.completion!.to) < 1e-12);
-  assert.ok(Math.abs(whole.cost!.to - all.cost!.to) < 1e-12);
-});
-
-test("the points are the difference of the two rates as they read", () => {
-  assert.equal(gainPoints({ from: 0.8964, to: 0.9187 }), 2.3);
-  assert.equal(gainPoints({ from: 0.9, to: 0.9 }), 0);
 });

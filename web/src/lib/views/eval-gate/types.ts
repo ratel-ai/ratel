@@ -460,6 +460,18 @@ export interface SimulationSummary {
   methods?: MethodTally | null;
 }
 
+/** A tool that does not exist yet, tested: the requests the agent refused and its good runs, counted apart. */
+export interface NewToolTally {
+  /** Runs that failed without the tool. */
+  refused: number;
+  /** Of those, the ones done with it. */
+  solved: number;
+  /** Runs that were good without the tool. */
+  good: number;
+  /** Of those, the ones it broke. */
+  broken: number;
+}
+
 export interface MethodTally {
   rerank: number;
   replay: number;
@@ -512,6 +524,8 @@ export type EvalBadge =
       stale: boolean;
       /** RC-61: how the runs were simulated; absent on older simulations. */
       method?: SimMethod | "mixed";
+      /** Set for a tool that does not exist yet. */
+      newTool?: NewToolTally;
     };
 
 /** What `runSimulation` returns (RC-43's `run_eval` hands it to MCP as is). */

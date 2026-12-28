@@ -2,9 +2,6 @@ import { and, eq, gte, inArray, isNotNull, lt } from "drizzle-orm";
 import { getConfig } from "@/config";
 import { traceSessionIssues } from "@/lib/readings/session-issues/schema";
 import { traceTurnOutcomes } from "@/lib/readings/trace-signals/schema";
-import { abilitySubject } from "@/lib/views/fixes/ability-fixes";
-import { abilityShipments } from "@/lib/views/fixes/ability-shipments";
-import { MISSING_ABILITY_KIND } from "@/lib/views/health/missing-abilities/model";
 import { ROW_EXAMPLES, type TaskExample } from "@/lib/views/traces/sentiment/overview";
 import { ROOT_CAUSES } from "@/lib/views/traces/sentiment/page-kinds";
 import type { PageTask } from "@/lib/views/traces/sentiment/page-model";
@@ -24,6 +21,8 @@ export interface IssueTaskExamples {
   /** Newest first, at most `ROW_EXAMPLES`. */
   failed: readonly TaskExample[];
   slowed: readonly TaskExample[];
+  /** The ones the agent refused, of a missing ability: none counts as failed. */
+  refused?: readonly TaskExample[];
 }
 
 const CHUNK = 500;
@@ -55,6 +54,8 @@ export async function loadIssueExamples(options: {
   projectId: string;
   tasks: readonly PageTask[];
   counts: TaskIssueCounts;
+  /** The refused tasks of each missing ability, newest first, by issue id. */
+  refused?: ReadonlyMap<string, readonly string[]>;
   mayRead: boolean;
   db: PageDb;
 }): Promise<Map<string, IssueTaskExamples>> {
@@ -62,12 +63,21 @@ export async function loadIssueExamples(options: {
   const byId = new Map(options.tasks.map((task) => [task.taskId, task]));
   const shown = (ids: readonly string[]): PageTask[] =>
     ids.slice(0, ROW_EXAMPLES).flatMap((id) => byId.get(id) ?? []);
-  const listed = [...counts.issues].map(([id, own]) => ({
-    id,
-    failed: shown(own.failed),
-    slowed: shown(own.slowed),
-  }));
-  const all = listed.flatMap((one) => [...one.failed, ...one.slowed]);
+  const listed = [
+    ...[...counts.issues].map(([id, own]) => ({
+      id,
+      failed: shown(own.failed),
+      slowed: shown(own.slowed),
+      refused: [] as PageTask[],
+    })),
+    ...[...(options.refused ?? [])].map(([id, taskIds]) => ({
+      id,
+      failed: [],
+      slowed: [],
+      refused: shown(taskIds),
+    })),
+  ];
+  const all = listed.flatMap((one) => [...one.failed, ...one.slowed, ...one.refused]);
   if (all.length === 0) return new Map();
   // A failed task went wrong in its last turn; one that recovered, in the last turn with a failed call.
   const recovered = listed.flatMap((one) => one.slowed).filter((task) => task.turnIds.length > 1);
@@ -103,7 +113,11 @@ export async function loadIssueExamples(options: {
   return new Map(
     listed.map((one) => [
       one.id,
-      { failed: one.failed.map(exampleOf), slowed: one.slowed.map(exampleOf) },
+      {
+        failed: one.failed.map(exampleOf),
+        slowed: one.slowed.map(exampleOf),
+        refused: one.refused.map(exampleOf),
+      },
     ]),
   );
 }
@@ -133,18 +147,10 @@ export async function loadMeasured(options: {
         lt(traceSessionIssues.fixedAt, window.to),
       ),
     );
-  // A missing ability's fix is applied when its tool ships.
-  const shipped = await abilityShipments(projectId, window.from, options.db);
-  const fixed = [
-    ...rows.map(({ kind, subjectKey, fixedAt }) => ({ id: `${kind}:${subjectKey}`, fixedAt })),
-    ...[...shipped].map(([fixId, fixedAt]) => ({
-      id: `${MISSING_ABILITY_KIND}:${abilitySubject(fixId)}`,
-      fixedAt,
-    })),
-  ];
   const minTasks = getConfig().traceOutcomes.minSessions;
   return new Map(
-    fixed.flatMap(({ id, fixedAt }): [string, MeasuredTasks][] => {
+    rows.flatMap(({ kind, subjectKey, fixedAt }): [string, MeasuredTasks][] => {
+      const id = `${kind}:${subjectKey}`;
       const read = fixedAt && measuredTasks(tasks, matched, id, fixedAt, minTasks);
       return read ? [[id, read]] : [];
     }),

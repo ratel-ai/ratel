@@ -2,6 +2,7 @@ import type { TaskColorSlot } from "@ratel/design-system/task-colors";
 import type { EffectChip } from "@/lib/synthesis/tool-crafter/suggestion-model";
 import type { CraftKind } from "@/lib/synthesis/tool-crafter/types";
 import type { EvidenceFact } from "@/lib/synthesis/tool-crafter/view";
+import type { NewToolTally } from "@/lib/views/eval-gate/types";
 import type { ArchivedFix } from "@/lib/views/fixes/archived";
 import type { FixGroup } from "@/lib/views/fixes/groups";
 import type { FixKind } from "@/lib/views/fixes/kinds";
@@ -394,8 +395,10 @@ export interface Fix {
   intent?: FixTopicRef;
   effect: FixEffect | null;
   gain: FixGain | null;
-  /** What it can gain in tasks: completion and cost per successful task. A ceiling, never a test. */
-  taskGain?: IssueGain;
+  /** A tool to build: what a test on past runs proved. Absent when none did. */
+  toolTest?: NewToolTally;
+  /** A tool to build that a draft found covered, listed again: its next draft asks again. */
+  recheck?: true;
   evidence: FixEvidence | null;
   issues: FixIssueRef[];
   actions: FixActions;

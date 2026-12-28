@@ -3,11 +3,12 @@ import type { MissingAbility } from "@/lib/readings/trace-signals/outcomes/refus
 import type { SessionSuggestion } from "@/lib/views/fixes/session-suggestions";
 
 /**
- * What people ask for and the agent cannot do, one issue per ability: the
- * window's tasks not completed with the reason `could_not_do`, grouped by the
- * act and object the refusal names (`missingAbilityOf`). Not a new rule: the
- * tasks are the ones Root cause analysis counts, so the rows, "Other things
- * the agent cannot do" and the ones below the minimum always add up to it.
+ * What people ask for and the agent says it cannot do, one issue per ability:
+ * the window's `unknown` tasks with `could_not_do` in doubt, grouped by the act
+ * and object the refusal names (`missingAbilityOf`). None of them failed: "I
+ * can't" can be the right answer, so they count as requests, never as failed
+ * tasks. The rows, "Other things the agent cannot do" and the ones below the
+ * minimum always add up to them.
  *
  * Two names are one ability only when they say the same: the same object, and
  * an act that means the same for it ("schedule" and "book" an inspection), or
@@ -31,7 +32,7 @@ const SAME_ACT_OF = new Map(
   SAME_ACT.flatMap((acts) => acts.map((act): [string, string] => [act, acts[0] ?? act])),
 );
 
-/** One task not completed because the agent could not do it, with the ability its reply names. */
+/** One task the agent refused because it cannot do it, with the ability its reply names. */
 export interface RefusedTask {
   taskId: string;
   sessionId: string;
@@ -174,7 +175,7 @@ export const abilityFixable = (row: Pick<MissingAbilityRow, "ability" | "hasFix"
 export interface MissingAbilities {
   rows: readonly MissingAbilityRow[];
   belowMinimum: AbilityGroups["belowMinimum"];
-  /** Every `could_not_do` task of the window, as Root cause analysis counts them. */
+  /** Every refused task of the window. */
   tasks: number;
   /** The replies of the newest tasks only were read, or none could be: the rest are under the other things. */
   partial: boolean;
@@ -202,7 +203,7 @@ function suggestionOf(name: string | null, tasks: number, windowDays: number): S
       "If the agent must not do it, say so where people start, with who can do it for them.",
     ],
     rule: "An agent should have a tool for what people often ask, or say early what it cannot do.",
-    watch: `Tasks not completed because the agent cannot do it: ${tasks.toLocaleString("en-US")} over ${windowDays} days.`,
+    watch: `Requests the agent refused because it cannot do this: ${tasks.toLocaleString("en-US")} over ${windowDays} days.`,
     basis: "kind",
     ...(name === null
       ? {}
@@ -213,6 +214,21 @@ function suggestionOf(name: string | null, tasks: number, windowDays: number): S
           ],
         }),
   };
+}
+
+/**
+ * Whether the tool a draft found still counts as doing it. When as many
+ * sessions as an issue needs were refused after the draft, it does not: the fix
+ * is listed again, and its next draft asks again.
+ */
+export function stillCovered(
+  group: Pick<AbilityGroup, "tasks">,
+  coveredAt: Date | undefined,
+  minSessions: number,
+): boolean {
+  if (!coveredAt) return false;
+  const since = group.tasks.filter((task) => task.endedAt > coveredAt);
+  return new Set(since.map((task) => task.sessionId)).size < minSessions;
 }
 
 /** The groups as rows. Without `mayRead`, no word of a reply is in them: only the counts. */
@@ -226,8 +242,8 @@ export function missingAbilityRows(
     recent?: { since: Date; minSessions: number };
     /** The issues whose fix was archived, by id. */
     archived?: { has(id: string): boolean };
-    /** The issues whose fix a test found good enough, by id; absent, no test is asked for. */
-    covered?: { has(id: string): boolean };
+    /** When a draft last found that another tool may do it, by issue id; absent, no draft did. */
+    coveredAt?: (id: string) => Date | undefined;
   },
 ): MissingAbilityRow[] {
   const { recent } = options;
@@ -253,7 +269,10 @@ export function missingAbilityRows(
       suggestion: suggestionOf(ability, group.tasks.length, options.windowDays),
       hasFix:
         !options.archived?.has(options.idOf(group.key)) &&
-        !options.covered?.has(options.idOf(group.key)) &&
+        !(
+          recent &&
+          stillCovered(group, options.coveredAt?.(options.idOf(group.key)), recent.minSessions)
+        ) &&
         (!recent ||
           new Set(
             group.tasks

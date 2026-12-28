@@ -733,39 +733,30 @@ test("proven fixes: no copy in the rows, and the archive box with the row's acti
   assert.doesNotMatch(off, /Open a fix for the instructions/);
 });
 
-test("a tested tool to build shows an icon for task completion and one for cost, their figures on hover", () => {
-  const taskGain = {
-    completion: { from: 0.9, to: 0.93 },
-    cost: { from: 0.02, to: 0.019 },
-    coverage: 1,
-    tested: { solved: 7, of: 8 },
+test("a tested tool to build shows the refused requests it did, and no gain in tasks", () => {
+  const fix = { ...findFix(model.open, "craft:c-merge")!, id: "ability:abc" };
+  const badge = {
+    state: "done" as const,
+    verdict: "better" as const,
+    before: { passed: 5, total: 13, passRate: 5 / 13, score: null },
+    after: { passed: 12, total: 13, passRate: 12 / 13, score: null },
+    runs: 13,
+    finishedAt: null,
+    stale: false,
+    newTool: { refused: 8, solved: 7, good: 5, broken: 0 },
   };
-  const fix = { ...findFix(model.open, "craft:c-merge")!, taskGain };
-  const evalBadges = {
-    [fix.id]: {
-      state: "done" as const,
-      verdict: "better" as const,
-      before: { passed: 5, total: 13, passRate: 5 / 13, score: null },
-      after: { passed: 12, total: 13, passRate: 12 / 13, score: null },
-      runs: 13,
-      finishedAt: null,
-      stale: false,
-    },
-  };
-  const list = (badges: typeof evalBadges | null) =>
+  const list = (broken: number) =>
     render(
       createElement(FixesBody, {
         projectId: "p1",
         model: { ...model, open: [fix] },
         now: NOW.toISOString(),
-        evalBadges: badges,
+        evalBadges: { [fix.id]: { ...badge, newTool: { ...badge.newTool, broken } } },
       }),
     );
-  const html = table(list(evalBadges), "tested");
-  assert.match(visibleText(html), /Task completion \+3 pts/);
-  assert.match(visibleText(html), /Cost per successful task ↓5%/);
-  assert.match(html, /data-effect-measure="completion"[^>]*><svg/);
-  assert.match(html, /data-effect-measure="cost"[^>]*><svg/);
-  // Without its test it waits with the others, and claims no effect.
-  assert.doesNotMatch(table(list(null), "untested"), /data-effect-measure/);
+  const html = table(list(0), "tested");
+  assert.match(visibleText(html), /7 of 8 refused requests done/);
+  assert.doesNotMatch(visibleText(html), /Task completion|Cost per successful task/);
+  // One good run broken, and it waits with the others.
+  assert.doesNotMatch(table(list(1), "untested"), /data-test-requests/);
 });

@@ -37,6 +37,8 @@ export interface TaskIssueRow {
   measured: MeasuredTasks | null;
   /** The newest tasks it failed and slowed down, each opening in Traces. */
   tasks: { failed: readonly TaskExampleView[]; slowed: readonly TaskExampleView[] };
+  /** Set for a missing ability: the newest tasks the agent refused. */
+  refused?: readonly TaskExampleView[];
   /** Set for a session issue: what its panel shows. */
   issue: IssueRow | null;
   /** Set for a missing ability. */
@@ -49,7 +51,7 @@ export type IssueHomes = Readonly<Record<string, { row: string; signal: string }
 export interface TaskIssuesView {
   projectId: string;
   windowDays: number;
-  /** Issues that failed or slowed down a task, have a fix and have no home, most failed tasks first. */
+  /** Issues that failed or slowed down a task, or are a missing ability, have a fix and have no home, most failed tasks first. */
   rows: readonly TaskIssueRow[];
   /** The other issues: not rows of their own, and a link still opens them. */
   others: readonly TaskIssueRow[];
@@ -136,11 +138,16 @@ export function taskIssuesView(
     };
   };
   const all = [
-    ...report.abilities.rows.map((ability) => rowOf(ability, { issue: null, ability })),
+    ...report.abilities.rows.map((ability) => ({
+      ...rowOf(ability, { issue: null, ability }),
+      refused: (report.examples.get(ability.id)?.refused ?? []).map((example) =>
+        taskExampleView(report.projectId, example),
+      ),
+    })),
     ...report.issues.map((issue) => rowOf(issue, { issue, ability: null })),
   ];
   const isRow = (row: TaskIssueRow) =>
-    hurtsTasks(row) && !homes[row.id] && fixes[row.id] !== undefined;
+    (hurtsTasks(row) || row.ability !== null) && !homes[row.id] && fixes[row.id] !== undefined;
   const byHome = Map.groupBy(
     report.issues.filter((issue) => homes[issue.id]),
     (issue) => homes[issue.id]?.row as string,
@@ -156,7 +163,13 @@ export function taskIssuesView(
     windowDays: report.windowDays,
     rows: all
       .filter(isRow)
-      .sort((a, b) => b.failed - a.failed || b.slowed - a.slowed || a.title.localeCompare(b.title)),
+      .sort(
+        (a, b) =>
+          b.failed - a.failed ||
+          b.slowed - a.slowed ||
+          b.sessions - a.sessions ||
+          a.title.localeCompare(b.title),
+      ),
     others: all.filter((row) => !isRow(row)),
     folded: Object.fromEntries(folded),
     opens: Object.fromEntries(

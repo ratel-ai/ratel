@@ -39,6 +39,7 @@ import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { FixDraftRow } from "@/lib/views/fix-drafts/schema";
 import { latestFixDraft } from "@/lib/views/fix-drafts/store";
 import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
+import { testText } from "@/lib/views/fixes/ability-fixes";
 import { type ArchivedFix, loadArchivedFixes } from "@/lib/views/fixes/archived";
 import { FIX_KINDS } from "@/lib/views/fixes/kinds";
 import { loadFixes } from "@/lib/views/fixes/load";
@@ -58,7 +59,6 @@ import { type FixShipped, shippedByFix, shippedFor } from "@/lib/views/fixes/shi
 import type { Fix, FixesModel } from "@/lib/views/fixes/types";
 import { sessionIssueAgentEnabled } from "@/lib/views/health/issue-judge/gate";
 import { issueArchiveEnabled } from "@/lib/views/health/session-issues/gate";
-import { gainText } from "@/lib/views/health/task-issues/gain";
 import {
   experimentRef,
   fixRef,
@@ -343,10 +343,8 @@ function fixRow(
     effect: fix.effect
       ? { value: fix.effect.value, detail: fix.effect.detail, basis: fix.effect.basis }
       : null,
-    // What it can gain in tasks: a ceiling over the window, not a test.
-    ...(fix.taskGain
-      ? { [fix.taskGain.tested ? "expectedEffect" : "possibleEffect"]: gainText(fix.taskGain) }
-      : {}),
+    // A tool to build: what its test on past runs proved.
+    ...(fix.toolTest ? { testedOnPastRuns: testText(fix.toolTest) } : {}),
     evidence: fix.evidence
       ? { strength: fix.evidence.strength, detail: fix.evidence.detail }
       : null,

@@ -88,7 +88,7 @@ export function TaskIssuePanel({
               <MissingAbilityBody row={shown.ability} fix={tasks.fixLinks[shown.id] ?? null} />
               <TaskTraces
                 key={shown.id}
-                tasks={shown.tasks}
+                tasks={shown.refused ?? []}
                 now={now}
                 onOpenTurn={turnPanel.onOpen}
               />
@@ -133,7 +133,7 @@ export function MissingAbilityBody({
         <p className="text-sm text-fg">
           {row.other
             ? "The agent replied that it cannot do what was asked, and its reply names no single ability."
-            : `In ${plural(row.tasks, "task")} the agent replied that it cannot ${row.ability ?? "do what was asked"}, and did nothing else.`}
+            : `The agent refused ${plural(row.tasks, "request")}: it replied that it cannot ${row.ability ?? "do what was asked"}.`}
         </p>
         <p className="text-xs text-fg-subtle">Last seen {formatTimestamp(row.lastSeenAt)}</p>
       </Block>

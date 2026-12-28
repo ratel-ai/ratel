@@ -6,8 +6,7 @@ import type { TaskIssue } from "./model";
 /**
  * What fixing issues can gain, and what a shipped fix changed: the numbers of
  * task economics (`fixEstimate`) over the tasks whose main issue is one of
- * them. A ceiling, so its sentence says "up to"; a fix tested on past runs
- * counts only the share of the asks its test solved (`tested`). Pure.
+ * them. A ceiling, so its sentence says "up to". Pure.
  */
 
 interface FromTo {
@@ -22,14 +21,6 @@ export interface IssueGain {
   cost: FromTo | null;
   /** The part of the tasks whose cost is known, in [0, 1]. */
   coverage: number | null;
-  /** The asks a test on past runs solved: the numbers count that share only. Absent, they are a ceiling. */
-  tested?: SolvedAsks;
-}
-
-/** Of the past asks that failed without the fix, how many its test solved. */
-export interface SolvedAsks {
-  solved: number;
-  of: number;
 }
 
 type GainTask = Pick<PageTask, "taskId" | "result" | "priced" | "storedCostUsd" | "endedAt">;
@@ -60,15 +51,13 @@ export function issueGain(
   tasks: readonly GainTask[],
   matched: Matched,
   issueIds: ReadonlySet<string>,
-  tested: SolvedAsks | null = null,
 ): IssueGain | null {
   const hurts = ({ taskId }: GainTask) => {
     const main = matched.get(taskId)?.main;
     return main !== null && main !== undefined && issueIds.has(main);
   };
   if (!tasks.some(hurts)) return null;
-  const { now, after: all } = estimateOf(tasks, matched, issueIds);
-  const after = tested ? partly(now, all, tested.solved / tested.of) : all;
+  const { now, after } = estimateOf(tasks, matched, issueIds);
   const completion =
     now.successRate !== null && after.successRate !== null
       ? { from: now.successRate, to: after.successRate }
@@ -77,29 +66,7 @@ export function issueGain(
     now.costPerSuccess !== null && after.costPerSuccess !== null
       ? { from: now.costPerSuccess, to: after.costPerSuccess }
       : null;
-  return completion || cost
-    ? { completion, cost, coverage: now.coverage, ...(tested ? { tested } : {}) }
-    : null;
-}
-
-/** The numbers when only a share of the tasks is fixed, whichever they are: the counts and the spend move in proportion. */
-function partly(
-  now: FixEstimate["now"],
-  all: FixEstimate["after"],
-  share: number,
-): Pick<FixEstimate["after"], "successRate" | "costPerSuccess"> {
-  const between = (from: number, to: number) => from + (to - from) * share;
-  const priced = between(now.pricedSuccessful, all.pricedSuccessful);
-  return {
-    successRate:
-      now.successRate === null || all.successRate === null
-        ? null
-        : between(now.successRate, all.successRate),
-    costPerSuccess:
-      now.spendUsd === null || all.spendUsd === null || priced === 0
-        ? null
-        : between(now.spendUsd, all.spendUsd) / priced,
-  };
+  return completion || cost ? { completion, cost, coverage: now.coverage } : null;
 }
 
 /** An issue's failed tasks before its fix was marked applied, and since. */
@@ -138,44 +105,37 @@ export const rateText = (value: number): string => `${Number((value * 100).toFix
 /** A cost small enough that cents hide the change: "$0.0212"; "$1.24" from a dollar up. */
 export const costText = (usd: number): string => `$${usd.toFixed(usd >= 1 ? 2 : 4)}`;
 
-/** The points task completion gains, one decimal: the difference of the two rates as they read, so the three agree. */
-export const gainPoints = ({ from, to }: FromTo): number => {
-  const tenths = (value: number) => Math.round(Number((value * 100).toFixed(1)) * 10);
-  return (tenths(to) - tenths(from)) / 10;
-};
-
 /** How much the cost moves, as a share of today's; null when the two read the same. */
-export function costMove({ from, to }: FromTo): { lower: boolean; share: string } | null {
+function costMove({ from, to }: FromTo): { lower: boolean; share: string } | null {
   if (from <= 0 || costText(from) === costText(to)) return null;
   return { lower: to < from, share: rateText(Math.abs(to - from) / from) };
 }
 
 /** The cost part: "cost per successful task up to 10% lower ($0.0212 to $0.0191)". */
-function costPart(cost: FromTo, atMost: string): string {
+function costPart(cost: FromTo): string {
   const [from, to] = [costText(cost.from), costText(cost.to)];
   if (from === to) return `cost per successful task stays at ${from}`;
   const move = costMove(cost);
   return move
-    ? `cost per successful task ${atMost} ${move.share} ${move.lower ? "lower" : "higher"} (${from} to ${to})`
-    : `cost per successful task ${atMost} ${to} (from ${from})`;
+    ? `cost per successful task up to ${move.share} ${move.lower ? "lower" : "higher"} (${from} to ${to})`
+    : `cost per successful task up to ${to} (from ${from})`;
 }
 
 /**
  * "Task completion up to 93.7% (from 89.6%), cost per successful task up to 5% lower ($0.0212 to
- * $0.0201)."; "about" in place of "up to" once a test on past runs says how much of it to expect.
+ * $0.0201)."
  */
 export function gainText(gain: IssueGain): string {
   const { completion, cost, coverage } = gain;
-  const atMost = gain.tested ? "about" : "up to";
   const parts = [
     ...(completion
       ? [
           rateText(completion.from) === rateText(completion.to)
             ? `task completion stays at ${rateText(completion.from)}`
-            : `task completion ${atMost} ${rateText(completion.to)} (from ${rateText(completion.from)})`,
+            : `task completion up to ${rateText(completion.to)} (from ${rateText(completion.from)})`,
         ]
       : []),
-    ...(cost ? [costPart(cost, atMost)] : []),
+    ...(cost ? [costPart(cost)] : []),
   ].join(", ");
   const known =
     cost && coverage !== null && coverage < 1

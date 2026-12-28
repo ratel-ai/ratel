@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { and, desc, eq, like, sql } from "drizzle-orm";
+import { loadToolCorpus } from "@/lib/ingest/runtime-catalog/inventory";
 import { STALE_JOB_MS } from "@/lib/jobs/queries";
 import { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
@@ -22,7 +24,7 @@ export async function latestFixDraft(projectId: string, fixId: string, db: EvalD
 /** The newest ready draft of each of the project's missing abilities. */
 async function abilityDrafts(projectId: string, db: Pick<EvalDb, "select">) {
   const rows = await db
-    .select({ fixId: fixDrafts.fixId, change: fixDrafts.change })
+    .select({ fixId: fixDrafts.fixId, change: fixDrafts.change, createdAt: fixDrafts.createdAt })
     .from(fixDrafts)
     .where(
       and(
@@ -34,7 +36,12 @@ async function abilityDrafts(projectId: string, db: Pick<EvalDb, "select">) {
     .orderBy(fixDrafts.fixId, desc(fixDrafts.createdAt));
   return rows
     .filter((row, at) => row.fixId !== rows[at - 1]?.fixId)
-    .map((row) => ({ fixId: row.fixId, change: parseChange(row.change) }));
+    .map((row) => ({
+      fixId: row.fixId,
+      createdAt: row.createdAt,
+      change: parseChange(row.change),
+      toolsKey: (row.change as { toolsKey?: unknown } | null)?.toolsKey,
+    }));
 }
 
 /** The tool drafted for each of the project's missing abilities, by fix id. */
@@ -52,15 +59,30 @@ export async function draftedAbilityTools(
   );
 }
 
-/** The abilities another tool already covers, by fix id: their draft found it, so there is nothing to build. */
+/** One word for the agent's tool list: another word says a tool came, went or was reworded. */
+export const toolListKey = (tools: readonly { name: string; description?: string | null }[]) =>
+  createHash("sha256")
+    .update(JSON.stringify(tools.map((tool) => [tool.name, tool.description ?? ""]).sort()))
+    .digest("hex")
+    .slice(0, 16);
+
+/**
+ * The abilities a draft found another tool for, with when it did, by fix id. A
+ * draft made over another tool list says nothing any more, and is left out.
+ */
 export async function coveredAbilities(
   projectId: string,
   db: Pick<EvalDb, "select"> = getDb(),
-): Promise<Set<string>> {
-  return new Set(
-    (await abilityDrafts(projectId, db))
-      .filter(({ change }) => change.unsupportedReason !== null)
-      .map(({ fixId }) => fixId),
+): Promise<Map<string, Date>> {
+  const covered = (await abilityDrafts(projectId, db)).filter(
+    ({ change }) => change.unsupportedReason !== null,
+  );
+  if (covered.length === 0) return new Map();
+  const key = toolListKey(await loadToolCorpus(projectId, db));
+  return new Map(
+    covered.flatMap(({ fixId, toolsKey, createdAt }): [string, Date][] =>
+      toolsKey === key ? [[fixId, createdAt]] : [],
+    ),
   );
 }
 
@@ -77,6 +99,8 @@ export async function reserveFixDraft(
     dailyBudgetUsd: number;
     now: Date;
     actor: string;
+    /** The ready draft this one is made to replace; any other ready draft is kept. */
+    replaces?: string;
   },
   db: ReturnType<typeof getDb>,
 ) {
@@ -84,7 +108,8 @@ export async function reserveFixDraft(
     if (!(await lockOrganizationSpend(input.projectId, tx)))
       throw new Error("The draft project does not exist.");
     const latest = await latestFixDraft(input.projectId, input.fixId, tx);
-    if (latest?.status === "ready") return { row: latest, created: false };
+    if (latest?.status === "ready" && latest.id !== input.replaces)
+      return { row: latest, created: false };
     if (latest?.status === "drafting") {
       if (latest.createdAt.getTime() > input.now.getTime() - STALE_JOB_MS)
         return { row: latest, created: false };

@@ -8,13 +8,15 @@ import { countTaskIssues } from "./model";
 export interface TasksOf {
   /** The main issue; null for none. */
   issue: string | null;
-  result: "completed" | "completed_after_friction" | "not_completed";
+  result: "completed" | "completed_after_friction" | "not_completed" | "unknown";
   count: number;
   /** Null when the tasks have no price. */
   costUsd?: number | null;
 }
 
 export const TEST_PROJECT = "11111111-1111-4111-8111-111111111111";
+
+const ability = (id: string) => id.startsWith("missing_ability:");
 
 export function taskIssuesReportOf(
   groups: readonly TasksOf[],
@@ -36,12 +38,16 @@ export function taskIssuesReportOf(
     groups.flatMap(({ issue, count }, group) =>
       Array.from(
         { length: count },
-        (_, n) => [`t${group}-${n}`, { main: issue, also: [] as string[] }] as const,
+        // A missing ability fails no task, so it is no task's main issue.
+        (_, n) =>
+          [
+            `t${group}-${n}`,
+            { main: issue && !ability(issue) ? issue : null, also: [] as string[] },
+          ] as const,
       ),
     ),
   );
   const ids = [...new Set(groups.flatMap(({ issue }) => issue ?? []))];
-  const ability = (id: string) => id.startsWith("missing_ability:");
   return {
     projectId: TEST_PROJECT,
     windowDays: 30,

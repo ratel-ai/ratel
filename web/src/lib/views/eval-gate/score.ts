@@ -17,6 +17,7 @@ import {
   type Expected,
   type FixChange,
   type MethodTally,
+  type NewToolTally,
   type RunView,
   type SideResult,
   type SimulationSummary,
@@ -387,6 +388,21 @@ export function methodTally(results: readonly CaseResult[]): MethodTally {
     .slice(0, 5);
   out.fidelity = replays > 0 ? { matched, total: replays } : null;
   return out;
+}
+
+/** The runs of a tool that does not exist yet, asks and good runs apart; null for any other change. */
+export function newToolTally(results: readonly CaseResult[]): NewToolTally | null {
+  const done = results.filter((result) => result.simulated && result.before && result.after);
+  if (!done.some(({ after }) => after?.checks.some((item) => item.kind === "uses_tool")))
+    return null;
+  const good = done.filter(({ before }) => before?.pass);
+  const refused = done.filter(({ before }) => !before?.pass);
+  return {
+    refused: refused.length,
+    solved: refused.filter(({ after }) => after?.pass).length,
+    good: good.length,
+    broken: good.filter(({ after }) => !after?.pass).length,
+  };
 }
 
 /**

@@ -6,7 +6,6 @@ import { Tooltip } from "@ratel/design-system/tooltip";
 import {
   CircleDollarSign,
   CircleX,
-  ClipboardCheck,
   Clock,
   Hash,
   type LucideIcon,
@@ -14,6 +13,7 @@ import {
   Upload,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { testText } from "@/lib/views/fixes/ability-fixes";
 import { fixSavingsParts, fixSavingsText, type SavingsMeasure } from "@/lib/views/fixes/period";
 import {
   evidenceCells,
@@ -29,14 +29,6 @@ import type {
   FixEvidence,
   FixGain,
 } from "@/lib/views/fixes/types";
-import {
-  costMove,
-  costText,
-  gainPoints,
-  type IssueGain,
-  rateText,
-} from "@/lib/views/health/task-issues/gain";
-import { ClipboardCoin } from "./effect-icons";
 import { FIX_KIND_ICONS } from "./kind-icons";
 import { useSavingsPeriod } from "./url";
 
@@ -110,8 +102,8 @@ export function ProblemValue({
 }
 
 /**
- * What a test on past runs says to expect, bold: a tool to build in task completion and cost per
- * successful task; the cases a sandbox test fixed and regressed ("3 fixed ·
+ * What a test on past runs says to expect, bold: a tool to build by the refused requests it
+ * did; the cases a sandbox test fixed and regressed ("3 fixed ·
  * 0 regressed"), else the savings over the URL's period, else a replay of past searches ("+46 pts
  * found"), else a fix eval's passes before and after ("4 → 7 of 10 passed"). A dash when nothing
  * was measured, never a guess. With `icons` (`sessionIssues`), savings show one icon per measure.
@@ -122,7 +114,7 @@ export function MeasuredEffectValue({
   className,
   measures,
 }: {
-  fix: Pick<Fix, "id" | "source" | "detail" | "effect" | "gain" | "taskGain">;
+  fix: Pick<Fix, "id" | "source" | "detail" | "effect" | "gain">;
   icons?: boolean;
   className?: string;
   /** The fixes' sandbox tests and evals (`testMeasures`). */
@@ -144,7 +136,17 @@ export function MeasuredEffectValue({
         </span>
       </span>
     );
-  if (measured?.kind === "tasks") return <TaskEffect gain={measured.gain} className={className} />;
+  if (measured?.kind === "requests")
+    return (
+      <span
+        className={cn("font-medium text-fg tabular-nums", className)}
+        data-test-requests=""
+        title={testText({ ...measured, broken: 0 })}
+      >
+        {measured.solved} of {measured.refused}{" "}
+        <span className="text-fg-subtle">refused requests done</span>
+      </span>
+    );
   if (measured?.kind === "eval")
     return (
       <span
@@ -181,58 +183,6 @@ export function MeasuredEffectValue({
     <span className={cn("text-fg-faint", className)}>
       <span aria-hidden>–</span>
       <span className="sr-only">Not measured</span>
-    </span>
-  );
-}
-
-/**
- * What a tested fix is expected to do for the tasks: a checked clipboard with the points of
- * task completion, the same clipboard with a coin with
- * how much one successful task costs less. Not the marks of the
- * savings (`MEASURES`): those count calls, tokens and money, these the tasks. The two
- * figures before and after are in each tooltip.
- */
-function TaskEffect({ gain, className }: { gain: IssueGain; className?: string }) {
-  const { completion, cost } = gain;
-  const move = cost && costMove(cost);
-  const parts = [
-    ...(completion && gainPoints(completion) > 0
-      ? [
-          {
-            id: "completion",
-            icon: ClipboardCheck,
-            label: "Task completion",
-            value: `+${gainPoints(completion)} pts`,
-            range: `${rateText(completion.from)} → ${rateText(completion.to)}`,
-            good: true,
-          },
-        ]
-      : []),
-    ...(cost && move
-      ? [
-          {
-            id: "cost",
-            icon: ClipboardCoin,
-            label: "Cost per successful task",
-            value: `${move.lower ? "↓" : "↑"}${move.share}`,
-            range: `${costText(cost.from)} → ${costText(cost.to)}`,
-            good: move.lower,
-          },
-        ]
-      : []),
-  ];
-  if (parts.length === 0) return <span className={cn("text-fg-subtle", className)}>No change</span>;
-  return (
-    <span
-      className={cn("inline-flex flex-wrap items-center gap-1 align-middle", className)}
-      data-task-effect=""
-    >
-      {parts.map(({ id, icon, label, value, range, good }) => (
-        <EffectIcon key={id} id={id} icon={icon} label={label} read={`${label} ${value}, ${range}`}>
-          <span className={good ? "text-success" : "text-danger"}>{value}</span>
-          <span className="text-fg-muted">{range}</span>
-        </EffectIcon>
-      ))}
     </span>
   );
 }

@@ -1,11 +1,11 @@
 import type { TaskColorSlot } from "@ratel/design-system/task-colors";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { FixTestResult } from "@/lib/views/fix-tests/domain/result";
+import { isAbilityFix, provenTest } from "@/lib/views/fixes/ability-fixes";
 import type { FixFilters } from "@/lib/views/fixes/href";
 import { FIX_KIND_LABELS, FIX_KINDS, type FixKind } from "@/lib/views/fixes/kinds";
 import { fixSavingsText, type SavingsPeriod } from "@/lib/views/fixes/period";
 import type { EvidenceStrength, Fix, FixSubject } from "@/lib/views/fixes/types";
-import type { IssueGain } from "@/lib/views/health/task-issues/gain";
 import type { SuggestionEffect } from "@/lib/views/quality/suggestions";
 
 /**
@@ -26,12 +26,11 @@ export interface ProblemFigure {
 }
 
 /**
- * What a test measured: for a tool to build, what it does for the tasks (its test sets the share);
+ * What a test measured: for a tool to build, the refused requests it did;
  * the cases a sandbox test fixed and regressed, else the savings over the
  * period, else a replay of past searches, else the pass count of a fix eval before and after.
  */
 export type MeasuredEffect =
-  | { kind: "tasks"; gain: IssueGain }
   | { kind: "savings"; text: string }
   | { kind: "replay"; delta: string; direction: SuggestionEffect["direction"] }
   | TestMeasure;
@@ -39,7 +38,9 @@ export type MeasuredEffect =
 /** What a sandbox test or a fix eval measured on one fix, case by case or as pass counts. */
 export type TestMeasure =
   | { kind: "cases"; fixed: number; regressed: number; compared: number }
-  | { kind: "eval"; verdict: string; before: number; after: number; total: number };
+  | { kind: "eval"; verdict: string; before: number; after: number; total: number }
+  /** A tool to build: of the requests the agent refused, how many it did with the tool; its good runs stayed good. */
+  | { kind: "requests"; solved: number; refused: number; good: number };
 
 /** The test measures of the fixes, by fix id (`testMeasures`). */
 export type TestMeasures = ReadonlyMap<string, TestMeasure>;
@@ -105,6 +106,15 @@ export function testMeasures(input: {
   const out = new Map<string, TestMeasure>();
   for (const [fixId, badge] of Object.entries(input.evals)) {
     if (badge?.state !== "done" || UNMEASURED.has(badge.verdict)) continue;
+    // A tool to build is tested only when it did refused requests and broke no good run.
+    if (isAbilityFix(fixId)) {
+      const test = provenTest(badge.verdict, badge.newTool);
+      if (test) {
+        const { solved, refused, good } = test;
+        out.set(fixId, { kind: "requests", solved, refused, good });
+      }
+      continue;
+    }
     out.set(fixId, {
       kind: "eval",
       verdict: badge.verdict,
@@ -148,14 +158,13 @@ export function isTested(
 
 /** What the test measured over the period; null when the fix is not tested. */
 export function measuredEffect(
-  fix: Pick<Fix, "id" | "source" | "detail" | "gain" | "taskGain">,
+  fix: Pick<Fix, "id" | "source" | "detail" | "gain">,
   period: SavingsPeriod = "month",
   measures: TestMeasures = NO_MEASURES,
 ): MeasuredEffect | null {
   if (!isTested(fix, measures)) return null;
   const test = measures.get(fix.id);
   if (test?.kind === "cases") return test;
-  if (fix.taskGain?.tested) return { kind: "tasks", gain: fix.taskGain };
   const text = fix.source === "session" ? null : fixSavingsText(fix.gain, period);
   if (text) return { kind: "savings", text };
   const replay = replayOf(fix);

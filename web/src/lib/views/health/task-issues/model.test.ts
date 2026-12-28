@@ -45,7 +45,6 @@ const match = (
   tasks: IssueTask[],
   issues: ListedIssue[],
   whereabouts: Partial<IssueWhereabouts>,
-  abilityOf: Map<string, string> = new Map(),
   unlisted: ListedIssue[] = [],
 ) =>
   matchTaskIssues({
@@ -54,7 +53,6 @@ const match = (
     unlisted,
     minSessions: 5,
     whereabouts: { occurrences: [], failedCalls: [], ...whereabouts },
-    abilityOf,
   });
 
 test("a task that ended on a failed call has the error of its last failing call, and the rest apart", () => {
@@ -156,12 +154,10 @@ test("each silent cause has the issue that shares its rule, and only that one", 
   const failedCalls = [failedCall("a", 50)];
   const listed = [...issues, issue("error_group", "a|boom", "a")];
   const mainOf = (reason: string) =>
-    match(
-      [task({ taskId: "t1", reason, cause: reason })],
-      listed,
-      { occurrences, failedCalls },
-      new Map([["t1", "missing_ability:abc"]]),
-    ).get("t1")?.main;
+    match([task({ taskId: "t1", reason, cause: reason })], listed, {
+      occurrences,
+      failedCalls,
+    }).get("t1")?.main;
   assert.deepEqual(Object.fromEntries(FUSION_CAUSES.map((cause) => [cause, mainOf(cause)])), {
     no_answer: "run_no_answer:runs",
     answer_cut: "answer_truncated:runs",
@@ -171,16 +167,16 @@ test("each silent cause has the issue that shares its rule, and only that one", 
     looped_out: "repeated_call:runs",
     time_limit_cut: "time_limit_cut:runs",
     empty_answer: "empty_answer:runs",
-    could_not_do: "missing_ability:abc",
+    could_not_do: null,
     abandoned: null,
   });
   assert.equal(mainOf("wrong_action"), null);
   assert.deepEqual(Object.keys(CAUSE_ISSUES).sort(), [...FUSION_CAUSES].sort());
 });
 
-test("a refused task whose ability is not listed has no main issue", () => {
-  const got = match([task({ taskId: "t1", reason: "could_not_do" })], [], {});
-  assert.deepEqual(got.get("t1"), { main: null, also: [], why: "no_failed_call" });
+test("a refused task did not fail: it has no main issue and no reason for having none", () => {
+  const refused = task({ taskId: "t1", result: "unknown", reason: null, cause: "could_not_do" });
+  assert.equal(match([refused], [], {}).get("t1"), undefined);
 });
 
 test("the shares of every issue and of no issue add up to all failed and all slowed-down tasks", () => {
@@ -216,13 +212,9 @@ test("an error with no reason in its text stands in only where no listed issue t
   const failedCalls = [failedCall("track", 90)];
   const seenIn = [seen("retry_while_failing:track|boom", 80, 90)];
   const main = (issues: ListedIssue[], unlisted: ListedIssue[]) =>
-    match(
-      [task({ taskId: "t1" })],
-      issues,
-      { failedCalls, occurrences: seenIn },
-      new Map(),
-      unlisted,
-    ).get("t1")?.main;
+    match([task({ taskId: "t1" })], issues, { failedCalls, occurrences: seenIn }, unlisted).get(
+      "t1",
+    )?.main;
   assert.equal(main([], []), null);
   assert.equal(main([], [boom]), boom.id);
   assert.equal(

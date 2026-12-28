@@ -44,8 +44,8 @@ export async function resolveFixChange(
   if (fix.source === "ability") {
     if (draft?.status === "ready" && draft.change.replay?.tools.some((tool) => tool.added))
       return { status: "ready", change: draft.change };
-    // Another tool already does it: there is nothing to build.
-    if (draft?.status === "ready" && draft.change.unsupportedReason)
+    // Another tool already does it: there is nothing to build, until the fix is listed again.
+    if (draft?.status === "ready" && draft.change.unsupportedReason && !fix.recheck)
       return { status: "unsupported", change: draft.change };
     if (!draftModelAvailable(config, deps.environment))
       return {

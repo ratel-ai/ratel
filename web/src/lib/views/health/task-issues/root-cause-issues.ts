@@ -1,5 +1,4 @@
 import { isFusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
-import { MISSING_ABILITY_KIND } from "@/lib/views/health/missing-abilities/model";
 import { healthPeekHref } from "@/lib/views/health/session-issues/paths";
 import type { ReasonGroup, ReasonRow } from "@/lib/views/traces/sentiment/overview";
 import { rootCauseKey } from "@/lib/views/traces/sentiment/page-links";
@@ -39,9 +38,9 @@ export function rootCauseIssues(
   const about = (row: Pick<ReasonRow, "cause" | "tool">, id: string): boolean => {
     const own = isFusionCause(row.cause) ? CAUSE_ISSUES[row.cause] : null;
     const issue = listed.get(id);
-    if (!issue) return own === MISSING_ABILITY_KIND;
+    if (!issue) return false;
     if (row.tool !== null && issue.toolIds.includes(row.tool)) return true;
-    return Array.isArray(own) && own.includes(issue.kind);
+    return own?.includes(issue.kind) ?? false;
   };
   const out: Record<string, readonly RootCauseIssue[]> = {};
   for (const group of groups)

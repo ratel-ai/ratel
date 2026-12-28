@@ -16,7 +16,7 @@ and the gains of two fixes would count one task twice.
 ## Decision
 
 1. **A failed or slowed-down task has at most one main issue.** It is the issue of the last failed
-   call, the issue that shares the rule of the silent cause, or the missing ability. Any other issue
+   call, or the issue that shares the rule of the silent cause. Any other issue
    that happened in the task is "also seen", never the reason. The shares of all issues and of the
    tasks with no issue add up to 100%.
 2. **Root cause analysis names every shared problem; the Issues list holds what can be fixed.** An
@@ -32,15 +32,18 @@ and the gains of two fixes would count one task twice.
    no suggested fix. MCP returns these errors as `errorsBehindTasks` in `get_session_issues`.
 3. **Some causes have no issue.** `claimed_without_action` (a hallucination), `abandoned` and
    `wrong_action` have no link.
-4. **A missing ability is an issue** of the tasks that ended on `could_not_do`, one for each
-   ability, with the same 5-session minimum. It is not a row of `trace_signals`.
+4. **A missing ability is an issue** of the requests the agent refused (`could_not_do` in doubt), one
+   for each ability, with the same 5-session minimum. It is no task's main issue and is in no share or
+   estimate, because a refusal fails no task: "I can't" can be the right answer. It is not a row of `trace_signals`.
    Its fix is "Build a tool to …" on Fixes ("Need you"), over the last 30 days, and the issue only
    links to it. Like every fix, it is "Not tested yet" until a simulation measured it. One model call
    drafts the tool's definition, or names the tool that already does the request; then there is no
-   fix. The eval gate replays up to 10 refused asks and 5 completed tasks, with and without the
+   fix until the agent's tools change or 5 more sessions are refused. The eval gate replays up to 10 refused asks and 5 completed tasks, with and without the
    tool: a model plays the person, and lookups get the project's own recorded results. The
    test proves that the agent finds the tool and finishes the ask. It
-   does not prove the customer's own system behind the tool; the count after shipping does. When it is marked shipped, its failed tasks in the 30 days
+   does not prove the customer's own system behind the tool; the count after shipping does. The test counts refused requests and good runs apart: one broken good run,
+   or a verdict other than "better", and the fix stays "Not tested yet". The fix says how many requests were
+   refused, and claims no gain. When it is marked shipped, its refused requests in the 30 days
    before and since are compared for 60 days. There is no verdict before 7 days and enough tasks.
    It can be archived. Only its shipment and its archive mark are stored, under a hash.
    "Other things the agent cannot do" names no tool to build, so it has no fix.
@@ -68,9 +71,5 @@ and the gains of two fixes would count one task twice.
 - A task can be under two root causes when two tools failed in it. Each cause then names only the
   issues about its own tool.
 - Two errors of one tool are two issues, so `fixFirst` can name one tool twice.
-- On the Site Copilot demo (30 days), four issues cover 121 of 139 failed tasks. `fixFirst` says
-  completion goes from 89.6% up to 98.7%, and the cost per successful task from $0.0212 to $0.0192.
-  A separate SQL calculation gives the same numbers. On Harbor Desk one issue covers all 6 failed
-  tasks, and the cost goes up by 1.7%.
 - `get_root_causes` and `get_task_economics` read the issue list too when both switches are on, so
   they take longer than before.

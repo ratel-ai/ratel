@@ -22,7 +22,12 @@ import {
   recordNoDraftKey,
 } from "@/lib/views/fix-drafts/model";
 import { fixDrafts } from "@/lib/views/fix-drafts/schema";
-import { draftedAbilityTools, latestFixDraft, reserveFixDraft } from "@/lib/views/fix-drafts/store";
+import {
+  draftedAbilityTools,
+  latestFixDraft,
+  reserveFixDraft,
+  toolListKey,
+} from "@/lib/views/fix-drafts/store";
 import { abilityOfFixTitle } from "@/lib/views/fixes/ability-fixes";
 import type { Fix } from "@/lib/views/fixes/types";
 
@@ -46,7 +51,7 @@ export interface AbilityDraftDeps {
  */
 export async function draftAbilityFix(
   projectId: string,
-  fix: Pick<Fix, "id" | "title">,
+  fix: Pick<Fix, "id" | "title" | "recheck">,
   actor: string,
   deps: AbilityDraftDeps,
 ) {
@@ -54,7 +59,12 @@ export async function draftAbilityFix(
   const ability = abilityOfFixTitle(fix.title);
   if (!ability) return { status: "not_needed" };
   const existing = await latestFixDraft(projectId, fix.id, db);
-  if (existing?.status === "ready") return { status: "ready", id: existing.id };
+  // A draft that found another tool is made again once the fix is listed again (`Fix.recheck`).
+  const replaces =
+    existing?.status === "ready" && existing.change.unsupportedReason !== null && fix.recheck
+      ? existing.id
+      : undefined;
+  if (existing?.status === "ready" && !replaces) return { status: "ready", id: existing.id };
   const model =
     deps.model ??
     (mockModelsEnabled(config, deps.environment)
@@ -94,6 +104,7 @@ export async function draftAbilityFix(
       dailyBudgetUsd: deps.dailyBudgetUsd ?? DAILY_ORG_BUDGET_USD,
       now: (deps.now ?? (() => new Date()))(),
       actor,
+      ...(replaces ? { replaces } : {}),
     },
     db,
   );
@@ -127,6 +138,7 @@ export async function draftAbilityFix(
         unsupportedReason: drafted.some((tool) => tool.name === existing)
           ? `${existing}, drafted for another request, already does this.`
           : `The agent already has ${existing}, which may do this.`,
+        toolsKey: toolListKey(corpus),
       };
       await db
         .update(fixDrafts)

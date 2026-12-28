@@ -10,6 +10,7 @@ import { SeeMoreList } from "@/components/console/turn-panel/SeeMoreList";
 import type { useTurnPanel } from "@/components/console/turn-panel/useTurnPanel";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { TaskIssueRow } from "@/lib/views/health/task-issues/view";
+import type { TaskExampleView } from "@/lib/views/traces/sentiment/page-links";
 
 /**
  * What an issue does to tasks, over what its panel already shows and in place of none of it: its
@@ -54,22 +55,21 @@ export function IssueTasks({
   );
 }
 
-/** The newest tasks an issue hurt, under "Traces" as other issues have them: for a panel with no traces of its own. Each opens at the turn it went wrong in. */
+/** The newest tasks of an issue, under "Traces" as other issues have them: for a panel with no traces of its own. Each opens at the turn the agent refused in. */
 export function TaskTraces({
   tasks,
   now,
   onOpenTurn,
 }: {
-  tasks: TaskIssueRow["tasks"];
+  tasks: readonly TaskExampleView[];
   now: string;
   onOpenTurn: ReturnType<typeof useTurnPanel>["onOpen"];
 }) {
-  const newest = [...tasks.failed, ...tasks.slowed];
-  if (newest.length === 0) return null;
+  if (tasks.length === 0) return null;
   return (
     <section aria-label="Traces" className="flex flex-col gap-2" data-issue-task-traces="">
       <h3 className="text-sm font-semibold text-fg">Traces</h3>
-      <SeeMoreList items={newest} itemKey={(task) => task.taskId} step={TASKS_STEP}>
+      <SeeMoreList items={tasks} itemKey={(task) => task.taskId} step={TASKS_STEP}>
         {(task) => (
           <div
             className="flex items-start justify-between gap-3 border-b border-line py-2.5"

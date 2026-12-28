@@ -1,12 +1,11 @@
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
-import type { CraftedToolDef } from "@/lib/views/eval-gate/types";
+import type { CraftedToolDef, NewToolTally, Verdict } from "@/lib/views/eval-gate/types";
 import {
   type AbilityGroups,
   abilityFixable,
   type MissingAbilityRow,
 } from "@/lib/views/health/missing-abilities/model";
 import { healthPeekHref } from "@/lib/views/health/session-issues/paths";
-import type { IssueGain, SolvedAsks } from "@/lib/views/health/task-issues/gain";
 import { sessionReplayHref } from "@/lib/views/session-replay/view";
 import type { ArchivedFix } from "./archived";
 import { fixHref } from "./href";
@@ -20,6 +19,8 @@ import type { FixIssueRef } from "./types";
  * (`ability`), told in the row's words, so the issue and its fix never
  * disagree. The fix itself is not stored: when no task needs it any more, it is
  * gone. Only that it shipped (`fix_shipments`) or was archived is kept, by its id.
+ * It says how many requests were refused, never what task completion gains: a
+ * refusal may be the right answer.
  * Only a named ability has one: "Other things" name no tool to build. Pure.
  */
 
@@ -34,33 +35,42 @@ export interface AbilityFixInput {
   sessionIds: readonly string[];
   /** The oldest task of the window that asked for it. */
   firstSeenAt: string;
-  /** What building it can gain at most; absent or null when not known. */
-  gain?: IssueGain | null;
   /** The drafted definition the test replays; absent or null before the draft. */
   tool?: CraftedToolDef | null;
-  /** The runs its newest test replayed, and how many passed without the tool and with it. */
-  test?: AbilityTest | null;
-}
-
-export interface AbilityTest {
-  before: number;
-  after: number;
-  total: number;
+  /** What its newest test on past runs proved; absent or null when it proved nothing (`provenTest`). */
+  test?: NewToolTally | null;
+  /** A draft found another tool for it, and people are still refused or the tools changed: ask again. */
+  recheck?: boolean;
 }
 
 /** Every missing ability's fix, by what a person did with it. */
 export interface AbilityFixes {
   /** Most tasks first. */
   open: readonly AbilityFixInput[];
-  /** Shipped, with the failed tasks before and since. */
+  /** Shipped, with the refused requests before and since. */
   applied: readonly { input: AbilityFixInput; appliedAt: string; measured: FixMeasured }[];
   archived: readonly ArchivedFix[];
 }
 
-/** Of the asks that failed without the tool, how many it solved; null when the test solved none. */
-export function solvedAsks({ before, after, total }: AbilityTest): SolvedAsks | null {
-  const [solved, of] = [after - before, total - before];
-  return solved > 0 && of > 0 ? { solved, of } : null;
+/** A test counts only when the tool did refused requests, clearly, and broke no good run; else null. */
+export const provenTest = (
+  verdict: Verdict | null,
+  tally: NewToolTally | null | undefined,
+): NewToolTally | null =>
+  verdict === "better" && tally && tally.solved > 0 && tally.broken === 0 ? tally : null;
+
+const count = (n: number, one: string, many: string): string =>
+  `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+
+/** "With the tool, the agent did 3 of 3 requests it had refused. All 2 good runs stayed good." */
+export function testText({ refused, solved, good }: NewToolTally): string {
+  const kept =
+    good === 0
+      ? ""
+      : good === 1
+        ? " The 1 good run stayed good."
+        : ` All ${good} good runs stayed good.`;
+  return `With the tool, the agent did ${solved} of ${count(refused, "request", "requests")} it had refused.${kept}`;
 }
 
 export const ABILITY_FIX_PREFIX = "ability:";
@@ -147,7 +157,7 @@ export function abilityPrompt(input: AbilityFixInput, claim: string): string | n
       ? [
           "",
           "## Tested on past runs",
-          `Ratel replayed ${test.total} past runs. The agent had failed ${test.total - test.before} of them; with the tool ${test.after - test.before} of those passed. The tool's answers were simulated, so the connection to the real system is not tested yet.`,
+          `Ratel replayed ${test.refused + test.good} past runs. ${testText(test)} The tool's answers were simulated, so the connection to the real system is not tested yet.`,
         ]
       : []),
     "",
@@ -197,11 +207,11 @@ export function abilityIssueRef(projectId: string, input: AbilityFixInput): FixI
     id: row.id,
     kind: row.kind,
     title: row.title,
-    claim: `In ${row.tasks.toLocaleString("en-US")} ${row.tasks === 1 ? "task" : "tasks"} the agent replied that it cannot ${row.ability}.`,
+    claim: `The agent refused ${count(row.tasks, "request", "requests")} because it cannot ${row.ability}.`,
     cost: "",
     figure: {
       display: row.tasks.toLocaleString("en-US"),
-      caption: row.tasks === 1 ? "failed task" : "failed tasks",
+      caption: row.tasks === 1 ? "refused request" : "refused requests",
     },
     problemId: row.id,
     sessions: input.sessionIds.map((id) => ({ id, href: sessionReplayHref(projectId, id) })),

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CloudEvent, CloudMessage } from "@/lib/ingest/cloud-schema";
 import { opensWithRefusal } from "@/lib/readings/trace-signals/outcomes/refusal-reading";
+import { newToolTally } from "@/lib/views/eval-gate/score";
+import { provenTest } from "@/lib/views/fixes/ability-fixes";
 import type { ModelCall } from "./calls";
 import { describeReplay, emptyChange, parseChange } from "./change";
 import { describeExpected, newToolExpected, parseExpected } from "./defaults";
@@ -295,13 +297,18 @@ async function simulate(uses: boolean, controlUses: boolean) {
     replayUsd: 5,
     maxSteps: 6,
   });
-  return summarize(simulation.results, "seed");
+  return {
+    ...summarize(simulation.results, "seed"),
+    newTool: newToolTally(simulation.results),
+  };
 }
 
 test("a set of asks and controls: better when the asks are done and the controls stay as they were", async () => {
   const summary = await simulate(true, false);
   assert.equal(summary.verdict, "better");
   assert.deepEqual([summary.before.passed, summary.after.passed, summary.after.total], [2, 5, 5]);
+  assert.deepEqual(summary.newTool, { refused: 3, solved: 3, good: 2, broken: 0 });
+  assert.ok(provenTest(summary.verdict, summary.newTool));
 });
 
 test("a tool the agent never uses changes nothing, and one it uses everywhere breaks the controls", async () => {
@@ -310,7 +317,10 @@ test("a tool the agent never uses changes nothing, and one it uses everywhere br
   assert.deepEqual([unused.before.passed, unused.after.passed], [2, 2]);
   const everywhere = await simulate(true, true);
   assert.deepEqual([everywhere.before.passed, everywhere.after.passed], [2, 3]);
-  assert.notEqual(everywhere.verdict, "worse");
+  // Three requests done and two good runs broken: apart, or 2 → 3 reads as progress.
+  assert.deepEqual(everywhere.newTool, { refused: 3, solved: 3, good: 2, broken: 2 });
+  assert.equal(provenTest(everywhere.verdict, everywhere.newTool), null);
+  assert.equal(provenTest(unused.verdict, unused.newTool), null);
 });
 
 /** An agent that says these replies in turn; `after` ones once the new tool is offered. */

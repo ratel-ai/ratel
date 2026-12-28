@@ -10,7 +10,7 @@ import { fixFirstView, issueTasksView, taskTotalsView } from "./task-issues";
 
 const REPORT = taskIssuesReportOf([
   { issue: null, result: "completed", count: 80 },
-  { issue: "missing_ability:rentals", result: "not_completed", count: 12 },
+  { issue: "error_group:book|gone", result: "not_completed", count: 12 },
   { issue: "error_group:track|boom", result: "not_completed", count: 6 },
   { issue: "error_group:track|boom", result: "completed_after_friction", count: 9, costUsd: 0.05 },
   { issue: null, result: "not_completed", count: 2 },

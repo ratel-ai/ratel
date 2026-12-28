@@ -11,7 +11,7 @@ import {
 import { loadTurnReplies } from "@/lib/readings/trace-signals/outcomes/text-queries";
 import { traceTurnOutcomes } from "@/lib/readings/trace-signals/schema";
 import type { PageTask } from "@/lib/views/traces/sentiment/page-model";
-import { loadPageTasks, type PageDb } from "@/lib/views/traces/sentiment/page-queries";
+import type { PageDb } from "@/lib/views/traces/sentiment/page-queries";
 import {
   type AbilityGroups,
   groupAbilities,
@@ -23,7 +23,8 @@ import {
 } from "./model";
 
 /**
- * The abilities the window's `could_not_do` tasks say are missing. The replies
+ * The abilities the window's refused tasks say are missing: `unknown`, with
+ * `could_not_do` in doubt. The replies
  * of the newest tasks are read in memory and dropped: only the short name each
  * gives is kept, for as long as the page is built. Nothing is stored and no
  * model is called. A read that fails leaves every task under "Other things the
@@ -40,11 +41,11 @@ const STEPS_PER_TURN = 5;
 
 type RefusalTask = Pick<
   PageTask,
-  "taskId" | "sessionId" | "turnIds" | "endedAt" | "result" | "reason"
+  "taskId" | "sessionId" | "turnIds" | "endedAt" | "result" | "cause"
 >;
 
-export const isRefusedTask = (task: Pick<PageTask, "result" | "reason">): boolean =>
-  task.result === "not_completed" && task.reason === "could_not_do";
+export const isRefusedTask = (task: Pick<PageTask, "result" | "cause">): boolean =>
+  task.result === "unknown" && task.cause === "could_not_do";
 
 function chunks<T>(items: readonly T[]): T[][] {
   const out: T[][] = [];
@@ -68,12 +69,12 @@ async function readAbilities(
         and(
           eq(traceTurnOutcomes.projectId, projectId),
           inArray(traceTurnOutcomes.turnId, ids),
-          eq(traceTurnOutcomes.cause, "could_not_do"),
+          eq(traceTurnOutcomes.doubt, "could_not_do"),
         ),
       );
     for (const row of rows) refusing.add(row.turnId);
   }
-  // A task ends on the turn that refused: the last of its turns with the cause.
+  // A task ends on the turn that refused: the last of its turns with the doubt.
   const turnOf = new Map(
     tasks.flatMap((task): [string, string][] => {
       const turnId = task.turnIds.findLast((id) => refusing.has(id)) ?? task.turnIds.at(-1);
@@ -136,16 +137,6 @@ export async function loadAbilityGroups(options: {
   return { grouped, partial: failed || read.length < refused.length };
 }
 
-/** The listed ability of each refused task, by task id; a task below the minimum has none. */
-export function abilityIssuesOf(projectId: string, grouped: AbilityGroups): Map<string, string> {
-  return new Map(
-    grouped.groups.flatMap((group) => {
-      const id = abilityIssueId(projectId, group.key);
-      return group.tasks.map((task): [string, string] => [task.taskId, id]);
-    }),
-  );
-}
-
 /** An ability's issue id: stable for the project, and it says nothing of what was asked. */
 export function abilityIssueId(projectId: string, key: string): string {
   const subject =
@@ -164,7 +155,7 @@ export function missingAbilitiesView(
     mayRead: boolean;
     recent?: { since: Date; minSessions: number };
     archived?: { has(id: string): boolean };
-    covered?: { has(id: string): boolean };
+    coveredAt?: (id: string) => Date | undefined;
   },
 ): MissingAbilities {
   return {

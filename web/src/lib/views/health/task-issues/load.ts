@@ -5,7 +5,7 @@ import type { WindowDays } from "@/lib/readings/trace-signals/view";
 import { coveredAbilities } from "@/lib/views/fix-drafts/store";
 import { ABILITY_FIX_DAYS, abilityFixId } from "@/lib/views/fixes/ability-fixes";
 import {
-  abilityIssuesOf,
+  abilityIssueId,
   loadAbilityGroups,
   missingAbilitiesView,
 } from "@/lib/views/health/missing-abilities/load";
@@ -85,7 +85,6 @@ export async function loadTaskIssues(request: TaskIssuesRequest): Promise<TaskIs
   const { tasks, capped } = await loadPageTasks(projectId, window, db);
   const read = await loadAbilityGroups({ projectId, tasks, db });
   const minSessions = DEFAULT_PROBLEM_THRESHOLDS.minIssueSessions;
-  const abilityOf = abilityIssuesOf(projectId, read.grouped);
   const match = (unlisted: readonly IssueRow[]) =>
     matchTaskIssues({
       tasks,
@@ -93,7 +92,6 @@ export async function loadTaskIssues(request: TaskIssuesRequest): Promise<TaskIs
       unlisted,
       minSessions,
       whereabouts: page.whereabouts ?? { occurrences: [], failedCalls: [] },
-      abilityOf,
     });
   const candidates = page.unlisted ?? [];
   const tried = match(candidates);
@@ -104,9 +102,19 @@ export async function loadTaskIssues(request: TaskIssuesRequest): Promise<TaskIs
   // Each only adds to the panel: one that can't be read leaves the numbers as they are.
   const [examples, measured, archivedFixes, covered] = await Promise.all([
     request.withExamples
-      ? loadIssueExamples({ projectId, tasks, counts, mayRead, db }).catch(
-          warned(projectId, new Map<string, IssueTaskExamples>()),
-        )
+      ? loadIssueExamples({
+          projectId,
+          tasks,
+          counts,
+          refused: new Map(
+            read.grouped.groups.map((group) => [
+              abilityIssueId(projectId, group.key),
+              group.tasks.map((task) => task.taskId),
+            ]),
+          ),
+          mayRead,
+          db,
+        }).catch(warned(projectId, new Map<string, IssueTaskExamples>()))
       : new Map<string, IssueTaskExamples>(),
     loadMeasured({ projectId, tasks, matched, window, db }).catch(
       warned(projectId, new Map<string, MeasuredTasks>()),
@@ -115,8 +123,8 @@ export async function loadTaskIssues(request: TaskIssuesRequest): Promise<TaskIs
       ? readArchivedIssueKeys(projectId, db).catch(warned(projectId, new Map<string, string>()))
       : new Map<string, string>(),
     read.grouped.groups.length > 0
-      ? coveredAbilities(projectId, db).catch(warned(projectId, new Set<string>()))
-      : new Set<string>(),
+      ? coveredAbilities(projectId, db).catch(warned(projectId, new Map<string, Date>()))
+      : new Map<string, Date>(),
   ]);
   return {
     projectId,
@@ -135,7 +143,7 @@ export async function loadTaskIssues(request: TaskIssuesRequest): Promise<TaskIs
         windowDays,
         mayRead,
         archived: archivedFixes,
-        covered: { has: (id) => covered.has(abilityFixId(id)) },
+        coveredAt: (id) => covered.get(abilityFixId(id)),
         recent: {
           since: new Date(to.getTime() - ABILITY_FIX_DAYS * DAY_MS),
           minSessions,

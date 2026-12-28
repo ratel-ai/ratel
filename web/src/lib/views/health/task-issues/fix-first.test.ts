@@ -23,7 +23,7 @@ test("the fewest issues that cover 80% of the failed tasks, their gain read over
   const message = messageOf(
     good(80),
     failed("error_group:b|x", 6),
-    failed("missing_ability:rentals", 10),
+    failed("error_group:a|x", 10),
     failed("error_group:c|x", 3),
     failed(null, 1),
   );
@@ -31,7 +31,7 @@ test("the fewest issues that cover 80% of the failed tasks, their gain read over
   assert.deepEqual(
     message.issues.map(({ id, failed: count }) => [id, count]),
     [
-      ["missing_ability:rentals", 10],
+      ["error_group:a|x", 10],
       ["error_group:b|x", 6],
     ],
   );
@@ -44,7 +44,7 @@ test("the fewest issues that cover 80% of the failed tasks, their gain read over
     message.text,
     "Fix 2 problems to solve 80% of failed tasks. Task completion up to 96% (from 80%), cost per successful task up to 22.7% lower ($0.0275 to $0.0213).",
   );
-  assert.match(message.issues[0]?.href ?? "", /health\?days=30&peek=missing_ability%3Arentals$/);
+  assert.match(message.issues[0]?.href ?? "", /health\?days=30&peek=error_group%3Aa%7Cx$/);
 });
 
 test("80% is not reached: the message says the share they do cover, never rounded up to 80%", () => {
