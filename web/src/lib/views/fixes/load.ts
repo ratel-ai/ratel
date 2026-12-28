@@ -130,6 +130,16 @@ export async function loadSkillGapInputs(
   return { intents, skills };
 }
 
+/** A read given up on after `ms` (null: no limit), so a slow one never holds the page. */
+async function within<T>(ms: number | null, read: Promise<T>): Promise<T> {
+  if (ms === null) return read;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`read took more than ${ms} ms`)), ms);
+  });
+  return Promise.race([read, late]).finally(() => clearTimeout(timer));
+}
+
 export async function loadFixes(input: {
   projectId: string;
   organization: Organization;
@@ -280,12 +290,15 @@ export async function loadFixes(input: {
           distinctId,
           fallback: null,
           load: () =>
-            loadHallucinationFixes({
-              projectId,
-              windowDays: hallucinationWindow,
-              now,
-              db: (deps.db ?? getDb()) as ReturnType<typeof getDb>,
-            }),
+            within(
+              supplementary,
+              loadHallucinationFixes({
+                projectId,
+                windowDays: hallucinationWindow,
+                now,
+                db: (deps.db ?? getDb()) as ReturnType<typeof getDb>,
+              }),
+            ),
         })
       : { rows: [], found: 0 };
 

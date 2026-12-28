@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { events } from "@/lib/ingest/otlp/schema";
 import { traceTurnSteps, traceTurns } from "@/lib/ledger/schema";
@@ -26,10 +26,12 @@ import {
 type ContentDb = Pick<ReturnType<typeof getDb>, "select">;
 
 const CHUNK = 500;
+/** Traces whose conversations are in memory at once: one can be long. */
+const TRACE_CHUNK = 50;
 
-function chunks<T>(items: readonly T[]): T[][] {
+function chunks<T>(items: readonly T[], size = CHUNK): T[][] {
   const out: T[][] = [];
-  for (let i = 0; i < items.length; i += CHUNK) out.push(items.slice(i, i + CHUNK));
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
 }
 
@@ -72,7 +74,24 @@ async function contentsByTrace(
   db: ContentDb,
 ): Promise<Map<string, TurnContent>> {
   const byTrace = new Map<string, TurnContent>();
-  for (const traces of chunks([...new Set(traceIds)])) {
+  const at = sql`coalesce(${events.occurredAt}, ${events.receivedAt})`;
+  for (const traces of chunks([...new Set(traceIds)], TRACE_CHUNK)) {
+    const asked = and(
+      eq(events.projectId, projectId),
+      inArray(events.traceId, traces),
+      sql`jsonb_typeof(${events.payload} -> 'messages') = 'array'`,
+    );
+    // Each call of a trace carries the whole conversation so far, so only its last one is read.
+    const last = db
+      .select({
+        id: events.id,
+        nth: sql<number>`row_number() over (partition by ${events.traceId} order by ${at} desc, ${events.id} desc)`.as(
+          "nth",
+        ),
+      })
+      .from(events)
+      .where(asked)
+      .as("last");
     const calls = await db
       .select({
         traceId: events.traceId,
@@ -80,15 +99,7 @@ async function contentsByTrace(
         output: sql<unknown>`${events.payload} -> 'output'`,
       })
       .from(events)
-      .where(
-        and(
-          eq(events.projectId, projectId),
-          inArray(events.traceId, traces),
-          sql`jsonb_typeof(${events.payload} -> 'messages') = 'array'`,
-        ),
-      )
-      .orderBy(asc(sql`coalesce(${events.occurredAt}, ${events.receivedAt})`), asc(events.id));
-    // Oldest first: the last call of a trace carries the whole turn.
+      .innerJoin(last, and(eq(last.id, events.id), eq(last.nth, 1)));
     for (const call of calls) {
       if (!call.traceId) continue;
       const content = turnContentOf(call.messages, call.output);
