@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { type PersistSpansDeps, persistDecodedSpans } from "@/lib/ingest/otlp/ingest-spans";
 import type { OtelSpanRow } from "@/lib/ingest/otlp/span-rows";
 import type { DecodedSpan } from "@/lib/ingest/otlp/types";
-import { agentFeedbackCapture } from "./ingest";
 
 const SECRET = "ada@example.com";
 
@@ -29,10 +28,8 @@ function toolSpan(tool: string): DecodedSpan {
 }
 
 /** Stores one span as ingest does, with a redaction that masks one address. */
-async function ingest(tool: string, options: { on: boolean | Error; redact?: boolean }) {
+async function ingest(tool: string, options: { redact?: boolean } = {}) {
   const rows: OtelSpanRow[] = [];
-  const asked: string[] = [];
-  const failures: unknown[] = [];
   const deps = {
     insertEventsWithMetrics: async () => 0,
     insertTraceEvents: async () => ({ accepted: 0 }),
@@ -42,7 +39,7 @@ async function ingest(tool: string, options: { on: boolean | Error; redact?: boo
     },
     agentSpanDedupe: null,
     logError: () => {},
-    captureFailure: (err: unknown) => failures.push(err),
+    captureFailure: () => {},
     redaction: {
       enabled: async () => options.redact ?? false,
       spans: async (_projectId: string, spans: readonly DecodedSpan[]) => {
@@ -53,12 +50,6 @@ async function ingest(tool: string, options: { on: boolean | Error; redact?: boo
           );
       },
     },
-    agentFeedback: (projectId: string, spans: readonly DecodedSpan[]) =>
-      agentFeedbackCapture(projectId, spans, async (id) => {
-        asked.push(id);
-        if (options.on instanceof Error) throw options.on;
-        return options.on;
-      }),
   } as unknown as PersistSpansDeps;
   const result = await persistDecodedSpans(
     [toolSpan(tool)],
@@ -66,24 +57,13 @@ async function ingest(tool: string, options: { on: boolean | Error; redact?: boo
     deps,
   );
   assert.equal(result.ok, true);
-  return { args: rows[0]?.attributes["gen_ai.tool.call.arguments"], asked, failures, rows };
+  return rows[0]?.attributes["gen_ai.tool.call.arguments"];
 }
 
-test("with the switch on, the stored row has the feedback's arguments, after the redaction", async () => {
-  const plain = await ingest("give_feedback", { on: true });
-  assert.deepEqual(JSON.parse(String(plain.args)), { message: `Wrong rows for ${SECRET}` });
-  const redacted = await ingest("give_feedback", { on: true, redact: true });
-  assert.deepEqual(JSON.parse(String(redacted.args)), { message: "Wrong rows for [email]" });
-});
-
-test("with the switch off, or when it cannot be read, the row is stored without them", async () => {
-  assert.equal((await ingest("give_feedback", { on: false })).args, undefined);
-  const failed = await ingest("give_feedback", { on: new Error("flags down") });
-  assert.equal(failed.args, undefined);
-  assert.equal(failed.rows.length, 1);
-  assert.equal(failed.failures.length, 1);
-});
-
-test("a batch with no feedback call never reads the switch", async () => {
-  assert.deepEqual((await ingest("submit_feedback", { on: true })).asked, []);
+test("the stored row has the feedback's arguments, after the redaction", async () => {
+  const plain = await ingest("give_feedback");
+  assert.deepEqual(JSON.parse(String(plain)), { message: `Wrong rows for ${SECRET}` });
+  const redacted = await ingest("give_feedback", { redact: true });
+  assert.deepEqual(JSON.parse(String(redacted)), { message: "Wrong rows for [email]" });
+  assert.equal(await ingest("submit_feedback"), undefined);
 });

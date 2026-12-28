@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { McpAuthContext } from "@/lib/mcp/auth";
-import { McpOperationError } from "@/lib/mcp/errors";
-import { assembleOperations } from "@/lib/mcp/operations";
 import { getLogger } from "@/lib/platform/logger";
 import type { FeedbackItem } from "@/lib/views/agent-feedback/model";
 import { type AgentFeedbackOperationDeps, agentFeedbackOperations } from "./agent-feedback";
@@ -54,7 +52,6 @@ async function run(
 ) {
   const windows: { since: Date; until: Date }[] = [];
   const deps: AgentFeedbackOperationDeps = {
-    enabled: async () => true,
     getOrganization: async () => organization as never,
     loadAgentFeedback: async (_projectId, window) => {
       windows.push(window);
@@ -111,21 +108,4 @@ test("an API key without content access gets no captured text, and cannot ask fo
     key(["mcp:read", "content:read"]),
   );
   assert.ok(JSON.stringify(allowed.result).includes("Secret words"));
-});
-
-test("with the switch off the tool is not listed, and refuses the project", async () => {
-  const listed = (agentFeedback: boolean) =>
-    assembleOperations({ agentFeedback }).some(({ id }) => id === "list_agent_feedback");
-  assert.equal(listed(false), false);
-  assert.equal(listed(true), true);
-  await assert.rejects(
-    run(
-      {},
-      {
-        enabled: async () => false,
-        loadAgentFeedback: async () => assert.fail("the spans are never read"),
-      },
-    ),
-    (error) => error instanceof McpOperationError && error.code === "forbidden",
-  );
 });

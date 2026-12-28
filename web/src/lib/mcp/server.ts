@@ -389,7 +389,7 @@ function registerShow(
   const params = z.object({
     projectId: z.string().optional().describe("Default: the project of the credential."),
     title: z.string().max(80).optional().describe("One line above the blocks."),
-    blocks: blocksParam({ agentFeedback: deps.registry.has("list_agent_feedback") }),
+    blocks: blocksParam,
     chat: chatParam,
   });
   const projectOf = (given: string | undefined) =>

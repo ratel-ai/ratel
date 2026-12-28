@@ -40,7 +40,7 @@
 #   --mcp-agent  --mcp-evals, and an eval of agent tasks: the reference agent on the real model of
 #                ANTHROPIC_API_KEY (some cents), with a tool result that tries to give it orders
 #   --agent-feedback  also send the traces of an agent that reports problems with its own tools
-#                (FF_AGENT_FEEDBACK=1), call list_agent_feedback, and screenshot the Agent feedback
+#                call list_agent_feedback, and screenshot the Agent feedback
 #                page and the trace of a report (RTL-2543)
 #   VERIFY_OUT   where the proof goes (default: $TMPDIR/ratel-verify/<time>)
 #   VERIFY_RQL   the RQL text to run (default: traces by has_error)
@@ -86,7 +86,7 @@ while [[ $# -gt 0 ]]; do
     --investigation) INCIDENT=1; INVESTIGATION=1; shift ;;
     --alerts) ALERTS=1; shift ;;
     --slack-chart) SLACK_CHART=1; shift ;;
-    --agent-feedback) AGENT_FEEDBACK=1; export FF_AGENT_FEEDBACK=1; shift ;;
+    --agent-feedback) AGENT_FEEDBACK=1; shift ;;
     --mcp-evals) MCP_EVALS=1; SANDBOXES=1; shift ;;
     --mcp-agent) MCP_AGENT=1; MCP_EVALS=1; SANDBOXES=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;

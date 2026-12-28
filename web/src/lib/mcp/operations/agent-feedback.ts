@@ -1,7 +1,5 @@
 import { z } from "zod";
-import { AGENT_FEEDBACK_FLAG, agentFeedbackEnabled } from "@/lib/ingest/agent-feedback/gate";
-import type { McpAuthContext } from "@/lib/mcp/auth";
-import { forbidden, notFound } from "@/lib/mcp/errors";
+import { notFound } from "@/lib/mcp/errors";
 import {
   type ContentAccessDeps,
   contentHint,
@@ -10,12 +8,10 @@ import {
   withheldMarker,
 } from "@/lib/mcp/operations/content-access";
 import { projectScoped } from "@/lib/mcp/operations/params";
-import { enabledForCaller } from "@/lib/mcp/operations/session-issue-tools";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { limitParam } from "@/lib/mcp/serialize";
 import { DAY_MS } from "@/lib/mcp/windows";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
-import type { FeatureFlagDeps } from "@/lib/platform/experimental-features";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { evidenceTraceHref } from "@/lib/readings/trace-signals/view";
 import { loadAgentFeedback } from "@/lib/views/agent-feedback/load";
@@ -32,27 +28,17 @@ const MAX_TARGETS = 20;
 const nameParam = z.string().min(1).max(200).optional();
 
 export interface AgentFeedbackOperationDeps extends ContentAccessDeps {
-  enabled: (projectId: string) => Promise<boolean>;
   getOrganization: typeof getOrganizationByProjectId;
   loadAgentFeedback: typeof loadAgentFeedback;
   now: () => Date;
 }
 
 const liveDeps: AgentFeedbackOperationDeps = {
-  enabled: agentFeedbackEnabled,
   getOrganization: getOrganizationByProjectId,
   loadAgentFeedback,
   contentOptIn: readContentOptIn,
   now: () => new Date(),
 };
-
-/** Whether the tool exists for this caller: `agentFeedback` of its organization. */
-export function agentFeedbackForCaller(
-  auth: McpAuthContext,
-  deps: Partial<FeatureFlagDeps> = {},
-): Promise<boolean> {
-  return enabledForCaller(AGENT_FEEDBACK_FLAG, auth, deps);
-}
 
 export function agentFeedbackOperations(
   deps: AgentFeedbackOperationDeps = liveDeps,
@@ -78,8 +64,6 @@ export function agentFeedbackOperations(
         limit: limitParam,
       }),
       async execute(ctx, params) {
-        if (!(await deps.enabled(ctx.projectId)))
-          throw forbidden("Agent feedback is not on for this project.");
         const [organization, content] = await Promise.all([
           deps.getOrganization(ctx.projectId),
           mayReadContent(ctx, deps),

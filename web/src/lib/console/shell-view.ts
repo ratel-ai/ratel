@@ -41,8 +41,6 @@ export type ShellSwitches = {
   sentimentOrganizations?: readonly string[];
   /** `hallucinationDetection`: the organizations whose projects show Hallucinations under Insights. */
   hallucinationOrganizations?: readonly string[];
-  /** `agentFeedback`: the organizations whose projects show Agent feedback under Insights. */
-  agentFeedbackOrganizations?: readonly string[];
   /** The organizations with `sandboxes` on: their rail shows Sandboxes. */
   sandboxOrganizations?: readonly string[];
   /** The organizations with `evals` on: their rail shows Evals. */
@@ -129,7 +127,6 @@ export function shellRail(
     projectGroups: nav.projectNav,
     sentiment,
     hallucinations,
-    agentFeedback: on(switches.agentFeedbackOrganizations),
     sandboxPage: on(switches.sandboxOrganizations),
     evalsPage: on(switches.evalsOrganizations),
   });

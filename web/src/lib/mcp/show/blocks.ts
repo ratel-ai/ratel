@@ -97,7 +97,7 @@ const feedbackBlock = z.strictObject({
   windowDays: z.union([z.literal(7), z.literal(30), z.literal(90)]).optional(),
 });
 
-const EVERY_BLOCK = [
+const blockSchema = z.discriminatedUnion("kind", [
   numberBlock,
   chartBlock,
   tableBlock,
@@ -106,11 +106,9 @@ const EVERY_BLOCK = [
   dashboardBlock,
   cardsBlock,
   serverBlock,
-] as const;
-const blockSchema = z.discriminatedUnion("kind", EVERY_BLOCK);
-/** With `agentFeedback` on. Off, `show` is what it was: this block and its words do not exist. */
-const blockSchemaWithFeedback = z.discriminatedUnion("kind", [...EVERY_BLOCK, feedbackBlock]);
-export type Block = z.infer<typeof blockSchemaWithFeedback>;
+  feedbackBlock,
+]);
+export type Block = z.infer<typeof blockSchema>;
 
 const TALL: ReadonlySet<Block["kind"]> = new Set([
   "chart",
@@ -124,25 +122,21 @@ const TALL: ReadonlySet<Block["kind"]> = new Set([
 ]);
 
 const BLOCKS =
-  'number: one figure (compare "previous" adds the change on the window before). chart: spark (a line and its last value), line or bar. table: 5 rows at most. run: status, totals and steps. health: score and top issues. dashboard: its first figures, the grid on a click; alone in its card. cards: the open Needs you cards, which the person accepts, dismisses or defers in the card. server: the evals of an MCP server, its image, tools and refused hosts.';
-const FEEDBACK = "feedback: what agents report about their own tools.";
+  'number: one figure (compare "previous" adds the change on the window before). chart: spark (a line and its last value), line or bar. table: 5 rows at most. run: status, totals and steps. health: score and top issues. dashboard: its first figures, the grid on a click; alone in its card. cards: the open Needs you cards, which the person accepts, dismisses or defers in the card. server: the evals of an MCP server, its image, tools and refused hosts. feedback: what agents report about their own tools.';
 const AT_MOST = "At most 2 blocks that are not number.";
 
 /** The card's own rules: at most two blocks that are not number, and a dashboard alone. */
-export function blocksParam({ agentFeedback = false }: { agentFeedback?: boolean } = {}) {
-  const block: z.ZodType<Block> = agentFeedback ? blockSchemaWithFeedback : blockSchema;
-  return z
-    .array(block)
-    .min(1)
-    .max(4)
-    .describe([BLOCKS, ...(agentFeedback ? [FEEDBACK] : []), AT_MOST].join(" "))
-    .superRefine((blocks, ctx) => {
-      if (blocks.filter(({ kind }) => TALL.has(kind)).length > 2)
-        ctx.addIssue({ code: "custom", message: AT_MOST });
-      if (blocks.length > 1 && blocks.some(({ kind }) => kind === "dashboard"))
-        ctx.addIssue({ code: "custom", message: "A dashboard block stays alone in its card." });
-    });
-}
+export const blocksParam = z
+  .array(blockSchema)
+  .min(1)
+  .max(4)
+  .describe(`${BLOCKS} ${AT_MOST}`)
+  .superRefine((blocks, ctx) => {
+    if (blocks.filter(({ kind }) => TALL.has(kind)).length > 2)
+      ctx.addIssue({ code: "custom", message: AT_MOST });
+    if (blocks.length > 1 && blocks.some(({ kind }) => kind === "dashboard"))
+      ctx.addIssue({ code: "custom", message: "A dashboard block stays alone in its card." });
+  });
 
 export interface ShowParams {
   title?: string;

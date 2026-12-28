@@ -61,13 +61,9 @@ for (const [dialect, tool] of Object.entries(DIALECTS)) {
     assert.equal(kept["gen_ai.tool.call.arguments"], ARGS);
   });
 
-  test(`${dialect}: another tool, or the switch off, keeps what it kept before`, () => {
-    for (const [name, on] of [
-      ["submit_feedback", true],
-      ["search_docs", true],
-      ["give_feedback", false],
-    ] as const) {
-      const kept = stored(tool(name), on);
+  test(`${dialect}: another tool keeps what it kept before`, () => {
+    for (const name of ["submit_feedback", "search_docs"]) {
+      const kept = stored(tool(name), true);
       assert.equal(kept["gen_ai.tool.call.arguments"], undefined, name);
       assert.equal(kept["gen_ai.tool.name"], undefined, name);
     }
@@ -92,7 +88,7 @@ test("the envelope that a tracer puts around the arguments is taken off", () => 
   }
 });
 
-test("an execute_tool span keeps the same row with the switch on or off", () => {
+test("an execute_tool span keeps the same row as without the capture", () => {
   const call = span("execute_tool give_feedback", {
     "gen_ai.operation.name": "execute_tool",
     "gen_ai.tool.name": "give_feedback",
