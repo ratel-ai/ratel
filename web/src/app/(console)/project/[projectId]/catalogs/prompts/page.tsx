@@ -1,12 +1,10 @@
 import { Page } from "@ratel/design-system/page-header";
-import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { PromptsCatalog } from "@/components/console/catalog/agent-config/ConfigPages";
 import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
 import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
-import { getProjectById } from "@/lib/platform/projects/queries";
-import { getSessionContext } from "@/lib/platform/session";
 import { loadPrompts } from "@/lib/views/agent-config/load";
 
 export const metadata = { title: "Prompts" };
@@ -37,10 +35,7 @@ async function PromptsCatalogPageContent({ params }: PromptsCatalogPageProps) {
     );
   }
   const { projectId } = await params;
-  if (!(await getSessionContext())) notFound();
-  // The project layout already checked the reader may see the project (a member of its organization).
-  const project = await getProjectById(projectId);
-  if (!project) notFound();
+  const { project } = await requireProjectScope(projectId);
   const prompts = await loadPrompts(project.id);
   return (
     <Page>

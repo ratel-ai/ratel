@@ -90,8 +90,7 @@ export async function RunsPageV2({
   searchParams: TraceListSearchParams;
 }) {
   if (!(await dbConfigured())) return <TracesUnavailable />;
-  // The project layout already guarded the id against the session.
-  const project = { id: projectId };
+  const { project, organization } = await getProjectScope(projectId);
 
   const now = requestNow();
   const params: TraceListSearchParams = { ...searchParams, peek: undefined };
@@ -113,7 +112,6 @@ export async function RunsPageV2({
   const timeoutMs = supplementaryReadTimeoutMs();
   const hourly = needsHourlyVolume(view.range.days.length);
   // RP-1797: the shared failed-run rule, for the project's organization.
-  const { organization } = await getProjectScope(project.id);
   const unified = await unifiedRunStatusEnabled({
     organizationId: organization.id,
     projectId: project.id,
