@@ -1,4 +1,6 @@
 import { and, eq } from "drizzle-orm";
+import { notFound } from "@/lib/mcp/errors";
+import type { OperationContext } from "@/lib/mcp/registry";
 import { getDb } from "@/lib/platform/db/client";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
@@ -9,6 +11,7 @@ import { evidenceSpanDays } from "@/lib/readings/trace-signals/signals/project-m
 import { latestSignalRun, listOpenSignals } from "@/lib/readings/trace-signals/signals/queries";
 import { SIGNAL_KINDS, type SignalKind } from "@/lib/readings/trace-signals/view";
 import { loadWorkflowLabels } from "@/lib/readings/trace-signals/workflows/label-queries";
+import { isAbilityFix } from "@/lib/views/fixes/ability-fixes";
 import { isHallucinationFix } from "@/lib/views/fixes/hallucination-fixes";
 import { issueHref } from "@/lib/views/fixes/href";
 import { loadFixes } from "@/lib/views/fixes/load";
@@ -175,6 +178,22 @@ export async function loadInsight(
  * it). For one fix by its id, `fixId` leaves the hallucinations' fixes out unless it is one of
  * them: reading them opens the conversations behind them.
  */
+/** Whether this caller may read captured text; absent, it may not. */
+export type MayRead = (ctx: Pick<OperationContext, "auth" | "projectId">) => Promise<boolean>;
+
+/**
+ * Stops a caller that may not know of this fix: a tool to build is named from
+ * people's words, so without the right to read content it is not found, as in
+ * list_fixes and get_fix.
+ */
+export async function requireReadableFix(
+  deps: { mayRead?: MayRead },
+  ctx: Pick<OperationContext, "auth" | "projectId">,
+  fixId: string,
+): Promise<void> {
+  if (isAbilityFix(fixId) && !((await deps.mayRead?.(ctx)) ?? false)) throw notFound("fix");
+}
+
 export async function loadProjectFixes(
   projectId: string,
   fixId?: string,

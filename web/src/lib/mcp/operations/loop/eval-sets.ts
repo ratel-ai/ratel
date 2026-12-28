@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
+import { defaultContentAccessDeps, mayReadContent } from "@/lib/mcp/operations/content-access";
+import { type MayRead, requireReadableFix } from "@/lib/mcp/operations/loop/read";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, limitParam, TruncationTracker } from "@/lib/mcp/serialize";
@@ -38,6 +40,7 @@ import { mcpActor, mcpEventContext } from "./tasks";
 
 export interface FixEvalSetDeps {
   loadFixContext: (projectId: string, fixId: string) => Promise<FixContext | null>;
+  mayRead?: MayRead;
   loadEvalGatePage: (
     projectId: string,
     fixId: string,
@@ -66,6 +69,7 @@ export interface FixEvalSetDeps {
 
 export const defaultFixEvalSetDeps: FixEvalSetDeps = {
   loadFixContext,
+  mayRead: (ctx) => mayReadContent(ctx, defaultContentAccessDeps),
   loadEvalGatePage: (projectId, fixId, fix, actor) =>
     loadEvalGatePage(projectId, fixId, fix, undefined, actor),
   getEvalSet: (projectId, fixId) => getEvalSet(projectId, fixId),
@@ -412,6 +416,7 @@ export function loopEvalSetReadOperations(
         limit: limitParam.describe("Maximum evals to return (max 50)."),
       }),
       async execute(ctx, params) {
+        await requireReadableFix(deps, ctx, params.fixId);
         const actor = mcpActor(ctx.auth, ctx.projectId);
         const fix = await deps.loadFixContext(ctx.projectId, params.fixId);
         const model = await deps.loadEvalGatePage(
@@ -470,6 +475,7 @@ export function loopEvalSetWriteOperations(
           throw invalidParams("add_run needs runId.");
         if ((params.action === "update_case" || params.action === "remove_case") && !params.caseId)
           throw invalidParams(`${params.action} needs caseId.`);
+        await requireReadableFix(deps, ctx, params.fixId);
         const actor = mcpActor(ctx.auth, ctx.projectId);
         const result = await changeEvalSet(deps, ctx, actor, params);
         return {
