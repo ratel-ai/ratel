@@ -35,8 +35,6 @@ export interface HallucinationRateCard {
   read: boolean;
   /** Whether any group's rules had something to read in the window (`uncheckedReason`); false: nothing could be checked. */
   checked: boolean;
-  /** Tools were checked by name only (`tool-names.ts`): a name that never worked is left open. */
-  byNameOnly: boolean;
   /** Each group's occurrences, and whether it could be checked. */
   groups: Array<{ group: HallucinationGroup; occurrences: number; checked: boolean }>;
   /** The rate in each day of the window, oldest first; null for a day with no closed turn. Empty before a reading. */
@@ -180,7 +178,6 @@ export async function loadHallucinationRateCard(
     occurrences: found?.occurrences ?? 0,
     read,
     checked,
-    byNameOnly,
     groups: HALLUCINATION_GROUPS.map((group) => ({
       group,
       occurrences: perGroup.get(group) ?? 0,

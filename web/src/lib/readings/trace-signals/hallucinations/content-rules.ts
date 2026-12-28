@@ -139,10 +139,15 @@ export const ofThisTurn = (content: TurnContent, callIndex: number): boolean =>
 /** A record number with a letters prefix: `RFI-047`, `PO-26-1286`, `PRJ-2041`. Not a date, not a model name. */
 const ID = /\b[A-Za-z]{2,6}-\d{2,}(?:-\d+)*\b/g;
 
+/** `Dec-16` is a day. */
+const MONTHS = new Set("JAN FEB MAR APR MAY JUN JUL AUG SEP SEPT OCT NOV DEC".split(" "));
+
 /** The ids a text or a JSON value holds, uppercased, in order, once each. */
 export function idsIn(value: unknown): string[] {
   const text = typeof value === "string" ? value : JSON.stringify(value ?? "");
-  return [...new Set((text.match(ID) ?? []).map((id) => id.toUpperCase()))];
+  return [...new Set((text.match(ID) ?? []).map((id) => id.toUpperCase()))].filter(
+    (id) => !MONTHS.has(prefixOf(id)),
+  );
 }
 
 const prefixOf = (id: string): string => id.slice(0, id.indexOf("-"));

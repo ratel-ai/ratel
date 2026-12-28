@@ -39,7 +39,7 @@ export interface HallucinationFix {
   kind: FixKind;
   title: string;
   why: string;
-  /** Catalog ids of the tools the change touches; a name that is no tool is left out. */
+  /** The tools the change touches: by catalog id, or by the name in the traces where the catalog has none. */
   toolIds: string[];
   effect: FixEffect;
   evidence: FixEvidence;
