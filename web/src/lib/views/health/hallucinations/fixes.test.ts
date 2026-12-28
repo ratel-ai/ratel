@@ -388,3 +388,11 @@ test("a corrected number is the current year only on an argument that takes a ye
   assert.match(words([order(), order()]).places[0]!, /^Ask for quantity/);
   assert.match(words([rates(2026), rates(2026)]).places[0]!, /^Default year to the current year/);
 });
+
+test("conversations a little apart do not chain into one occasion", () => {
+  const error = "Must be one of: open, closed";
+  const at = (seconds: number) =>
+    one({ occurredAt: new Date(Date.parse("2026-09-01T10:00:00Z") + seconds * 1000) }, { error });
+  assert.equal(build([at(0), at(50)]).length, 0);
+  assert.equal(build([at(0), at(50), at(100)]).length, 1);
+});

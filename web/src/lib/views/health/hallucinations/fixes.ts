@@ -87,7 +87,15 @@ function perSession<T extends { finding: PageFinding }>(entries: readonly T[]): 
 /** How many separate times these happened. */
 function occasions(entries: readonly { finding: PageFinding }[]): number {
   const at = entries.map(({ finding }) => finding.occurredAt.getTime()).sort((a, b) => a - b);
-  return at.filter((time, i) => i === 0 || time - at[i - 1]! >= SAME_TIME_MS).length;
+  let count = 0;
+  // From the first of each burst, so findings a little apart do not chain into one.
+  let start = Number.NEGATIVE_INFINITY;
+  for (const time of at)
+    if (time - start >= SAME_TIME_MS) {
+      count += 1;
+      start = time;
+    }
+  return count;
 }
 
 /** The value every one of them has; null when they differ. */
