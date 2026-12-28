@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { sandboxVersions } from "@/lib/views/sandboxes/schema";
 import { codeAgents } from "../code-agents/schema";
@@ -107,6 +107,30 @@ export async function listPendingSandboxBuilds(
     }),
   );
   return entries.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * The sandbox of each code agent of a project: the one of its newest build that made a version
+ * which is still ready. A sandbox that a CI pushed names no agent, so it is not here.
+ */
+export async function sandboxesOfAgents(
+  projectId: string,
+  db: Db = getDb(),
+): Promise<ReadonlyMap<string, string>> {
+  const rows = await db
+    .select({ id: sandboxBuilds.codeAgentId, config: sandboxVersions.config })
+    .from(sandboxBuilds)
+    .innerJoin(sandboxVersions, eq(sandboxVersions.id, sandboxBuilds.sandboxVersionId))
+    .where(
+      and(
+        eq(sandboxBuilds.projectId, projectId),
+        eq(sandboxBuilds.state, "ready"),
+        eq(sandboxVersions.status, "ready"),
+      ),
+    )
+    .orderBy(asc(sandboxBuilds.createdAt));
+  // The newest is the last one, so it stays.
+  return new Map(rows.map(({ id, config }) => [id, config.name]));
 }
 
 async function entryOf(

@@ -15,7 +15,7 @@ type SandboxesPageProps = {
 };
 
 /**
- * The sandboxes of the project, the "New sandbox" dialog and the project secrets.
+ * The sandboxes of the project, the "New sandbox" button and the project secrets.
  *
  * Synchronous: the page draws its header, "New sandbox" in a small Suspense, then the body in its
  * own, so a click shows the header before any read.

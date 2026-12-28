@@ -102,7 +102,10 @@ export const EVAL_KINDS = ["mcp_task", "mcp_call"] as const satisfies readonly M
 
 export type ServerEvalView = {
   serverId: string;
+  /** The name that the map and the traces use, else the name in the code. */
   name: string;
+  /** The name in the code, when it is not `name`. */
+  codeName: string | null;
   repository: string | null;
   entryPoint: string;
   /** Why evals of the server cannot run, with the next step, or null. */
@@ -194,11 +197,14 @@ export async function listServers(projectId: string, deps: Pick<McpEvalDeps, "st
     .filter(({ repository }) => repository !== null)
     .map((found) => ({
       serverId: found.server.id,
-      name: nameOf(found),
+      ...namesOf(found),
+      repositoryId: found.server.repositoryId,
       repository: found.repository?.fullName ?? null,
       entryPoint: found.server.entryPoint,
       problem: serverProblem(found.server),
       toolCount: found.evals?.tools?.length ?? found.server.tools.length,
+      /** The tools that the last good check read. */
+      toolsRead: found.evals?.tools?.length ?? 0,
       serverKey: found.serverKey,
     }));
 }
@@ -235,7 +241,7 @@ export async function getServer(
     ok: true,
     server: {
       serverId,
-      name: nameOf(found),
+      ...namesOf(found),
       repository: found.repository?.fullName ?? null,
       entryPoint: found.server.entryPoint,
       problem: problemOf(found, deps),
@@ -607,7 +613,13 @@ export function workOf(
   }
 }
 
-export function nameOf({ server, repository }: Pick<EvalServer, "server" | "repository">): string {
+function namesOf(found: EvalServer): { name: string; codeName: string | null } {
+  const code = codeNameOf(found);
+  const name = found.serverKey ?? code;
+  return { name, codeName: code === name ? null : code };
+}
+
+function codeNameOf({ server, repository }: Pick<EvalServer, "server" | "repository">): string {
   return (
     server.name ??
     server.packageName ??

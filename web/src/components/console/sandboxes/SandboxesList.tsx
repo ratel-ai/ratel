@@ -6,14 +6,10 @@ import { EmptyState } from "@ratel/design-system/states";
 import { Box } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  NEW_SANDBOX_WORDS,
-  type SandboxCreateEntry,
-  type SandboxEntryWords,
-} from "@/lib/console/sandboxes/entry-words";
+import { NEW_SANDBOX_WORDS, type SandboxCreateEntry } from "@/lib/console/sandboxes/entry-words";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { SandboxListModel, SandboxListRow } from "@/lib/views/sandboxes/page-model";
-import { NewSandboxDialog } from "./NewSandboxDialog";
+import { NewSandbox } from "./NewSandboxDialog";
 import { ProjectSecrets } from "./SandboxSecrets";
 import { ProblemsCallout, VERSION_STATUS } from "./sandbox-status";
 
@@ -40,7 +36,7 @@ const PENDING_STATE: Record<PendingRow["state"], { label: string; tone: Tone }> 
 
 /**
  * The Sandboxes page's body: one row a sandbox, and the project secrets. The page draws the header,
- * with the "New sandbox" dialog (`NewSandboxDialog`). With `create` (GitHub can be connected here)
+ * with its `New sandbox` button (`NewSandbox`). With `create` (GitHub can be connected here)
  * the empty state shows one `New sandbox` button too.
  */
 export function SandboxesList({
@@ -50,7 +46,6 @@ export function SandboxesList({
   now,
   create = null,
   pending = [],
-  words,
 }: {
   model: SandboxListModel;
   projectName: string;
@@ -61,17 +56,14 @@ export function SandboxesList({
   create?: SandboxCreateEntry;
   /** The simulated agents in creation (with a builder), first in the list. */
   pending?: readonly PendingRow[];
-  /** The words of the way into the wizard, which depend on the edition's builder. */
-  words: SandboxEntryWords;
 }) {
   const router = useRouter();
   const newSandbox = (
-    <NewSandboxDialog
+    <NewSandbox
       projectId={model.projectId}
       projectName={projectName}
       ratelUrl={ratelUrl}
       create={create}
-      words={words}
     />
   );
   const columns: Column<Row>[] = [

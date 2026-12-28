@@ -47,6 +47,7 @@ async function harness(role = "member") {
     evalsServerOperations({
       enabled: async () => true,
       service: () => deps,
+      targets: async () => ({ targets: [], repositories: [] }),
       organizationIdOf: async () => ORGANIZATION_ID,
       scorers: async () => [fieldEquals("isError", "false")],
       trackServerEvent: async () => undefined,
