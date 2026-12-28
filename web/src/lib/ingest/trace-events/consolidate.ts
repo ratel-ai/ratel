@@ -16,6 +16,7 @@ import {
   type NewTraceEvent,
   toolUsageCounters,
 } from "@/lib/ingest/trace-events/schema";
+import { AGENT_RUN_EVENT_TYPE } from "@/lib/ingest/trace-events/turns-schedule";
 import {
   type BuiltRow,
   pgJsonText,
@@ -359,8 +360,14 @@ function runtimeEventIds(events: ParsedTraceEvent[]): string[] {
   );
 }
 
-/** `otlp_model_call` (`lib/otlp/derive-model-calls.ts`): Agent health's model round trips. */
-const OTLP_MODEL_CALL_TYPE = "otlp_model_call";
+/**
+ * The OTLP rows the SDK never publishes, so its facts era supersedes none of them:
+ * - `otlp_model_call` (`otlp/derive-model-calls.ts`): Agent health's model round trips;
+ * - `agent_run` (`otlp/derive-agent-runs.ts`): a run with no tool call is known by this row
+ *   alone. The turn build gives a run whose calls the SDK did report to the SDK's turn
+ *   (`ledger/turns/run-traces.ts`), so no run is counted twice.
+ */
+const OTLP_ONLY_TYPES: ReadonlySet<string> = new Set(["otlp_model_call", AGENT_RUN_EVENT_TYPE]);
 
 /** The events without the OTLP rows that a fact of the SDK replaces. Every write goes through it. */
 export async function withoutSupersededOtlpEvents(
@@ -401,8 +408,7 @@ export async function withoutSupersededOtlpEvents(
   return events.filter((event) => {
     if (event.ingestSource !== "otlp") return true;
     if (event.eventId && directEventIds.has(event.eventId)) return false;
-    // The SDK never publishes model round trips, so its facts era supersedes none.
-    if (event.type === OTLP_MODEL_CALL_TYPE) return true;
+    if (OTLP_ONLY_TYPES.has(event.type)) return true;
     const boundary = event.sourceId ? factsStartedAt.get(event.sourceId) : undefined;
     return !boundary || event.occurredAt < boundary;
   });
