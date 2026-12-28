@@ -300,12 +300,12 @@ test("a saved price restates the calls that name the model by its alias", async 
     const aliasEvent = await event(client, PROJECT, "opus", 1_000_000, 0);
     const version = await saveModelPrice(
       PROJECT,
-      "claude-opus-5-5",
+      "claude-opus-5-6",
       { input: 7, output: 0 },
       "u",
       db,
     );
-    await repriceProjectModel(PROJECT, "claude-opus-5-5", version, db);
+    await repriceProjectModel(PROJECT, "claude-opus-5-6", version, db);
     assert.equal(await spanCost(client, alias), "7.000000");
     assert.deepEqual(await eventCosts(client, aliasEvent), ["7.000000", "7.000000"]);
   } finally {

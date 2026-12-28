@@ -47,6 +47,19 @@ for (const [form, model, expected] of [
   });
 }
 
+for (const [model, input, output, cachedInput, cacheWrite] of [
+  ["global.anthropic.claude-opus-5-6", 4, 20, 0.2, 5],
+  ["us.anthropic.claude-opus-5-6", 4.4, 22, 0.22, 5.5],
+  ["us-gov.anthropic.claude-opus-5-6", 4.8, 24, 0.24, 6],
+  ["global.anthropic.claude-sonnet-5-6", 2, 10, 0.1, 2.5],
+  ["us.anthropic.claude-sonnet-5-6", 2.2, 11, 0.11, 2.75],
+  ["us-gov.anthropic.claude-sonnet-5-6", 2.4, 12, 0.12, 3],
+] as const) {
+  test(`Bedrock: ${model} has its official price`, () => {
+    assert.deepEqual(priceFor(model), { input, output, cachedInput, cacheWrite });
+  });
+}
+
 test("Bedrock: a version without a date is not part of the model", () => {
   assert.deepEqual(priceFor("global.anthropic.claude-opus-4-6-v1"), priceFor("claude-opus-4-6"));
   assert.equal(priceFor("eu.anthropic.claude-opus-4-6-v1")?.input, 5.5);
