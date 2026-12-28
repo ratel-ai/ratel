@@ -22,6 +22,7 @@ import {
   CLAIM_STOPPED_MS,
   type ExperimentDeps,
   MAX_RUNNING_EXPERIMENTS,
+  MAX_SCORING_TRIES,
   MAX_START_WAIT_MS,
   OPEN_TRIALS,
   startExperiment,
@@ -542,11 +543,147 @@ test("a scoring of an ended process starts again, and two steps score a trial on
   for (const run of t.runs.values()) t.end(run);
   const [trial] = await t.trials(experiment.id);
   assert.ok(trial);
-  assert.equal(await t.deps.experiments.claimScoring(trial.id, t.deps.now()), true);
-  assert.equal(await t.deps.experiments.claimScoring(trial.id, t.deps.now()), false);
+  assert.equal(await t.deps.experiments.claimScoring(trial.id, t.deps.now()), 1);
+  assert.equal(await t.deps.experiments.claimScoring(trial.id, t.deps.now()), null);
   assert.equal((await t.step(experiment)).finished, 0);
   t.pass(CLAIM_STOPPED_MS + 1000);
   assert.deepEqual(await t.step(experiment), { started: 0, finished: 1, closed: true });
+});
+
+test("an outage with no end closes the run after the longest wait, with the provider error and few tries", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  await t.addCase("two");
+  const experiment = await t.start({ trialsPerCase: 10 });
+  await t.step(experiment);
+  const started = t.deps.now().getTime();
+  let closed = false;
+  while (!closed) {
+    for (const run of t.runs.values()) {
+      if (run.status !== "running" && run.status !== "queued") continue;
+      const failed = { status: "infra_error", reason: "The sandbox service did not answer." };
+      Object.assign(run, failed, { notStarted: true, finishedAt: t.deps.now() });
+    }
+    // Two processes step the run, and one of them takes each try.
+    const steps = await Promise.all([t.step(experiment), t.step(experiment)]);
+    closed = steps.some((step) => step.closed);
+    t.pass(15_000);
+    assert.ok(t.deps.now().getTime() - started < 45 * 60_000, "the run ends");
+  }
+  assert.ok(t.deps.now().getTime() - started >= MAX_START_WAIT_MS);
+  assert.ok(t.started.length - 20 <= 12, `${t.started.length - 20} tries after the first failure`);
+  const trials = await t.trials(experiment.id);
+  assert.deepEqual(countTrials(trials), { pass: 0, fail: 0, invalid: 20, open: 0 });
+  for (const { reason } of trials) {
+    assert.equal(reason, "No machine started for 30 minutes. The sandbox service did not answer.");
+  }
+});
+
+test("after an outage the wait of the next one starts at zero", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const experiment = await t.start({ trialsPerCase: 1 });
+  const fail = () => {
+    for (const run of t.runs.values()) {
+      if (run.status !== "running") continue;
+      const failed = { status: "infra_error", notStarted: true, reason: "down" };
+      Object.assign(run, failed, { finishedAt: t.deps.now() });
+    }
+  };
+  await t.step(experiment);
+  fail();
+  await t.step(experiment);
+  t.pass(15_000);
+  await t.step(experiment);
+  assert.equal(t.started.length, 2, "the trial starts again after the first pause");
+  // It has its machine now.
+  for (const run of t.runs.values()) Object.assign(run, { startedAt: t.deps.now() });
+  await t.step(experiment);
+  assert.equal(await t.deps.experiments.outageOf(experiment.id), null);
+  t.pass(MAX_START_WAIT_MS);
+  fail();
+  await t.step(experiment);
+  assert.equal((await t.trials(experiment.id))[0]?.state, "pending");
+});
+
+test("a scoring that always fails ends its trial after 3 tries, with the error, and the run ends", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  for (const run of t.runs.values()) t.end(run);
+  let tries = 0;
+  t.deps.experiments = {
+    ...t.deps.experiments,
+    caseVersion: async () => {
+      tries += 1;
+      throw new RangeError("the captured text of the trial");
+    },
+  };
+  for (let step = 1; step < MAX_SCORING_TRIES; step += 1) {
+    assert.deepEqual(await t.step(experiment), { started: 0, finished: 0, closed: false });
+    t.pass(CLAIM_STOPPED_MS + 1000);
+  }
+  assert.deepEqual(await t.step(experiment), { started: 0, finished: 1, closed: true });
+  assert.equal(tries, 3);
+  const [trial] = await t.trials(experiment.id);
+  assert.equal(trial?.result, "invalid");
+  assert.equal(trial?.reason, "The scoring failed 3 times (RangeError).");
+});
+
+test("a scoring that fails one time is tried again, and its trial gets its result", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  for (const run of t.runs.values()) t.end(run);
+  const { caseVersion } = t.deps.experiments;
+  let failed = false;
+  t.deps.experiments = {
+    ...t.deps.experiments,
+    caseVersion: async (id) => {
+      if (failed) return caseVersion(id);
+      failed = true;
+      throw new Error("database gone");
+    },
+  };
+  assert.equal((await t.step(experiment)).finished, 0);
+  t.pass(CLAIM_STOPPED_MS + 1000);
+  assert.deepEqual(await t.step(experiment), { started: 0, finished: 1, closed: true });
+  assert.equal((await t.trials(experiment.id))[0]?.result, "pass");
+});
+
+test("a run that cannot be read, and a scoring whose process always ends, close their run too", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const unreadable = await t.start({ trialsPerCase: 1 });
+  await t.step(unreadable);
+  const { getRun } = t.deps.sandboxes;
+  t.deps.sandboxes.getRun = async () => {
+    throw new TypeError("no such column");
+  };
+  for (let step = 0; step < MAX_SCORING_TRIES; step += 1) {
+    await t.step(unreadable);
+    t.pass(CLAIM_STOPPED_MS + 1000);
+  }
+  assert.equal(
+    (await t.trials(unreadable.id))[0]?.reason,
+    "The scoring failed 3 times (TypeError).",
+  );
+  t.deps.sandboxes.getRun = getRun;
+
+  const killed = await t.start({ trialsPerCase: 1 });
+  await t.step(killed);
+  for (const run of t.runs.values()) t.end(run);
+  const [trial] = await t.trials(killed.id);
+  assert.ok(trial);
+  for (let step = 0; step < MAX_SCORING_TRIES; step += 1) {
+    await t.deps.experiments.claimScoring(trial.id, t.deps.now());
+    t.pass(CLAIM_STOPPED_MS + 1000);
+    await t.deps.experiments.releaseStoppedScorings(killed.id, t.deps.now());
+  }
+  assert.equal((await t.step(killed)).closed, true);
+  assert.equal((await t.trials(killed.id))[0]?.reason, "The scoring was interrupted 3 times.");
 });
 
 test("a large experiment has a limited number of open trials", async () => {

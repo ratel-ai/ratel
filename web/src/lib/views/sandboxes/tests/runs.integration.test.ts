@@ -14,6 +14,7 @@ import { createDrizzleVmStore } from "../adapters/drizzle-vm-store";
 import type { RatelYaml } from "../domain/config";
 import { runView, sandboxRunSchema, sandboxRunView } from "../domain/run";
 import {
+  type ExecRequest,
   markVmCreated,
   ProviderAtCapacity,
   ProviderRateLimited,
@@ -57,6 +58,7 @@ const RESPONSE = {
   usage: { inputTokens: 12, outputTokens: 3, costUsd: 0.002 },
 };
 
+type ReadySetup = Awaited<ReturnType<typeof setup>>;
 type Setup = {
   config?: RatelYaml;
   agent?: AgentScript;
@@ -499,6 +501,53 @@ test("a 404 or 409 refusal of the sandbox service (a VM that is gone) stays an i
     assert.equal(run.status, "infra_error");
     assert.equal(run.errorCode, "infra_error");
     assert.equal(run.reason, "The sandbox did not work. Run again.");
+  }
+});
+
+test("a run says that a later try can work only when the provider failed before the agent started", async () => {
+  const failAt = (matches: (command: string) => boolean, error: Error) => (t: ReadySetup) => ({
+    ...t.provider,
+    exec: async (vmRef: string, request: ExecRequest) => {
+      if (matches(request.command)) throw error;
+      return t.provider.exec(vmRef, request);
+    },
+  });
+  const failStart = (error: Error) => (t: ReadySetup) => ({
+    ...t.provider,
+    startVm: async () => {
+      throw error;
+    },
+  });
+  const cases: Array<[string, (t: ReadySetup) => SandboxProvider, boolean]> = [
+    ["no VM: unavailable", failStart(new ProviderUnavailable()), true],
+    ["no VM: at capacity", failStart(new ProviderAtCapacity()), true],
+    ["no VM: rate limited", failStart(new ProviderRateLimited("x", 5)), true],
+    ["no VM: the account is refused", failStart(new ProviderRefused("x", 402)), false],
+    ["no VM: the snapshot is gone", failStart(new ProviderRefused("x", 404)), false],
+    [
+      "the VM is gone",
+      failAt((c) => c.includes("image inspect"), new ProviderRefused("x", 409)),
+      true,
+    ],
+    [
+      "in the container start",
+      failAt((c) => c.startsWith("docker run"), new ProviderUnavailable()),
+      false,
+    ],
+    [
+      "in the health wait",
+      failAt((c) => c.includes("/ratel/health"), new ProviderUnavailable()),
+      false,
+    ],
+    ["in the request", failAt((c) => c.includes("/ratel/run"), new ProviderUnavailable()), false],
+  ];
+  for (const [name, provider, notStarted] of cases) {
+    const t = await setup();
+    await t.makeReady();
+    const run = await t.ran({ provider: provider(t) });
+    assert.equal(run.status, "infra_error", name);
+    assert.equal(run.notStarted ?? false, notStarted, name);
+    assert.notEqual(run.errorCode, "not_started", `${name}: the API keeps its code`);
   }
 });
 

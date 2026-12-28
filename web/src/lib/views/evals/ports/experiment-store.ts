@@ -1,5 +1,6 @@
 import type { CaseVersion } from "../domain/case";
 import type { Counts, Experiment, Trial, TrialEvidence, TrialOutcome } from "../domain/experiment";
+import type { Outage } from "../domain/outage";
 
 export type NewExperiment = Omit<Experiment, "id" | "state" | "createdAt" | "finishedAt">;
 
@@ -48,8 +49,19 @@ export interface ExperimentStore {
   /** A VM start budget holds the next `limit` pending trials: they wait since `since`, or longer. */
   holdStarts(experimentId: string, limit: number, since: Date): Promise<void>;
   listRunningTrials(experimentId: string, limit: number): Promise<Trial[]>;
-  /** `running` to `scoring`. False when another process has it. */
-  claimScoring(trialId: string, now: Date): Promise<boolean>;
+  /** `running` to `scoring`. The number of this try, from 1, or null when another process has it. */
+  claimScoring(trialId: string, now: Date): Promise<number | null>;
+  /** `scoring` back to `pending`: the run of the trial did not start, so nothing was scored. */
+  startAgain(trialId: string): Promise<void>;
+  /** Ends each `pending` trial of the experiment. Returns their number. */
+  endPending(experimentId: string, outcome: TrialOutcome): Promise<number>;
+  outageOf(experimentId: string): Promise<Outage | null>;
+  /** The provider failed at this time. The outage goes on, or a new one starts. */
+  providerFailed(experimentId: string, at: Date): Promise<Outage>;
+  /** Takes the next try of the provider in this outage. False when another process took it. */
+  takeProviderTry(experimentId: string, outage: Outage, now: Date): Promise<boolean>;
+  /** A trial got its machine at this time: an outage whose last try was not later is over. */
+  providerWorked(experimentId: string, at: Date): Promise<void>;
   /** Ends a trial that is not done. */
   finish(trialId: string, outcome: TrialOutcome): Promise<void>;
   /** The scorings that a process left: `scoring` to `running`. */
