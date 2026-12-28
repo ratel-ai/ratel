@@ -711,7 +711,7 @@ export const CONFIG_SCHEMA = schema({
     agentStrong: optional("AGENTS_STRONG_MODEL", trimmed),
   },
   agents: {
-    /** What one agent run may spend on model calls, in USD; the run stops with a message there. */
+    /** What one agent run may spend on model calls, in USD; the run stops with a message before a step that may pass it. When Claude loses the prompt cache early, one step can pass it. */
     runBudgetUsd: setting("AGENTS_RUN_BUDGET_USD", nonNegative, D.agents.runBudgetUsd),
     /** Model steps one agent run may take. */
     runMaxSteps: setting(
