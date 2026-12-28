@@ -2,13 +2,11 @@
 
 import { Badge } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { evalsCrumbs } from "@/lib/console/crumbs";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { DialogData } from "@/lib/views/evals/pages-load";
 import { evalHref } from "@/lib/views/evals/paths";
@@ -24,24 +22,22 @@ const REFRESH_MS = 4_000;
 
 /**
  * The evals of one MCP server of the code: its evals, then all that a run of it uses: the image and
- * the tools, the hosts it may call, its secrets and how its container starts.
+ * the tools, the hosts it may call, its secrets and how its container starts. The body only: the
+ * page draws the header, with `ServerActions`.
  */
 export function ServerView({
   projectId,
   server,
-  dialog,
   canEdit,
   isAdmin,
   now,
 }: {
   projectId: string;
   server: ServerEvalView;
-  dialog: DialogData;
   canEdit: boolean;
   isAdmin: boolean;
   now: string;
 }) {
-  const [creating, setCreating] = useState(false);
   const router = useRouter();
   const busy = server.image.building || server.check.state === "running";
   useEffect(() => {
@@ -51,66 +47,70 @@ export function ServerView({
   }, [busy, router]);
   const editable = canEdit && server.problem === null;
   return (
-    <Page>
-      <PageHeader
-        title={server.name}
-        description={`MCP server · ${server.repository ?? "no linked repository"} · ${server.entryPoint}`}
-        crumbs={evalsCrumbs(projectId)}
-        actions={
-          editable ? (
-            <Button
-              variant="primary"
-              disabled={server.tools.length === 0}
-              title={server.tools.length === 0 ? "Read the tools of the server first." : undefined}
-              onClick={() => setCreating(true)}
-            >
-              New eval
-            </Button>
-          ) : null
-        }
-      />
-      <PageBody>
-        {server.problem ? (
-          <Callout tone="warning" title={server.problem.message}>
-            {server.problem.next}
-          </Callout>
-        ) : null}
-        <ServerEvals projectId={projectId} server={server} />
-        <ServerImage projectId={projectId} server={server} canEdit={editable} now={now} />
-        <ServerNetwork projectId={projectId} server={server} canEdit={canEdit} now={now} />
-        <SecretsEditor
-          title="Secrets"
-          description="Only these secrets reach the server in an eval. A secret of the project is never used, so production values stay out. Set test values here."
-          endpoint={(name) =>
-            `/api/projects/${projectId}/evals/servers/${server.serverId}/secrets/${encodeURIComponent(name)}`
-          }
-          rows={server.secrets.map(({ name, set }) => ({
-            name,
-            hasValue: set,
-            badge: set ? null : <Badge tone="warning">No value</Badge>,
-            detail: null,
-          }))}
-          canEdit={canEdit && isAdmin}
-          removeText="The profile has no such secret after this, and the next run starts without it."
-        />
-        <ServerProfile
-          key={JSON.stringify(server.profile)}
-          projectId={projectId}
-          server={server}
-          canEdit={canEdit}
-        />
-      </PageBody>
-      {editable ? (
-        <ServerEvalDialog
-          key={creating ? "open" : "closed"}
-          projectId={projectId}
-          server={server}
-          library={dialog.library}
-          open={creating}
-          onOpenChange={setCreating}
-        />
+    <>
+      {server.problem ? (
+        <Callout tone="warning" title={server.problem.message}>
+          {server.problem.next}
+        </Callout>
       ) : null}
-    </Page>
+      <ServerEvals projectId={projectId} server={server} />
+      <ServerImage projectId={projectId} server={server} canEdit={editable} now={now} />
+      <ServerNetwork projectId={projectId} server={server} canEdit={canEdit} now={now} />
+      <SecretsEditor
+        title="Secrets"
+        description="Only these secrets reach the server in an eval. A secret of the project is never used, so production values stay out. Set test values here."
+        endpoint={(name) =>
+          `/api/projects/${projectId}/evals/servers/${server.serverId}/secrets/${encodeURIComponent(name)}`
+        }
+        rows={server.secrets.map(({ name, set }) => ({
+          name,
+          hasValue: set,
+          badge: set ? null : <Badge tone="warning">No value</Badge>,
+          detail: null,
+        }))}
+        canEdit={canEdit && isAdmin}
+        removeText="The profile has no such secret after this, and the next run starts without it."
+      />
+      <ServerProfile
+        key={JSON.stringify(server.profile)}
+        projectId={projectId}
+        server={server}
+        canEdit={canEdit}
+      />
+    </>
+  );
+}
+
+/** "New eval" in the page's header, with its dialog. */
+export function ServerActions({
+  projectId,
+  server,
+  library,
+}: {
+  projectId: string;
+  server: ServerEvalView;
+  library: DialogData["library"];
+}) {
+  const [creating, setCreating] = useState(false);
+  return (
+    <>
+      <Button
+        variant="primary"
+        disabled={server.tools.length === 0}
+        title={server.tools.length === 0 ? "Read the tools of the server first." : undefined}
+        onClick={() => setCreating(true)}
+      >
+        New eval
+      </Button>
+      <ServerEvalDialog
+        key={creating ? "open" : "closed"}
+        projectId={projectId}
+        server={server}
+        library={library}
+        open={creating}
+        onOpenChange={setCreating}
+      />
+    </>
   );
 }
 

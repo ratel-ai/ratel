@@ -18,7 +18,7 @@ The Next.js App Router tree of the platform: pages, layouts and route handlers.
 A console page draws its own header at once: its default export is synchronous and draws the
 header (`ConsoleHeader`) outside every `<Suspense>`, then the body in a `<Suspense>` whose fallback
 is the body's skeleton. When several pages share the header, their `layout.tsx` draws it (project
-and organization Settings). A part of the header that is data has its own small Suspense. There is
+and organization Settings, a sandbox's sections). A part of the header that is data has its own small Suspense. There is
 no `loading.tsx`: one would show its skeleton for every page below it. A page that only redirects
 needs no boundary. `lib/console/loading-skeletons.test.ts` checks every page and fails on a
 `loading.tsx`; its `HEADER_IN_SKELETON` list names the pages that still draw their header inside
