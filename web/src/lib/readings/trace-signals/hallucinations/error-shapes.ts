@@ -86,23 +86,32 @@ const CODE = /^[\w.:-]+$/;
 /** A code's parts that say nothing of their own: the lane, an HTTP status, a bare number. */
 const CODE_PREFIX = /^(?:result|error|err|errors|http(?:_\d{3})?|status|\d+)$/i;
 
-/** A code as its words: the last part that says something, underscores and dashes as spaces; null when it is not a code. */
-function codeWords(text: string): string | null {
+/** A code as its words: each part that says something, underscores and dashes as spaces; null when it is not a code. */
+function codeWords(text: string): string[] | null {
   if (!CODE.test(text) || !/[_:]/.test(text)) return null;
-  const parts = text.split(":").filter((part) => part !== "" && !CODE_PREFIX.test(part));
-  const last = parts.at(-1);
-  if (!last) return "";
-  return last.replace(/[_-]+/g, " ").trim().toLowerCase();
+  return text
+    .split(":")
+    .filter((part) => part !== "" && !CODE_PREFIX.test(part))
+    .map((part) => part.replace(/[_-]+/g, " ").trim().toLowerCase());
 }
 
 /** A code that says the record the call named is missing: `<record> not found`, `not a <record>`, `no such <record>`, `unknown <record>`. */
 const CODE_REFERENCE =
   /^(?:[a-z]+ ){0,3}?[a-z]+ not found$|^not an? [a-z]+(?: [a-z]+){0,3}$|^no such [a-z]+(?: [a-z]+){0,2}$|^unknown (?!error|failure|reason|issue|exception)[a-z]+$/;
 
-function codeShapeOf(words: string): ErrorShapeReading | null {
-  if (words === "") return null;
-  if (NAMES_TOOL.test(words) || UNKNOWN_METHOD.test(words))
+/**
+ * What a code can miss that is no record the agent names: a place on the web, a piece of the
+ * runtime, a type a value has, a role the caller has.
+ */
+const NOT_A_RECORD =
+  /\b(?:pages?|routes?|endpoints?|urls?|modules?|packages?|hosts?|hostnames?|domains?|servers?|services?|models?|sessions?|numbers?|integers?|strings?|arrays?|objects?|booleans?|admins?|members?|owners?|collaborators?)(?: not found)?$/;
+
+function codeShapeOf(parts: readonly string[]): ErrorShapeReading | null {
+  // The tool may be named after the code: `unknown_tool:create_comment`.
+  if (parts.some((words) => NAMES_TOOL.test(words) || UNKNOWN_METHOD.test(words)))
     return { shape: "unknown_tool", evidence: "error_names_tool" };
+  const words = parts.at(-1);
+  if (!words || NOT_A_RECORD.test(words)) return null;
   if (LIMIT.test(words) || ACCESS_HEDGE.test(words) || SETUP.test(words)) return null;
   if (!CODE_REFERENCE.test(words)) return null;
   return {

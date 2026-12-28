@@ -161,6 +161,26 @@ test("an error sent as a code is read as its words: the code's last part, unders
   }
 });
 
+test("a code that misses a page, a piece of the runtime, a type or a role is no made-up record", () => {
+  const shape = (text: string) => errorShapeOf(text)?.shape ?? null;
+  for (const code of [
+    "page_not_found",
+    "route_not_found",
+    "endpoint_not_found",
+    "model_not_found",
+    "session_not_found",
+    "not_a_number",
+    "not_an_admin",
+    "unknown_host",
+    "ERR_MODULE_NOT_FOUND",
+  ])
+    assert.equal(shape(code), null, code);
+  for (const code of ["service_order_not_found", "result:http_404:project_not_found"])
+    assert.equal(shape(code), "unknown_reference", code);
+  // The code may name the tool after it.
+  assert.equal(shape("unknown_tool:create_comment"), "unknown_tool");
+});
+
 test("'not valid' about a state is not a list of the values a field takes", () => {
   const shape = (text: string) => errorShapeOf(text)?.shape ?? null;
   assert.equal(
