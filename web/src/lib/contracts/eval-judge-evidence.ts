@@ -14,7 +14,7 @@ type ToolCall = EvalJudgeEvidence["toolCalls"][number];
 
 /** The input, the earlier turns, the expected output and the output are each cut to this. */
 export const JUDGE_PART_CHARS = 8_000;
-/** The space of all tool calls together. A result of one call can be a full page of data. */
+/** The space of the arguments and results of all tool calls. One result can be a page of data. */
 export const JUDGE_TOOL_CALLS_CHARS = 100_000;
 /** Of more calls, the judge sees the first half and the last half of this number. */
 const MAX_TOOL_CALLS = 500;
@@ -53,12 +53,11 @@ function toolCallsText(calls: readonly ToolCall[], missing: Missing): string {
     result: call.error ?? textOf(call.result),
   }));
   const shares = shareOut(
-    parts.map(({ name, args, result }) => name.length + args.length + result.length),
+    parts.map(({ args, result }) => args.length + result.length),
     JUDGE_TOOL_CALLS_CHARS,
   );
   const lines = parts.map(({ name, args, result }, index) => {
-    const space = Math.max(0, (shares[index] ?? 0) - name.length);
-    const [forArgs = 0, forResult = 0] = shareOut([args.length, result.length], space);
+    const [forArgs = 0, forResult = 0] = shareOut([args.length, result.length], shares[index] ?? 0);
     const shownArgs = cutMiddle(args, forArgs, (count) => missing.add("tool arguments", count));
     const shownResult = cutMiddle(result, forResult, (count) => missing.add("tool results", count));
     return `${name}(${shownArgs}) -> ${shownResult}`;
@@ -109,10 +108,13 @@ function shareOut(lengths: readonly number[], space: number): number[] {
   return shares;
 }
 
-/** The start and the end of a text that is longer than `max`, with the count of what is missing. */
+/**
+ * The start and the end of a text that is longer than `max`, with the count of what is missing. The
+ * mark stays on the line: after a line break, the end of a result could look like another call.
+ */
 function cutMiddle(text: string, max: number, onCut: (count: number) => void): string {
   if (text.length <= max) return text;
-  const mark = (count: number) => `\n[${count} characters are missing here]\n`;
+  const mark = (count: number) => ` [${count} characters are missing here] `;
   const shown = Math.max(0, max - mark(text.length).length);
   const start = Math.ceil(shown / 2);
   const end = shown - start;

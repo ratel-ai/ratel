@@ -14,8 +14,9 @@ export type CaseCounts = FrozenCase & { counts: Counts };
 
 /**
  * The wire shape (`protocol/evals/v1/experiment.schema.json`). It has no captured text: no output,
- * no tool call and no scorer reason, only what a judge did not see (`notSeen`). The experiment page shows them to a member. With the suite,
- * it also has each eval with its score and its delta against the baseline, and the verdict.
+ * no tool call and no scorer reason. The experiment page shows those to a member. A scorer has
+ * `notSeen` when its judge did not see all: the sentence has only counts. With the suite, it also
+ * has each eval with its score and its delta against the baseline, and the verdict.
  */
 export function experimentView(
   experiment: Experiment,
