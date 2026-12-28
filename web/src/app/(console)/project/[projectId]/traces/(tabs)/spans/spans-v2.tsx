@@ -3,6 +3,7 @@ import type { TracesEmptyKind } from "@/components/console/traces/TracesEmpty";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { requestNow } from "@/lib/console/request-now";
+import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import {
   supplementaryReadTimeoutMs,
@@ -63,8 +64,7 @@ export async function SpansPageV2({
   searchParams: TraceListSearchParams;
 }) {
   if (!(await dbConfigured())) return <TracesUnavailable />;
-  // The project layout already guarded the id against the session.
-  const project = { id: projectId };
+  const { project } = await requireProjectScope(projectId);
 
   const now = requestNow();
   const params: TraceListSearchParams = { ...searchParams, peek: undefined };
