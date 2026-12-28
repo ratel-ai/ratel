@@ -8,6 +8,7 @@ import { DatasetsList } from "@/components/console/evals/DatasetsList";
 import { DatasetActions, DatasetView } from "@/components/console/evals/DatasetView";
 import { EvalDialog } from "@/components/console/evals/EvalDialog";
 import { EvalsList, NewEvalButton } from "@/components/console/evals/EvalsList";
+import { EvalView } from "@/components/console/evals/EvalView";
 import { NewDatasetDialog } from "@/components/console/evals/NewDatasetDialog";
 import { RunView } from "@/components/console/evals/RunView";
 import { SaveAsEvalCase } from "@/components/console/evals/SaveAsEvalCase";
@@ -321,6 +322,41 @@ test("the Datasets page and a dataset: kinds, rows, trace links and the frozen-r
   assert.match(query, /SELECT trace_id FROM traces/);
   assert.match(query, /Preview/);
   assert.doesNotMatch(query, /Add rows/);
+});
+
+test("an eval of an MCP server links its runtime to the server, and a sandbox's is plain text", () => {
+  const page = (runtime: { text: string; href: string | null }) =>
+    render(
+      createElement(EvalView, {
+        canEdit: false,
+        now: NOW,
+        model: {
+          projectId: PROJECT_ID,
+          evalId: "e1",
+          name: "Refunds",
+          definition: {
+            dataset: { id: "d1", name: "Cases", kindLabel: null, href: "/datasets/d1" },
+            runtime,
+            scorers: [],
+            trials: 1,
+            params: {},
+            combinations: 0,
+          },
+          chart: scoreChart([]),
+          runs: [],
+          baselineId: null,
+          rule: "",
+        } as never,
+      }),
+    );
+  assert.match(
+    page({ text: "MCP server", href: "/evals/servers/s1" }),
+    /href="\/evals\/servers\/s1"/,
+  );
+  assert.match(
+    visibleText(page({ text: "support-bot, latest", href: null })),
+    /support-bot, latest/,
+  );
 });
 
 test("a matrix run shows its variants side by side, with their params in the header", () => {
