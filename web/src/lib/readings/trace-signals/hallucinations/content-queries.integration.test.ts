@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { mapMessages } from "@/lib/ingest/otlp/content";
 import { events } from "@/lib/ingest/otlp/schema";
 import {
+  batchesOf,
   loadNextContents,
   loadTurnContents,
 } from "@/lib/readings/trace-signals/hallucinations/content-queries";
@@ -170,4 +171,14 @@ test("an id of the system prompt is the agent's to use, one nobody gave is not",
     found.rows.map((row) => (row as { evidence: string }).evidence),
     ["id_not_returned"],
   );
+});
+
+test("model calls are read in order, a batch at a time, a large one alone", () => {
+  const sizes = (most: number, ...calls: number[]) =>
+    batchesOf(
+      calls.map((size) => ({ size })),
+      most,
+    ).map((batch) => batch.map(({ size }) => size));
+  assert.deepEqual(sizes(10, 4, 5, 3, 20, 1, 1), [[4, 5], [3], [20], [1, 1]]);
+  assert.deepEqual(sizes(10), []);
 });

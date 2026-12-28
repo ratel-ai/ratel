@@ -8,8 +8,8 @@ import { getDb } from "@/lib/platform/db/client";
 import { eventsById } from "@/lib/readings/trace-event-reads";
 import type { TurnContent } from "@/lib/readings/trace-signals/hallucinations/content-rules";
 import {
-  type ModelCall,
-  traceContentOf,
+  type TraceReader,
+  traceReader,
 } from "@/lib/readings/trace-signals/hallucinations/trace-content";
 
 /**
@@ -28,8 +28,8 @@ import {
 type ContentDb = Pick<ReturnType<typeof getDb>, "select">;
 
 const CHUNK = 500;
-/** Traces whose conversations are in memory at once: one can be long. */
-const TRACE_CHUNK = 50;
+/** Stored bytes of model calls read at once; in memory they are a few times that. */
+const BATCH_BYTES = 8_000_000;
 
 function chunks<T>(items: readonly T[], size = CHUNK): T[][] {
   const out: T[][] = [];
@@ -69,7 +69,27 @@ export async function loadTurnContents(
   return out;
 }
 
-/** The conversation each trace's model calls carried; a trace that kept none is absent. */
+/** Model calls in reading order, in batches of at most this many stored bytes and `CHUNK` calls; a larger one goes alone. */
+export function batchesOf<T extends { size: number }>(calls: readonly T[], most: number): T[][] {
+  const out: T[][] = [];
+  let bytes = 0;
+  for (const call of calls) {
+    const batch = out.at(-1);
+    if (batch && batch.length < CHUNK && bytes + call.size <= most) batch.push(call);
+    else {
+      out.push([call]);
+      bytes = 0;
+    }
+    bytes += call.size;
+  }
+  return out;
+}
+
+/**
+ * The conversation each trace's model calls carried; a trace that kept none is absent. Every call
+ * is read, because a helper agent's tools returned things that the last one does not carry, but
+ * only a batch is in memory at once: each repeats the conversation so far.
+ */
 async function contentsByTrace(
   projectId: string,
   traceIds: readonly string[],
@@ -77,28 +97,48 @@ async function contentsByTrace(
 ): Promise<Map<string, TurnContent>> {
   const byTrace = new Map<string, TurnContent>();
   const at = sql`coalesce(${events.occurredAt}, ${events.receivedAt})`;
-  for (const traces of chunks([...new Set(traceIds)], TRACE_CHUNK)) {
-    const asked = and(
-      eq(events.projectId, projectId),
-      inArray(events.traceId, traces),
-      sql`jsonb_typeof(${events.payload} -> 'messages') = 'array'`,
-    );
-    // Every call: a helper agent's tools returned things that the last call does not carry.
+  for (const traces of chunks([...new Set(traceIds)])) {
     const calls = await db
       .select({
+        id: events.id,
         traceId: events.traceId,
-        messages: sql<unknown>`${events.payload} -> 'messages'`,
-        output: sql<unknown>`${events.payload} -> 'output'`,
-        system: sql<unknown>`${events.payload} -> 'system'`,
+        // As stored, so nothing is unpacked to know it.
+        size: sql<number>`pg_column_size(${events.payload})`.mapWith(Number),
       })
       .from(events)
-      .where(asked)
-      .orderBy(asc(at), asc(events.id));
-    const ofTrace = new Map<string, ModelCall[]>();
-    for (const { traceId, ...call } of calls)
-      if (traceId) ofTrace.set(traceId, [...(ofTrace.get(traceId) ?? []), call]);
-    for (const [traceId, modelCalls] of ofTrace) {
-      const content = traceContentOf(modelCalls);
+      .where(and(eq(events.projectId, projectId), inArray(events.traceId, traces)))
+      .orderBy(asc(events.traceId), asc(at), asc(events.id));
+    const readers = new Map<string, TraceReader>();
+    for (const batch of batchesOf(calls, BATCH_BYTES)) {
+      const rows = await db
+        .select({
+          id: events.id,
+          messages: sql<unknown>`${events.payload} -> 'messages'`,
+          output: sql<unknown>`${events.payload} -> 'output'`,
+          system: sql<unknown>`${events.payload} -> 'system'`,
+        })
+        .from(events)
+        .where(
+          and(
+            eq(events.projectId, projectId),
+            inArray(
+              events.id,
+              batch.map(({ id }) => id),
+            ),
+            sql`jsonb_typeof(${events.payload} -> 'messages') = 'array'`,
+          ),
+        );
+      const callOf = new Map(rows.map(({ id, ...call }) => [id, call]));
+      for (const { id, traceId } of batch) {
+        const call = callOf.get(id);
+        if (!call || traceId === null) continue;
+        const reader = readers.get(traceId) ?? traceReader();
+        readers.set(traceId, reader);
+        reader.add(call);
+      }
+    }
+    for (const [traceId, reader] of readers) {
+      const content = reader.content();
       if (content) byTrace.set(traceId, content);
     }
   }
