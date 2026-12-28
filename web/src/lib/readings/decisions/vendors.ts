@@ -76,16 +76,17 @@ export const DECISION_VENDORS: Readonly<Record<DecisionVendorName, DecisionVendo
     model: "jev-1.14.0",
     usdPerInputToken: 0.042 / 1_000_000,
   },
-  // https://docs.levanto.ai/systemone (checked 2026-11-23). Sage 2 is the one model it accepts.
-  // Its docs give no price per token; this is the highest one published elsewhere.
+  // Sage 2.1: the API refuses `levanto-sage-2` with a 422 (checked 2026-12-24), although
+  // https://docs.levanto.ai/systemone and `GET /v1/models` still name it.
+  // The price is the highest plan rate on https://levanto.ai/pricing.md (Free to Starter).
   levanto: {
     name: "levanto",
     label: "Levanto (Sage)",
     provider: "levanto",
     key: (config) => config.vendors.sageApiKey,
     baseUrl: "https://sage.levanto.ai",
-    model: "levanto-sage-2",
-    usdPerInputToken: 0.07 / 1_000_000,
+    model: "levanto-sage-2.1",
+    usdPerInputToken: 0.1 / 1_000_000,
   },
   // https://aistudio.google.com/docs/decisions-api (checked 2026-11-23): the Gemini Developer
   // API only, so it takes a Gemini key and not the Google Cloud login.

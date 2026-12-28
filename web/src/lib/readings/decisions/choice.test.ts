@@ -286,7 +286,7 @@ test("google: an input it blocks is a question not answered, not a failure", asy
 test("a vendor needs only its own key, and has its address and its model", () => {
   for (const [name, variable, baseUrl, model] of [
     ["typesafe", "TYPESAFE_API_KEY", "https://api.typesafe.ai", "jev-1.14.0"],
-    ["levanto", "SAGE_API_KEY", "https://sage.levanto.ai", "levanto-sage-2"],
+    ["levanto", "SAGE_API_KEY", "https://sage.levanto.ai", "levanto-sage-2.1"],
     ["google", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com", "gemini-decision-1"],
   ] as const) {
     assert.deepEqual(resolveDecisionEngine(cfg({ DECISION_PROVIDER: name, [variable]: "k" })), {
@@ -381,12 +381,13 @@ test("unset, and openai by name, are OpenAI's Decisions API as before", () => {
 test("a decision model's price: MODEL_PRICES, the vendor's list price, else the fallback rate", () => {
   assert.equal(usdPerInputToken("openai", cfg({})), OPENAI_USD_PER_INPUT_TOKEN);
   assert.equal(usdPerInputToken("typesafe", cfg({})), 0.042 / 1_000_000);
+  assert.equal(usdPerInputToken("levanto", cfg({})), 0.1 / 1_000_000);
   assert.equal(usdPerInputToken("google", cfg({})), 0.1 / 1_000_000);
   assert.equal(
     usdPerInputToken(
       "levanto",
       cfg({
-        MODEL_PRICES: JSON.stringify({ "levanto-sage-2": { input: 0.03, output: 10 } }),
+        MODEL_PRICES: JSON.stringify({ "levanto-sage-2.1": { input: 0.03, output: 10 } }),
       }),
     ),
     0.03 / 1_000_000,
@@ -428,7 +429,7 @@ test("the judge runs on a named vendor, and is strict until the engine is measur
     sleep: noSleep,
   });
   assert.ok(judge);
-  assert.equal(judge.model, "levanto-sage-2");
+  assert.equal(judge.model, "levanto-sage-2.1");
   const verdicts = await judge.judge([CASE("1"), CASE("2")], CORPUS);
   assert.equal(seen.length, 2);
   const byId = new Map(verdicts.map((verdict) => [verdict.id, verdict]));

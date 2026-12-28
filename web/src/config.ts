@@ -638,7 +638,7 @@ export const CONFIG_SCHEMA = schema({
   vendors: {
     /** The decision vendor `typesafe` (Jev). */
     typesafeApiKey: optional("TYPESAFE_API_KEY", headerKey, { sensitive: true }),
-    /** The decision vendor `levanto` (Sage 2). */
+    /** The decision vendor `levanto` (Sage 2.1). */
     sageApiKey: optional("SAGE_API_KEY", headerKey, { sensitive: true }),
     /** The decision vendor `google` (the Gemini API, not Google Cloud). */
     geminiApiKey: optional("GEMINI_API_KEY", headerKey, { sensitive: true }),
