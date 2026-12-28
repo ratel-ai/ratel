@@ -26,7 +26,13 @@ import {
 } from "../ports/sandbox-provider";
 import { START_STOPPED_MS, sweepRuns } from "../run-sweep";
 import { withRunTokens } from "../run-token";
-import { MAX_RUNS_PER_VM, type RunDeps, type StartRunOptions, startRun } from "../runs";
+import {
+  MAX_RUNS_PER_VM,
+  type RunDeps,
+  type RunProgram,
+  type StartRunOptions,
+  startRun,
+} from "../runs";
 import { type AgentScript, scriptAgent } from "./fake-agent";
 import { createFakeProvider, type FakeVm } from "./fake-provider";
 import {
@@ -554,6 +560,32 @@ test("a run says that a later try can work only when the provider failed before 
     assert.equal(run.notStarted ?? false, notStarted, name);
     assert.notEqual(run.errorCode, "not_started", `${name}: the API keeps its code`);
   }
+});
+
+test("a program in the VM, such as a run of an MCP server, can start again only when no VM came", async () => {
+  const program: RunProgram = {
+    vmKey: randomUUID(),
+    network: { inbound: "closed", outbound: { mode: "deny" } },
+    timeoutS: 60,
+    // It can have called a tool before the VM failed, and the runner does not know.
+    run: async () => {
+      throw new ProviderUnavailable();
+    },
+  };
+  const t = await setup();
+  await t.makeReady();
+  const run = async (more: Partial<RunDeps> = {}) => {
+    const started = await t.start(more, null, { program });
+    assert.ok(started.ok);
+    await t.settle();
+    return t.read(started.run.id);
+  };
+  const failed = await run();
+  assert.deepEqual([failed.status, failed.notStarted], ["infra_error", undefined]);
+  const startVm = async () => {
+    throw new ProviderUnavailable();
+  };
+  assert.equal((await run({ provider: { ...t.provider, startVm } })).notStarted, true);
 });
 
 test("a provider failure in the container deletes the VM and gives infra_error", async () => {
