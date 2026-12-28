@@ -79,7 +79,13 @@ test("the project menu keeps the requested order and selects the page under each
   for (const item of flattenNav(items)) assert.ok(item.href.startsWith(projectRoot(P1)));
 });
 test("the menu respects independent feature switches", () => {
-  for (const switchName of ["evalsPage", "sandboxPage", "hallucinations", "agentFeedback", "sentiment"]) {
+  for (const switchName of [
+    "evalsPage",
+    "sandboxPage",
+    "hallucinations",
+    "agentFeedback",
+    "sentiment",
+  ]) {
     const ids = (on: boolean) =>
       flattenNav(consoleNav({ projectId: P1, additions: [], [switchName]: on })).map((i) => i.id);
     const expected =
