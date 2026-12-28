@@ -59,7 +59,8 @@ const VENDOR_CALLS: readonly VendorCall[] = [
 
 /**
  * A feature's question goes to the vendor that serves the organization, in that vendor's format,
- * and is logged as that vendor's. `ask` makes one call that the vendor answers with the option `choice`.
+ * and is logged as that vendor's. `ask` makes one call, which the vendor answers with the option
+ * `choice`.
  */
 export async function assertCallsServingVendor(
   feature: string,

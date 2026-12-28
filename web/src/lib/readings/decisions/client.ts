@@ -28,8 +28,8 @@ export interface EngineClient extends Pick<KitDecisionClient, "model" | "decideC
 
 /**
  * The client of the vendor `resolveDecisionEngine` gave: its wire format, its model, and its name
- * on the log line. Build a decision client here and nowhere else, so a call never goes to one
- * vendor in another's format or under another's name.
+ * on the log line. A feature builds its decision client here, so a call never goes to one vendor in
+ * another's format or under another's name.
  */
 export function engineClient(
   engine: ResolvedDecisionEngine,
