@@ -1618,6 +1618,7 @@ function scorerView(scorer: Trial["scorers"][number], readable: boolean) {
     gating: scorer.gating,
     status: scorer.status,
     reason: readable ? scorer.reason : null,
+    ...(scorer.notSeen ? { notSeen: scorer.notSeen } : {}),
     ...(scorer.model ? { model: scorer.model } : {}),
   };
 }
