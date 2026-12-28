@@ -59,7 +59,9 @@ const missing = row({
   place: { tool: "export_pdf", argument: null, helper: null },
 });
 const model = (rows: FixRow[], over: Parameters<typeof fixesInput>[0] = {}) =>
-  buildFixes(fixesInput({ hallucinations: { rows, found: 48, windowDays: 30 }, ...over }));
+  buildFixes(
+    fixesInput({ hallucinations: { rows, found: 48, capped: false, windowDays: 30 }, ...over }),
+  );
 const ours = (rows: FixRow[], over: Parameters<typeof fixesInput>[0] = {}) =>
   model(rows, over).open.filter((fix) => fix.source === "hallucination");
 
@@ -131,8 +133,11 @@ test("what a fix could do at most: a share of every hallucination found, said as
   const [fix] = ours([row()]);
   assert.equal(fix!.effect!.value, "Up to 25% fewer hallucinations");
   assert.match(fix!.effect!.detail!, /^12 of the 48 found in the last 30 days, if /);
+  // A window with more than was read says which ones the share is of.
+  const newest = possibleEffect(12, { found: 500, capped: true, windowDays: 30 });
+  assert.match(newest.detail!, /^12 of the newest 500 found in the last 30 days, if /);
   assert.equal(isTested(fix!), false);
-  assert.match(possibleEffect(1, 900, 30).value, /1%/);
+  assert.match(possibleEffect(1, { found: 900, capped: false, windowDays: 30 }).value, /1%/);
   for (const proven of [false, true]) {
     const html = await render(
       createElement(FixDetail, { fix: fix!, actions: null, projectId: PROJECT_ID, proven }),

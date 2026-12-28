@@ -270,8 +270,9 @@ export interface HallucinationDetail {
   source: "hallucination";
   /** Times it happened in the window. */
   occurrences: number;
-  /** Every hallucination found in the window, whatever its cause, and the window's days. */
+  /** The hallucinations read, whatever their cause: every one of the window, or its newest when `capped`. */
   found: number;
+  capped: boolean;
   windowDays: number;
   /** The change, in one or two sentences, then step by step. */
   change: string;

@@ -27,8 +27,10 @@ const KIND_OF_CAUSE: Readonly<Record<CauseType, FixKind>> = {
 
 export interface HallucinationFixInput {
   rows: readonly FixRow[];
-  /** Every hallucination of the window the causes were read from, with or without one. */
+  /** The hallucinations the causes were read from, with or without one. */
   found: number;
+  /** The window holds more: only its newest were read. */
+  capped: boolean;
   windowDays: WindowDays;
 }
 
@@ -58,17 +60,27 @@ const toolsOf = (row: FixRow): string[] =>
 const percent = (part: number, whole: number): string =>
   `${Math.min(100, Math.max(1, Math.round((part / Math.max(whole, 1)) * 100)))}%`;
 
+/** "12 of the 48 found in the last 30 days"; of the newest ones when there are more. */
+const shareOf = (
+  prevented: number,
+  { found, capped, windowDays }: Pick<HallucinationDetail, "found" | "capped" | "windowDays">,
+): string =>
+  `${prevented.toLocaleString("en-US")} of the ${capped ? "newest " : ""}${found.toLocaleString("en-US")} found in the last ${windowDays} days`;
+
 /**
  * The most a fix can do: end its cause, and so every hallucination its traces
  * tie to it. A bound and not a measurement, so its words say "up to".
  */
-export function possibleEffect(prevented: number, found: number, windowDays: number): FixEffect {
+export function possibleEffect(
+  prevented: number,
+  { found, capped, windowDays }: Pick<HallucinationDetail, "found" | "capped" | "windowDays">,
+): FixEffect {
   const value = `Up to ${percent(prevented, found)} fewer hallucinations`;
   return {
     value,
     figure: value,
     unit: "",
-    detail: `${prevented.toLocaleString("en-US")} of the ${found.toLocaleString("en-US")} found in the last ${windowDays} days, if the change ends this cause`,
+    detail: `${shareOf(prevented, { found, capped, windowDays })}, if the change ends this cause`,
     tone: "good",
     basis: "runs",
     also: [],
@@ -84,15 +96,15 @@ export function possibleTotal(fixes: readonly Pick<Fix, "detail">[]): FixEffect 
   if (!first) return null;
   const prevented = details.reduce((sum, detail) => sum + detail.occurrences, 0);
   return {
-    ...possibleEffect(prevented, first.found, first.windowDays),
+    ...possibleEffect(prevented, first),
     figure: `Up to ${percent(prevented, first.found)}`,
-    detail: `${prevented.toLocaleString("en-US")} of the ${first.found.toLocaleString("en-US")} found in the last ${first.windowDays} days`,
+    detail: shareOf(prevented, first),
   };
 }
 
 export function hallucinationFixes(
   projectId: string,
-  { rows, found, windowDays }: HallucinationFixInput,
+  { rows, found, capped, windowDays }: HallucinationFixInput,
   /** The catalog's names, by id. */
   names: ReadonlyMap<string, string>,
 ): HallucinationFix[] {
@@ -107,7 +119,7 @@ export function hallucinationFixes(
       title: words.action,
       why: `${words.title}. ${words.proof}`,
       toolIds: [...new Set(toolsOf(row).map((name) => idOf.get(name) ?? name))],
-      effect: possibleEffect(row.occurrences, found, windowDays),
+      effect: possibleEffect(row.occurrences, { found, capped, windowDays }),
       evidence: { strength, label: EVIDENCE_LABEL[strength], detail: `Seen ${fixCount(row)}` },
       prompt: words.prompt,
       acted: row.acted,
@@ -116,6 +128,7 @@ export function hallucinationFixes(
         source: "hallucination",
         occurrences: row.occurrences,
         found,
+        capped,
         windowDays,
         change: words.fix,
         steps: words.steps,

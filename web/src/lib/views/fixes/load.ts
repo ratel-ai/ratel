@@ -300,7 +300,7 @@ export async function loadFixes(input: {
               }),
             ),
         })
-      : { rows: [], found: 0 };
+      : { rows: [], found: 0, capped: false };
 
   const failed: FixSource[] = [];
   if (loadDrafts && drafts === null) failed.push("craft");
