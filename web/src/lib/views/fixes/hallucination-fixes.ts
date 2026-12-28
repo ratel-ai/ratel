@@ -141,6 +141,7 @@ export function hallucinationFixes(
           tool: place.tool,
           change: words.places[at]!,
           occurrences: place.occurrences,
+          firstAt: place.firstAt,
         })),
         test: words.test,
         cases: row.cases.map((one) => ({

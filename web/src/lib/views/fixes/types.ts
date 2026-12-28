@@ -285,7 +285,7 @@ export interface HallucinationDetail {
   change: string;
   steps: string[];
   /** Where it happens in the agent, most often first, with what to change there. */
-  places: { tool: string; change: string; occurrences: number }[];
+  places: { tool: string; change: string; occurrences: number; firstAt: string }[];
   /** How to know that it worked. */
   test: string;
   cases: {

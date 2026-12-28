@@ -56,6 +56,8 @@ export interface FixPlace extends Pick<Cause, "tool" | "argument" | "value" | "h
   closest: string | null;
   occurrences: number;
   sessions: number;
+  /** ISO time of its first one in the window. */
+  firstAt: string;
 }
 
 export interface FixRow {
@@ -175,6 +177,8 @@ export function buildFixes(
           closest: type === "other_action" && value ? closestTool(value, tools) : null,
           occurrences: at.length,
           sessions: perSession(at).length,
+          // Newest first, as sorted above.
+          firstAt: at.at(-1)!.finding.occurredAt.toISOString(),
         };
       }),
       kinds: [...new Set(of.map(({ kind }) => kind))],

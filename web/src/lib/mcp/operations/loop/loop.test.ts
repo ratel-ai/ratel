@@ -489,7 +489,14 @@ test("get_fix returns a hallucination's fix with its steps, where it happens, it
       windowDays: 30,
       change: "Look the ID up first.",
       steps: ["Say where the ID comes from."],
-      places: [{ tool: "get_order", change: "Get order_id from find_order.", occurrences: 12 }],
+      places: [
+        {
+          tool: "get_order",
+          change: "Get order_id from find_order.",
+          occurrences: 12,
+          firstAt: "2026-10-01T10:00:00.000Z",
+        },
+      ],
       test: "The first call works.",
       cases: [
         {

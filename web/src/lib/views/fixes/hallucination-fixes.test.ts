@@ -9,6 +9,7 @@ import { buildFixes } from "./build";
 import { possibleEffect, possibleTotal } from "./hallucination-fixes";
 import { within } from "./load";
 import { isTested, problemFigure } from "./review";
+import { shippedFor } from "./shipped";
 import { fixesInput, PROJECT_ID } from "./test-fixtures";
 
 /** Hallucinations' fixes on Need you. Every name, id and date here is invented. */
@@ -29,6 +30,7 @@ const row = ({ place = {}, ...over }: Over = {}): FixRow => ({
       closest: null,
       occurrences: 12,
       sessions: 11,
+      firstAt: "2026-10-01T10:00:00.000Z",
       ...place,
     },
   ],
@@ -166,4 +168,18 @@ test("a read over its time is told to stop, and one in time is not", async () =>
   assert.equal(told?.aborted, true);
   assert.equal(await within(1_000, async (signal) => signal?.aborted), false);
   assert.equal(await within(null, async (signal) => signal), undefined);
+});
+
+test("a shipment covers the tools the cause was on, not one it shows on later", () => {
+  const shipped = (at: string) => ({
+    "hallucination:lookup_first": { shipmentId: "s-1", version: "v2", shippedAt: at, href: "" },
+  });
+  const [first] = row().places;
+  const later = { ...first!, tool: "cancel_order", firstAt: "2026-10-20T10:00:00.000Z" };
+  const [one] = ours([row()]);
+  const [two] = ours([row({ places: [first!, later] })]);
+  const before = shipped("2026-10-10T10:00:00.000Z");
+  assert.equal(shippedFor(before, one!)?.version, "v2");
+  assert.equal(shippedFor(before, two!), null);
+  assert.equal(shippedFor(shipped("2026-10-21T10:00:00.000Z"), two!)?.version, "v2");
 });
