@@ -414,12 +414,16 @@ test("a decision model's price: MODEL_PRICES, the vendor's list price, else the 
   }
 });
 
-test("a named OpenAI decision model has its own price, or the fallback rate", () => {
+test("a named OpenAI decision model has its own price, its list price, or the fallback rate", () => {
   const priced = (env: Record<string, string>) => usdPerInputToken("openai", cfg(env));
   const MODEL_PRICES = JSON.stringify({ "gpt-big": { input: 8, output: 0 } });
   for (const name of ["OPENAI_DECISIONS_MODEL", "DECISION_MODEL"]) {
     assert.equal(priced({ [name]: "gpt-big", MODEL_PRICES }), 8 / 1_000_000, name);
     assert.equal(priced({ [name]: "gpt-big" }), 5 / 1_000_000, name);
+    // The price the text features' budgets have for it: dearer or cheaper than the fallback.
+    assert.equal(priced({ [name]: "gpt-5.4-pro" }), 30 / 1_000_000, name);
+    assert.equal(priced({ [name]: "gpt-6.2-sol" }), 2 / 1_000_000, name);
+    assert.equal(priced({ [name]: "openai/gpt-6.2-sol" }), 2 / 1_000_000, name);
     assert.equal(priced({ [name]: OPENAI_DECISIONS_MODEL }), OPENAI_USD_PER_INPUT_TOKEN, name);
     // A gateway's id is priced as the model behind it.
     const gateway = (model: string) => priced({ [name]: `openai/${model}`, MODEL_PRICES });
