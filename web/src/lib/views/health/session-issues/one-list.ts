@@ -209,7 +209,10 @@ export function buildOneIssueList(
 ): OneIssueListModel {
   const health =
     issues && page.state === "ready"
-      ? healthIssueRows(page.projectId, issues, page.list.rows, { oneList: true })
+      ? healthIssueRows(page.projectId, issues, page.list.rows, {
+          oneList: true,
+          ...(page.unlisted ? { unlisted: page.unlisted } : {}),
+        })
       : null;
   return {
     page,

@@ -20,6 +20,7 @@ import type { SelfCorrectionsPageModel } from "@/lib/views/health/self-correctio
 import type { ProblemsPageRequest } from "@/lib/views/health/session-issues/page-load";
 import { buildProblemsPage } from "@/lib/views/health/session-issues/page-model";
 import { DEFAULT_PROBLEMS_QUERY } from "@/lib/views/health/session-issues/paths";
+import { taskIssuesReportOf } from "@/lib/views/health/task-issues/test-support";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import { type HealthOperationDeps, healthOperations, rowAbout } from "./health";
 import { shownOpenSignals } from "./loop/read";
@@ -1040,6 +1041,28 @@ test("get_session_issues reads the list where issues happened once, and matches 
   const out = data<Record<string, unknown>>(await harness(over).run("get_session_issues", {}));
   assert.equal(out.missingAbilities, undefined);
   assert.equal(out.tasks, undefined);
+});
+
+test("get_session_issues tells apart an error only the tasks list, with what it does to them", async () => {
+  const report = taskIssuesReportOf([
+    { issue: "error_group:track|boom", result: "completed_after_friction", count: 6 },
+  ]);
+  const { run } = harness({
+    taskIssuesEnabled: async () => true,
+    loadTaskIssues: async () => ({
+      ...report,
+      issues: report.issues.map((one) => ({ ...one, calls: 6, occurrences: 6, lastSeenAt: 0 })),
+    }),
+  });
+  const out = data<{
+    issues: { id: string }[];
+    errorsBehindTasks?: { id: string; taskImpact?: { slowedDown: number } }[];
+  }>(await run("get_session_issues", {}));
+  assert.deepEqual(
+    out.errorsBehindTasks?.map((one) => [one.id, one.taskImpact?.slowedDown]),
+    [["error_group:track|boom", 6]],
+  );
+  assert.ok(!out.issues.some(({ id }) => id === "error_group:track|boom"));
 });
 
 test("Session issues off for the organization refuses as forbidden and reads nothing", async () => {

@@ -1560,6 +1560,9 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
             : [];
         const tracker = new TruncationTracker();
         const rows = tracker.take(capRows(page.list.rows, params.limit));
+        // Errors the list leaves out, named by Root cause analysis for the tasks they hurt.
+        const listedIds = new Set(page.list.rows.map(({ id }) => id));
+        const provenByTasks = (taskIssues?.issues ?? []).filter(({ id }) => !listedIds.has(id));
         return {
           data: {
             state: page.state,
@@ -1582,6 +1585,14 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
               ...issueTasksView(taskIssues, issue.id),
             })),
             ...(taskIssues ? { tasks: taskTotalsView(taskIssues) } : {}),
+            ...(provenByTasks.length > 0
+              ? {
+                  errorsBehindTasks: provenByTasks.map((issue) => ({
+                    ...sessionIssueView(issue, content, ctx.projectId),
+                    ...issueTasksView(taskIssues, issue.id),
+                  })),
+                }
+              : {}),
             ...(page.found
               ? {
                   foundByAgent: page.found.map((row) =>

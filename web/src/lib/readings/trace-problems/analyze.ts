@@ -693,6 +693,7 @@ export function analyzeProblems(
   };
   const withheldBy = new Map<WithheldReason, { issues: number; sessions: number }>();
   const minorBy = new Map<ProblemKind, { issues: number; sessions: number }>();
+  const unlisted: Problem[] = [];
   // The days the rows cover, first event to last: what "over the window" and "per month" are counted on.
   const coveredDays = Math.max(1, Math.ceil(timelineSpanMs(timelines) / 86_400_000));
   const rejected = new Map<string, { timed: number; rejected: number }>();
@@ -767,10 +768,23 @@ export function analyzeProblems(
               evidence: { ...lookAt, cause: lookAtCause(figured) },
             },
           ];
+        if (figured.kind === "error_group")
+          unlisted.push({
+            ...figured,
+            metrics: { ...figured.metrics, lookAt: true },
+            evidence: { ...lookAt, cause: lookAtCause(figured) },
+            tier: "hypothesis",
+          });
       }
       if (verdict.shown) {
         if (isImportant(figured, t)) return [{ ...figured, evidence: verdict.evidence }];
         // Real, with its cause in the traces, but too small for a row: counted, not listed.
+        if (figured.kind === "error_group")
+          unlisted.push({
+            ...figured,
+            evidence: verdict.evidence,
+            tier: issueTier(figured),
+          });
         const small = minorBy.get(figured.kind) ?? { issues: 0, sessions: 0 };
         minorBy.set(figured.kind, {
           issues: small.issues + 1,
@@ -956,6 +970,7 @@ export function analyzeProblems(
       : {}),
     ...(options.whereabouts
       ? {
+          unlisted: unlisted.sort(compareProblems),
           whereabouts: {
             occurrences: shownInstances.map((instance) => ({
               problemId: `${instance.kind}:${instance.subjectKey}`,

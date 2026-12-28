@@ -493,6 +493,12 @@ export interface ProblemAnalysis {
   untimedTools?: readonly { toolId: string; reason: "delegates" | "waits" }[];
   /** Where every listed issue and failed call happened; set only when the caller asks for it. */
   whereabouts?: IssueWhereabouts;
+  /**
+   * Errors in enough sessions that are not listed: their text names no reason and the agent mostly
+   * gets past them, or they are too small for a row. A reader that knows what they do to tasks can
+   * list them. Set with `whereabouts`.
+   */
+  unlisted?: readonly Problem[];
 }
 
 export const MAX_EXAMPLES = 5;

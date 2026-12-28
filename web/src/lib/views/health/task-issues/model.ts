@@ -13,12 +13,15 @@ import { CAUSE_ISSUES } from "./cause-issues";
  * its start and its end. Of those a task has one main issue at most, and only
  * when it failed or needed a retry:
  *   - it ended on a failed call, or a call failed and a later one worked: the
- *     issue of the last call that failed (its tool and its error);
+ *     issue of the last call that failed (its tool and its error). Where no
+ *     listed issue tells it, an error the list leaves out stands in, when it
+ *     hurt tasks in enough sessions (`provenByTasks`);
  *   - it failed silently: the issue that shares the cause's rule (`CAUSE_ISSUES`);
  *   - the agent could not do it: the ability it is missing.
  * A correction by the person, the wrong work, a claim with no action and a
  * person who went away have none: no issue tells them. The main issue is
- * always one the list shows, so a link to it always opens. Pure.
+ * always one with a panel of its own, so a link to it always opens. A failed or
+ * slowed-down task with none says why (`NoIssueReason`). Pure.
  */
 
 /** A stored task, as much of it as the matching reads. */
@@ -40,16 +43,31 @@ export interface ListedIssue {
   toolIds: readonly string[];
 }
 
+/** Why no issue explains a failed or slowed-down task. */
+export type NoIssueReason =
+  /** Its error was seen in fewer sessions than an issue needs. */
+  | "few_sessions"
+  /** Its error is common enough, and too small or too unclear for a row. */
+  | "not_listed"
+  /** Nothing failed that other tasks could share. */
+  | "no_failed_call";
+
 export interface TaskIssue {
   /** The issue that failed the task, or that got in its way; null when no listed issue did. */
   main: string | null;
   /** The other listed issues that happened in it. */
   also: readonly string[];
+  /** Set for a failed or slowed-down task with no main issue. */
+  why?: NoIssueReason;
 }
 
 export interface TaskIssuesInput {
   tasks: readonly IssueTask[];
   issues: readonly ListedIssue[];
+  /** Errors that stand in where no listed issue tells the failed call. */
+  unlisted?: readonly ListedIssue[];
+  /** The sessions an issue needs. */
+  minSessions: number;
   whereabouts: IssueWhereabouts;
   /** The missing ability of each `could_not_do` task that has a listed one, by task id. */
   abilityOf: ReadonlyMap<string, string>;
@@ -73,6 +91,10 @@ function bySession<T extends { sessionId: string }>(items: readonly T[]): Map<st
 /** The main issue of every task, and the others seen in it, by task id. */
 export function matchTaskIssues(input: TaskIssuesInput): Map<string, TaskIssue> {
   const listed = new Map(input.issues.map((issue) => [issue.id, issue]));
+  const unlisted = new Set((input.unlisted ?? []).map((issue) => issue.id));
+  const errorSessions = new Map<string, Set<string>>();
+  for (const { errorGroup, sessionId } of input.whereabouts.failedCalls)
+    errorSessions.set(errorGroup, (errorSessions.get(errorGroup) ?? new Set()).add(sessionId));
   const occurrences = bySession(input.whereabouts.occurrences);
   const failedCalls = bySession(input.whereabouts.failedCalls);
   /** The issues a failed call is counted under, the one that names it best first. */
@@ -105,12 +127,13 @@ export function matchTaskIssues(input: TaskIssuesInput): Map<string, TaskIssue> 
       if (!last) return null;
       const [named] = issuesOfCall(last);
       if (named) return named.id;
-      return (
-        placed.findLast(
-          ({ issue }) =>
-            ABOUT_FAILED_CALLS.includes(issue.kind) && issue.toolIds.includes(last.toolId),
-        )?.issue.id ?? null
+      const about = placed.findLast(
+        ({ issue }) =>
+          ABOUT_FAILED_CALLS.includes(issue.kind) && issue.toolIds.includes(last.toolId),
       );
+      if (about) return about.issue.id;
+      const own = `error_group:${last.errorGroup}`;
+      return unlisted.has(own) ? own : null;
     };
     const ofSilentCause = (cause: string | null): string | null => {
       if (!isFusionCause(cause)) return null;
@@ -131,15 +154,42 @@ export function matchTaskIssues(input: TaskIssuesInput): Map<string, TaskIssue> 
       return null;
     };
 
+    const whyNone = (): NoIssueReason | null => {
+      const result = taskFilterOf(task);
+      if (result !== "not_completed" && result !== "completed_after_friction") return null;
+      const byCall = task.reason === "failed_call" || task.reason === "recovered_call";
+      const last = byCall ? failed.at(-1) : undefined;
+      if (!last) return "no_failed_call";
+      const sessions = errorSessions.get(last.errorGroup)?.size ?? 0;
+      return sessions < input.minSessions ? "few_sessions" : "not_listed";
+    };
+
     const main = mainOf();
+    const why = main ? null : whyNone();
     const seen = new Set([
       ...failed.flatMap(issuesOfCall).map((issue) => issue.id),
       ...placed.map(({ issue }) => issue.id),
     ]);
     if (main) seen.delete(main);
-    if (main || seen.size > 0) out.set(task.taskId, { main, also: [...seen] });
+    if (main || why || seen.size > 0)
+      out.set(task.taskId, { main, also: [...seen], ...(why ? { why } : {}) });
   }
   return out;
+}
+
+/** Of the errors the list leaves out, the ones that failed or slowed down tasks in enough sessions. */
+export function provenByTasks<T extends ListedIssue>(
+  unlisted: readonly T[],
+  tasks: readonly IssueTask[],
+  matched: ReadonlyMap<string, TaskIssue>,
+  minSessions: number,
+): T[] {
+  const sessions = new Map<string, Set<string>>();
+  for (const task of tasks) {
+    const main = matched.get(task.taskId)?.main;
+    if (main) sessions.set(main, (sessions.get(main) ?? new Set()).add(task.sessionId));
+  }
+  return unlisted.filter(({ id }) => (sessions.get(id)?.size ?? 0) >= minSessions);
 }
 
 /** What one issue does to the window's tasks. */

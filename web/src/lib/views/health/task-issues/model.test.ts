@@ -3,7 +3,13 @@ import { test } from "node:test";
 import type { IssueWhereabouts, ProblemKind } from "@/lib/readings/trace-problems/types";
 import { FUSION_CAUSES } from "@/lib/readings/trace-signals/outcomes/kinds";
 import { CAUSE_ISSUES } from "./cause-issues";
-import { countTaskIssues, type IssueTask, type ListedIssue, matchTaskIssues } from "./model";
+import {
+  countTaskIssues,
+  type IssueTask,
+  type ListedIssue,
+  matchTaskIssues,
+  provenByTasks,
+} from "./model";
 
 /** Tasks matched to the issues that happened in them, on made-up times. */
 
@@ -40,10 +46,13 @@ const match = (
   issues: ListedIssue[],
   whereabouts: Partial<IssueWhereabouts>,
   abilityOf: Map<string, string> = new Map(),
+  unlisted: ListedIssue[] = [],
 ) =>
   matchTaskIssues({
     tasks,
     issues,
+    unlisted,
+    minSessions: 5,
     whereabouts: { occurrences: [], failedCalls: [], ...whereabouts },
     abilityOf,
   });
@@ -106,7 +115,7 @@ test("an issue belongs to a task when it happened from its start to its end, in 
   const issues = [issue("error_group", "a|boom", "a"), issue("error_group", "b|boom", "b")];
   const got = match(tasks, issues, { failedCalls: [failedCall("a", 50), failedCall("b", 60)] });
   assert.deepEqual(
-    [...got],
+    [...got].filter(([, one]) => one.main || one.also.length > 0),
     [["edge", { main: "error_group:b|boom", also: ["error_group:a|boom"] }]],
   );
 });
@@ -171,7 +180,7 @@ test("each silent cause has the issue that shares its rule, and only that one", 
 
 test("a refused task whose ability is not listed has no main issue", () => {
   const got = match([task({ taskId: "t1", reason: "could_not_do" })], [], {});
-  assert.equal(got.size, 0);
+  assert.deepEqual(got.get("t1"), { main: null, also: [], why: "no_failed_call" });
 });
 
 test("the shares of every issue and of no issue add up to all failed and all slowed-down tasks", () => {
@@ -200,4 +209,66 @@ test("the shares of every issue and of no issue add up to all failed and all slo
     [...counts.issues.values()].reduce((total, one) => total + one[key], counts.none[key]);
   assert.ok(Math.abs(sum("failedShare") - 1) < 1e-9);
   assert.ok(Math.abs(sum("slowedShare") - 1) < 1e-9);
+});
+
+test("an error with no reason in its text stands in only where no listed issue tells the failed call", () => {
+  const boom = issue("error_group", "track|boom", "track");
+  const failedCalls = [failedCall("track", 90)];
+  const seenIn = [seen("retry_while_failing:track|boom", 80, 90)];
+  const main = (issues: ListedIssue[], unlisted: ListedIssue[]) =>
+    match(
+      [task({ taskId: "t1" })],
+      issues,
+      { failedCalls, occurrences: seenIn },
+      new Map(),
+      unlisted,
+    ).get("t1")?.main;
+  assert.equal(main([], []), null);
+  assert.equal(main([], [boom]), boom.id);
+  assert.equal(
+    main([issue("never_works", "track")], [boom]),
+    "never_works:track",
+    "a listed issue keeps its tasks",
+  );
+  assert.equal(
+    main([issue("retry_while_failing", "track|boom", "track")], [boom]),
+    "retry_while_failing:track|boom",
+  );
+});
+
+test("an error is proven by tasks in enough sessions, not by many tasks of one", () => {
+  const boom = issue("error_group", "track|boom", "track");
+  const rare = issue("error_group", "rare|boom", "rare");
+  const tasks = Array.from({ length: 5 }, (_, n) => [
+    task({ taskId: `a${n}`, sessionId: `s${n}` }),
+    task({ taskId: `b${n}`, sessionId: "one" }),
+  ]).flat();
+  const matched = new Map(
+    tasks.map(({ taskId }) => [
+      taskId,
+      { main: taskId.startsWith("a") ? boom.id : rare.id, also: [] },
+    ]),
+  );
+  assert.deepEqual(provenByTasks([boom, rare], tasks, matched, 5), [boom]);
+});
+
+test("a hurt task with no issue says why; a completed one says nothing", () => {
+  const failedCalls = [
+    ...Array.from({ length: 5 }, (_, n) => failedCall("track", 90, `s${n + 1}`)),
+    failedCall("rare", 90, "r1"),
+  ];
+  const got = match(
+    [
+      task({ taskId: "common" }),
+      task({ taskId: "rare", sessionId: "r1" }),
+      task({ taskId: "corrected", sessionId: "x", reason: "wrong_action", cause: null }),
+      task({ taskId: "fine", sessionId: "x", result: "completed", reason: null, cause: null }),
+    ],
+    [],
+    { failedCalls },
+  );
+  assert.equal(got.get("common")?.why, "not_listed");
+  assert.equal(got.get("rare")?.why, "few_sessions");
+  assert.equal(got.get("corrected")?.why, "no_failed_call");
+  assert.equal(got.get("fine"), undefined);
 });

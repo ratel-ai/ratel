@@ -32,11 +32,15 @@ test("an issue's home is a listed row that tells it, never one that is not shown
 
 test("two issues of one row give it their tasks together, and no task counts twice", () => {
   const home = { row: "loops", signal: "s1" };
-  const view = taskIssuesView(report, {
-    "error_group:a|x": home,
-    "error_group:a|y": home,
-    "error_group:b|z": { row: "slow", signal: "s3" },
-  });
+  const view = taskIssuesView(
+    report,
+    {
+      "error_group:a|x": home,
+      "error_group:a|y": home,
+      "error_group:b|z": { row: "slow", signal: "s3" },
+    },
+    { "missing_ability:book rooms": {} },
+  );
   const loops = view.folded.loops;
   assert.equal(loops?.failed, 8);
   assert.equal(loops?.failedShare, 0.8);
@@ -49,4 +53,22 @@ test("two issues of one row give it their tasks together, and no task counts twi
   // A link to an issue opens its row only when the row tells no other one.
   assert.deepEqual(Object.keys(view.opens), ["error_group:b|z"]);
   assert.ok(view.others.some((row) => row.id === "error_group:a|x" && row.failed === 6));
+});
+
+test("an issue is a row only with a fix; without one it still opens with its tasks", () => {
+  const view = taskIssuesView(report, {}, { "error_group:a|x": {}, "error_group:gone|x": {} });
+  assert.deepEqual(
+    view.rows.map((row) => row.id),
+    ["error_group:a|x"],
+  );
+  assert.deepEqual(
+    view.others.map((row) => [row.id, row.failed + row.slowed]),
+    [
+      ["missing_ability:book rooms", 2],
+      ["error_group:a|y", 2],
+      ["error_group:b|z", 5],
+    ],
+  );
+  // The shares do not change with the gate: every task still counts once.
+  assert.deepEqual(view.none, taskIssuesView(report).none);
 });

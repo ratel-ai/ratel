@@ -18,7 +18,8 @@ const REPORT = taskIssuesReportOf([
 ]);
 
 test("each issue has the console's link, tasks, shares and estimate", () => {
-  const view = taskIssuesView(REPORT);
+  const fixes = Object.fromEntries([...REPORT.counts.issues.keys()].map((id) => [id, {}]));
+  const view = taskIssuesView(REPORT, {}, fixes);
   assert.equal(view.rows.length, 2);
   for (const row of view.rows) {
     const { href, taskImpact } = issueTasksView(REPORT, row.id);

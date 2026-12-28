@@ -9,8 +9,10 @@ import type { TaskIssuesReport } from "./load";
 import { hurtsTasks } from "./model";
 
 /**
- * The matched tasks as Agent health's list shows them: one row per issue that
- * failed or slowed down a task, plain data for the client. Pure.
+ * The matched tasks as Agent health's list shows them, plain data for the
+ * client. An issue is a row of its own only with a fix, as every other session
+ * issue of the list; Root cause analysis names the rest too, and a link opens
+ * them. Pure.
  */
 
 /** One issue with what it does to the window's tasks. */
@@ -47,7 +49,7 @@ export type IssueHomes = Readonly<Record<string, { row: string; signal: string }
 export interface TaskIssuesView {
   projectId: string;
   windowDays: number;
-  /** Issues that failed or slowed down a task and have no home, most failed tasks first. */
+  /** Issues that failed or slowed down a task, have a fix and have no home, most failed tasks first. */
   rows: readonly TaskIssueRow[];
   /** The other issues: not rows of their own, and a link still opens them. */
   others: readonly TaskIssueRow[];
@@ -86,7 +88,12 @@ export function issueTitles(
   ]);
 }
 
-export function taskIssuesView(report: TaskIssuesReport, homes: IssueHomes = {}): TaskIssuesView {
+export function taskIssuesView(
+  report: TaskIssuesReport,
+  homes: IssueHomes = {},
+  /** Each issue's open fix on Fixes, by issue id: the gate to a row. */
+  fixes: Readonly<Record<string, unknown>> = {},
+): TaskIssuesView {
   const { counts } = report;
   const titles = issueTitles(report);
   const rowOf = (
@@ -132,7 +139,8 @@ export function taskIssuesView(report: TaskIssuesReport, homes: IssueHomes = {})
     ...report.abilities.rows.map((ability) => rowOf(ability, { issue: null, ability })),
     ...report.issues.map((issue) => rowOf(issue, { issue, ability: null })),
   ];
-  const isRow = (row: TaskIssueRow) => hurtsTasks(row) && !homes[row.id];
+  const isRow = (row: TaskIssueRow) =>
+    hurtsTasks(row) && !homes[row.id] && fixes[row.id] !== undefined;
   const byHome = Map.groupBy(
     report.issues.filter((issue) => homes[issue.id]),
     (issue) => homes[issue.id]?.row as string,

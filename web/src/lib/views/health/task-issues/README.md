@@ -10,7 +10,7 @@ nothing, and does not change the health score.
 
 | File | Holds |
 |---|---|
-| `model.ts` | `matchTaskIssues` (each task's main issue and the ones also seen in it) and `countTaskIssues` (each issue's tasks and shares, and the tasks with no issue). Pure |
+| `model.ts` | `matchTaskIssues` (each task's main issue and the ones also seen in it) `provenByTasks` (the errors the list left out that hurt tasks in enough sessions) and `countTaskIssues` (each issue's tasks and shares, and the tasks with no issue). Pure |
 | `cause-issues.ts` | the issue each silent cause shares its rule with; null for a cause that has none |
 | `load.ts` | `loadTaskIssues`: the window's tasks matched to a list the caller already read with `whereabouts` |
 | `read.ts` | `readTaskIssues`: the same for a caller with no list (MCP), and `issueListOptions`, the options Agent health reads its list with |
@@ -27,12 +27,14 @@ An issue belongs to a task when it happened in the task's session between its st
 failed or slowed-down task has at most one main issue:
 
 1. A task that ended on a failed call, or in which a call failed and a later one worked: the issue
-   of the last failed call.
+   of the last failed call. Where no listed issue tells it, an error the list left out as unclear or
+   too small stands in, when it hurt tasks in at least 5 sessions.
 2. A task that failed silently: the issue of the same rule (`cause-issues.ts`).
 3. A task the agent could not do: the ability it is missing (`views/health/missing-abilities/`).
 
 A task with the wrong work, a claim with no action, a person who went away or a correction by the
-person has no main issue. The main issue is always one the list shows, so no link is dead. The
+person has no main issue. A task with none says why (`NoIssueReason`): its error was in too few
+sessions, its error is not listed, or no call failed. The main issue always has a panel, so no link is dead. The
 other issues that happened in the task are "also seen", and count in no share and no estimate.
 
 `missing-abilities/` groups the `could_not_do` tasks by what the agent said it cannot do. Its rows,
@@ -42,7 +44,9 @@ the row for the other things and the tasks under the 5-session minimum add up to
 
 There is one Issues list, never a second one for tasks. An issue that a listed row already tells
 shows its tasks in that row's panel: their tasks are read together, so nothing counts twice. Any other issue
-that hurt a task is a row of its own in the group it belongs to ("Errors", "Tool related"). The
+that hurt a task is a row of its own in the group it belongs to ("Errors", "Tool related") when it has an
+open fix, the gate of every session issue there. Without one it has no row: Root cause analysis names it
+and opens its panel. The
 list shows at once and takes the tasks in when they are matched; the rows already there keep their
 place.
 
@@ -52,8 +56,10 @@ share is added over what it already shows and replaces none of it; its own trace
 
 Root cause analysis in Details of tasks lists no root causes of its own. Each reason opens on the issues
 that explain it (`components/console/sentiment/ReasonIssueBars.tsx`), with the names and the panels of the
-Issues list, then on its tasks in no issue; the two add up to the reason's tasks. Where the issues can't be
-read, the reason's root causes stand in for them.
+Issues list, then on its tasks with "No shared issue found", which open with why; the two add up to the reason's tasks. Where the issues can't be
+read, the reason's root causes stand in for them. An issue opens its panel, and its row in the
+Issues list comes into view and blinks (`components/console/health/focused/use-pointed-row.ts`); an issue in
+no row only opens.
 
 ## The fix of a missing ability
 

@@ -7,6 +7,7 @@ import {
 } from "@/components/console/health/focused/IssueCategories";
 import { IssueTasks } from "@/components/console/health/focused/IssueTasks";
 import { GainVisual } from "@/components/console/health/focused/TaskVisuals";
+import { pointedRow } from "@/components/console/health/focused/use-pointed-row";
 import { RootCauseDetail } from "@/components/console/sentiment/RootCauseDetail";
 import type { IssueRow } from "@/lib/views/health/issue-rows";
 import { render } from "@/lib/views/tasks/test-support";
@@ -237,4 +238,15 @@ test("a root cause links to its issue, and shows no link when none is listed or 
   assert.match(html, /2 tasks/);
   assert.doesNotMatch(detail({}), /data-root-cause-issues/);
   assert.doesNotMatch(detail(null), /data-root-cause-issues/);
+});
+
+test("a row blinks only when Root cause analysis opened it", () => {
+  assert.equal(pointedRow(null, "loop", true), "loop");
+  assert.equal(pointedRow("chain", "loop", true), "loop");
+  // From the list itself, by a link that loaded the page, or on closing: nothing blinks.
+  assert.equal(pointedRow(null, "loop", false), null);
+  assert.equal(pointedRow(undefined, "loop", true), null);
+  assert.equal(pointedRow("loop", null, true), null);
+  // The page as it loads points at nothing.
+  assert.doesNotMatch(draw(view({ rows: [row("b", 7, 0)] }), "rc=1&peek=b"), /row-blink/);
 });

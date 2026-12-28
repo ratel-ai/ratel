@@ -12,7 +12,9 @@ import { ReasonBar, ReasonStatuses } from "@/components/console/sentiment/Reason
 import { Grow } from "@/components/console/sentiment/reveal";
 import { SeeMoreList } from "@/components/console/turn-panel/SeeMoreList";
 import type { useTurnPanel } from "@/components/console/turn-panel/useTurnPanel";
+import { DEFAULT_PROBLEM_THRESHOLDS } from "@/lib/readings/trace-problems/thresholds";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
+import type { NoIssueReason } from "@/lib/views/health/task-issues/model";
 import type { IssuesByReason } from "@/lib/views/health/task-issues/reason-issues";
 import { CAUSE_LABEL } from "@/lib/views/traces/sentiment/page-kinds";
 import {
@@ -159,7 +161,7 @@ function IssuesOfReason({
             className={cn("rounded-sm text-ui text-fg-muted hover:text-fg hover:underline", FOCUS)}
             data-reason-rest=""
           >
-            Not in an issue yet
+            {NO_SHARED_ISSUE}
           </button>
           <span className="shrink-0 text-ui text-fg-muted tabular-nums">
             {formatCount(own.rest)}
@@ -169,6 +171,15 @@ function IssuesOfReason({
     </ul>
   );
 }
+
+/** The line for a reason's tasks that no issue of the list explains. */
+export const NO_SHARED_ISSUE = "No shared issue found";
+
+const WHY: Readonly<Record<NoIssueReason, string>> = {
+  few_sessions: `The error was seen in fewer than ${DEFAULT_PROBLEM_THRESHOLDS.minIssueSessions} sessions`,
+  not_listed: "The error is too small or too unclear to be an issue",
+  no_failed_call: "No failed call that other tasks share",
+};
 
 /** A reason's tasks that no issue explains, newest first, each opening its turns in this panel. */
 export function RestTasks({
@@ -191,6 +202,14 @@ export function RestTasks({
   return (
     <section className="flex flex-col gap-3" aria-label="Tasks" data-reason-rest-tasks="">
       <p className="text-sm text-fg">{group.meaning}</p>
+      <ul className="flex flex-col gap-1" aria-label="Why no issue" data-reason-rest-why="">
+        {(own?.restWhy ?? []).map(({ why, tasks: count }) => (
+          <li key={why} className="flex items-baseline justify-between gap-3 text-ui text-fg-muted">
+            <span>{WHY[why]}</span>
+            <span className="shrink-0 tabular-nums">{plural(count, "task")}</span>
+          </li>
+        ))}
+      </ul>
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="text-sm font-semibold text-fg">Tasks</h3>
         <span className="text-xs text-fg-subtle">

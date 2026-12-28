@@ -16,12 +16,19 @@ import type { PageTask } from "@/lib/views/traces/sentiment/page-model";
 import { loadPageTasks, type PageDb } from "@/lib/views/traces/sentiment/page-queries";
 import { type IssueTaskExamples, loadIssueExamples, loadMeasured } from "./examples";
 import type { MeasuredTasks } from "./gain";
-import { countTaskIssues, matchTaskIssues, type TaskIssue, type TaskIssueCounts } from "./model";
+import {
+  countTaskIssues,
+  matchTaskIssues,
+  provenByTasks,
+  type TaskIssue,
+  type TaskIssueCounts,
+} from "./model";
 
 /**
  * The window's tasks and its issues, matched (`model.ts`). The issues are the
  * ones the list read already holds, with where they happened: the events are
- * not read again, and no issue is named that the list does not show. The tasks
+ * not read again. An error the list left out as unclear or small is named once
+ * tasks prove it; it is a row only with a fix (`view.ts`). The tasks
  * are the ones Root cause analysis counts. Nothing is stored.
  */
 
@@ -43,7 +50,7 @@ export interface TaskIssuesReport {
   tasks: readonly PageTask[];
   matched: ReadonlyMap<string, TaskIssue>;
   counts: TaskIssueCounts;
-  /** The session issues of the list. */
+  /** The session issues of the list, and the errors it left out that tasks prove. */
   issues: readonly IssueRow[];
   abilities: MissingAbilities;
   /** By issue id: the newest tasks it failed and slowed down; empty when they were not asked for. */
@@ -60,7 +67,7 @@ export interface TaskIssuesRequest {
   projectId: string;
   windowDays: WindowDays;
   /** The list's own read, made with `whereabouts` over the same window. */
-  page: Pick<ProblemsPageModel, "list" | "capped" | "whereabouts">;
+  page: Pick<ProblemsPageModel, "list" | "capped" | "whereabouts" | "unlisted">;
   /** Whether the reader may read captured text: a missing ability's name comes from a reply. */
   mayRead: boolean;
   /** Read each issue's newest tasks for its panel, with their first requests where `mayRead`. */
@@ -77,13 +84,22 @@ export async function loadTaskIssues(request: TaskIssuesRequest): Promise<TaskIs
   const window = { from: new Date(to.getTime() - windowDays * DAY_MS), to };
   const { tasks, capped } = await loadPageTasks(projectId, window, db);
   const read = await loadAbilityGroups({ projectId, tasks, db });
-  const issues = page.list.rows;
-  const matched = matchTaskIssues({
-    tasks,
-    issues,
-    whereabouts: page.whereabouts ?? { occurrences: [], failedCalls: [] },
-    abilityOf: abilityIssuesOf(projectId, read.grouped),
-  });
+  const minSessions = DEFAULT_PROBLEM_THRESHOLDS.minIssueSessions;
+  const abilityOf = abilityIssuesOf(projectId, read.grouped);
+  const match = (unlisted: readonly IssueRow[]) =>
+    matchTaskIssues({
+      tasks,
+      issues: page.list.rows,
+      unlisted,
+      minSessions,
+      whereabouts: page.whereabouts ?? { occurrences: [], failedCalls: [] },
+      abilityOf,
+    });
+  const candidates = page.unlisted ?? [];
+  const tried = match(candidates);
+  const proven = provenByTasks(candidates, tasks, tried, minSessions);
+  const matched = proven.length === candidates.length ? tried : match(proven);
+  const issues = [...page.list.rows, ...proven];
   const counts = countTaskIssues(tasks, matched);
   // Each only adds to the panel: one that can't be read leaves the numbers as they are.
   const [examples, measured, archivedFixes, covered] = await Promise.all([
@@ -122,7 +138,7 @@ export async function loadTaskIssues(request: TaskIssuesRequest): Promise<TaskIs
         covered: { has: (id) => covered.has(abilityFixId(id)) },
         recent: {
           since: new Date(to.getTime() - ABILITY_FIX_DAYS * DAY_MS),
-          minSessions: DEFAULT_PROBLEM_THRESHOLDS.minIssueSessions,
+          minSessions,
         },
       },
     ),

@@ -2,6 +2,7 @@ import { shortAbilityTitle } from "@/lib/views/health/missing-abilities/model";
 import { healthPeekHref } from "@/lib/views/health/session-issues/paths";
 import { type ReasonGroup, ROW_EXAMPLES } from "@/lib/views/traces/sentiment/overview";
 import type { TaskIssuesReport } from "./load";
+import type { NoIssueReason } from "./model";
 import type { RootCauseIssue } from "./root-cause-issues";
 import { issueTitles } from "./view";
 
@@ -18,6 +19,8 @@ export interface ReasonIssues {
   rest: number;
   /** The newest of them, at most `ROW_EXAMPLES`. */
   restTaskIds: readonly string[];
+  /** Why no issue explains them, most tasks first; adds up to `rest`. */
+  restWhy: readonly { why: NoIssueReason; tasks: number }[];
 }
 
 /** By reason (`ReasonGroup.key`). */
@@ -51,10 +54,15 @@ export function reasonIssues(
     groups.map((group) => {
       const counts = new Map<string, { title: string; tasks: number }>();
       const rest = new Set<string>();
+      const whys = new Map<NoIssueReason, number>();
       for (const taskId of group.taskIds) {
         const row = rowOf(taskId);
-        if (!row) rest.add(taskId);
-        else counts.set(row.id, { title: row.title, tasks: (counts.get(row.id)?.tasks ?? 0) + 1 });
+        if (!row) {
+          const why = report.matched.get(taskId)?.why ?? "no_failed_call";
+          rest.add(taskId);
+          whys.set(why, (whys.get(why) ?? 0) + 1);
+        } else
+          counts.set(row.id, { title: row.title, tasks: (counts.get(row.id)?.tasks ?? 0) + 1 });
       }
       const newest = group.rows
         .flatMap((row) => row.examples)
@@ -73,6 +81,9 @@ export function reasonIssues(
             .sort((a, b) => b.tasks - a.tasks || a.title.localeCompare(b.title)),
           rest: rest.size,
           restTaskIds: [...new Set(newest.map((example) => example.taskId))].slice(0, ROW_EXAMPLES),
+          restWhy: [...whys]
+            .map(([why, tasks]) => ({ why, tasks }))
+            .sort((a, b) => b.tasks - a.tasks),
         },
       ];
     }),

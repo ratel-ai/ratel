@@ -51,6 +51,7 @@ test("a reason's issues and its tasks in no issue add up to its tasks", () => {
   // An issue the list does not show is no issue here; the newest task comes first.
   assert.equal(got?.rest, 2);
   assert.deepEqual(got?.restTaskIds, ["t4", "t3"]);
+  assert.deepEqual(got?.restWhy, [{ why: "no_failed_call", tasks: 2 }]);
 });
 
 test("issues that one listed row tells are one line, with the row's name and panel", () => {

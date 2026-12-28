@@ -12,8 +12,8 @@ import { toast } from "@ratel/design-system/toast";
 import { Tooltip } from "@ratel/design-system/tooltip";
 import { ArrowUpRight, ChevronRight, CircleAlert, CircleCheck, CircleSlash } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { type ReactNode, useId, useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { type ReactNode, useId, useRef, useState, useTransition } from "react";
 import { setIssuesArchivedAction } from "@/app/(console)/project/[projectId]/improvement/fixes/actions";
 import { ArchiveButton } from "@/components/console/archive/ArchiveButton";
 import { useUntilRead } from "@/components/console/archive/use-until-read";
@@ -22,6 +22,11 @@ import {
   type ListedTaskIssues,
   TaskIssuePanel,
 } from "@/components/console/health/focused/TaskIssuePanel";
+import {
+  POINTED_ROW,
+  pointedRow,
+  useShowPointedRow,
+} from "@/components/console/health/focused/use-pointed-row";
 import { Calculating } from "@/components/console/health/v2/Calculating";
 import {
   Dismissed,
@@ -52,6 +57,7 @@ import { hurtsTasks } from "@/lib/views/health/task-issues/model";
 import { placeTaskIssues } from "@/lib/views/health/task-issues/place";
 import type { TaskIssueRow } from "@/lib/views/health/task-issues/view";
 import { settle } from "@/lib/views/quality/suggestions";
+import { ROOT_CAUSES_PARAM } from "@/lib/views/traces/sentiment/page-paths";
 
 /** Four short lists read as one: no column heads on screen, no line under the last row. */
 const FLAT_TABLE = "relative [&_thead]:sr-only [&_tbody_tr:last-child>td]:border-b-0";
@@ -298,9 +304,15 @@ export function IssueCategories({
   });
   const [toggled, setToggled] = useState<Partial<Record<string, boolean>>>({});
   const openKey = openRow?.key ?? openTask?.id ?? null;
-  const [shownKey, setShownKey] = useState<string | null>(null);
+  const [shownKey, setShownKey] = useState<string | null | undefined>(undefined);
+  // An issue opened from Root cause analysis: its row blinks, so the reader sees it is this list's.
+  const analysisOpen = useSearchParams()?.get(ROOT_CAUSES_PARAM) === "1";
+  const [pointed, setPointed] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  useShowPointedRow(listRef, pointed);
   if (openKey !== shownKey) {
     setShownKey(openKey);
+    setPointed(pointedRow(shownKey, openKey, analysisOpen));
     const level = placed.find((category) =>
       listedOf(category).some((item) => item.key === openKey),
     )?.level;
@@ -351,7 +363,7 @@ export function IssueCategories({
         </>
       }
     >
-      <div data-health-issues={rows.length}>
+      <div ref={listRef} data-health-issues={rows.length}>
         {lead ? (
           <div className="mb-3" data-one-list-pareto="" data-pareto-lead="">
             <Callout tone="warning" title={lead.title}>
@@ -382,6 +394,7 @@ export function IssueCategories({
               complete={complete}
               columns={columns}
               selectedKey={openKey}
+              pointedKey={pointed}
               open={toggled[category.level] ?? startsOpen(category)}
               onToggle={(next) =>
                 setToggled((previous) => ({ ...previous, [category.level]: next }))
@@ -485,6 +498,7 @@ function Category({
   complete,
   columns,
   selectedKey,
+  pointedKey,
   open,
   onToggle,
   onRowOpen,
@@ -493,6 +507,8 @@ function Category({
   complete: boolean;
   columns: readonly Column<Listed>[];
   selectedKey: string | null;
+  /** The row Root cause analysis just opened: it blinks. */
+  pointedKey: string | null;
   open: boolean;
   onToggle: (open: boolean) => void;
   onRowOpen: (item: Listed) => void;
@@ -557,6 +573,7 @@ function Category({
               rowKey={(item) => item.key}
               selectedKey={selectedKey}
               onRowOpen={onRowOpen}
+              rowClassName={(item) => (item.key === pointedKey ? POINTED_ROW : undefined)}
               // The categories read as one list: the column heads are only read aloud.
               className={FLAT_TABLE}
             />

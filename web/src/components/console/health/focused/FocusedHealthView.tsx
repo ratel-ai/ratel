@@ -333,10 +333,11 @@ async function listedTaskIssues({
 }): Promise<ListedTaskIssues | null> {
   const [read, opened] = await Promise.all([report, turn]);
   if (!read) return null;
+  const links = { ...fixLinks, ...abilityFixLinks(read.projectId, read.abilities.rows) };
   return {
-    view: taskIssuesView(read, homes),
+    view: taskIssuesView(read, homes, links),
     turn: opened,
-    fixLinks: { ...fixLinks, ...abilityFixLinks(read.projectId, read.abilities.rows) },
+    fixLinks: links,
     ...rest,
   };
 }

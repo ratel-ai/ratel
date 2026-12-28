@@ -672,7 +672,9 @@ test("an issue seen in fewer sessions than the threshold is not shown, anywhere 
     windowMs: DAY,
     whereabouts: true,
   });
-  assert.deepEqual({ ...placed, whereabouts: undefined }, { ...shown, whereabouts: undefined });
+  const { unlisted, ...reading } = placed;
+  assert.deepEqual({ ...reading, whereabouts: undefined }, { ...shown, whereabouts: undefined });
+  assert.deepEqual(unlisted, [], "an error under the threshold is not offered either");
   const { occurrences = [], failedCalls = [] } = placed.whereabouts ?? {};
   assert.equal(occurrences.length, 5);
   assert.deepEqual([...new Set(occurrences.map((one) => one.problemId))], [shown.problems[0]?.id]);

@@ -19,8 +19,17 @@ and the gains of two fixes would count one task twice.
    call, the issue that shares the rule of the silent cause, or the missing ability. Any other issue
    that happened in the task is "also seen", never the reason. The shares of all issues and of the
    tasks with no issue add up to 100%.
-2. **The main issue is one the list shows.** A task whose issue is under the list's minimum, or is
-   archived, counts as a task with no issue. No link is dead.
+2. **Root cause analysis names every shared problem; the Issues list holds what can be fixed.** An
+   issue behind tasks gets a row by the gate of every other session issue: at least 5 sessions and an
+   open fix on Fixes. One without a fix is named by Root cause analysis, and a click opens its
+   panel. A task whose issue is under the minimum, or is archived, counts as a task with no issue.
+   No link is dead.
+   The list leaves out an error whose text names no reason, or that is too small for a row. When
+   such an error failed or slowed down tasks in at least 5 sessions, the tasks prove that it
+   matters. Then it is told by the issue of Agent health about the same failure (a loop on it, or
+   unchanged retries in at least half of the turns where the tool failed), and by an issue of its
+   own only where there is none. A listed issue always keeps its tasks. An error with no reason has
+   no suggested fix. MCP returns these errors as `errorsBehindTasks` in `get_session_issues`.
 3. **Some causes have no issue.** `claimed_without_action` (a hallucination), `abandoned` and
    `wrong_action` have no link.
 4. **A missing ability is an issue** of the tasks that ended on `could_not_do`, one for each
@@ -47,7 +56,7 @@ and the gains of two fixes would count one task twice.
 7. **Computed when read.** The matching uses the list that the page already read
    (`AnalyzeOptions.whereabouts`), so it reads no event twice and stores nothing. MCP builds its
    answers from the same report as the console.
-8. **One list.** The issues behind failed tasks stand in the groups of the one Issues list. An issue
+8. **One list.** The issues behind failed tasks that have a fix stand in the groups of the one Issues list. An issue
    that a listed row already tells adds its tasks to that row, over the union of their tasks. The
    list never waits for the tasks. Shares and estimates are drawn, not told in sentences.
 9. **No new switch.** It needs `sessionIssues` and `sentimentAnalysis`. No model call. The health

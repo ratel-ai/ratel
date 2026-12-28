@@ -17,7 +17,7 @@ import {
   useTransition,
 } from "react";
 import { NO_CAUSE_LABEL } from "@/components/console/sentiment/copy";
-import { RestTasks } from "@/components/console/sentiment/ReasonIssueBars";
+import { NO_SHARED_ISSUE, RestTasks } from "@/components/console/sentiment/ReasonIssueBars";
 import { RootCauseDetail } from "@/components/console/sentiment/RootCauseDetail";
 import { type PanelTurn, useTurnPanel } from "@/components/console/turn-panel/useTurnPanel";
 import type { IssuesByReason } from "@/lib/views/health/task-issues/reason-issues";
@@ -133,7 +133,7 @@ export function RootCausesPanel({
   // A reason's tasks that no issue explains, opened from its bar.
   const rest = reasonIssues ? groups.find((group) => restKey(group) === peekId) : undefined;
   const label = rest
-    ? `${rest.label}, not in an issue yet`
+    ? `${rest.label}: ${NO_SHARED_ISSUE.toLowerCase()}`
     : entry
       ? entry.row.cause
         ? CAUSE_LABEL[entry.row.cause]

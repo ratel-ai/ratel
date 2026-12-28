@@ -53,7 +53,7 @@ test("every failed and slowed-down task is counted once: under its issue, or und
   });
   assert.equal(report.partial, false);
   assert.equal(report.counts.failed, stored.rows.length);
-  const view = taskIssuesView(report);
+  const view = taskIssuesView(report, {}, { [issue.id]: {} });
   assert.deepEqual(
     view.rows.map((row) => [row.id, row.failed]),
     [["error_group:tool|boom", failedOnCall.length]],
@@ -90,7 +90,20 @@ test("every failed and slowed-down task is counted once: under its issue, or und
       whereabouts,
     },
   });
-  assert.deepEqual([...hidden.matched], []);
+  assert.ok([...hidden.matched.values()].every((one) => one.main === null && !one.also.length));
   assert.equal(hidden.partial, true);
+
+  // An error the list left out is listed only once it hurt tasks in enough sessions.
+  const sessions = new Set(failedOnCall.map((row) => row.session)).size;
+  const left = await loadTaskIssues({
+    ...request,
+    page: { list: { view: "issues", rows: [] }, capped: null, whereabouts, unlisted: [issue] },
+  });
+  const proven = sessions >= 5;
+  assert.deepEqual(
+    left.issues.map(({ id }) => id),
+    proven ? [issue.id] : [],
+  );
+  assert.equal(left.counts.none.failed, stored.rows.length - (proven ? failedOnCall.length : 0));
   await client.close();
 });
