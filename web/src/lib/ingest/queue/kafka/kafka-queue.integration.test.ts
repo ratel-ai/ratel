@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import type { KafkaJS as Confluent } from "@confluentinc/kafka-javascript";
-import type { Kafka } from "kafkajs";
 import { encodeEnvelope } from "@/lib/ingest/queue/envelope";
 import type { RetryPolicy } from "@/lib/ingest/queue/port/settle";
 import {
@@ -11,15 +9,19 @@ import {
   type QueueHarness,
   runQueueConformance,
 } from "@/lib/ingest/queue/port/test-support/conformance";
-import { testKafkaClientKind, testKafkaClients } from "../test-support";
-import { createKafkaClient } from "./client";
+import {
+  committedOffsets,
+  type KafkaTestRecord,
+  readKafkaRecords,
+  testKafkaClients,
+} from "../test-support";
+import { createKafkaClient, type KafkaClient } from "./client";
 import { createKafkaQueue, type KafkaQueue } from "./kafka-queue";
 
 /**
  * Against a real broker: `TEST_KAFKA_BROKERS` (the CI job `kafka-ingest` starts one). Without
  * it, nothing runs here.
  */
-type ConfluentKafka = Confluent.Kafka;
 const brokers = process.env.TEST_KAFKA_BROKERS?.split(",");
 const PARTITIONS = 3;
 const FAST: RetryPolicy = {
@@ -39,10 +41,7 @@ if (!brokers) {
   test("kafka: an offset is committed only after its handler succeeded", async () => {
     const t = await kafkaHarness(brokers, { ...FAST, waitsMs: [2_000, 10, 10, 10] });
     const queue = await t.open();
-    const committed = async () =>
-      (await t.admin.fetchOffsets({ groupId: t.groupId, topics: [t.topic] }))[0].partitions
-        .map(({ offset }) => Number(offset))
-        .reduce((sum, offset) => sum + Math.max(0, offset), 0);
+    const committed = () => committedOffsets(t.admin, t.groupId, t.topic);
     const steps: string[] = [];
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
@@ -125,8 +124,8 @@ if (!brokers) {
     const t = await kafkaHarness(brokers, FAST);
     const message = envelope(t.projectIds[0], { body: new Uint8Array(4_000_000).fill(7) });
     await (await t.open()).publish(message);
-    const [record] = await readTopic(t.kafka, t.topic, 1);
-    assert.equal(record.key, message.projectId);
+    const [record] = await readKafkaRecords(t.kafka, t.topic, 1);
+    assert.equal(record.key?.toString(), message.projectId);
     assert.deepEqual(record.value, Buffer.from(encodeEnvelope(message)));
     await t.close();
   });
@@ -135,7 +134,6 @@ if (!brokers) {
     const client = await createKafkaClient({
       brokers: ["localhost:1"],
       security: "plaintext",
-      client: testKafkaClientKind(),
     });
     const queue = createKafkaQueue(client, {
       topic: "t",
@@ -147,16 +145,12 @@ if (!brokers) {
     await assert.rejects(queue.publish(envelope(randomUUID())));
     assert.ok(Date.now() - startedAt < 10_000);
   });
-  test("kafka: a consumer that cannot recover is replaced", {
-    skip: testKafkaClientKind() !== "confluent" && "KafkaJS restarts through its CRASH event",
-  }, async () => {
+  test("kafka: a consumer that cannot recover is replaced", async () => {
     // Static membership: a second member with the same instance id fences the first, which then
     // has a fatal error for good.
     const t = await kafkaHarness(brokers, FAST);
-    const { client } = await testKafkaClients(brokers);
-    if (client.kind !== "confluent") throw new Error("the confluent client");
+    const { client: real } = await testKafkaClients(brokers);
     const member = { "group.instance.id": `member-${randomUUID()}`, "session.timeout.ms": 10_000 };
-    const real = client.kafka;
     // The client's methods read private fields, so each one runs on the client itself.
     let built = 0;
     const asMember = {
@@ -166,16 +160,13 @@ if (!brokers) {
       },
       producer: (config: Parameters<typeof real.producer>[0]) => real.producer(config),
     } as unknown as typeof real;
-    const queue = createKafkaQueue(
-      { kind: "confluent", kafka: asMember },
-      {
-        topic: t.topic,
-        topics: async () => [t.topic],
-        groupId: t.groupId,
-        deadLetterTopic: `${t.topic}-dead`,
-        policy: FAST,
-      },
-    );
+    const queue = createKafkaQueue(asMember, {
+      topic: t.topic,
+      topics: async () => [t.topic],
+      groupId: t.groupId,
+      deadLetterTopic: `${t.topic}-dead`,
+      policy: FAST,
+    });
     const seen: string[] = [];
     const consumer = queue.consume(async ({ id }) => {
       seen.push(id);
@@ -205,24 +196,18 @@ if (!brokers) {
     await t.close();
   });
 
-  test("kafka: an idle consumer of the new client passes the stall check", {
-    skip: testKafkaClientKind() !== "confluent" && "the stall check is the new client's",
-  }, async () => {
+  test("kafka: an idle consumer passes the stall check", async () => {
     const t = await kafkaHarness(brokers, FAST);
     const { client } = await testKafkaClients(brokers);
-    if (client.kind !== "confluent") throw new Error("the confluent client");
-    const counted = countingConsumers(client.kafka);
-    const queue = createKafkaQueue(
-      { kind: "confluent", kafka: counted.kafka },
-      {
-        topic: t.topic,
-        topics: async () => [t.topic],
-        groupId: t.groupId,
-        deadLetterTopic: `${t.topic}-dead`,
-        policy: FAST,
-        stallMs: 4_000,
-      },
-    );
+    const counted = countingConsumers(client);
+    const queue = createKafkaQueue(counted.kafka, {
+      topic: t.topic,
+      topics: async () => [t.topic],
+      groupId: t.groupId,
+      deadLetterTopic: `${t.topic}-dead`,
+      policy: FAST,
+      stallMs: 4_000,
+    });
     const seen: string[] = [];
     const consumer = queue.consume(async ({ id }) => {
       seen.push(id);
@@ -239,25 +224,19 @@ if (!brokers) {
     await t.close();
   });
 
-  test("kafka: a consumer of the new client that stops reading in silence is replaced", {
-    skip: testKafkaClientKind() !== "confluent" && "the stall check is the new client's",
-  }, async () => {
+  test("kafka: a consumer that stops reading in silence is replaced", async () => {
     const t = await kafkaHarness(brokers, FAST);
     const { client } = await testKafkaClients(brokers);
-    if (client.kind !== "confluent") throw new Error("the confluent client");
     // The first consumer drops every batch without a word: records wait and nothing is stored.
-    const counted = countingConsumers(client.kafka, (n) => n === 1);
-    const queue = createKafkaQueue(
-      { kind: "confluent", kafka: counted.kafka },
-      {
-        topic: t.topic,
-        topics: async () => [t.topic],
-        groupId: t.groupId,
-        deadLetterTopic: `${t.topic}-dead`,
-        policy: FAST,
-        stallMs: 4_000,
-      },
-    );
+    const counted = countingConsumers(client, (n) => n === 1);
+    const queue = createKafkaQueue(counted.kafka, {
+      topic: t.topic,
+      topics: async () => [t.topic],
+      groupId: t.groupId,
+      deadLetterTopic: `${t.topic}-dead`,
+      policy: FAST,
+      stallMs: 4_000,
+    });
     const seen: string[] = [];
     const consumer = queue.consume(async ({ id }) => {
       seen.push(id);
@@ -275,13 +254,13 @@ if (!brokers) {
 }
 
 /**
- * The new client, counting the consumers it builds. A consumer for which `silent` is true drops
+ * The client, counting the consumers it builds. A consumer for which `silent` is true drops
  * every batch it gets, as a consumer that stopped without an error would.
  */
-function countingConsumers(real: ConfluentKafka, silent: (n: number) => boolean = () => false) {
+function countingConsumers(real: KafkaClient, silent: (n: number) => boolean = () => false) {
   let built = 0;
   const kafka = {
-    consumer: (config: Parameters<ConfluentKafka["consumer"]>[0]) => {
+    consumer: (config: Parameters<KafkaClient["consumer"]>[0]) => {
       built += 1;
       const made = real.consumer(config);
       if (silent(built)) {
@@ -291,14 +270,14 @@ function countingConsumers(real: ConfluentKafka, silent: (n: number) => boolean 
       }
       return made;
     },
-    producer: (config: Parameters<ConfluentKafka["producer"]>[0]) => real.producer(config),
-  } as unknown as ConfluentKafka;
+    producer: (config: Parameters<KafkaClient["producer"]>[0]) => real.producer(config),
+  } as unknown as KafkaClient;
   return { kafka, built: () => built };
 }
 
 type KafkaHarness = QueueHarness & {
-  kafka: Kafka;
-  admin: ReturnType<Kafka["admin"]>;
+  kafka: KafkaClient;
+  admin: ReturnType<KafkaClient["admin"]>;
   topic: string;
   groupId: string;
   openWith(over: Partial<Parameters<typeof createKafkaQueue>[1]>): KafkaQueue;
@@ -312,7 +291,6 @@ async function kafkaHarness(brokers: string[], policy: RetryPolicy): Promise<Kaf
   const deadLetterTopic = `${topic}-dead`;
   const groupId = `${topic}-group`;
   await admin.createTopics({
-    waitForLeaders: true,
     topics: [
       { topic, numPartitions: PARTITIONS },
       { topic: deadLetterTopic, numPartitions: 1 },
@@ -342,11 +320,10 @@ async function kafkaHarness(brokers: string[], policy: RetryPolicy): Promise<Kaf
     openWith,
     open: async () => openWith({}),
     publishFrame: async (projectId, frame) => {
-      const producer = kafka.producer();
+      const producer = kafka.producer({ kafkaJS: { acks: -1 } });
       await producer.connect();
       await producer.send({
         topic,
-        acks: -1,
         messages: [{ key: projectId, value: Buffer.from(frame) }],
       });
       await producer.disconnect();
@@ -354,7 +331,9 @@ async function kafkaHarness(brokers: string[], policy: RetryPolicy): Promise<Kaf
     projectIds: [randomUUID(), randomUUID(), randomUUID()],
     deadLetters: async () => {
       const [{ high }] = await admin.fetchTopicOffsets(deadLetterTopic);
-      const records = await readTopic(kafka, deadLetterTopic, Number(high));
+      const count = Number(high);
+      const records = count === 0 ? [] : await readKafkaRecords(kafka, deadLetterTopic, count);
+      assert.equal(records.length, count, "every dead letter is read");
       return records.map(toDeadLetter);
     },
     close: async () => {
@@ -364,41 +343,11 @@ async function kafkaHarness(brokers: string[], policy: RetryPolicy): Promise<Kaf
   };
 }
 
-interface TopicRecord {
-  key: string | undefined;
-  value: Buffer;
-  headers: Record<string, string>;
-}
-
-async function readTopic(kafka: Kafka, topic: string, count: number): Promise<TopicRecord[]> {
-  if (count === 0) return [];
-  const records: TopicRecord[] = [];
-  const consumer = kafka.consumer({
-    groupId: `reader-${randomUUID()}`,
-    maxBytesPerPartition: 8_388_608,
-  });
-  await consumer.connect();
-  await consumer.subscribe({ topics: [topic], fromBeginning: true });
-  await consumer.run({
-    eachMessage: async ({ message }) => {
-      records.push({
-        key: message.key?.toString(),
-        value: message.value ?? Buffer.alloc(0),
-        headers: Object.fromEntries(
-          Object.entries(message.headers ?? {}).map(([name, value]) => [name, String(value)]),
-        ),
-      });
-    },
-  });
-  await until(() => records.length >= count);
-  await consumer.disconnect();
-  return records;
-}
-
-function toDeadLetter({ value, headers }: TopicRecord): DeadLetter {
+function toDeadLetter({ value, headers }: KafkaTestRecord): DeadLetter {
+  const frame = value ?? Buffer.alloc(0);
   return {
-    id: readId(value),
-    frame: new Uint8Array(value),
+    id: readId(frame),
+    frame: new Uint8Array(frame),
     reason: headers.reason,
     deliveries: Number(headers.deliveries),
     firstFailedAt: new Date(headers.first_failed_at),

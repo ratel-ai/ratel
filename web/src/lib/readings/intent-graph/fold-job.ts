@@ -3,6 +3,7 @@ import { FOLD_MIN_INTERVAL_MS } from "@/lib/ingest/trace-events/fold-schedule";
 import { RUNTIME_EVENT_RETENTION_DAYS } from "@/lib/ingest/trace-events/maintenance";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { runPaced } from "@/lib/platform/paced";
 import {
   reportServerException,
   trackServerEvent as trackServerEventFn,
@@ -15,11 +16,14 @@ import {
   catalogDriftEnabledForActor,
   loadCatalogDriftFacts as loadCatalogDriftFactsFn,
 } from "@/lib/readings/intent-graph/catalog-drift-queries";
-import { type CompactionOptions, compactIntentGraph } from "@/lib/readings/intent-graph/compact";
+import {
+  type CompactionOptions,
+  compactIntentGraphSteps,
+} from "@/lib/readings/intent-graph/compact";
 import {
   type FoldShadow,
   foldablePrefix,
-  foldEventsIntoGraph,
+  foldEventsIntoGraphSteps,
   turnKey,
 } from "@/lib/readings/intent-graph/fold";
 import { graphToolIds, pruneGoneTools } from "@/lib/readings/intent-graph/prune-gone-tools";
@@ -347,14 +351,16 @@ export async function foldProjectIntentGraph(
         const current = await deps.getIntentGraph(projectId, target.key, tx);
         const baseJson = current ? JSON.stringify(current.document) : null;
         const baseRev = current?.rev ?? 0;
-        const folded = foldEventsIntoGraph({
-          rows: target.rows,
-          hits,
-          baseJson,
-          shadow: (await loadShadow()) ?? undefined,
-          reports: { graphKey: target.key, graphBySource },
-          priorAsks,
-        });
+        const folded = await runPaced(
+          foldEventsIntoGraphSteps({
+            rows: target.rows,
+            hits,
+            baseJson,
+            shadow: (await loadShadow()) ?? undefined,
+            reports: { graphKey: target.key, graphBySource },
+            priorAsks,
+          }),
+        );
         // Structure only: the cluster cap is applied after compaction, by the trim below.
         const capOptions = { maxClusters: null };
         const document = validateIntentGraph(JSON.parse(folded.json), capOptions);
@@ -365,10 +371,9 @@ export async function foldProjectIntentGraph(
         let mergedCount = 0;
         const pressure = document.graph.intents.length > pressureClusters;
         try {
-          const compacted = compactIntentGraph(document.graph, {
-            ...deps.compactionOptions,
-            pressure,
-          });
+          const compacted = await runPaced(
+            compactIntentGraphSteps(document.graph, { ...deps.compactionOptions, pressure }),
+          );
           const revalidated = validateIntentGraph(compacted.graph, capOptions);
           if (!revalidated.ok)
             throw new Error(`compacted graph invalid: ${revalidated.details.join("; ")}`);

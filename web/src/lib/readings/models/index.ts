@@ -2,7 +2,11 @@ import { type Config, getConfig } from "@/config";
 import type { ChatModel, TextModel } from "@/lib/contracts/models";
 import type { ModelCallPayer } from "@/lib/contracts/telemetry";
 import { deploymentEnvironment } from "@/lib/platform/environment";
-import { type AnthropicClient, anthropicClient } from "@/lib/readings/anthropic/client";
+import {
+  type AnthropicBackend,
+  type AnthropicClient,
+  anthropicClient,
+} from "@/lib/readings/anthropic/client";
 import { lacksGeography, modelIdFor, type ResolvedVendor, resolveModelVendor } from "./config";
 import { fakeChatModel, fakeTextModel } from "./fake";
 import { type ChatFeatureId, type FeatureId, featureRow, type TextFeatureId } from "./features";
@@ -46,6 +50,11 @@ export interface ModelOptions {
   payer?: ModelCallPayer;
   /** A model to run on in place of the feature's own (a replay of the model a run recorded). */
   model?: string;
+  /**
+   * The Claude backend of the organization the call is for (`providersFor`, ADR-0034); null for
+   * none. Undefined, the deployment's. Only the `claude` vendor reads it.
+   */
+  claude?: AnthropicBackend | null;
 }
 
 const fakeProvider: ModelProviderAdapter = {
@@ -69,7 +78,11 @@ export function withProviders(next: Partial<Record<VendorName, ModelProviderAdap
 
 function contextFor(feature: FeatureId, options: ModelOptions): ModelContext | null {
   const config = options.config ?? getConfig();
-  const vendor = resolveModelVendor(config, options.environment ?? deploymentEnvironment());
+  const vendor = resolveModelVendor(
+    config,
+    options.environment ?? deploymentEnvironment(),
+    options.claude,
+  );
   if (!vendor) return null;
   const model = options.model ?? modelIdFor(featureRow(feature), vendor, config);
   if (!model || lacksGeography(vendor, model)) return null;
@@ -138,8 +151,8 @@ export function claudeFor(feature: FeatureId, options: ModelOptions = {}): Claud
   if (!context || !isClaudeModel(context.model)) return null;
   const { vendor, model, config } = context;
   if (vendor.name === "claude") {
-    const client = anthropicClient({}, config);
-    return client && { client, model };
+    const client = anthropicClient({}, config, vendor.backend);
+    return client && { client, model, ...(vendor.backend ? { backend: vendor.backend } : {}) };
   }
   const client = claudeHostClient(vendor);
   return client && { client, model, backend: claudeHostName(vendor) };
@@ -150,6 +163,7 @@ export function replaysModel(recorded: string, options: Omit<ModelOptions, "mode
   const vendor = resolveModelVendor(
     options.config ?? getConfig(),
     options.environment ?? deploymentEnvironment(),
+    options.claude,
   );
   return vendor !== null && (VENDORS[vendor.name].replays?.test(recorded) ?? false);
 }
@@ -170,12 +184,13 @@ export function providerFor(feature: FeatureId, options: ModelOptions = {}): str
 
 /** Whether this deployment has a text vendor at all. */
 export function modelsConfigured(
-  options: Pick<ModelOptions, "config" | "environment"> = {},
+  options: Pick<ModelOptions, "config" | "environment" | "claude"> = {},
 ): boolean {
   return (
     resolveModelVendor(
       options.config ?? getConfig(),
       options.environment ?? deploymentEnvironment(),
+      options.claude,
     ) !== null
   );
 }

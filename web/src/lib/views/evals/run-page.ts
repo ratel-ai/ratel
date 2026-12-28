@@ -63,7 +63,8 @@ export type RunPageModel = {
   name: string | null;
   state: Experiment["state"];
   at: string;
-  sandboxName: string;
+  /** Null for a run of an MCP server. */
+  sandboxName: string | null;
   sandboxVersionId: string;
   commit: string;
   score: number | null;

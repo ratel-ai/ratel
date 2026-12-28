@@ -77,13 +77,16 @@ export const WIDGET_TITLES: Readonly<Record<OverviewWidgetId, string>> = {
 /** The widgets that are offered: the page, the dialog and the default layout know no other. */
 export type OfferedWidgets = readonly OverviewWidget[];
 
-/** The metrics on top, then the topology, then the Health score with Needs attention beside it, then the alerts. */
+/**
+ * The metrics on top, then the topology, then the Health score with Needs attention beside it, then the alerts.
+ * At 11 rows the isometric map shows the numbers of its systems at first.
+ */
 export const WIDGET_CATALOG: OfferedWidgets = [
   { id: "metrics", min: { w: 8, h: 3 }, place: { x: 0, y: 0, w: 12, h: 3 } },
-  { id: "topology", min: { w: 4, h: 4 }, place: { x: 0, y: 3, w: 12, h: 7 } },
-  { id: "health", min: { w: 4, h: 5 }, place: { x: 0, y: 10, w: 4, h: 6 } },
-  { id: "attention", min: { w: 5, h: 3 }, place: { x: 4, y: 10, w: 8, h: 6 } },
-  { id: "alerts", min: { w: 4, h: 3 }, place: { x: 0, y: 16, w: 12, h: 4 } },
+  { id: "topology", min: { w: 4, h: 4 }, place: { x: 0, y: 3, w: 12, h: 11 } },
+  { id: "health", min: { w: 4, h: 5 }, place: { x: 0, y: 14, w: 4, h: 6 } },
+  { id: "attention", min: { w: 5, h: 3 }, place: { x: 4, y: 14, w: 8, h: 6 } },
+  { id: "alerts", min: { w: 4, h: 3 }, place: { x: 0, y: 20, w: 12, h: 4 } },
 ];
 
 export interface OverviewPlacement extends GridItem {

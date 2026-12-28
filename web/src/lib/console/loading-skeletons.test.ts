@@ -13,7 +13,6 @@ import {
 import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
 import { ShipSkeleton } from "@/components/console/lineage/ShipSkeleton";
 import { OrgSkeleton } from "@/components/console/org/OrgSkeleton";
-import { PlaygroundSkeleton } from "@/components/console/playground/PlaygroundSkeleton";
 import { SessionSkeleton } from "@/components/console/session-chat/SessionSkeleton";
 import { TraceCompareSkeleton } from "@/components/console/traces/compare/TraceCompareSkeleton";
 import {
@@ -95,14 +94,6 @@ test("each Catalog skeleton draws its page's real header, crumbs unlinked", () =
     assert.deepEqual(header(html), { crumbs: ["Context"], title });
     assert.doesNotMatch(html, /<a /, "no link before the page knows its project");
   }
-});
-
-test("Test a search's skeleton draws the search box and the first-run panel under the page's header", () => {
-  const html = markup(createElement(PlaygroundSkeleton));
-  assert.doesNotMatch(html, /<h1|<header/, "the page draws its header");
-  assert.match(html, /border-line-strong bg-raised/, "the search box's frame");
-  assert.match(html, />Try</, "the suggested asks' row");
-  assert.match(html, /See which tools your agent would find/, "the first-run panel");
 });
 
 test("the Traces skeletons draw only the body: the page draws the title, the tabs and the trace's header", () => {

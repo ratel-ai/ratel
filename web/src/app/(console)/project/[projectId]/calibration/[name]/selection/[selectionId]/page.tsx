@@ -14,7 +14,6 @@ import {
   type SelectionRankingView,
   selectionQuery,
 } from "@/lib/synthesis/experiments/selection-view";
-import { playgroundHref } from "@/lib/synthesis/playground/links";
 import {
   formatScore,
   type OutcomeTone,
@@ -149,26 +148,15 @@ async function TraceAction({ projectId, selectionId, query }: Route) {
   );
 }
 
-async function Body({ projectId, name, selectionId, query }: Route) {
-  const { project, detail, ranking } = await readSelection(projectId, selectionId, query);
+async function Body({ projectId, selectionId, query }: Route) {
+  const { detail, ranking } = await readSelection(projectId, selectionId, query);
   // Read off any record that carries it, not just the comparison: a skipped or
   // dropped shadow produces no comparison at all, and those selections still
   // have a query worth reproducing.
   const queryText = ranking?.query ?? selectionQuery(detail.records);
   return (
     <div className="flex flex-col gap-7">
-      <QueryPanel
-        query={queryText}
-        playgroundHref={
-          queryText
-            ? playgroundHref(project.id, {
-                query: queryText,
-                selectionId: detail.selectionId,
-                experimentName: experimentNameFromPathSegment(name),
-              })
-            : null
-        }
-      />
+      <QueryPanel query={queryText} />
 
       {ranking && <AgreementStrip ranking={ranking} />}
 
@@ -193,13 +181,7 @@ async function Body({ projectId, name, selectionId, query }: Route) {
   );
 }
 
-function QueryPanel({
-  query,
-  playgroundHref: href,
-}: {
-  query: string | null;
-  playgroundHref: string | null;
-}) {
+function QueryPanel({ query }: { query: string | null }) {
   return (
     <section
       aria-labelledby="selection-query-title"
@@ -209,15 +191,6 @@ function QueryPanel({
         <h2 id="selection-query-title" className="eyebrow">
           Query
         </h2>
-        {href && (
-          <Link
-            href={href}
-            title="Re-rank this query against the live catalog and try different descriptions"
-            className="ml-auto font-mono text-xs text-warm-muted transition-colors hover:text-violet"
-          >
-            open in playground →
-          </Link>
-        )}
       </div>
       <p
         className={cn(

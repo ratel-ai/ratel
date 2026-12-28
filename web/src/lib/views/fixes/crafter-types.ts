@@ -28,7 +28,6 @@ export interface SuggestionEffect {
 
 export interface SuggestionExample {
   query: string | null;
-  testHref: string | null;
 }
 
 /** A quality rewrite as its page shows it. */

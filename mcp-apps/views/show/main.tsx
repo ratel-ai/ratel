@@ -820,6 +820,47 @@ function DashboardInline({ block }: { block: DashboardBlock }) {
   );
 }
 
+type ServerBlock = Extract<ShownBlock, { kind: "server" }>;
+
+/** The evals of an MCP server: whether they can run, what a run uses, then the evals. */
+function ServerEvals({ block }: { block: ServerBlock }) {
+  return (
+    <div data-server-ready={block.ready}>
+      <div className="flex items-baseline gap-2">
+        <Swap text={block.title} className="text-sm font-semibold text-fg" />
+        <span className={`text-xs ${block.ready ? "text-success" : "text-warning"}`}>
+          {block.line}
+        </span>
+      </div>
+      <dl className="m-0 mt-2 grid grid-cols-4 gap-3">
+        {block.facts.map(({ label, value, bad }) => (
+          <div key={label} className="min-w-0">
+            <dt className="truncate text-xs text-fg-subtle">{label}</dt>
+            <dd className={`m-0 text-sm font-medium ${bad ? "text-danger" : "text-fg"}`}>
+              {value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {block.evals.length ? (
+        <ul className="m-0 mt-2 list-none divide-y divide-line p-0">
+          {block.evals.map(({ name, kind }) => (
+            <li key={name} className="flex items-center gap-2 py-1 text-sm">
+              <span className="min-w-0 flex-1 truncate text-fg">{name}</span>
+              <span className="shrink-0 text-xs text-fg-subtle">{kind}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="m-0 mt-2 text-sm text-fg-muted">No eval yet.</p>
+      )}
+      {block.moreEvals > 0 ? (
+        <p className="m-0 mt-1 text-xs text-fg-subtle">and {block.moreEvals} more</p>
+      ) : null}
+    </div>
+  );
+}
+
 function BlockBody({ block }: { block: ShownBlock }) {
   switch (block.kind) {
     case "number":
@@ -828,6 +869,8 @@ function BlockBody({ block }: { block: ShownBlock }) {
       return <ConsoleBody block={block} height={150} />;
     case "table":
       return <Table block={block} />;
+    case "server":
+      return <ServerEvals block={block} />;
     default:
       return null;
   }
@@ -843,6 +886,7 @@ const SKELETON: Record<string, number> = {
   run: 104,
   health: 150,
   dashboard: 110,
+  server: 130,
 };
 
 function Skeleton({ blocks }: { blocks: { kind?: string; chart?: string }[] }) {
@@ -874,6 +918,7 @@ function footerOf(block: ShownBlock): { source: string; href?: string; label: st
     case "health":
       return { source: block.source, href: block.href, label: "Open Agent health" };
     case "cards":
+    case "server":
       return { source: block.source, href: block.href, label: "Open in Ratel" };
     default:
       return { source: block.source, href: block.href, label: "Open in Explore" };

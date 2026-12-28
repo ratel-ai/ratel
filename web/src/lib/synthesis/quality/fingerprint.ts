@@ -5,7 +5,7 @@ import { getDb } from "@/lib/platform/db/client";
 import {
   resolveSearchableDescription,
   searchableDescriptionSource,
-} from "@/lib/synthesis/playground/descriptions";
+} from "@/lib/synthesis/catalog/descriptions";
 import type { CatalogFingerprintEntry } from "@/lib/synthesis/quality/schema";
 import { catalogFingerprints } from "@/lib/synthesis/quality/schema";
 
