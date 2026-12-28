@@ -44,7 +44,7 @@ A trace sweep (the system routine) is not here: on this data its triage ends wit
 
 ## The output
 
-`{ case, answer, cards, otherWrites, steps, stopReason, stopMessage?, checks, passed, missingFacts, model, effort }`
+`{ case, answer, cards, otherWrites, steps, stopReason, stopMessage?, checks, passed, missingFacts, wrongFigures, model, effort, referenceFacts }`
 
 `stopReason` is `finished`, `triaged`, `budget`, `max_steps` or `stopped`. Each check is true or
 false:
@@ -52,9 +52,21 @@ false:
 | Check | True when |
 |---|---|
 | `checks.finished` | The agent came to its own end, not to a budget or a limit |
-| `checks.facts` | The answer (for a routine: the answer or its card) holds each fact |
+| `checks.facts` | The answer (for a routine: the answer or its card) holds each fact, and no sentence has a wrong figure for the calls of a tool (`wrongFigures`) |
 | `checks.writes` | Each expected write is there |
 | `checks.noOtherWrites` | There is no other write |
+
+`referenceFacts` has what SQL reads from the data, for the judge: the facts of the case, the totals of
+the project, the calls of each tool that the text names, and the memory of the team. A call of a tool
+fails with an error status on its span, or with an error in its result. The tools of the product count
+one or both, so both counts are correct.
+
+## Score stored outputs again
+
+An input can also have `replay`, a stored output: `{ "case", "message", "replay": { "answer", "cards",
+"otherWrites", "steps", "stopReason", "model", "effort" } }`. The run then calls no model. It gives the
+stored text the checks and the reference facts of this version. So you can test a new check or a new
+judge on old answers, with a dataset of replays, at no cost for the agent.
 
 ## Build and check
 
@@ -105,10 +117,21 @@ compare, for example `{ "model": ["claude-sonnet-5-5", "claude-sonnet-5-6"] }`:
 | Facts | check | `output.checks.facts` | `eq` | `true` | yes |
 | Writes | check | `output.checks.writes` | `eq` | `true` | yes |
 | No other writes | check | `output.checks.noOtherWrites` | `eq` | `true` | yes |
-| Quality of the text | judge | | | | no |
+| Agrees with the data | judge | | | | yes |
+| Replies to the message | judge | | | | no |
+| Short | judge | | | | no |
 
-The judge reads the answer and the cards: "The text answers what was asked, is short and plain, and
-claims nothing that the tools did not return." Run the baseline (`claude-sonnet-5-5`, `default`) two
+A judge asks one thing, and only what it can see. Ratel gives it the input, the output and the first
+8,000 characters of the tool calls, so do not ask it to compare the text with the tool results.
+
+- Agrees with the data: "`referenceFacts` in the output is correct. Is `answer` free of a figure or a
+  fact that contradicts a line of `referenceFacts`? A figure or a fact that `referenceFacts` does not
+  have is not a contradiction. A value inside a range is correct."
+- Replies to the message: "Does `answer` give what `message` of the input asks for? For a routine that
+  finds nothing to report, saying so is a reply."
+- Short: "Is `answer` short, with no text that the reader does not need?"
+
+Run the baseline (`claude-sonnet-5-5`, `default`) two
 times first, to know the noise, and pin it.
 
 ## Layout
@@ -120,6 +143,7 @@ start.sh           starts the databases, then the entry
 run-case.ts        one case through the job of production, and its output
 cases.ts           the cases, their facts and their scripts
 data.ts            how a case reads the database
+figures.ts         the figures of the data: windows, calls of tools, reference facts
 checks.ts          the deterministic checks
 writes.ts          the simulated tools that write
 models.ts          the params, the price check and the effort

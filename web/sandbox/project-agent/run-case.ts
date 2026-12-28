@@ -13,8 +13,9 @@ import { jobs } from "@/lib/jobs/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 import { CASES, type EvalCase } from "./cases";
-import { type Checks, checkWrites, type Fact, missingFacts } from "./checks";
+import { type Checks, checkWrites, type Fact, missingFacts, wrongFigures } from "./checks";
 import { type EvalData, evalData } from "./data";
+import { referenceFacts, toolFigures } from "./figures";
 import { assertPriced, RunFailure, type RunParams } from "./models";
 import { simulateWrites, textOf, WRITE_TOOLS, type Write } from "./writes";
 
@@ -51,9 +52,26 @@ export type CaseOutput = {
   /** Every check is true. */
   passed: boolean;
   missingFacts: string[];
+  /** The sentences with a figure of a tool that no window of the data gives. */
+  wrongFigures: string[];
   model: string;
   effort: string;
+  /** What the data says, for a judge. The last field: the longest name of the JSON. */
+  referenceFacts: string[];
 };
+
+/** What a run said and wrote, before its checks. */
+type Said = Pick<
+  CaseOutput,
+  "answer" | "cards" | "otherWrites" | "steps" | "stopReason" | "stopMessage"
+> &
+  RunParams;
+
+/**
+ * An input with `replay` gets the checks of this version on a stored output, with no model call: a
+ * new check costs no new run. The other fields are those of the stored output.
+ */
+export type Replay = Said;
 
 export type Usage = { inputTokens: number; outputTokens: number; costUsd: number };
 
@@ -66,10 +84,6 @@ export type RunCaseDeps = {
 
 export async function runCase(input: unknown, deps: RunCaseDeps): Promise<CaseOutput> {
   const theCase = caseOf(input);
-  const { params } = deps;
-  const models = { cheap: AGENT_MODEL_DEFAULTS.cheap, strong: params.model };
-  assertPriced(Object.values(models));
-
   const data = await evalData();
   if (theCase.premise && !(await theCase.premise(data))) {
     throw new Error(`The seeded data does not fit the case ${theCase.id}: use another seed.`);
@@ -80,6 +94,53 @@ export async function runCase(input: unknown, deps: RunCaseDeps): Promise<CaseOu
       `The seeded data has no fact for the case ${theCase.id}: build the image again.`,
     );
   }
+  const said = (input as { replay?: Replay }).replay ?? (await runAgent(theCase, data, deps));
+  return await checked(theCase, said, data, facts);
+}
+
+/** The output of a run: what the agent said and wrote, with the checks and the reference facts. */
+async function checked(
+  theCase: EvalCase,
+  said: Said,
+  data: EvalData,
+  facts: readonly Fact[],
+): Promise<CaseOutput> {
+  const { answer, cards, otherWrites, steps, stopReason, stopMessage, model, effort } = said;
+  const writes = [...cards, ...otherWrites];
+  // A routine reports with its card. A member reads the answer.
+  const cardTexts = writes.map(({ input }) => textOf(input));
+  const missing = missingFacts([answer, ...(theCase.routine ? cardTexts : [])].join("\n"), facts);
+  const all = [answer, ...cardTexts].join("\n");
+  const tools = await toolFigures(data);
+  const wrong = wrongFigures(all, tools, theCase.message);
+  const checks: Checks = {
+    finished: stopReason === "finished" || stopReason === "triaged",
+    facts: missing.length === 0 && wrong.length === 0,
+    ...checkWrites(writes, theCase.writes ?? []),
+  };
+  return {
+    case: theCase.id,
+    answer,
+    cards,
+    otherWrites,
+    steps,
+    stopReason,
+    ...(stopMessage ? { stopMessage } : {}),
+    checks,
+    passed: Object.values(checks).every(Boolean),
+    missingFacts: missing,
+    wrongFigures: wrong,
+    model,
+    effort,
+    referenceFacts: await referenceFacts(data, facts, tools, all),
+  };
+}
+
+async function runAgent(theCase: EvalCase, data: EvalData, deps: RunCaseDeps): Promise<Said> {
+  const { params } = deps;
+  const models = { cheap: AGENT_MODEL_DEFAULTS.cheap, strong: params.model };
+  assertPriced(Object.values(models));
+
   const job = await startJob(theCase);
   const store = createDrizzleThreadStore(getDb());
   const writes: Write[] = [];
@@ -128,28 +189,14 @@ export async function runCase(input: unknown, deps: RunCaseDeps): Promise<CaseOu
     .filter(({ author }) => author === "system")
     .map(messageText)
     .at(-1);
-  const stopReason = stopReasonOf(summary.status, triaged, stopMessage);
-
-  // A routine reports with its card. A member reads the answer.
-  const said = theCase.routine ? [answer, ...writes.map(({ input }) => textOf(input))] : [answer];
-  const missing = missingFacts(said.join("\n"), facts);
-  const checks: Checks = {
-    finished: stopReason === "finished" || stopReason === "triaged",
-    facts: missing.length === 0,
-    ...checkWrites(writes, theCase.writes ?? []),
-  };
   const isCard = ({ tool }: Write) => tool === "propose_action" || tool === "notify_team";
   return {
-    case: theCase.id,
     answer,
     cards: writes.filter(isCard),
     otherWrites: writes.filter((write) => !isCard(write)),
     steps: summary.steps,
-    stopReason,
+    stopReason: stopReasonOf(summary.status, triaged, stopMessage),
     ...(stopMessage ? { stopMessage } : {}),
-    checks,
-    passed: Object.values(checks).every(Boolean),
-    missingFacts: missing,
     ...params,
   };
 }

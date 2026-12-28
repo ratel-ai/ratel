@@ -8,7 +8,7 @@ import { scriptedModel } from "./scripted-model";
 /**
  * The check of the harness, with no network: a model that does each case as its script says must
  * pass every case, and a model that says nothing must pass only the cases where silence is correct.
- * Each case goes through the HTTP contract of Ratel, with the tool modes of `ratel.yaml`.
+ * Each output, sent again as a replay, must get the same result. Each case goes through the HTTP contract of Ratel, with the tool modes of `ratel.yaml`.
  */
 
 const PARAMS: RunCaseDeps["params"] = { model: "claude-sonnet-5-5", effort: "default" };
@@ -39,7 +39,9 @@ export async function checkHarness(port: number): Promise<boolean> {
     for (const theCase of CASES) {
       const { output, error, calls } = await post(port, theCase);
       const expected = passes(theCase);
-      const ok = output?.passed === expected && !error;
+      // The same output as a replay gets the same result.
+      const again = await post(port, theCase, output);
+      const ok = output?.passed === expected && again.output?.passed === expected && !error;
       if (!ok) wrong += 1;
       const why =
         error ??
@@ -59,6 +61,7 @@ export async function checkHarness(port: number): Promise<boolean> {
 async function post(
   port: number,
   { id, message }: EvalCase,
+  replay?: CaseOutput,
 ): Promise<{ output?: CaseOutput; error?: string; calls: string[] }> {
   const response = await fetch(`http://127.0.0.1:${port}/ratel/run`, {
     method: "POST",
@@ -66,7 +69,7 @@ async function post(
     body: JSON.stringify({
       v: 1,
       runId: `check-${id}`,
-      input: { case: id, message },
+      input: { case: id, message, ...(replay ? { replay } : {}) },
       params: {},
       tools: Object.fromEntries(Object.entries(TOOL_MODES).map(([name, mode]) => [name, { mode }])),
       fixtures: [],

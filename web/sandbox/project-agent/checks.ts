@@ -47,6 +47,36 @@ export function missingFacts(text: string, facts: readonly Fact[]): string[] {
   return facts.filter((fact) => !holdsFact(plain, fact)).map(({ name }) => name);
 }
 
+type Range = readonly [least: number, most: number];
+
+/**
+ * What the database says of the calls of one tool, for each window that an answer can mean. A range
+ * holds the readings of one window: "the last 30 days" can start at an hour or at a day.
+ */
+export type ToolFigures = {
+  name: string;
+  windows: readonly { calls: Range; failed: Range; rate: Range }[];
+};
+
+/**
+ * The claims about the failures of a tool that no window of the database gives. It reads only the
+ * sentences that name one tool and no single day: which figure belongs to which tool is not clear in
+ * the others. The judge reads the rest.
+ */
+export function wrongFigures(text: string, tools: readonly ToolFigures[], message = ""): string[] {
+  const asked = percentagesIn(message).map(({ value }) => value);
+  return withoutMarkup(text)
+    .split(/\n|[.;!?](?=\s|$)/)
+    .flatMap((sentence) => {
+      const lower = sentence.toLowerCase();
+      const [tool, ...others] = tools.filter(({ name }) => indexOfName(lower, name) !== -1);
+      if (!tool || others.length > 0 || ONE_DAY.test(lower) || OTHER_TOOL.test(rest(lower, tool))) {
+        return [];
+      }
+      return wrongClaims(lower, tool, asked) ? [sentence.trim()] : [];
+    });
+}
+
 /** Gives each expected write calls of its own; `noOtherWrites` is about the calls that are left. */
 export function checkWrites(
   writes: readonly Write[],
@@ -84,6 +114,52 @@ function holdsFact(text: string, fact: Fact): boolean {
   if ("anyOf" in fact) return fact.anyOf.some((option) => lower.includes(option.toLowerCase()));
   if ("list" in fact) return listsOnly(lower, fact.list, fact.not);
   return saysNeverCalled(lower, fact.neverCalled);
+}
+
+const ONE_DAY = /\b(yesterday|today|hours?|daily|per day|on (the )?\d|on \w+ \d{1,2}\b|on \d{4}-)/;
+/** A name with an underscore: another tool, which the database may not have. */
+const OTHER_TOOL = /\b[a-z]+_[a-z_]+\b/;
+
+function rest(sentence: string, { name }: ToolFigures): string {
+  return sentence.replaceAll(name, " ").replace(/\s+/g, " ");
+}
+
+function wrongClaims(sentence: string, tool: ToolFigures, asked: readonly number[]): boolean {
+  const text = rest(sentence, tool);
+  const { windows } = tool;
+  const rateIs = ({ value, step }: Said) =>
+    asked.includes(value) ||
+    windows.some(
+      ({ rate: [least, most] }) =>
+        value + step / 2 >= least * 100 - 1e-9 && value - step / 2 <= most * 100 + 1e-9,
+    );
+  const within = (value: number, [least, most]: Range) => value >= least && value <= most;
+
+  const all =
+    /\b(all|every)\b( \d+)?( of (them|it|its|the))?( \d+)?( calls?)?( of)?( are| were| was)? (failed|errors?)\b(?! calls?)/;
+  if (all.test(text) && !rateIs({ value: 100, step: 1 })) return true;
+
+  const rates = [
+    /(\d[\d.]*)\s*% (?:error|failure) rate/g,
+    /(?:error|failure) rate (?:of|is|was) (?:about |around |~)?(\d[\d.]*)\s*%/g,
+    /failed in (?:about |around |~)?(\d[\d.]*)\s*%/g,
+    /(\d[\d.]*)\s*% of (?:its |the |all )*calls failed/g,
+  ].flatMap((pattern) => [...text.matchAll(pattern)].map(([, said]) => numberOf(said as string)));
+  if (!rates.every(rateIs)) return true;
+
+  // "failed in 9 of its 30 calls", "9 of 30 calls failed", "9 errors in 30 calls".
+  const pairs = [
+    ...text.matchAll(
+      /(failed in )?\b(\d[\d,]*)( errors?| failures?| failed calls)? (?:of|in|out of) (?:its |the |all )*(\d[\d,]*)\s+calls?( failed| errored)?/g,
+    ),
+  ];
+  return pairs.some(([, before, part, errors, whole, after]) => {
+    const [some, calls] = [numberOf(part as string).value, numberOf(whole as string).value];
+    const failures = Boolean(before || errors || after);
+    return !windows.some(
+      (window) => within(calls, window.calls) && (!failures || within(some, window.failed)),
+    );
+  });
 }
 
 /** Bold, code and curly quotes away. An underscore stays inside a name, such as get_rfi. */

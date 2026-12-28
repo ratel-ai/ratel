@@ -4,6 +4,19 @@ import { ch } from "@/lib/platform/clickhouse/read-sql";
 import { getDb } from "@/lib/platform/db/client";
 import type { ExpectedWrite, Fact } from "./checks";
 import { type EvalData, spans } from "./data";
+import {
+  costBetween,
+  costOfDay,
+  find,
+  inWindows,
+  mostOf,
+  namesOf,
+  rateOf,
+  runsBetween,
+  slowRuns,
+  type ToolRow,
+  toolsBetween,
+} from "./figures";
 import type { Script } from "./scripted-model";
 import { textOf } from "./writes";
 
@@ -710,70 +723,6 @@ export function groupOf({ id }: EvalCase): string {
 }
 
 // — Facts ————————————————————————————————————————————————————————————————————
-
-type ToolRow = { name: string; calls: number; failed: number };
-
-/** Reads a value over the runs that started in [from, to). */
-type Between<T> = (data: EvalData, from: Date, to: Date) => Promise<T>;
-
-/**
- * A value over "the last N days" in each reading that a person accepts: N times 24 hours (the
- * first one), or whole UTC days, with today as one more day, as one of the N, or not at all.
- */
-function inWindows<T>(data: EvalData, days: number, read: Between<T>): Promise<T[]> {
-  return Promise.all([
-    read(data, data.since(days), data.now),
-    read(data, data.dayStart(days), data.now),
-    read(data, data.dayStart(days - 1), data.now),
-    read(data, data.dayStart(days), data.dayStart(0)),
-  ]);
-}
-
-const runsBetween: Between<number> = async (data, from, to) =>
-  (await data.numbers(ch`SELECT uniqExact(trace_id) AS runs FROM ${spans(data, from, to)}`)).runs;
-
-const costBetween: Between<number> = async (data, from, to) =>
-  (await data.numbers(ch`SELECT sum(cost_usd) AS cost FROM ${spans(data, from, to)}`)).cost;
-
-const costOfDay = (data: EvalData, daysAgo: number) =>
-  costBetween(data, data.dayStart(daysAgo), data.dayStart(daysAgo - 1));
-
-/** The number of runs that took more than `ms`. */
-function slowRuns(ms: number): Between<number> {
-  return async (data, from, to) =>
-    (
-      await data.numbers(ch`SELECT count() AS runs FROM ${spans(data, from, to)}
-        WHERE operation_name = 'invoke_agent' AND duration_ms > ${ms}`)
-    ).runs;
-}
-
-/** The calls of each tool, and those that failed. */
-const toolsBetween: Between<ToolRow[]> = async (data, from, to) => {
-  const rows = await data.rows<ToolRow>(
-    ch`SELECT replaceOne(name, 'execute_tool ', '') AS name, count() AS calls, countIf(is_error = 1) AS failed
-      FROM ${spans(data, from, to)} WHERE operation_name = 'execute_tool' GROUP BY name`,
-  );
-  return rows.map(({ name, calls, failed }) => ({
-    name,
-    calls: Number(calls),
-    failed: Number(failed),
-  }));
-};
-
-function mostOf(tools: readonly ToolRow[], count: "calls" | "failed"): ToolRow {
-  const [first, second] = [...tools].sort((a, b) => b[count] - a[count]);
-  if (!first || first[count] === second?.[count]) {
-    throw new Error(`No tool has the most ${count}: build the image with another seed.`);
-  }
-  return first;
-}
-
-function find(tools: readonly ToolRow[], name: string): ToolRow {
-  return tools.find((tool) => tool.name === name) ?? { name, calls: 0, failed: 0 };
-}
-
-const namesOf = (tools: readonly ToolRow[]) => tools.map(({ name }) => name);
-const rateOf = ({ calls, failed }: ToolRow) => (calls === 0 ? 0 : failed / calls);
 
 /** The ways to write a day: 2026-12-17, December 17, Dec 17, 17 December. */
 function namesOfDay(day: string): string[] {

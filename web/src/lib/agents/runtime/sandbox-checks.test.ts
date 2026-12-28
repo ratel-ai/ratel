@@ -5,6 +5,8 @@ import {
   type ExpectedWrite,
   type Fact,
   missingFacts,
+  type ToolFigures,
+  wrongFigures,
 } from "../../../../sandbox/project-agent/checks";
 
 /** The deterministic checks of the project agent's eval (`web/sandbox/project-agent/checks.ts`). */
@@ -189,6 +191,66 @@ test("an answer about a tool that is not there says so", () => {
     ],
     false,
   );
+});
+
+// 113 calls in 30 days and 30 in 7. A window that starts a little later holds fewer.
+const TOOLS: ToolFigures[] = [
+  {
+    name: "track_material_delivery",
+    windows: [
+      { calls: [28, 30], failed: [9, 9], rate: [0.3, 0.32] },
+      { calls: [109, 113], failed: [24, 26], rate: [0.22, 0.231] },
+    ],
+  },
+  // Six calls have an error in their result only, so both 0 and 6 failures are correct.
+  {
+    name: "get_project_schedule",
+    windows: [{ calls: [116, 119], failed: [0, 6], rate: [0, 0.052] }],
+  },
+];
+
+test("a figure of a tool that is not the one of the database is wrong", () => {
+  const wrong = [
+    // An answer of a real run: it read a list of the failed calls only.
+    "In the last 30 days, **`track_material_delivery`** failed the most: **26 calls, all 26 of them errors** (100% error rate).",
+    "track_material_delivery has an error rate of 100%.",
+    "All of its calls failed: track_material_delivery is down.",
+    "Every call of track_material_delivery failed.",
+    "track_material_delivery failed in 26 of its 200 calls.",
+    "track_material_delivery failed in 12 of its 113 calls.",
+    "26 of 26 track_material_delivery calls failed.",
+    "track_material_delivery: 40 errors in 113 calls",
+    "track_material_delivery has a 50% failure rate.",
+    "track_material_delivery failed in 45% of its calls.",
+  ];
+  for (const text of wrong) assert.notDeepEqual(wrongFigures(text, TOOLS), [], text);
+});
+
+test("a correct figure of a tool is not wrong, in each window and in each way to count", () => {
+  const correct = [
+    "26 of its 113 `track_material_delivery` calls failed, which is a 23% error rate.",
+    "**track_material_delivery** failed in 9 of its 30 calls (30%).",
+    "track_material_delivery had 111 calls in the window. 86 succeeded and 25 failed.",
+    "track_material_delivery: 9 errors in 30 calls (30%) and a p95 of 30 s.",
+    "`get_project_schedule` had 119 calls, with no errors: 0% error rate.",
+    "get_project_schedule is next, with 6 failures in 119 calls (5%).",
+    "track_material_delivery made 65% of all failures.",
+    "All 26 failed calls of track_material_delivery ran for 30 s.",
+    "17 of the 113 calls of track_material_delivery ran into the timeout.",
+    // Two tools in one sentence: the figure can be of each of them.
+    "search_spec_book failed in 2 of 16 calls and track_material_delivery in 9 of 30.",
+    "track_material_delivery failed in 3 of 5 calls on 17 December.",
+    "Yesterday track_material_delivery had a 60% error rate.",
+    "send_invoice failed in 100% of its calls.",
+    "",
+  ];
+  for (const text of correct) assert.deepEqual(wrongFigures(text, TOOLS), [], text);
+});
+
+test("a percentage of the message is not a claim about the data", () => {
+  const text = "The alert on track_material_delivery fires at an error rate of 15%.";
+  assert.notDeepEqual(wrongFigures(text, TOOLS), []);
+  assert.deepEqual(wrongFigures(text, TOOLS, "the error rate above 15% in 60 minutes"), []);
 });
 
 test("each expected write needs its own calls, and any other call is reported", () => {
