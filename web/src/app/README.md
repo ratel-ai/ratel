@@ -15,11 +15,14 @@ The Next.js App Router tree of the platform: pages, layouts and route handlers.
 | `not-found.tsx`, `error.tsx`, `global-error.tsx` | the root not-found and error pages |
 | `cache-components.test.ts`, `streamed-status.test.ts` | checks for pages under Cache Components |
 
-A console page draws its own header at once: its default export is synchronous and returns a
-`<Suspense>` whose fallback is the page's skeleton (its real header, a placeholder only where data
-decides the words), around an async component that reads. There is no `loading.tsx`: one would
-show its skeleton for every page below it. A page that only redirects needs no boundary.
-`lib/console/loading-skeletons.test.ts` checks every page and fails on a `loading.tsx`.
+A console page draws its own header at once: its default export is synchronous and draws the
+header (`ConsoleHeader`) outside every `<Suspense>`, then the body in a `<Suspense>` whose fallback
+is the body's skeleton. When several pages share the header, their `layout.tsx` draws it (project
+and organization Settings). A part of the header that is data has its own small Suspense. There is
+no `loading.tsx`: one would show its skeleton for every page below it. A page that only redirects
+needs no boundary. `lib/console/loading-skeletons.test.ts` checks every page and fails on a
+`loading.tsx`; its `HEADER_IN_SKELETON` list names the pages that still draw their header inside
+their skeleton.
 
 A page that is not found, gated off or not allowed answers HTTP 200 with the not-found page and a
 `noindex` tag, because the shell streams first. Do not split a route group out of `(console)` or

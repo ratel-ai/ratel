@@ -11,6 +11,7 @@ import {
   fixesCrumbs,
   insightsCrumbs,
   intentsCrumbs,
+  resolveCrumbs,
   tracesCrumbs,
 } from "./crumbs";
 import { consoleNav, flattenNav } from "./navigation";
@@ -40,7 +41,7 @@ test("the Improvements crumb above a fix opens that fix in the list when it is s
   assert.deepEqual(fixesCrumbs(P1, null), fixesCrumbs(P1));
 });
 
-test("a skeleton's crumbs, without a project, carry the same words and no link", () => {
+test("crumbs drawn before the page knows its project carry the same words, no link and their path", () => {
   for (const [withProject, without] of [
     [adaptiveRankingCrumbs(P1), adaptiveRankingCrumbs()],
     [fixesCrumbs(P1), fixesCrumbs()],
@@ -53,11 +54,24 @@ test("a skeleton's crumbs, without a project, carry the same words and no link",
     [alertsCrumbs(P1), alertsCrumbs()],
   ]) {
     assert.deepEqual(
-      without,
-      withProject.map(({ label }) => ({ label })),
+      without.map(({ label }) => label),
+      withProject.map(({ label }) => label),
     );
     for (const crumb of without) assert.equal("href" in crumb, false);
+    // The shell links them into the reader's project, to the same pages.
+    assert.deepEqual(resolveCrumbs(without, P1), withProject);
+    // Outside the shell they stay plain text.
+    assert.deepEqual(
+      resolveCrumbs(without, undefined),
+      withProject.map(({ label }) => ({ label })),
+    );
   }
+});
+
+test("a crumb that already links keeps its link", () => {
+  assert.deepEqual(resolveCrumbs([{ label: "Fix", href: "/x" }], P1), [
+    { label: "Fix", href: "/x" },
+  ]);
 });
 
 test("the project id is encoded in a crumb's link", () => {

@@ -41,13 +41,13 @@ test("project settings skeletons announce themselves and mirror their frame", ()
   assert.doesNotMatch(page, /<a /, "no tab is a link before the frame knows its project");
 });
 
-test("the settings layouts' fallback is the real frame, its tabs not yet links, none selected", () => {
+test("a settings page outside the layouts draws the real frame, its tabs not yet links, none selected", () => {
   const frame = render(
     createElement(SettingsFrameSkeleton, { labels: ["General"], label: "Organization settings" }),
   );
   assert.match(frame, /<h1[^>]*>Settings<\/h1>/);
   assert.match(frame, /aria-label="Organization settings"/);
-  assert.match(frame, /role="status"/, "the layout's fallback announces itself");
+  assert.match(frame, /role="status"/, "the fallback announces itself");
   assert.doesNotMatch(frame, /bg-selected/, "no tab is selected before the frame knows the page");
   assert.doesNotMatch(frame, /<a /);
 });

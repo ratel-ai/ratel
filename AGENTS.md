@@ -168,7 +168,15 @@ adapters imports a vendor SDK, names a vendor's address, or calls with a feature
 How-to: [`web/src/lib/readings/models/README.md`](web/src/lib/readings/models/README.md).
 ## Console pages draw their header first
 
-A console page's default export is synchronous: it returns a `<Suspense>` whose fallback is the page's own skeleton (its real header), around an async component that does the reads. No `loading.tsx`. `web/src/lib/console/loading-skeletons.test.ts` checks it.
+A console page's default export is synchronous and draws the page's header outside every `<Suspense>`, so a click shows the title and crumbs before any read. When several pages share a header, their `layout.tsx` draws it instead.
+
+- Draw the header with `ConsoleHeader` (`web/src/components/console/shell/ConsoleHeader.tsx`). Give it crumbs from `web/src/lib/console/crumbs.ts` called without a project id: the shell turns their paths into links.
+- Read the route's params inside the Suspense (`params.then(…)`), never before the header.
+- Put each part of the header that is data (a name, an action that depends on a read) in its own small `<Suspense>` with a `TextPlaceholder` or `Skeleton` fallback. Dedupe the read it shares with the body with React `cache()`.
+- The skeleton is the fallback of the body's `<Suspense>` and draws only the body: no title, no crumbs.
+- No `loading.tsx`.
+
+`web/src/lib/console/loading-skeletons.test.ts` checks it. Its `HEADER_IN_SKELETON` list names the pages that still draw their header inside their skeleton. Take a page off the list when you convert it; never add one.
 
 ## Not-found pages in the console
 

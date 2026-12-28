@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
+import { Page as PageFrame } from "@ratel/design-system/page-header";
 import { createElement, type ReactElement, type ReactNode, Suspense } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as alertPage from "@/app/(console)/project/[projectId]/alerts/[ruleId]/page";
@@ -54,6 +55,7 @@ import { IntentsSkeleton } from "@/components/console/intents/IntentsSkeleton";
 import { QualitySkeleton } from "@/components/console/quality/QualitySkeleton";
 import { SelfCorrectionsSkeleton } from "@/components/console/self-corrections/SelfCorrectionsSkeleton";
 import { SentimentSkeleton } from "@/components/console/sentiment/SentimentSkeleton";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { SessionSkeleton } from "@/components/console/tasks/TasksSkeleton";
 import { TraceCompareSkeleton } from "@/components/console/traces/compare/TraceCompareSkeleton";
 import {
@@ -65,9 +67,12 @@ import {
 
 /**
  * L5, the observe side of the console: each page draws its own header at once. The page is
- * synchronous and renders its skeleton (the page's real header, a placeholder only where data
- * decides the words) as the fallback of a Suspense around everything it reads, so the prefetched
- * App Shell carries it and a click shows it before any read. No `loading.tsx` stands in.
+ * synchronous and draws its header itself (`ConsoleHeader`), outside its Suspense boundaries, so
+ * the prefetched App Shell carries it and a click shows it before any read; the skeletons draw
+ * only the body. No `loading.tsx` stands in.
+ *
+ * `PAGES` still draw their header inside their skeleton (the rule before): each one moves to
+ * `HEADER_PAGES` as its area is converted, until `PAGES` is empty.
  */
 
 type Page = { default: (props: never) => ReactNode };
@@ -101,6 +106,10 @@ const PAGES: readonly [string, Page, (props: never) => ReactNode][] = [
   ["Dashboards", dashboardsPage, DashboardsListSkeleton],
   ["Dashboard", dashboardPage, DashboardSkeleton],
   ["Dashboard templates", templatesPage, TemplatesSkeleton],
+];
+
+/** Pages that draw their header themselves, outside their Suspense: each with its body skeleton. */
+const HEADER_PAGES: readonly [string, Page, (props: never) => ReactNode][] = [
   ["Alerts", alertsPage, AlertsListSkeleton],
   ["Alert", alertPage, AlertSkeleton],
   ["New alert", newAlertPage, NewAlertSkeleton],
@@ -123,6 +132,46 @@ for (const [name, page, Skeleton] of PAGES) {
   });
 }
 
+/** The elements a tree holds, outside any Suspense, and the Suspense boundaries it places. */
+function walk(node: ReactNode, out: { outside: ReactElement[]; boundaries: ReactElement[] }) {
+  if (Array.isArray(node)) {
+    for (const child of node) walk(child, out);
+    return out;
+  }
+  if (!node || typeof node !== "object" || !("type" in node)) return out;
+  const element = node as ReactElement<{ children?: ReactNode }>;
+  if (element.type === Suspense) {
+    out.boundaries.push(element);
+    return out;
+  }
+  out.outside.push(element);
+  walk(element.props.children, out);
+  return out;
+}
+
+for (const [name, page, Skeleton] of HEADER_PAGES) {
+  test(`${name} draws its header outside its Suspense, its body skeleton inside`, () => {
+    assert.equal("instant" in page, false, "validated, not opted out of Cache Components");
+    // Synchronous: params that never resolve still give the header and the boundaries.
+    const tree = page.default(props) as ReactElement;
+    assert.equal(tree.type, PageFrame);
+    const { outside, boundaries } = walk(tree, { outside: [], boundaries: [] });
+    assert.ok(
+      outside.some((element) => element.type === ConsoleHeader),
+      "the header is the page's, outside any Suspense",
+    );
+    const fallbacks = boundaries.map(
+      (boundary) => (boundary.props as { fallback: ReactElement }).fallback,
+    );
+    assert.ok(
+      fallbacks.some((fallback) => skeletonOf(fallback) === Skeleton),
+      "the body's skeleton",
+    );
+    const html = renderToStaticMarkup(createElement(Skeleton as () => ReactNode));
+    assert.doesNotMatch(html, /<h1|<header/, "a body skeleton draws no header");
+  });
+}
+
 /** The h1 a skeleton draws, tags stripped, and whether a crumb is plain text before it. */
 function title(element: ReactElement): string {
   const html = renderToStaticMarkup(element);
@@ -134,15 +183,12 @@ test("the new skeletons draw their page's real title, a placeholder where it is 
   assert.equal(title(createElement(ExploreSkeleton)), "Explore");
   assert.equal(title(createElement(DashboardsListSkeleton)), "Dashboards");
   assert.equal(title(createElement(TemplatesSkeleton)), "Templates");
-  assert.equal(title(createElement(AlertsListSkeleton)), "Alerts");
-  assert.equal(title(createElement(NewAlertSkeleton)), "New alert");
-  // A dashboard's, an alert's and a turn's names are data: the h1 holds a placeholder.
-  for (const Skeleton of [DashboardSkeleton, AlertSkeleton, TurnSkeleton]) {
+  // A dashboard's and a turn's names are data: the h1 holds a placeholder.
+  for (const Skeleton of [DashboardSkeleton, TurnSkeleton]) {
     const html = renderToStaticMarkup(createElement(Skeleton));
     assert.match(html, /<h1[^>]*>[\s\S]*animate-pulse[\s\S]*<\/h1>/);
   }
   assert.match(renderToStaticMarkup(createElement(DashboardSkeleton)), />Dashboards</);
-  assert.match(renderToStaticMarkup(createElement(AlertSkeleton)), />Alerts</);
   assert.match(renderToStaticMarkup(createElement(TurnSkeleton)), /Traces · Turn/);
 });
 
