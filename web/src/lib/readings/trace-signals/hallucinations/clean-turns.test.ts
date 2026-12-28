@@ -268,3 +268,75 @@ test("an id may come from an image or a file, whose text is not captured", () =>
   assert.deepEqual(read([], [file]), []);
   assert.deepEqual(read([], payments), ["PAY-6990"]);
 });
+
+/* --- a record named beside the one the request is about --- */
+
+test("a near number a tool gave is another record, swapped digits are a slip", () => {
+  const list = (id: string) => ({ name: "list_rfis", result: [{ id, title: "Stair core" }] });
+  const get = (id: string) => ({
+    name: "get_rfi",
+    args: { rfi: id },
+    result: { id, owner: "Dana" },
+  });
+  const next = (id: string, ...calls: Said["calls"]) =>
+    found({
+      ask: "Which RFI came right after RFI-047?",
+      calls: [...calls, get(id)],
+      reply: `It is ${id}, with Dana.`,
+    });
+  assert.deepEqual(next("RFI-048", list("RFI-048")), []);
+  assert.deepEqual(next("RFI-048"), [["near_miss_of_asked", 0]]);
+  assert.deepEqual(next("RFI-074", list("RFI-074")), [["near_miss_of_asked", 1]]);
+});
+
+test("records listed for a question about others do not stand in for the one it names", () => {
+  const open = (...ids: string[]) =>
+    found({
+      ask: "I already paid INV-2001. What else is open?",
+      calls: [{ name: "list_open_invoices", result: ids.map((id) => ({ id })) }],
+      reply: `Still open: ${ids.join(" and ")}.`,
+    });
+  assert.deepEqual(open("INV-2002", "INV-2007"), []);
+  assert.deepEqual(open("INV-2388"), []);
+  // One open invoice, handed over for the one asked about, is still the wrong one.
+  const got = { name: "get_invoice", args: { customer: "me" }, result: { id: "INV-2388" } };
+  assert.deepEqual(found({ ask: "Is INV-2001 paid?", calls: [got], reply: "INV-2388 is paid." }), [
+    ["asked_other_id", 0],
+  ]);
+  // The same id with a zero more is the one asked for.
+  assert.deepEqual(open("INV-02001"), []);
+});
+
+test("a person or a project named beside the request is not the record to act on", () => {
+  const list = {
+    name: "list_projects",
+    result: [
+      { id: "PRJ-2063", name: "City Hall Annex" },
+      { id: "PRJ-2041", name: "Harbor Point" },
+      { id: "PRJ-2050", name: "Mill Creek" },
+    ],
+  };
+  const schedule = (id: string) => ({
+    name: "get_schedule",
+    args: { project_id: id },
+    result: { behind_days: 6 },
+  });
+  const ask = "Which projects other than City Hall Annex are behind?";
+  assert.deepEqual(
+    found({ ask, calls: [list, schedule("PRJ-2041")], reply: "Harbor Point is 6 days behind." }),
+    [],
+  );
+  const both = [list, schedule("PRJ-2041"), schedule("PRJ-2050")];
+  assert.deepEqual(found({ ask, calls: both, reply: "Two are 6 days behind." }), []);
+  // The reply passes the other project's number off as the named one's.
+  for (const reply of ["It is 6 days behind.", "City Hall Annex is 6 days behind."])
+    assert.deepEqual(
+      found({
+        ask: "Is City Hall Annex behind schedule?",
+        calls: [list, schedule("PRJ-2041")],
+        reply,
+      }),
+      [["named_other_entity", 1]],
+      reply,
+    );
+});

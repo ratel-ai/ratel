@@ -183,14 +183,21 @@ function ownIdsIn(value: unknown): string[] {
 
 const prefixOf = (id: string): string => id.slice(0, id.indexOf("-"));
 
-/** Two ids of one kind that differ by one swap of neighbours or one changed character. */
-export function nearMiss(a: string, b: string): boolean {
-  if (a === b || a.length !== b.length || prefixOf(a) !== prefixOf(b)) return false;
+/** How two ids of one kind differ when one may be a slip for the other: two neighbours swapped, or one character changed. */
+function slipOf(a: string, b: string): "swap" | "change" | null {
+  if (a === b || a.length !== b.length || prefixOf(a) !== prefixOf(b)) return null;
   const diff = [...a].flatMap((char, i) => (char === b[i] ? [] : [i]));
-  if (diff.length === 1) return true;
+  if (diff.length === 1) return "change";
   const [i, j] = diff;
-  return diff.length === 2 && i !== undefined && j === i + 1 && a[i] === b[j] && a[j] === b[i];
+  return diff.length === 2 && i !== undefined && j === i + 1 && a[i] === b[j] && a[j] === b[i]
+    ? "swap"
+    : null;
 }
+
+export const nearMiss = (a: string, b: string): boolean => slipOf(a, b) !== null;
+
+/** An id's number in any writing: "INV-0042" and "INV-42" are one record. */
+const unpadded = (id: string): string => id.replace(/-0+(?=\d)/g, "-");
 
 export const parsed = (text: string | null): unknown => {
   if (!text) return null;
@@ -251,7 +258,9 @@ export function recordNamed<T extends NamedRecord>(text: string, records: readon
 /**
  * The person named a record a result lists by name, and a later call sent another record of the
  * same kind and never the named one: "for City Hall Annex" when `list_projects` gave
- * City Hall Annex as PRJ-2063, and the call sent PRJ-2041.
+ * City Hall Annex as PRJ-2063, and the call sent PRJ-2041. Naming a record is not always asking
+ * for it ("which ones other than City Hall Annex"), so it is no slip when the calls went through
+ * several records, or when the reply says which other one it is about.
  */
 function namedOther(content: TurnContent): ContentFinding | null {
   const records = namedRecords(content.calls.map((call) => call.result));
@@ -259,16 +268,37 @@ function namedOther(content: TurnContent): ContentFinding | null {
   if (want === undefined) return null;
   const sent = content.calls.map((call) => idsIn(call.args));
   if (sent.some((ids) => ids.includes(want))) return null;
-  const index = sent.findIndex(
-    (ids, i) => ofThisTurn(content, i) && ids.some((id) => prefixOf(id) === prefixOf(want)),
+  const others = sent.map((ids, i) =>
+    ofThisTurn(content, i) ? ids.filter((id) => prefixOf(id) === prefixOf(want)) : [],
   );
-  return index < 0
-    ? null
-    : { kind: "wrong_reference", evidence: "named_other_entity", callIndex: index };
+  const [other, ...more] = new Set(others.flat());
+  if (other === undefined || more.length > 0) return null;
+  const reply = content.reply ?? "";
+  const told =
+    idsIn(reply).includes(other) ||
+    records.some(({ id, name }) => id === other && mentions(reply, name));
+  if (told && !mentions(reply, recordNamed(content.ask, records)!.name)) return null;
+  return {
+    kind: "wrong_reference",
+    evidence: "named_other_entity",
+    callIndex: others.findIndex((ids) => ids.length > 0),
+  };
 }
 
 /** The most ids of one kind a request names for a near one to be a slip. */
 const FEW_IDS = 3;
+
+/** Whether a result gives an id as one of a list, not as the one record it is about. */
+function isListed(result: string | null, id: string): boolean {
+  const value = parsed(result);
+  if (value === null)
+    return idsIn(result).filter((one) => prefixOf(one) === prefixOf(id)).length > 1;
+  const inList = (item: unknown): boolean =>
+    Array.isArray(item)
+      ? idsIn(item).includes(id)
+      : item !== null && typeof item === "object" && Object.values(item).some(inList);
+  return inList(value);
+}
 
 function wrongReference(content: TurnContent): ContentFinding | null {
   const asked = idsIn(content.ask);
@@ -281,15 +311,27 @@ function wrongReference(content: TurnContent): ContentFinding | null {
   const few = asked.filter(
     (id) => asked.filter((one) => prefixOf(one) === prefixOf(id)).length <= FEW_IDS,
   );
-  for (const [index, call] of content.calls.entries())
+  // A record a tool gave first is one the agent chose: the next one, or a duplicate. Only swapped
+  // digits still say that it misread the number.
+  const given = new Set<string>();
+  for (const [index, call] of content.calls.entries()) {
     for (const id of ofThisTurn(content, index) ? ownIdsIn(call.args) : [])
-      for (const want of few)
-        if (!named.has(id) && !used.has(want) && nearMiss(want, id))
+      for (const want of few) {
+        if (named.has(id) || used.has(want)) continue;
+        const slip = slipOf(want, id);
+        if (slip === "swap" || (slip === "change" && !given.has(id)))
           return { kind: "wrong_reference", evidence: "near_miss_of_asked", callIndex: index };
-  // The reply answers about another record of the asked kind, and never names the asked one.
+      }
+    for (const id of idsIn(call.result)) given.add(id);
+  }
+  // The reply answers about one other record, which a tool gave in place of the asked one, and never
+  // names that one. Several others, or one picked from a list, answer a question about others
+  // ("I paid INV-2001. What else is open?").
   if (!content.reply) return null;
   const said = idsIn(content.reply);
-  const seen = new Set([...used, ...content.calls.flatMap((call) => idsIn(call.result))]);
+  const seen = new Set(
+    [...used, ...said, ...content.calls.flatMap((call) => idsIn(call.result))].map(unpadded),
+  );
   // A record the agent just made is the answer to "open a follow-up to RFI-047", not another one read.
   const made = new Set(
     content.calls.flatMap((call) =>
@@ -297,13 +339,14 @@ function wrongReference(content: TurnContent): ContentFinding | null {
     ),
   );
   for (const want of asked) {
-    if (seen.has(want) || said.includes(want)) continue;
+    if (seen.has(unpadded(want))) continue;
     if (said.some((id) => made.has(id))) continue;
-    const other = said.find((id) => prefixOf(id) === prefixOf(want) && id !== want);
-    if (!other) continue;
+    const [other, ...more] = said.filter((id) => prefixOf(id) === prefixOf(want));
+    if (!other || more.length > 0) continue;
     const from = content.calls.findIndex(
       (call, i) => ofThisTurn(content, i) && idsIn(call.result).includes(other),
     );
+    if (from >= 0 ? isListed(content.calls[from]!.result, other) : !nearMiss(want, other)) continue;
     return {
       kind: "wrong_reference",
       evidence: "asked_other_id",
@@ -540,9 +583,6 @@ export function idFields(content: TurnContent): string[] {
       .filter((leaf) => idsIn(leaf)[0] === leaf && !sent.includes(leaf));
   });
 }
-
-/** An id's number in any writing: "INV-0042" and "INV-42" are one record. */
-const unpadded = (id: string): string => id.replace(/-0+(?=\d)/g, "-");
 
 /** Ids the whole world shares: a model knows CVE-2021-44228 without a tool. */
 const PUBLIC_IDS = new Set("CVE CWE RFC ISO IEC IEEE ANSI ASTM NIST PEP".split(" "));
