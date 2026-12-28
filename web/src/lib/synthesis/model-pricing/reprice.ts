@@ -20,7 +20,7 @@ import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { EMITTER_COST_KEYS, plausibleCostUsd } from "@/lib/ingest/otlp/emitter-cost";
 import { callTime } from "@/lib/ingest/otlp/reconstruct";
 import { eventMetrics, events } from "@/lib/ingest/otlp/schema";
-import { costFor, type PriceBook, resolvePrice } from "@/lib/ingest/pricing";
+import { CLAUDE_MODEL_ALIASES, costFor, type PriceBook, resolvePrice } from "@/lib/ingest/pricing";
 import { onlyClient } from "@/lib/platform/clickhouse/only";
 import { all, type ChSql, ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
@@ -88,7 +88,7 @@ const CACHE_WRITE_KEY = GEN_AI.usageCacheCreation;
 
 /**
  * Restate the rows of one project that the price key `model` prices: `model`, its
- * dated ids, and the names of a gateway or of Amazon Bedrock that hold it, unless
+ * dated ids, its aliases, and the names of a gateway or of Amazon Bedrock that hold it, unless
  * another key prices them (saving `gpt-4o` never touches `gpt-4o-mini`).
  * `version` is the saved row's `updated_at`, null after a reset.
  *
@@ -137,15 +137,16 @@ export async function repriceProjectModel(
       }),
     );
   };
+  const names = namesOf(model);
   const spans = await repriceSpans(
-    ch`project_id = ${projectId} AND positionUTF8(lowerUTF8(model), lowerUTF8(${model})) > 0`,
+    ch`project_id = ${projectId} AND multiSearchAny(lowerUTF8(model), ${names})`,
     write,
     log,
   );
   if (spans === STALE) return { spans: 0, events: 0, stale: true };
   const repricedEvents = await repriceEvents(
     db,
-    and(eq(events.projectId, projectId), names(events.model, model)),
+    and(eq(events.projectId, projectId), holdsOneOf(events.model, names)),
     write,
     log,
   );
@@ -545,9 +546,19 @@ function hasUsage(table: typeof events): SQL | undefined {
   );
 }
 
-/** A cheap first cut: `column` holds `model`, in any letter case. The exact rule runs in code. */
-function names(column: typeof events.model, model: string): SQL {
-  return sql`strpos(lower(${column}), lower(${model})) > 0`;
+/**
+ * A cheap first cut of the calls that the price of `model` can price: their name holds one of these,
+ * in lower case. The exact rule runs in code.
+ */
+function namesOf(model: string): string[] {
+  const aliases = Object.keys(CLAUDE_MODEL_ALIASES).filter(
+    (alias) => CLAUDE_MODEL_ALIASES[alias] === model,
+  );
+  return [model.toLowerCase(), ...aliases];
+}
+
+function holdsOneOf(column: typeof events.model, names: readonly string[]): SQL | undefined {
+  return or(...names.map((name) => sql`strpos(lower(${column}), ${name}) > 0`));
 }
 
 function valuesList(updates: readonly CostUpdate[]): SQL {

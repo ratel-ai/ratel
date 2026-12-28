@@ -34,6 +34,11 @@ for (const [form, model, expected] of [
   ],
   ["a GovCloud profile", `us-gov.anthropic.${SONNET}`, SONNET_GOVCLOUD],
   ["a GovCloud model ARN", `${GOV_ARN}::foundation-model/anthropic.${SONNET}`, SONNET_GOVCLOUD],
+  [
+    "a gateway's GovCloud ARN",
+    `bedrock/converse/${GOV_ARN}::foundation-model/anthropic.${SONNET}`,
+    SONNET_GOVCLOUD,
+  ],
   ["a gateway's GovCloud region", `bedrock/us-gov-west-1/anthropic.${SONNET}`, SONNET_GOVCLOUD],
   ["capitals", `EU.Anthropic.${SONNET.toUpperCase()}`, SONNET_REGIONAL],
 ] as const) {
@@ -132,6 +137,7 @@ test("a name that is not a Bedrock name is not read as one", () => {
     `${SONNET}-20260101`,
     "ft:gpt-4o:acme::abc123",
     `my.proxy.${SONNET}`,
+    "oci/xai.grok-4.6",
   ]) {
     assert.equal(bedrockCall(model), null, model);
   }

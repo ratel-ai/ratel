@@ -292,6 +292,27 @@ test("a saved price restates the calls that name the model another way, and its 
   }
 });
 
+test("a saved price restates the calls that name the model by its alias", async () => {
+  const { client, db } = await setup();
+  try {
+    const usage = { input: 1_000_000, output: 0 };
+    const alias = await span(client, PROJECT, "opus", usage, "4.000000");
+    const aliasEvent = await event(client, PROJECT, "opus", 1_000_000, 0);
+    const version = await saveModelPrice(
+      PROJECT,
+      "claude-opus-5-5",
+      { input: 7, output: 0 },
+      "u",
+      db,
+    );
+    await repriceProjectModel(PROJECT, "claude-opus-5-5", version, db);
+    assert.equal(await spanCost(client, alias), "7.000000");
+    assert.deepEqual(await eventCosts(client, aliasEvent), ["7.000000", "7.000000"]);
+  } finally {
+    await client.close();
+  }
+});
+
 test("a re-price for an older save stops and leaves the rows to the newest save", async () => {
   const { client, db } = await setup();
   try {

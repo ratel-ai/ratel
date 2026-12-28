@@ -91,11 +91,14 @@ const BEDROCK_RATES: Readonly<Record<string, BedrockRates>> = {
 /** `<geography>.<vendor>.<model>-v<version>`, the geography and the version optional. */
 const MODEL_NAME = /^(?:([a-z]{2,6}|us-gov)\.)?(?:anthropic|openai|xai)\.(.+?)(?:-v\d+(?::\w+)*)?$/;
 /** A GovCloud ARN, or a gateway's route with a GovCloud region (`bedrock/us-gov-west-1/…`). */
-const IN_GOVCLOUD = /^arn:aws-us-gov:|(?:^|\/)us-gov-[a-z]+-\d+\//;
+const IN_GOVCLOUD = /(?:^|\/)(?:arn:aws-us-gov:|us-gov-[a-z]+-\d+\/)/;
+/** Oracle's service names models in the same way. Without this gateway prefix they read as Bedrock's. */
+const ORACLE_PREFIX = "oci/";
 
 /** The model and the scope that a Bedrock name holds; null for any other name. */
 export function bedrockCall(name: string): BedrockCall | null {
   const id = name.toLowerCase();
+  if (id.startsWith(ORACLE_PREFIX)) return null;
   const match = MODEL_NAME.exec(id.slice(id.lastIndexOf("/") + 1));
   if (!match) return null;
   const [, geography, model] = match;
