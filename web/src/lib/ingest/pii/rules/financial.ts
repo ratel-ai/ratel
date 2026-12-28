@@ -33,6 +33,20 @@ function ibanRange(match: RegExpMatchArray): readonly [number, number] | null {
   return null;
 }
 
+/** A card number as it is typed or printed, with a space and more digits after it. */
+const CARD_THEN_DIGITS =
+  /^(?:\d{13,19}|\d{4}([ -])\d{4}\1\d{4}\1\d{4}|\d{4}([ -])\d{6}\2\d{5})(?= \d)/;
+
+/**
+ * The pattern also takes the first digits of what follows a space: the month in
+ * `4111 1111 1111 1111 08/27`. When the whole is no card, the match is cut after the number.
+ */
+function cardRange(match: RegExpMatchArray): readonly [number, number] {
+  const whole = match[0];
+  const number = card(whole) ? undefined : CARD_THEN_DIGITS.exec(whole)?.[0];
+  return [0, number !== undefined && card(number) ? number.length : whole.length];
+}
+
 /** A word that says the number after it is a card. */
 const CARD_WORD =
   /(?<![\p{L}\p{N}])(?:(?:credit|debit)?[ _-]?cards?(?:[ _-]?(?:no|nr|num|number))?|cc|pan|visa|mastercard|amex|maestro|credit|debit|tarjetas?|(?:kredit)?karten?(?:nummer|nr)?|cartes?|cart(?:ão|ao|ões|oes)|carta|kart)(?![\p{L}\p{N}])/iu;
@@ -79,6 +93,7 @@ export const FINANCIAL_RULES: readonly PiiRule[] = [
     type: "CREDIT_CARD",
     // With dots only in the groups a card is printed in: a long decimal is not a card.
     re: /(?<![\w.-])(?:\d(?:[ -]?\d){12,18}|\d{4}\.\d{4}\.\d{4}\.\d{4}|\d{4}\.\d{6}\.\d{5})(?![\w-]|\.\d)/g,
+    range: cardRange,
     validate: isCard,
     digits: true,
     confidence: CHECKED,

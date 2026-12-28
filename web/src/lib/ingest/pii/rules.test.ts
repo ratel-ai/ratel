@@ -675,6 +675,24 @@ test("a card in a row of digits needs something that says card, a printed one do
   assert.equal(cards("4111111111111111", "pan"), 1);
 });
 
+test("a card is found with the digits of a date or a code after a space", () => {
+  const cards = (text: string) =>
+    findWithRule(ruleOf("CREDIT_CARD"), { text, key: null }, LOOSE).map((finding) =>
+      text.slice(finding.start, finding.end),
+    );
+  const run = "4111111111111111";
+  assert.deepEqual(cards(`${run} 08/27`), [run]);
+  assert.deepEqual(cards(`my card ${run} 08 27 123`), [run]);
+  assert.deepEqual(cards("4111 1111 1111 1111 08/27 123"), ["4111 1111 1111 1111"]);
+  assert.deepEqual(cards("5555-5555-5555-4444 08/27"), ["5555-5555-5555-4444"]);
+  assert.deepEqual(cards("3782 822463 10005 08/27"), ["3782 822463 10005"]);
+  // Nothing says card, or the number is none.
+  assert.deepEqual(cards(`${run} 42 files`), []);
+  assert.deepEqual(cards(`${run} 08/27/2026`), []);
+  assert.deepEqual(cards("4111 1111 1111 1112 08/27"), []);
+  assert.deepEqual(cards("12 4111 11 1111 1111 11 08"), []);
+});
+
 test("a card in a row of digits: the object around it can say card", () => {
   const all = policyOf({ preset: "standard", overrides: {}, maskStyle: "label" }, "s");
   const masked = (value: unknown) => JSON.parse(redactText(JSON.stringify(value), all));
