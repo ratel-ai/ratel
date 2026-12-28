@@ -7,7 +7,7 @@ import {
   SimpleSpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
 import { DynamicServerError } from "next/dist/client/components/hooks-server-context";
-import { abortAndThrowOnSynchronousRequestDataAccess } from "next/dist/server/app-render/dynamic-rendering";
+import { abortOnSynchronousPlatformIOAccess } from "next/dist/server/app-render/dynamic-rendering";
 import { makeDynamicHangingPromise } from "next/dist/server/dynamic-rendering-utils";
 import { BailoutToCSRError } from "next/dist/shared/lib/lazy-dynamic/bailout-to-csr";
 import { notFound, redirect, unstable_rethrow } from "next/navigation";
@@ -38,10 +38,12 @@ const SIGNALS: Record<string, Signal> = {
     digest: "BAILOUT_TO_CLIENT_SIDE_RENDERING",
   },
   "interrupted prerender": {
-    raise: () =>
-      abortAndThrowOnSynchronousRequestDataAccess("/x", "`headers()`", new Error("stack"), {
-        controller: { signal: AbortSignal.abort() },
-      } as never),
+    raise: () => {
+      const controller = new AbortController();
+      const store = { controller, dynamicTracking: null } as never;
+      abortOnSynchronousPlatformIOAccess("/x", "`Date.now()`", new Error("stack"), store);
+      throw controller.signal.reason;
+    },
     digest: "NEXT_PRERENDER_INTERRUPTED",
   },
   "redirect()": {
