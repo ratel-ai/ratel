@@ -11,6 +11,7 @@ import { createDrizzleSecretStore } from "@/lib/views/sandboxes/adapters/drizzle
 import { createDrizzleVersionStore } from "@/lib/views/sandboxes/adapters/drizzle-version-store";
 import { createDrizzleVmStore } from "@/lib/views/sandboxes/adapters/drizzle-vm-store";
 import {
+  ProviderRefused,
   ProviderUnavailable,
   type SandboxProvider,
 } from "@/lib/views/sandboxes/ports/sandbox-provider";
@@ -411,6 +412,29 @@ test("an outage of the VM provider of one minute in the middle of a run delays t
   );
   assert.equal(t.agentRuns.requests.length, 24, "no agent got its request two times");
   assert.ok(tookMs > 60_000 && tookMs < 4 * 60_000, `it took ${tookMs / 1000} s`);
+});
+
+test("a service that refuses the account ends the run soon, with its reason", async () => {
+  const t = await setup();
+  const provider: SandboxProvider = {
+    ...t.provider,
+    startVm: async () => {
+      throw new ProviderRefused("x", 402);
+    },
+  };
+  const now = () => t.deps().now();
+  const experiment = await t.startEval(40);
+  const from = now().getTime();
+  let closed = false;
+  for (let step = 0; step < 24 && !closed; step += 1) {
+    ({ closed } = await advanceExperiment(experiment, t.deps({ provider, now })));
+    await t.settle();
+    t.wait(5_000);
+  }
+  assert.ok(closed && now().getTime() - from <= 60_000, "in a minute");
+  const trials = await t.experiments.trials(experiment.id);
+  assert.equal(countTrials(trials).invalid, 40);
+  assert.match(trials.at(-1)?.reason ?? "", /the sandbox account is not active/);
 });
 
 test("a trial whose agent may have run is not started again", async () => {

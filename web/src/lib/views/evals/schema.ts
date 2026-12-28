@@ -218,9 +218,9 @@ export const evalExperiments = pgTable(
     state: text("state").notNull().default("running"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
-    // The outage of the VM provider that the run waits for (`domain/outage`). Null: none.
-    providerFailingSince: timestamp("provider_failing_since", { withTimezone: true }),
-    providerTriedAt: timestamp("provider_tried_at", { withTimezone: true }),
+    // The failures of the VM provider in a row, and the last one (`domain/outage`). 0 and null: none.
+    providerFailures: integer("provider_failures").notNull().default(0),
+    providerFailedAt: timestamp("provider_failed_at", { withTimezone: true }),
   },
   (t) => [
     index("eval_experiments_project_created_idx").on(t.projectId, t.createdAt),

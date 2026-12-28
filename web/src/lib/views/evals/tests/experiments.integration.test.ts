@@ -543,67 +543,128 @@ test("a scoring of an ended process starts again, and two steps score a trial on
   for (const run of t.runs.values()) t.end(run);
   const [trial] = await t.trials(experiment.id);
   assert.ok(trial);
-  assert.equal(await t.deps.experiments.claimScoring(trial.id, t.deps.now()), 1);
-  assert.equal(await t.deps.experiments.claimScoring(trial.id, t.deps.now()), null);
+  assert.equal(await t.deps.experiments.claimScoring(trial, t.deps.now()), 1);
+  assert.equal(await t.deps.experiments.claimScoring(trial, t.deps.now()), null);
   assert.equal((await t.step(experiment)).finished, 0);
   t.pass(CLAIM_STOPPED_MS + 1000);
   assert.deepEqual(await t.step(experiment), { started: 0, finished: 1, closed: true });
 });
 
-test("an outage with no end closes the run after the longest wait, with the provider error and few tries", async () => {
+type Setup = Awaited<ReturnType<typeof setup>>;
+
+/** The provider fails for each run that goes on, before its agent starts. */
+function failOpen(t: Setup, over: Partial<SandboxRun> = {}) {
+  for (const run of t.runs.values()) {
+    if (run.status !== "running" && run.status !== "queued") continue;
+    const failed = { status: "infra_error", notStarted: true, reason: "The service is down." };
+    Object.assign(run, failed, { finishedAt: t.deps.now(), ...over });
+  }
+}
+
+test("an outage with no end closes the run after 10 tries, with the provider error", async () => {
   const t = await setup();
-  await t.addCase("one");
-  await t.addCase("two");
+  for (const name of ["one", "two", "three"]) await t.addCase(name);
   const experiment = await t.start({ trialsPerCase: 10 });
   await t.step(experiment);
-  const started = t.deps.now().getTime();
-  let closed = false;
-  while (!closed) {
+  assert.equal(t.started.length, OPEN_TRIALS);
+  const from = t.deps.now().getTime();
+  for (let closed = false; !closed; t.pass(15_000)) {
+    failOpen(t);
+    closed = (await t.step(experiment)).closed;
+    // The next try gets a VM each time, and a step sees it before it fails.
     for (const run of t.runs.values()) {
-      if (run.status !== "running" && run.status !== "queued") continue;
-      const failed = { status: "infra_error", reason: "The sandbox service did not answer." };
-      Object.assign(run, failed, { notStarted: true, finishedAt: t.deps.now() });
+      if (run.status === "running") Object.assign(run, { startedAt: t.deps.now() });
     }
-    // Two processes step the run, and one of them takes each try.
-    const steps = await Promise.all([t.step(experiment), t.step(experiment)]);
-    closed = steps.some((step) => step.closed);
-    t.pass(15_000);
-    assert.ok(t.deps.now().getTime() - started < 45 * 60_000, "the run ends");
+    await t.step(experiment);
+    assert.ok(t.deps.now().getTime() - from < 45 * 60_000, "the run ends");
   }
-  assert.ok(t.deps.now().getTime() - started >= MAX_START_WAIT_MS);
-  assert.ok(t.started.length - 20 <= 12, `${t.started.length - 20} tries after the first failure`);
+  assert.ok(t.deps.now().getTime() - from >= 25 * 60_000, "it waits for about half an hour");
   const trials = await t.trials(experiment.id);
-  assert.deepEqual(countTrials(trials), { pass: 0, fail: 0, invalid: 20, open: 0 });
+  assert.deepEqual(countTrials(trials), { pass: 0, fail: 0, invalid: 30, open: 0 });
   for (const { reason } of trials) {
-    assert.equal(reason, "No machine started for 30 minutes. The sandbox service did not answer.");
+    assert.equal(reason, "No machine started in 10 tries. The service is down.");
   }
 });
 
-test("after an outage the wait of the next one starts at zero", async () => {
+test("in an outage one trial tries the provider after a pause, and the others start when it has a VM", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const experiment = await t.start({ trialsPerCase: 10 });
+  await t.step(experiment);
+  failOpen(t);
+  await t.step(experiment);
+  assert.equal(t.started.length, 10, "no try at once");
+  t.pass(15_000);
+  await t.step(experiment);
+  assert.equal(t.started.length, 11);
+  for (const run of t.runs.values()) if (run.status === "running") run.status = "queued";
+  t.pass(60_000);
+  await t.step(experiment);
+  assert.equal(t.started.length, 11, "the others wait while the VM starts");
+  for (const run of t.runs.values()) {
+    if (run.status === "queued") Object.assign(run, { status: "running", startedAt: t.deps.now() });
+  }
+  await t.step(experiment);
+  assert.equal(t.started.length, 20);
+  for (const run of t.runs.values())
+    if (run.status === "running") t.end(run, { startedAt: t.deps.now() });
+  assert.equal((await t.step(experiment)).closed, true);
+  assert.equal(await t.deps.experiments.outageOf(experiment.id), null);
+});
+
+test("a full VM between two failures is no failure, and each step can take the next free place", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const experiment = await t.start({ trialsPerCase: 10 });
+  await t.step(experiment);
+  failOpen(t);
+  await t.step(experiment);
+  t.setRefuse(() => ({ ok: false, reason: "vm_busy", message: "full" }));
+  for (let step = 0; step < 40; step += 1) {
+    t.pass(60_000);
+    await t.step(experiment);
+  }
+  t.setRefuse(null);
+  await t.step(experiment);
+  failOpen(t);
+  await t.step(experiment);
+  assert.equal(countTrials(await t.trials(experiment.id)).invalid, 0);
+  assert.equal((await t.deps.experiments.outageOf(experiment.id))?.failures, 2);
+});
+
+test("a slow step does not put a trial back whose next sandbox run goes on", async () => {
   const t = await setup();
   await t.addCase("one");
   const experiment = await t.start({ trialsPerCase: 1 });
-  const fail = () => {
-    for (const run of t.runs.values()) {
-      if (run.status !== "running") continue;
-      const failed = { status: "infra_error", notStarted: true, reason: "down" };
-      Object.assign(run, failed, { finishedAt: t.deps.now() });
-    }
-  };
   await t.step(experiment);
-  fail();
+  failOpen(t);
+  const { getRun } = t.deps.sandboxes;
+  const hasRead = Promise.withResolvers<void>();
+  const goOn = Promise.withResolvers<void>();
+  const slowDeps: ExperimentDeps = {
+    ...t.deps,
+    sandboxes: {
+      ...t.deps.sandboxes,
+      getRun: async (projectId, id) => {
+        const run = structuredClone(await getRun(projectId, id));
+        hasRead.resolve();
+        await goOn.promise;
+        return run;
+      },
+    },
+  };
+  const slow = advanceExperiment(experiment, slowDeps);
+  await hasRead.promise;
   await t.step(experiment);
   t.pass(15_000);
   await t.step(experiment);
-  assert.equal(t.started.length, 2, "the trial starts again after the first pause");
-  // It has its machine now.
-  for (const run of t.runs.values()) Object.assign(run, { startedAt: t.deps.now() });
+  assert.equal(t.runs.size, 2);
+  goOn.resolve();
+  await slow;
+  t.pass(60_000);
   await t.step(experiment);
-  assert.equal(await t.deps.experiments.outageOf(experiment.id), null);
-  t.pass(MAX_START_WAIT_MS);
-  fail();
-  await t.step(experiment);
-  assert.equal((await t.trials(experiment.id))[0]?.state, "pending");
+  assert.equal(t.runs.size, 2, "no third run");
+  assert.equal((await t.trials(experiment.id))[0]?.state, "running");
 });
 
 test("a scoring that always fails ends its trial after 3 tries, with the error, and the run ends", async () => {
@@ -678,7 +739,7 @@ test("a run that cannot be read, and a scoring whose process always ends, close 
   const [trial] = await t.trials(killed.id);
   assert.ok(trial);
   for (let step = 0; step < MAX_SCORING_TRIES; step += 1) {
-    await t.deps.experiments.claimScoring(trial.id, t.deps.now());
+    await t.deps.experiments.claimScoring(trial, t.deps.now());
     t.pass(CLAIM_STOPPED_MS + 1000);
     await t.deps.experiments.releaseStoppedScorings(killed.id, t.deps.now());
   }

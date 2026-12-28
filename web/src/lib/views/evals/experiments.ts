@@ -24,7 +24,7 @@ import {
   type TrialOutcome,
   unscored,
 } from "./domain/experiment";
-import { nextTryAt } from "./domain/outage";
+import { MAX_PROVIDER_FAILURES, nextTryAt, withFailure } from "./domain/outage";
 import { type JudgeOutcome, scoreTrial, type TrialRecord } from "./domain/score";
 import { isMcpTarget, type McpTarget, SANDBOX_TARGET } from "./domain/target";
 import { type JudgeDeps, judgeTrial } from "./judge";
@@ -303,16 +303,12 @@ export function advanceExperiment(
         unscored("invalid", "The start was interrupted."),
       );
       const late = () => deadline !== null && deps.now() > deadline;
-      const outage = await experiments.outageOf(experiment.id);
-      let waitsForVm = false;
+      const vm: VmOfRun = { starts: false, upSince: null };
       const running = await experiments.listRunningTrials(experiment.id, OPEN_TRIALS);
       await inParallel(running, async (trial) => {
         if (late()) return;
         try {
-          const run = await finishTrial(experiment, trial, deps);
-          if (run === "finished") finished += 1;
-          if (run === "waits_for_vm") waitsForVm = true;
-          if (outage && run instanceof Date) await experiments.providerWorked(experiment.id, run);
+          if (await finishTrial(experiment, trial, vm, deps)) finished += 1;
         } catch (error) {
           // The claim ends after a time, and the next step tries again.
           logger.error(
@@ -322,7 +318,7 @@ export function advanceExperiment(
         }
       });
       const mayStart = !late() && (await deps.sandboxes.enabled(experiment.projectId));
-      const started = mayStart ? await startTrials(experiment, waitsForVm, deps) : 0;
+      const started = mayStart ? await startTrials(experiment, vm, deps) : 0;
       const closed = await experiments.close(experiment.id, deps.now());
       return { started, finished, closed };
     },
@@ -404,29 +400,28 @@ export async function scoreRun(
  * Starts the next trials until there is no place. The first one goes alone: a run steps every few
  * seconds, and most steps find its VM full. Such a step costs one claim and one refused start.
  *
- * In an outage of the VM provider one trial tries it, after a pause, and the others wait for it.
+ * In an outage of the VM provider one trial tries it, after a pause, and the others wait for its VM.
  */
 async function startTrials(
   experiment: Experiment,
-  waitsForVm: boolean,
+  vm: VmOfRun,
   deps: ExperimentDeps,
 ): Promise<number> {
   const { experiments } = deps;
   const outage = await experiments.outageOf(experiment.id);
-  if (outage) {
-    if (waitsForVm || deps.now() < nextTryAt(outage)) return 0;
-    if (!(await experiments.takeProviderTry(experiment.id, outage, deps.now()))) return 0;
-  }
+  const vmIsUp = outage && vm.upSince && vm.upSince > outage.failedAt;
+  const oneTry = outage !== null && !vmIsUp;
+  if (oneTry && (vm.starts || deps.now() < nextTryAt(outage))) return 0;
   const tried = new Set<string>();
   let full = false;
-  for (const limit of outage ? [1] : [1, OPEN_TRIALS]) {
+  for (const limit of [1, OPEN_TRIALS]) {
     if (full) break;
     const claimed = await experiments.claimStarts(experiment, OPEN_TRIALS, deps.now(), limit);
     await inParallel(claimed, async (trial) => {
       tried.add(trial.id);
       if (full) return experiments.releaseStart(trial.id);
       const refused = await startTrial(experiment, trial, deps);
-      if (!refused) return;
+      if (refused === "ended" || (refused === "started" && !oneTry)) return;
       full = true;
       // The trials that would start now wait from the same time, so they also end at the same time.
       if (refused === "waiting") {
@@ -438,14 +433,14 @@ async function startTrials(
 }
 
 /**
- * `full` and `waiting`: the trial went back, and no other trial of the run can start now. A trial
+ * `ended`: the trial is invalid. `full` and `waiting`: the trial went back, and no other trial of the run can start now. A trial
  * that is `waiting` needs a new VM, and a start budget has none.
  */
 async function startTrial(
   experiment: Experiment,
   trial: Trial,
   deps: ExperimentDeps,
-): Promise<"full" | "waiting" | undefined> {
+): Promise<"started" | "ended" | "full" | "waiting"> {
   const { projectId, organizationId } = experiment;
   let sandboxRunId: string | undefined;
   try {
@@ -469,7 +464,7 @@ async function startTrial(
     if (started.ok) {
       sandboxRunId = started.run.id;
       await deps.experiments.markRunning(trial.id, sandboxRunId);
-      return;
+      return "started";
     }
     // A place gets free when a run ends.
     if (
@@ -506,6 +501,7 @@ async function startTrial(
       unscored("invalid", reason, sandboxRunId ? { sandboxRunId } : {}),
     );
   }
+  return "ended";
 }
 
 /** Where the trials of an experiment run. */
@@ -518,37 +514,51 @@ function runsOf(
   return deps.mcpServers.runs(target);
 }
 
-/**
- * Scores a trial whose run ended. `not_mine`: another process has it, or it goes on later. For a run
- * that goes on: `waits_for_vm`, or the time at which it got its VM.
- */
+/** What a step sees of the VM of the run, in the sandbox runs that go on. */
+type VmOfRun = {
+  /** A sandbox run waits for its VM. */
+  starts: boolean;
+  /** The last time that a VM took a sandbox run. The agent can still fail to start in it. */
+  upSince: Date | null;
+};
+
+/** Scores a trial whose run ended. False when the trial goes on, or another process has it. */
 async function finishTrial(
   experiment: Experiment,
   trial: Trial,
+  vm: VmOfRun,
   deps: ExperimentDeps,
-): Promise<"finished" | "not_mine" | "waits_for_vm" | Date> {
+): Promise<boolean> {
   const { projectId } = experiment;
   const read = await readRun(experiment, trial, deps);
-  if (read.ok && read.run?.status === "queued") return "waits_for_vm";
-  if (read.ok && read.run?.status === "running") return read.run.startedAt ?? "not_mine";
-  const tries = await deps.experiments.claimScoring(trial.id, deps.now());
-  if (tries === null) return "not_mine";
+  if (read.ok && read.run?.status === "queued") {
+    vm.starts = true;
+    return false;
+  }
+  if (read.ok && read.run?.status === "running") {
+    const { startedAt } = read.run;
+    if (startedAt && (!vm.upSince || startedAt > vm.upSince)) vm.upSince = startedAt;
+    return false;
+  }
+  const tries = await deps.experiments.claimScoring(trial, deps.now());
+  if (tries === null) return false;
   let outcome: TrialOutcome;
   try {
     if (!read.ok) throw read.error;
     if (tries > MAX_SCORING_TRIES) {
       outcome = unscored("invalid", `The scoring was interrupted ${MAX_SCORING_TRIES} times.`);
-    } else if (read.run?.notStarted) {
-      if (await startsAgain(experiment, trial, read.run, deps)) return "not_mine";
-      outcome = noMachine(read.run);
+    } else if (read.run && !agentStarted(read.run)) {
+      const ended = await endOfUnstarted(experiment, trial, read.run, deps);
+      if (!ended) return false;
+      outcome = ended;
     } else {
+      const { startedAt } = read.run ?? {};
+      if (startedAt) await deps.experiments.providerWorked(experiment.id, startedAt);
       const version = await deps.experiments.caseVersion(trial.caseVersionId);
       outcome =
         read.run && version
           ? await scoreRun(experiment, trial, version, read.run, deps)
           : unscored("invalid", "The sandbox run is not there.");
-      const { startedAt } = read.run ?? {};
-      if (startedAt) await deps.experiments.providerWorked(experiment.id, startedAt);
     }
     await deps.experiments.finish(trial.id, outcome);
   } catch (error) {
@@ -572,7 +582,7 @@ async function finishTrial(
     },
     "eval trial finished",
   );
-  return "finished";
+  return true;
 }
 
 /** A read that fails counts as a scoring that fails, so it does not keep the trial open for ever. */
@@ -590,41 +600,48 @@ async function readRun(
   }
 }
 
+/** False only when it is sure that the agent did not start. */
+function agentStarted({ status, startedAt, notStarted }: SandboxRun): boolean {
+  return !notStarted && !(status === "infra_error" && startedAt === null);
+}
+
 /**
- * Puts a trial back whose agent did not start because of the VM provider. False after an outage of
- * {@link MAX_START_WAIT_MS}: then the trials that did not start end too. Each one could else wait
- * for a VM start of its own, and a run of thousands of trials would stay open for days.
+ * The outcome of a trial whose agent did not start, or null when the trial went back and starts
+ * again. In an outage, the trials that did not start end with it: after the last try, or when the
+ * provider refuses for good. Each one could else take a try of its own, and a run of thousands of
+ * trials would stay open for days.
  */
-async function startsAgain(
+async function endOfUnstarted(
   experiment: Experiment,
   trial: Trial,
   run: SandboxRun,
   deps: ExperimentDeps,
-): Promise<boolean> {
+): Promise<TrialOutcome | null> {
   const { experiments } = deps;
-  const at = run.finishedAt ?? deps.now();
-  const outage = await experiments.providerFailed(experiment.id, at);
-  const over = outage.triedAt.getTime() - outage.since.getTime() >= MAX_START_WAIT_MS;
+  const read = await experiments.outageOf(experiment.id);
+  const why = run.reason ?? "The run has no result.";
+  let outcome = unscored("invalid", `${run.status}: ${why}`);
+  if (run.notStarted) {
+    const next = withFailure(read, run.finishedAt ?? deps.now());
+    if (next) await experiments.setOutage(experiment.id, read, next);
+    const failures = next?.failures ?? read?.failures ?? 0;
+    if (failures < MAX_PROVIDER_FAILURES) {
+      await experiments.startAgain(trial);
+      return null;
+    }
+    outcome = unscored("invalid", `No machine started in ${failures} tries. ${why}`);
+  }
+  const ended = read ? await experiments.endPending(experiment.id, outcome) : 0;
   logger.warn(
     {
       project_id: experiment.projectId,
       experiment_id: experiment.id,
       trial_id: trial.id,
-      failing_since: outage.since.toISOString(),
-      ended_trials: over ? await experiments.endPending(experiment.id, noMachine(run)) : 0,
+      ended_trials: ended,
     },
     "eval trial got no machine",
   );
-  if (!over) await experiments.startAgain(trial.id);
-  return !over;
-}
-
-function noMachine(run: SandboxRun): TrialOutcome {
-  const minutes = MAX_START_WAIT_MS / 60_000;
-  return unscored(
-    "invalid",
-    `No machine started for ${minutes} minutes. ${run.reason ?? ""}`.trim(),
-  );
+  return outcome;
 }
 
 /**

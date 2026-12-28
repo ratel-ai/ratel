@@ -8,7 +8,6 @@ import {
   inArray,
   isNull,
   lt,
-  lte,
   ne,
   notExists,
   sql,
@@ -24,7 +23,6 @@ import {
   type TrialState,
   trialsOfCase,
 } from "../domain/experiment";
-import type { Outage } from "../domain/outage";
 import type { TrialResult } from "../domain/score";
 import { targetColumns, targetOf } from "../domain/target";
 import type { ExperimentStore } from "../ports/experiment-store";
@@ -42,11 +40,6 @@ const {
   scoringTries: _scoringTries,
   ...TRIAL
 } = getTableColumns(evalTrials);
-
-const OUTAGE = {
-  since: evalExperiments.providerFailingSince,
-  triedAt: evalExperiments.providerTriedAt,
-};
 
 export function createDrizzleExperimentStore(db: Db): ExperimentStore {
   return {
@@ -300,7 +293,7 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
       return rows.map(toTrial);
     },
 
-    async claimScoring(trialId, now) {
+    async claimScoring(trial, now) {
       const rows = await db
         .update(evalTrials)
         .set({
@@ -308,16 +301,16 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
           claimedAt: now,
           scoringTries: sql`${evalTrials.scoringTries} + 1`,
         })
-        .where(and(eq(evalTrials.id, trialId), eq(evalTrials.state, "running")))
+        .where(ofRun(trial, "running"))
         .returning({ tries: evalTrials.scoringTries });
       return rows[0]?.tries ?? null;
     },
 
-    async startAgain(trialId) {
+    async startAgain(trial) {
       await db
         .update(evalTrials)
         .set({ state: "pending", claimedAt: null, sandboxRunId: null, scoringTries: 0 })
-        .where(and(eq(evalTrials.id, trialId), eq(evalTrials.state, "scoring")));
+        .where(ofRun(trial, "scoring"));
     },
 
     async endPending(experimentId, outcome) {
@@ -331,40 +324,34 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
 
     async outageOf(experimentId) {
       const [row] = await db
-        .select(OUTAGE)
+        .select({
+          failures: evalExperiments.providerFailures,
+          failedAt: evalExperiments.providerFailedAt,
+        })
         .from(evalExperiments)
         .where(eq(evalExperiments.id, experimentId));
-      return toOutage(row);
+      return row?.failedAt ? { failures: row.failures, failedAt: row.failedAt } : null;
     },
 
-    async providerFailed(experimentId, at) {
-      const [row] = await db
+    async setOutage(experimentId, read, { failures, failedAt }) {
+      const set = await db
         .update(evalExperiments)
-        .set({
-          providerFailingSince: sql`coalesce(${evalExperiments.providerFailingSince}, ${at})`,
-          providerTriedAt: sql`greatest(${evalExperiments.providerTriedAt}, ${at})`,
-        })
-        .where(eq(evalExperiments.id, experimentId))
-        .returning(OUTAGE);
-      return toOutage(row) ?? { since: at, triedAt: at };
-    },
-
-    async takeProviderTry(experimentId, { triedAt }, now) {
-      const taken = await db
-        .update(evalExperiments)
-        .set({ providerTriedAt: now })
+        .set({ providerFailures: failures, providerFailedAt: failedAt })
         .where(
-          and(eq(evalExperiments.id, experimentId), eq(evalExperiments.providerTriedAt, triedAt)),
+          and(
+            eq(evalExperiments.id, experimentId),
+            eq(evalExperiments.providerFailures, read?.failures ?? 0),
+          ),
         )
         .returning({ id: evalExperiments.id });
-      return taken.length > 0;
+      return set.length > 0;
     },
 
     async providerWorked(experimentId, at) {
       await db
         .update(evalExperiments)
-        .set({ providerFailingSince: null, providerTriedAt: null })
-        .where(and(eq(evalExperiments.id, experimentId), lte(evalExperiments.providerTriedAt, at)));
+        .set({ providerFailures: 0, providerFailedAt: null })
+        .where(and(eq(evalExperiments.id, experimentId), lt(evalExperiments.providerFailedAt, at)));
     },
 
     async finish(trialId, outcome) {
@@ -429,15 +416,20 @@ function stopped(experimentId: string, state: TrialState, before: Date) {
   );
 }
 
-function toOutage(row?: { since: Date | null; triedAt: Date | null }): Outage | null {
-  return row?.since && row.triedAt ? { since: row.since, triedAt: row.triedAt } : null;
+/** The trial in this state, with the sandbox run that the caller read. */
+function ofRun({ id, sandboxRunId }: Pick<Trial, "id" | "sandboxRunId">, state: TrialState) {
+  return and(
+    eq(evalTrials.id, id),
+    eq(evalTrials.state, state),
+    sandboxRunId ? eq(evalTrials.sandboxRunId, sandboxRunId) : isNull(evalTrials.sandboxRunId),
+  );
 }
 
 function toExperiment({
   targetKind,
   mcpServerId,
-  providerFailingSince: _since,
-  providerTriedAt: _triedAt,
+  providerFailures: _failures,
+  providerFailedAt: _failedAt,
   ...row
 }: typeof evalExperiments.$inferSelect): Experiment {
   return {
