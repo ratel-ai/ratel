@@ -152,6 +152,8 @@ export interface ReasonGroup {
   extraTurns: number;
   lastSeen: string | null;
   rows: ReasonRow[];
+  /** Every task it holds, the ones of rows past the cut too. Server only: the views leave it out. */
+  taskIds: string[];
   /** Rows past `REASON_ROWS`. */
   moreRows: number;
 }
@@ -508,6 +510,7 @@ export function buildOverview(input: {
       result: list[0]!.task.result as GroupResult,
       reason: reasonOf(list[0]!.task)!,
       ...totals,
+      taskIds: [...new Set(list.map((hit) => hit.task.taskId))],
       rows: rows.slice(0, cap),
       moreRows: Math.max(0, rows.length - cap),
     };

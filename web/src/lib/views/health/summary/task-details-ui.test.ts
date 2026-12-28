@@ -20,7 +20,6 @@ import { TaskStrip } from "@/components/console/health/v2/TaskStrip";
 import { RootCauses } from "@/components/console/sentiment/RootCauses";
 import { taskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import { taskEconomicsReport } from "@/lib/views/health/task-economics/model";
-import { economicsStats } from "@/lib/views/health/task-economics/stats";
 import {
   economicsIntentRows,
   type IntentSortColumn,
@@ -188,9 +187,10 @@ test("Task details shows the numbers, the days, the intents, the status rows, th
     economics.indexOf('data-economics-chart="share"') < economics.indexOf("data-economics-intents"),
     "the daily charts come before the intents",
   );
-  // Success rate first, then successful tasks, then cost per successful task.
+  assert.match(html, /Day by day, last 3 days/);
+  // Success rate first, then total tasks and tasks a day, then cost per successful task.
   const stats = [...html.matchAll(/data-economics-stat="(\w+)"/g)].map((match) => match[1]);
-  assert.deepEqual(stats, ["successRate", "successful", "costPerSuccess"]);
+  assert.deepEqual(stats, ["successRate", "total", "daily", "costPerSuccess"]);
   assert.match(html, /Couldn(?:&#x27;|')t load root cause analysis/);
 });
 
@@ -210,10 +210,16 @@ test("Task details closes on a click outside it; Root cause analysis alone keeps
   assert.equal(alone.props.title, undefined, "named Root cause analysis by default");
 });
 
-test("the panel's numbers are success rate, successful tasks, then cost per successful task", () => {
+test("the panel's numbers are success rate, total tasks, tasks a day, then cost per successful task", () => {
   assert.deepEqual(
-    panelStats(economicsStats(REPORT)).map((stat) => stat.key),
-    ["successRate", "successful", "costPerSuccess"],
+    panelStats(REPORT).map((stat) => [stat.label, stat.value]),
+    [
+      ["Success rate", "80%"],
+      ["Total tasks", "5"],
+      // 5 tasks over 3 days.
+      ["Avg daily tasks", "1.7"],
+      ["Cost per successful task", "$0.75"],
+    ],
   );
 });
 

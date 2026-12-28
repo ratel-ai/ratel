@@ -102,7 +102,12 @@ export function detectRunEndings(
       sessionId: entry.sessionId,
       traceId: run.traceId,
       startAt: run.at,
-      endAt: run.at + run.durationMs,
+      // Some agents close the run's own span at once and go on calling: it ends at its last call.
+      endAt: Math.max(
+        run.at + run.durationMs,
+        ...entry.models.map((model) => model.at + (model.tookMs ?? 0)),
+        ...calls.map((call) => call.at + (call.tookMs ?? 0)),
+      ),
       calls: calls.length,
       toolMs: calls.reduce((total, call) => total + (call.tookMs ?? 0), 0),
       argsBytes: calls.reduce((total, call) => total + (call.argsBytes ?? 0), 0),

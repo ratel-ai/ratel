@@ -94,7 +94,7 @@ export interface ReasonRowView extends Omit<ReasonRow, "examples" | "taskIds"> {
   catalogHref: string | null;
 }
 
-export interface ReasonGroupView extends Omit<ReasonGroup, "rows"> {
+export interface ReasonGroupView extends Omit<ReasonGroup, "rows" | "taskIds"> {
   label: string;
   meaning: string;
   /** The page narrowed to this reason, or back out when it is the active one: every row it holds shows. */
@@ -123,6 +123,9 @@ export function taskExampleView(projectId: string, example: TaskExample): TaskEx
 /** A root cause's own key: its reason and result, then its cause and tool. */
 export const rootCauseKey = (group: Pick<ReasonGroup, "key">, row: Pick<ReasonRow, "key">) =>
   `${group.key}:${row.key}`;
+
+/** The key under `?rc_open=` of a reason's tasks that no issue explains. */
+export const restKey = (group: Pick<ReasonGroup, "key">): string => `${group.key}:~no-issue`;
 
 /** The reason's one root cause, when it has exactly one: its heading opens it, there is nothing to pick. */
 export function soleRow(group: Pick<ReasonGroupView, "rows" | "moreRows">): ReasonRowView | null {
@@ -257,7 +260,7 @@ export function sentimentLinks(
       active,
     };
   });
-  const reasonGroups = model.overview.groups.map((group): ReasonGroupView => {
+  const reasonGroups = model.overview.groups.map(({ taskIds: _ids, ...group }): ReasonGroupView => {
     const active = query.filters.reason === group.reason;
     return {
       ...group,

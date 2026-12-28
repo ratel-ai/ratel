@@ -45,6 +45,7 @@ import type { CategoryRate, IssueCategory } from "@/lib/views/health/issue-categ
 import type { FoundIssueRow } from "@/lib/views/health/issue-judge/found-rows";
 import type { ReadIssueRow } from "@/lib/views/health/issue-judge/read-questions";
 import { type IssueRow, issuePeek, peekedIssue, rowOfIssue } from "@/lib/views/health/issue-rows";
+import { shortAbilityTitle } from "@/lib/views/health/missing-abilities/model";
 import type { IssueFixLink } from "@/lib/views/health/session-issues/fix-links";
 import type { ArchivedIssues as ArchivedIssuesModel } from "@/lib/views/health/session-issues/one-list";
 import { hurtsTasks } from "@/lib/views/health/task-issues/model";
@@ -604,9 +605,8 @@ function Rates({ rates }: { rates: readonly CategoryRate[] }) {
   );
 }
 
-/** A missing ability in a few words: "No tool to schedule inspections"; its panel says it in full. */
 const shortTitle = ({ ability, title }: TaskIssueRow): string =>
-  ability?.ability && !ability.other ? `No tool to ${ability.ability}` : title;
+  ability ? shortAbilityTitle(ability) : title;
 
 /** Least widths, so an empty cell keeps its place. */
 const WIDTHS: Readonly<Record<string, string>> = {

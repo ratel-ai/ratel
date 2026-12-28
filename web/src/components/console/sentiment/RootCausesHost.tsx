@@ -10,17 +10,24 @@ import {
   type ComponentProps,
   createContext,
   type ReactNode,
+  Suspense,
   useContext,
   useEffect,
   useState,
   useTransition,
 } from "react";
 import { NO_CAUSE_LABEL } from "@/components/console/sentiment/copy";
+import { RestTasks } from "@/components/console/sentiment/ReasonIssueBars";
 import { RootCauseDetail } from "@/components/console/sentiment/RootCauseDetail";
 import { type PanelTurn, useTurnPanel } from "@/components/console/turn-panel/useTurnPanel";
+import type { IssuesByReason } from "@/lib/views/health/task-issues/reason-issues";
 import type { RootCauseIssues } from "@/lib/views/health/task-issues/root-cause-issues";
 import { CAUSE_LABEL } from "@/lib/views/traces/sentiment/page-kinds";
-import { type ReasonGroupView, rootCauseKey } from "@/lib/views/traces/sentiment/page-links";
+import {
+  type ReasonGroupView,
+  restKey,
+  rootCauseKey,
+} from "@/lib/views/traces/sentiment/page-links";
 import {
   ROOT_CAUSE_PEEK,
   ROOT_CAUSES_PARAM,
@@ -62,6 +69,7 @@ export function RootCausesHost({
   now,
   turn,
   issues = null,
+  reasonIssues = null,
   otherParam,
   title = "Root cause analysis",
   closeOnOutsideClick = false,
@@ -75,6 +83,8 @@ export function RootCausesHost({
   turn: PanelTurn | null;
   /** The issues each root cause opens on the host page; absent, no cause links to one. */
   issues?: Promise<RootCauseIssues | null> | null;
+  /** The issues behind each reason; absent, a reason has no list of tasks without an issue. */
+  reasonIssues?: Promise<IssuesByReason | null> | null;
   /** The parameter of the host page's own panel. */
   otherParam: string;
   /** The panel's name on its list: "Details of tasks" on Agent health. */
@@ -100,7 +110,15 @@ export function RootCausesHost({
   );
   const index = entries.findIndex((entry) => entry.key === peekId);
   const entry = index >= 0 ? entries[index] : undefined;
-  const label = entry ? (entry.row.cause ? CAUSE_LABEL[entry.row.cause] : NO_CAUSE_LABEL) : title;
+  // A reason's tasks that no issue explains, opened from its bar.
+  const rest = reasonIssues ? groups.find((group) => restKey(group) === peekId) : undefined;
+  const label = rest
+    ? `${rest.label}, not in an issue yet`
+    : entry
+      ? entry.row.cause
+        ? CAUSE_LABEL[entry.row.cause]
+        : NO_CAUSE_LABEL
+      : title;
   const panel = useTurnPanel({ turn: open ? turn : null, openId: peekId, backLabel: label });
   const inTurn = open && panel.inTurn;
 
@@ -136,7 +154,7 @@ export function RootCausesHost({
         title={
           inTurn ? (
             panel.title
-          ) : entry ? (
+          ) : entry || rest ? (
             <span className="flex min-w-0 items-center gap-2">
               <IconButton
                 label={`Back to ${title}`}
@@ -151,7 +169,7 @@ export function RootCausesHost({
             label
           )
         }
-        subtitle={inTurn || entry || !subtitle ? undefined : subtitle}
+        subtitle={inTurn || entry || rest || !subtitle ? undefined : subtitle}
         actions={inTurn ? panel.actions : null}
         onPrevious={!inTurn && entry && index > 0 ? () => step(-1) : undefined}
         onNext={!inTurn && entry && index < entries.length - 1 ? () => step(1) : undefined}
@@ -166,6 +184,10 @@ export function RootCausesHost({
             issues={issues}
             onOpenTurn={panel.onOpen}
           />
+        ) : rest && reasonIssues ? (
+          <Suspense fallback={<Skeleton className="h-56" />}>
+            <RestTasks issues={reasonIssues} group={rest} now={now} onOpenTurn={panel.onOpen} />
+          </Suspense>
         ) : content && open ? (
           <div
             className={loading ? "opacity-60 transition-opacity duration-160" : undefined}

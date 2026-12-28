@@ -58,6 +58,7 @@ import type { OneIssueListModel } from "@/lib/views/health/session-issues/one-li
 import type { SessionIssuesSummaryModel } from "@/lib/views/health/session-issues/summary-row";
 import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
 import type { TaskIssuesReport } from "@/lib/views/health/task-issues/load";
+import { type ListedRows, reasonIssues } from "@/lib/views/health/task-issues/reason-issues";
 import { rootCauseIssues } from "@/lib/views/health/task-issues/root-cause-issues";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import type { TaskListModel } from "@/lib/views/tasks/model";
@@ -153,10 +154,13 @@ export interface SummaryViewProps {
 
 export function SummaryView({
   content,
+  listedRows,
   ...props
 }: SummaryViewProps & {
   /** Drawn once there is a reading. */
   content: ReactNode;
+  /** The listed rows that tell a session issue, so Root cause analysis names it as the list does. */
+  listedRows?: () => ListedRows;
 }) {
   const { projectId, projectName, model, imports } = props;
   const share = props.share ?? null;
@@ -250,6 +254,13 @@ export function SummaryView({
         opened && props.taskIssues
           ? props.taskIssues.then(
               (report) => report && rootCauseIssues(opened.overview.groups, report),
+            )
+          : null
+      }
+      reasonIssues={
+        opened && props.taskIssues
+          ? props.taskIssues.then(
+              (report) => report && reasonIssues(opened.overview.groups, report, listedRows?.()),
             )
           : null
       }

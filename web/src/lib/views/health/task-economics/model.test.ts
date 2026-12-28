@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  averageDailyTasks,
   type EstimateTask,
   economicsChange,
   fixEstimate,
@@ -262,4 +263,18 @@ test("a completed or unknown task is never changed by a fix", () => {
   const tasks = [task("a", "completed", 1), task("u", "unknown", 9)];
   const { now, after } = fixEstimate(tasks, new Set(["a", "u", "gone"]));
   assert.deepEqual(after, now);
+});
+
+test("tasks a day: from the first day with a task, over the window's days at most", () => {
+  const days = (counts: number[]) => ({
+    totals: { ...taskEconomics([]), traffic: counts.reduce((sum, n) => sum + n, 0) },
+    days: counts.map((traffic, i) => ({ ...taskEconomics([]), traffic, day: `d${i}` })),
+  });
+  // A 7-day window touches 8 UTC days.
+  const full = days([4, 10, 10, 10, 10, 10, 10, 6]);
+  assert.equal(averageDailyTasks({ ...full, windowDays: 7 }), 10);
+  // An agent that sent its first task 4 days ago; the quiet day after that counts.
+  const late = days([0, 0, 0, 0, 10, 0, 20, 10]);
+  assert.equal(averageDailyTasks({ ...late, windowDays: 7 }), 10);
+  assert.equal(averageDailyTasks({ ...days([0, 0]), windowDays: 1 }), null);
 });

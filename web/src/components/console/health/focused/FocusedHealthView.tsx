@@ -19,6 +19,7 @@ import { groupedIssues } from "@/lib/views/health/grouped-issues";
 import { issueCategories } from "@/lib/views/health/issue-categories";
 import { archivedCount } from "@/lib/views/health/session-issues/one-list";
 import { issueHomes } from "@/lib/views/health/task-issues/place";
+import type { ListedRows } from "@/lib/views/health/task-issues/reason-issues";
 import { type IssueHomes, taskIssuesView } from "@/lib/views/health/task-issues/view";
 import { stepReading } from "@/lib/views/run-steps/step-reading";
 
@@ -28,7 +29,29 @@ import { stepReading } from "@/lib/views/run-steps/step-reading";
  * the data are the Summary's.
  */
 export function FocusedHealthView(props: SummaryViewProps) {
-  return <SummaryView {...props} content={<FocusedReading {...props} />} />;
+  return (
+    <SummaryView
+      {...props}
+      content={<FocusedReading {...props} />}
+      listedRows={() => listedRows(props)}
+    />
+  );
+}
+
+/** By session issue: the row of the list that tells it. */
+function listedRows(props: SummaryViewProps): ListedRows {
+  if (!props.oneIssueList) return {};
+  const { rows, score } = readyReading(props);
+  const { categories } = groupedIssues(rows, score, props.oneIssueList);
+  const byKey = new Map(categories.flatMap((one) => one.rows).map((row) => [row.key, row]));
+  return Object.fromEntries(
+    Object.entries(issueHomes(categories, props.oneIssueList.health?.matched)).flatMap(
+      ([id, home]) => {
+        const row = byKey.get(home.row);
+        return row ? [[id, { peek: row.peek, title: row.title }]] : [];
+      },
+    ),
+  );
 }
 
 function FocusedReading(props: SummaryViewProps) {

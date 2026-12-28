@@ -44,6 +44,7 @@ function model(...rows: TaskExample[][]): SentimentPageModel {
           extraTurns: 0,
           lastSeen: null,
           moreRows: 0,
+          taskIds: rows.flat().map((example) => example.taskId),
           rows: rows.map((examples, i) => ({
             key: `row-${i}`,
             cause: "tool_fault",

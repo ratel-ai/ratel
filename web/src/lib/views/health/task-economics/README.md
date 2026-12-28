@@ -38,9 +38,10 @@ model and do not change the health score.
 Agent health's task card keeps only the status rows and the hallucination rate. Its link "See
 more details" opens Task details (`components/console/health/focused/TaskDetails.tsx`), a
 panel over the page kept in the address (`rc=1`), so a reload opens it again. Top to bottom:
-the three numbers (`panelStats`), what to fix first (`task-issues/fix-first.ts`, in its own Suspense,
+the four numbers (`panelStats`: success rate, total tasks, average daily tasks from the first day
+with a task (`averageDailyTasks`), cost per successful task), what to fix first (`task-issues/fix-first.ts`, in its own Suspense,
 so the numbers never wait for it), the status
-rows, the daily charts, the intents in a short box that scrolls on its own, then Root cause
+rows, the daily charts over the last N days (`economicsDays`), the intents in a short box that scrolls on its own, then Root cause
 analysis. A status row or an intent narrows Root cause analysis at the panel's bottom. The page
 reads task economics only while the panel is open. A click on the page outside the panel, or
 Escape, closes it.

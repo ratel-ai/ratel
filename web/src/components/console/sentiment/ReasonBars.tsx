@@ -30,38 +30,7 @@ export function ReasonBars({
   const total = reasons.reduce((sum, reason) => sum + reason.tasks, 0);
   return (
     <div className="flex flex-col gap-4" data-root-cause-reasons="">
-      <nav
-        aria-label="Reasons of"
-        className={cn(
-          "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md border border-line bg-app p-0.5",
-          SELECTION_SCOPE,
-        )}
-      >
-        {statuses.map((status) => (
-          <Link
-            key={status.key}
-            href={status.href}
-            scroll={false}
-            aria-current={status.active ? "true" : undefined}
-            className={cn(
-              "inline-flex h-6 items-center gap-1.5 rounded-[4px] px-2 text-ui font-medium whitespace-nowrap transition-colors duration-120",
-              FOCUS,
-              status.active ? "bg-segment text-fg shadow-control" : "text-fg-muted hover:text-fg",
-              selectionLink(status.active),
-            )}
-          >
-            <LinkPending reach="region" />
-            {status.key === "not_completed" || status.key === "completed_after_friction" ? (
-              <span
-                aria-hidden
-                className={cn("size-2 rounded-[2px]", STATUS_COLOR[status.key].bg)}
-              />
-            ) : null}
-            {status.label}
-            <span className="text-xs text-fg-subtle tabular-nums">{formatCount(status.tasks)}</span>
-          </Link>
-        ))}
-      </nav>
+      <ReasonStatuses statuses={statuses} />
       <ul aria-label="Reasons" className={cn("flex flex-col gap-1", SELECTION_SCOPE)}>
         {reasons.map((reason) => (
           <li key={reason.key}>
@@ -81,15 +50,7 @@ export function ReasonBars({
                 <span className={cn("truncate", reason.active ? "font-medium text-fg" : "text-fg")}>
                   {reason.label}
                 </span>
-                <span className="h-3 w-full rounded-[3px] bg-raised" aria-hidden>
-                  <span
-                    className={cn(
-                      "block h-full rounded-[3px]",
-                      reason.result ? STATUS_COLOR[reason.result].bg : "bg-fg-faint",
-                    )}
-                    style={{ width: `${Math.max(2, (reason.tasks / most) * 100)}%` }}
-                  />
-                </span>
+                <ReasonBar reason={reason} most={most} />
                 <span className="text-right text-fg tabular-nums">{formatCount(reason.tasks)}</span>
                 <span className="text-right text-xs text-fg-subtle tabular-nums max-sm:hidden">
                   {percent(total === 0 ? 0 : reason.tasks / total)}
@@ -100,5 +61,55 @@ export function ReasonBars({
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Every reason, not completed, or completed after friction: a switch over the bars. */
+export function ReasonStatuses({ statuses }: { statuses: readonly ReasonChoiceView[] }) {
+  return (
+    <nav
+      aria-label="Reasons of"
+      className={cn(
+        "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-md border border-line bg-app p-0.5",
+        SELECTION_SCOPE,
+      )}
+    >
+      {statuses.map((status) => (
+        <Link
+          key={status.key}
+          href={status.href}
+          scroll={false}
+          aria-current={status.active ? "true" : undefined}
+          className={cn(
+            "inline-flex h-6 items-center gap-1.5 rounded-[4px] px-2 text-ui font-medium whitespace-nowrap transition-colors duration-120",
+            FOCUS,
+            status.active ? "bg-segment text-fg shadow-control" : "text-fg-muted hover:text-fg",
+            selectionLink(status.active),
+          )}
+        >
+          <LinkPending reach="region" />
+          {status.key === "not_completed" || status.key === "completed_after_friction" ? (
+            <span aria-hidden className={cn("size-2 rounded-[2px]", STATUS_COLOR[status.key].bg)} />
+          ) : null}
+          {status.label}
+          <span className="text-xs text-fg-subtle tabular-nums">{formatCount(status.tasks)}</span>
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/** A reason's tasks against the reason with the most, in the color of the result it explains. */
+export function ReasonBar({ reason, most }: { reason: ReasonChoiceView; most: number }) {
+  return (
+    <span className="h-3 w-full rounded-[3px] bg-raised" aria-hidden>
+      <span
+        className={cn(
+          "block h-full rounded-[3px]",
+          reason.result ? STATUS_COLOR[reason.result].bg : "bg-fg-faint",
+        )}
+        style={{ width: `${Math.max(2, (reason.tasks / most) * 100)}%` }}
+      />
+    </span>
   );
 }

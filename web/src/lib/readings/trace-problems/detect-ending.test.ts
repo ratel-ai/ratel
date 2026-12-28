@@ -187,3 +187,14 @@ test("without finish reasons or output counts nothing is read, and the gap says 
   );
   assert.ok(!gaps(runsOf(EMPTY, { count: 120 }).rows).includes("finish_reasons"));
 });
+
+test("an occurrence lasts to the run's last call, also where the run's own span closed at once", () => {
+  const { rows, runs } = runsOf(PENDING);
+  const endOf = (durationMs: number) =>
+    detectRunEndings(
+      runs.map((run) => ({ ...run, durationMs })),
+      buildTimelines(rows),
+    ).instances[0]!.endAt - T0;
+  assert.equal(endOf(0), 1_000);
+  assert.equal(endOf(2_000), 2_000, "the span's own end, when it is later");
+});

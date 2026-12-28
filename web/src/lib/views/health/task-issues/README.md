@@ -19,6 +19,7 @@ nothing, and does not change the health score.
 | `place.ts` | `issueHomes` (the listed row that already tells an issue) and `placeTaskIssues` (the other issues, in the group they belong to) |
 | `examples.ts` | the newest tasks of each issue, for its panel |
 | `view.ts`, `root-cause-issues.ts` | the rows of the list, and the issues each root cause opens |
+| `reason-issues.ts` | `reasonIssues`: the listed issues behind each reason, for Root cause analysis on Agent health |
 
 ## Which issue a task has
 
@@ -48,6 +49,11 @@ place.
 The console draws the share as a bar (`components/console/health/focused/TaskVisuals.tsx`), in the side
 panels only: the table keeps its columns. What a fix can gain is drawn with the fix, on Fixes. In an issue's panel the
 share is added over what it already shows and replaces none of it; its own traces stay the one list to look at. MCP gives the same numbers as text.
+
+Root cause analysis in Details of tasks lists no root causes of its own. Each reason opens on the issues
+that explain it (`components/console/sentiment/ReasonIssueBars.tsx`), with the names and the panels of the
+Issues list, then on its tasks in no issue; the two add up to the reason's tasks. Where the issues can't be
+read, the reason's root causes stand in for them.
 
 ## The fix of a missing ability
 

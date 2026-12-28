@@ -38,9 +38,14 @@ export interface IntentSort {
   direction: "asc" | "desc";
 }
 
-/** The window's days, oldest first (pure). */
-export function economicsDays(report: Pick<TaskEconomicsReport, "days">): EconomicsDay[] {
-  return report.days.map((day) => ({
+/**
+ * The last N days of an N-day window, today last (pure). The window touches N+1 UTC days, the
+ * first only in part, so that one is not drawn; a one-day window keeps both.
+ */
+export function economicsDays(
+  report: Pick<TaskEconomicsReport, "days" | "windowDays">,
+): EconomicsDay[] {
+  return report.days.slice(-Math.max(report.windowDays, 2)).map((day) => ({
     day: day.day,
     traffic: day.traffic,
     successful: day.successful,

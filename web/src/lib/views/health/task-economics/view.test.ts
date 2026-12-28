@@ -66,6 +66,26 @@ test("a day with no task or no cost is a gap, never 0", () => {
   );
 });
 
+test("an N-day window draws N days: its first, partial day is not drawn", () => {
+  const over = (windowDays: number) =>
+    economicsDays(
+      taskEconomicsReport({
+        windowDays,
+        from: new Date(Date.UTC(2026, 11, 13 - windowDays, 15)),
+        to: new Date("2026-12-13T15:00:00Z"),
+        groups: [],
+        previousGroups: [],
+        intentTasks: [],
+        intentOf: new Map(),
+        capped: false,
+        minTasks: 1,
+      }),
+    ).map((day) => day.day);
+  assert.equal(over(30).length, 30);
+  assert.deepEqual([over(7).length, over(7)[0], over(7).at(-1)], [7, "2026-12-07", "2026-12-13"]);
+  assert.deepEqual(over(1), ["2026-12-12", "2026-12-13"], "a one-day window keeps both its days");
+});
+
 test("each intent opens Root cause analysis narrowed to it, No intent too", () => {
   const rows = economicsIntentRows("p1", report(), 7);
   const refund = rows.find((row) => row.key === "i-refund");

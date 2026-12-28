@@ -133,6 +133,7 @@ test("a task status and a reason group narrow the page; a friction reason sets i
     extraTurns: 1,
     lastSeen: null,
     moreRows: 0,
+    taskIds: ["t-1"],
   };
   const example = {
     taskId: "t-1",
@@ -184,6 +185,7 @@ test("a task status and a reason group narrow the page; a friction reason sets i
   );
   // Its task ids stay on the server.
   assert.equal("taskIds" in links.reasonGroups[0]!.rows[0]!, false);
+  assert.equal("taskIds" in links.reasonGroups[0]!, false);
   // Each turn of an example task opens in Traces.
   assert.deepEqual(links.reasonGroups[0]!.rows[0]!.examples[0]!.turnHrefs, [
     "/project/p1/traces/turns/t-1",

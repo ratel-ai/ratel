@@ -16,6 +16,7 @@ import {
   tokensLabel,
 } from "@/components/console/sentiment/copy";
 import { ReasonBars } from "@/components/console/sentiment/ReasonBars";
+import { ReasonIssueBars } from "@/components/console/sentiment/ReasonIssueBars";
 import { ReasonTable } from "@/components/console/sentiment/ReasonTable";
 import { RootCauseFilters } from "@/components/console/sentiment/RootCauseFilters";
 import { RootCausesHost } from "@/components/console/sentiment/RootCausesHost";
@@ -23,6 +24,7 @@ import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { type WindowDays, windowPhrase } from "@/lib/readings/trace-signals/view";
 import { formatDuration } from "@/lib/synthesis/traces/v2/format";
+import type { IssuesByReason } from "@/lib/views/health/task-issues/reason-issues";
 import type { RootCauseIssues } from "@/lib/views/health/task-issues/root-cause-issues";
 import { type SentimentLinks, sentimentLinks } from "@/lib/views/traces/sentiment/page-links";
 import type { SentimentPageModel } from "@/lib/views/traces/sentiment/page-model";
@@ -43,6 +45,7 @@ export function RootCauses({
   now,
   turn,
   issues = null,
+  reasonIssues = null,
   details = null,
   children,
 }: {
@@ -58,6 +61,11 @@ export function RootCauses({
   turn: PanelTurn | null;
   /** The issues each root cause opens on the host page, read on their own; absent, no cause links to one. */
   issues?: Promise<RootCauseIssues | null> | null;
+  /**
+   * The issues of the host page's list behind each reason. With them, a reason opens on its
+   * issues and there is no table of root causes: the list tells them already.
+   */
+  reasonIssues?: Promise<IssuesByReason | null> | null;
   /**
    * Task details (Agent health): what goes above the analysis, the panel's name and its line.
    * The panel then closes on a click outside it. Absent, the panel is Root cause analysis alone.
@@ -75,7 +83,7 @@ export function RootCauses({
               {details.lead}
               <Section title={<NounTitle icon={TriangleAlert}>Root cause analysis</NounTitle>}>
                 <div data-task-details-part="root-causes">
-                  <Body model={model} links={links} now={now} bare />
+                  <Body model={model} links={links} now={now} reasonIssues={reasonIssues} bare />
                 </div>
               </Section>
             </div>
@@ -94,6 +102,7 @@ export function RootCauses({
       now={now}
       turn={turn}
       issues={issues}
+      reasonIssues={reasonIssues}
       otherParam={otherParam}
       key={projectId}
     >
@@ -101,6 +110,14 @@ export function RootCauses({
     </RootCausesHost>
   );
 }
+
+/** Filters come from the charts and the intents here, so there is nothing to add from a menu. */
+const NO_OPTIONS: SentimentLinks["filterOptions"] = {
+  statuses: [],
+  reasons: [],
+  causes: [],
+  tools: [],
+};
 
 /**
  * Top to bottom: four numbers (not completed, completed after friction, the
@@ -112,11 +129,13 @@ function Body({
   model,
   links,
   now,
+  reasonIssues = null,
   bare = false,
 }: {
   model: SentimentPageModel;
   links: SentimentLinks;
   now: string;
+  reasonIssues?: Promise<IssuesByReason | null> | null;
   /** Inside Details of tasks: no headline numbers and no footnotes, the panel above says it. */
   bare?: boolean;
 }) {
@@ -136,6 +155,28 @@ function Body({
         title={`No tasks read ${span}`}
         description="Tasks show up after the next reading of your agent's runs. Pick a longer window, or check that your agent is sending traces."
       />
+    );
+  }
+  const troubled = overview.failure.tasks + overview.friction.tasks > 0;
+  if (reasonIssues && troubled) {
+    // The switch over the bars shows the status, so it needs no chip.
+    const chips = links.filters.filter(({ field }) => field !== "task");
+    return (
+      <div className={`flex flex-col gap-4 ${DIMMING_REGION}`}>
+        {chips.length > 0 ? (
+          <RootCauseFilters filters={chips} options={NO_OPTIONS} clearHref={links.clearHref} />
+        ) : null}
+        {links.reasonGroups.length === 0 ? (
+          <NoMatch links={links} span={span} />
+        ) : (
+          <ReasonIssueBars
+            statuses={links.reasonStatuses}
+            reasons={links.reasonChoices}
+            groups={links.reasonGroups}
+            issues={reasonIssues}
+          />
+        )}
+      </div>
     );
   }
   // One region: a filter, a reason or a sort picked anywhere in it reloads all of it.

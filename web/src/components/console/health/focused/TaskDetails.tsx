@@ -7,23 +7,47 @@ import {
 } from "@/components/console/health/focused/TaskEconomics";
 import { TaskStatusRows } from "@/components/console/health/v2/TaskStrip";
 import { plural } from "@/components/console/sentiment/copy";
+import { fmtCount } from "@/lib/platform/format";
 import { windowPhrase } from "@/lib/readings/trace-signals/view";
 import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
-import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
+import {
+  averageDailyTasks,
+  type TaskEconomicsReport,
+} from "@/lib/views/health/task-economics/model";
 import { type EconomicsStat, economicsStats } from "@/lib/views/health/task-economics/stats";
 import { economicsDays, economicsIntentRows } from "@/lib/views/health/task-economics/view";
+import { NO_VALUE } from "@/lib/views/home/overview-model";
+
+/** How many numbers the panel shows, for the skeleton. */
+const PANEL_STATS = 4;
 
 /**
- * What a business owner optimizes, and only that: how often a task succeeds, what a success costs,
- * and how many there were. The task count stays in the status rows below.
+ * What a business owner reads first: how often a task succeeds, how many tasks there are, in total
+ * and a day, and what a success costs (pure). The rate and the cost are the Overview's.
  */
-const STAT_ORDER: readonly EconomicsStat["key"][] = ["successRate", "successful", "costPerSuccess"];
-
-/** The three numbers in the panel's order (pure). */
-export function panelStats(stats: readonly EconomicsStat[]): EconomicsStat[] {
-  return stats
-    .filter((stat) => STAT_ORDER.includes(stat.key))
-    .sort((a, b) => STAT_ORDER.indexOf(a.key) - STAT_ORDER.indexOf(b.key));
+export function panelStats(
+  report: Pick<TaskEconomicsReport, "totals" | "change" | "days" | "windowDays">,
+): Array<{ key: string; label: string; value: string }> {
+  const shared = new Map(economicsStats(report).map((stat) => [stat.key, stat]));
+  const daily = averageDailyTasks(report);
+  const pick = (key: EconomicsStat["key"]) => {
+    const stat = shared.get(key);
+    return stat ? [{ key, label: stat.label, value: stat.value }] : [];
+  };
+  return [
+    ...pick("successRate"),
+    { key: "total", label: "Total tasks", value: fmtCount(report.totals.traffic) },
+    {
+      key: "daily",
+      label: "Avg daily tasks",
+      // Under 10 a day, the decimal is part of the answer.
+      value:
+        daily === null
+          ? NO_VALUE
+          : daily.toLocaleString("en-US", { maximumFractionDigits: daily < 10 ? 1 : 0 }),
+    },
+    ...pick("costPerSuccess"),
+  ];
 }
 
 /**
@@ -75,8 +99,7 @@ async function Numbers({ report }: { report: Promise<TaskEconomicsReport | null>
   return (
     <div data-task-details-part="numbers" data-health-task-economics="">
       <StatRow
-        className="lg:grid-cols-3"
-        stats={panelStats(economicsStats(loaded)).map((stat) => ({
+        stats={panelStats(loaded).map((stat) => ({
           label: stat.label,
           value: <span data-economics-stat={stat.key}>{stat.value}</span>,
         }))}
@@ -87,9 +110,14 @@ async function Numbers({ report }: { report: Promise<TaskEconomicsReport | null>
 
 function NumbersSkeleton() {
   return (
-    <div aria-hidden className="grid grid-cols-3 gap-px" data-health-task-economics="loading">
-      {STAT_ORDER.map((key) => (
-        <Skeleton key={key} className="h-16" />
+    <div
+      aria-hidden
+      className="grid grid-cols-2 gap-px lg:grid-cols-4"
+      data-health-task-economics="loading"
+    >
+      {Array.from({ length: PANEL_STATS }, (_, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: fixed placeholders, never reordered
+        <Skeleton key={i} className="h-16" />
       ))}
     </div>
   );
@@ -110,6 +138,7 @@ async function Economics({
     <div className="flex flex-col gap-8" data-task-details-part="economics">
       <TaskEconomics
         days={economicsDays(loaded)}
+        windowDays={loaded.windowDays}
         intents={economicsIntentRows(projectId, loaded, windowDays)}
         capped={loaded.capped}
       />

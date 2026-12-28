@@ -196,6 +196,19 @@ export function windowDaysOf(from: Date, to: Date): string[] {
   return days;
 }
 
+/**
+ * Tasks a day on average, from the first day with a task to the window's end: the days before an
+ * agent sent anything do not count, a quiet day after that does. A window of N days touches N+1
+ * UTC days, so it never divides by more than N. Null with no task (pure).
+ */
+export function averageDailyTasks(
+  report: Pick<TaskEconomicsReport, "totals" | "days" | "windowDays">,
+): number | null {
+  const first = report.days.findIndex((day) => day.traffic > 0);
+  if (first < 0) return null;
+  return report.totals.traffic / Math.min(report.days.length - first, report.windowDays);
+}
+
 /** One task with a result, read for the intent split. */
 export interface IntentTask {
   taskId: string;

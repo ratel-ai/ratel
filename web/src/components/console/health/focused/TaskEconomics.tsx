@@ -29,10 +29,13 @@ import { dayStops } from "@/lib/views/traces/sentiment/mood";
  */
 export function TaskEconomics({
   days,
+  windowDays,
   intents,
   capped,
 }: {
   days: readonly EconomicsDay[];
+  /** The window the days cover, named in the charts' heading. */
+  windowDays: number;
   intents: readonly EconomicsIntentRow[];
   /** The intents cover the newest tasks only. */
   capped: boolean;
@@ -48,7 +51,11 @@ export function TaskEconomics({
     );
   return (
     <>
-      <Section title={<NounTitle icon={ChartLine}>Day by day</NounTitle>}>
+      <Section
+        title={
+          <NounTitle icon={ChartLine}>{`Day by day, last ${plural(windowDays, "day")}`}</NounTitle>
+        }
+      >
         <div className="grid gap-4 md:grid-cols-2" data-health-task-economics-section="">
           <DayChart
             title="Success rate"

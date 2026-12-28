@@ -162,6 +162,11 @@ export interface MissingAbilityRow {
   hasFix: boolean;
 }
 
+/** A missing ability in a few words: "No tool to schedule inspections"; its panel says it in full. */
+export const shortAbilityTitle = (
+  row: Pick<MissingAbilityRow, "ability" | "other" | "title">,
+): string => (row.ability && !row.other ? `No tool to ${row.ability}` : row.title);
+
 /** Whether Fixes lists a tool to build for it: only an ability with a name, which this reader may see. */
 export const abilityFixable = (row: Pick<MissingAbilityRow, "ability" | "hasFix">): boolean =>
   row.ability !== null && row.hasFix;
