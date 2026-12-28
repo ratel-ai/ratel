@@ -7,8 +7,11 @@ import {
   type TreeFile,
 } from "../../code-agents/domain/candidates";
 import type { Language } from "../../code-agents/domain/frameworks";
-import { isDockerfile } from "../../code-agents/domain/paths";
+import { dirname, isDockerfile, isInside } from "../../code-agents/domain/paths";
+import { MAX_DOCKERFILES, type ServerContainerFacts } from "./container";
 import { type FileDigest, MAX_NAME, type SourceDigests, TOOL_NAME } from "./digest";
+import type { DockerfileFacts } from "./dockerfile";
+import { endpointOf } from "./endpoint";
 import type { ServerFramework, Transport } from "./frameworks";
 
 /**
@@ -39,6 +42,8 @@ export type DetectedServer = {
   /** It also takes tools whose names the code does not show. */
   dynamicTools: boolean;
   dockerfilePath: string | null;
+  /** What an eval needs to build its container and to reach it. */
+  container: ServerContainerFacts;
 };
 
 /** The most servers one detection keeps. */
@@ -49,7 +54,11 @@ const MAX_POSSIBLE_TOOLS = 2_000;
 const IMPORT_DEPTH = 6;
 const MAX_FILES = 400;
 
-export function findServers(files: readonly TreeFile[], digests: SourceDigests): DetectedServer[] {
+export function findServers(
+  files: readonly TreeFile[],
+  digests: SourceDigests,
+  dockerfiles: readonly DockerfileFacts[] = [],
+): DetectedServer[] {
   const projects = projectsOf(files);
   const all = [...digests.files.values()].sort((a, b) => byEntryPreference(a.path, b.path));
   const entries = all.filter((file) => file.server !== null);
@@ -78,6 +87,10 @@ export function findServers(files: readonly TreeFile[], digests: SourceDigests):
       possibleTools: [],
       dynamicTools: dynamic,
       dockerfilePath: nearest(files, project.folder, isDockerfile),
+      container: {
+        dockerfiles: nearestFirst(dockerfiles, project.folder),
+        endpoint: endpointOf(entry.path, importers),
+      },
     };
     // One server built in two files (its stdio and its HTTP entry) is one server.
     const twin = found.find(
@@ -112,6 +125,19 @@ function merge(into: DetectedServer, other: DetectedServer): void {
   into.tools = [...new Set([...into.tools, ...other.tools])].slice(0, MAX_TOOLS);
   into.transports = [...new Set([...into.transports, ...other.transports])].sort();
   into.dynamicTools ||= other.dynamicTools;
+  into.container.endpoint ??= other.container.endpoint;
+}
+
+/** Those in the folder of the server and above it, the nearest first, then the others. */
+function nearestFirst(dockerfiles: readonly DockerfileFacts[], folder: string): DockerfileFacts[] {
+  const distance = ({ path }: DockerfileFacts) => {
+    const at = dirname(path);
+    const above = folder === at || isInside(folder, at);
+    return above ? folder.length - at.length : Number.MAX_SAFE_INTEGER;
+  };
+  return [...dockerfiles]
+    .sort((a, b) => distance(a) - distance(b) || a.path.localeCompare(b.path))
+    .slice(0, MAX_DOCKERFILES);
 }
 
 /** The files that are a server's own: its imports, and the files that import it. */

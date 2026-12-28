@@ -141,6 +141,7 @@ export async function EvalsBody({ projectId }: { projectId: string }) {
 
 type ServerIds = { projectId: string; serverId: string };
 
+/** The header and the body read the server one time per request. */
 const readServer = cache(async (projectId: string, serverId: string) => {
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context;
@@ -156,7 +157,7 @@ const readServer = cache(async (projectId: string, serverId: string) => {
     ]),
   );
   if (!found.ok) notFound();
-  return { ...context, server: found.server, dialog };
+  return { ...context, server: found.server, library: dialog.library };
 });
 
 export async function ServerName({ projectId, serverId }: ServerIds) {
@@ -167,17 +168,26 @@ export async function ServerName({ projectId, serverId }: ServerIds) {
 export async function ServerDescription({ projectId, serverId }: ServerIds) {
   const read = await readServer(projectId, serverId);
   if ("unavailable" in read) return null;
-  const { repository, entryPoint } = read.server;
-  return `MCP server · ${repository ?? "no linked repository"} · ${entryPoint}`;
+  const { codeName, repository, entryPoint } = read.server;
+  return [
+    "MCP server",
+    codeName ? `${codeName} in the code` : null,
+    repository ?? "no linked repository",
+    entryPoint,
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
 }
 
-/** "New eval", for a reader who can edit a server that can run. */
+/** "New eval", after the first eval: before it, the sequence of the setup has the button. */
 export async function ServerHeaderActions({ projectId, serverId }: ServerIds) {
   const read = await readServer(projectId, serverId);
-  if ("unavailable" in read || !read.canEdit || read.server.problem !== null) return null;
-  return (
-    <ServerActions projectId={read.project.id} server={read.server} library={read.dialog.library} />
-  );
+  if ("unavailable" in read || !read.canEdit) return null;
+  const { project, server, library } = read;
+  if (server.problem !== null || server.evals.length === 0 || server.tools.length === 0) {
+    return null;
+  }
+  return <ServerActions projectId={project.id} server={server} library={library} />;
 }
 
 export async function ServerBody({ projectId, serverId }: ServerIds) {
@@ -187,6 +197,7 @@ export async function ServerBody({ projectId, serverId }: ServerIds) {
     <ServerView
       projectId={read.project.id}
       server={read.server}
+      library={read.library}
       canEdit={read.canEdit}
       isAdmin={read.isAdmin}
       now={new Date().toISOString()}
