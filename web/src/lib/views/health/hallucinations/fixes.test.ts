@@ -361,3 +361,17 @@ test("no fix names another record when the person wrote the id that was sent", (
   const named = "What does City Hall Annex wait for?";
   assert.equal(build([on(named), on(named)])[0]?.type, "wrong_record");
 });
+
+test("a tool that sends or changes something is never the lookup to run first", () => {
+  const over = { kind: "unknown_reference", toolId: "get_schedule" };
+  const after = (...tools: string[]) => ({
+    steps: [
+      { ordinal: 1, tool: "get_schedule", ok: false },
+      ...tools.map((tool, at) => ({ ordinal: at + 2, tool, ok: true })),
+      { ordinal: tools.length + 2, tool: "get_schedule", ok: true },
+    ],
+  });
+  assert.deepEqual(build([one(over, after("send_message")), one(over, after("send_message"))]), []);
+  const both = after("list_projects", "send_message");
+  assert.equal(words([one(over, both), one(over, both)]).row.places[0]!.helper, "list_projects");
+});

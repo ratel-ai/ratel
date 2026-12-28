@@ -188,6 +188,12 @@ function correctedCause(
   };
 }
 
+/** Whether a tool can be the lookup: it reads. A name that doesn't say so counts only where the conversation proves the id. */
+function looksUp(tool: string, proven: boolean): boolean {
+  const action = actionClassOf(tool);
+  return action === "read" || (action === null && proven);
+}
+
 /** The retry that worked, after another tool gave the id: the lookup the first call needed. */
 function lookupCause(finding: PageFinding, evidence: FindingEvidence): Cause | null {
   const tool = catalogEntryOf(finding.toolId).id;
@@ -195,7 +201,13 @@ function lookupCause(finding: PageFinding, evidence: FindingEvidence): Cause | n
   const again = later.findIndex((step) => step.tool === finding.toolId && step.ok);
   const lookup = later
     .slice(0, Math.max(0, again))
-    .findLast((step) => step.ok && step.tool !== null && step.tool !== finding.toolId);
+    .findLast(
+      (step) =>
+        step.ok &&
+        step.tool !== null &&
+        step.tool !== finding.toolId &&
+        looksUp(step.tool, evidence.content !== null),
+    );
   if (!lookup?.tool) return null;
   const helper = catalogEntryOf(lookup.tool).id;
   const calls = evidence.content?.calls.filter((call) => toolName(call.name) === toolName(tool));
