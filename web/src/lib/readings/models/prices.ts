@@ -62,7 +62,7 @@ export function priceOverrides(
 }
 
 /** The Claude and OpenAI models a gateway serves, as the tables here name them; null for any other id. */
-function behindGateway(model: string): string | null {
+export function behindGateway(model: string): string | null {
   const [vendor, name, ...rest] = model.split("/");
   if (!name || rest.length > 0 || name.includes(":")) return null;
   if (vendor === "anthropic") return name.replaceAll(".", "-");

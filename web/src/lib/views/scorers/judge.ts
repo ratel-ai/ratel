@@ -98,21 +98,28 @@ export async function judgeTraces(
   if (asked === 0) return traces.map(() => ({ status: "skipped", reason: "no_content" }));
 
   const callUsd = maxTokens(config) * engine.usdPerInputToken;
-  const held = await holdBudget(
-    projectId,
-    asked * callUsd,
-    deps.dailyBudgetUsd ?? DAILY_ORG_BUDGET_USD,
-    now,
-    db,
+  // A model priced at 0 takes nothing from the budget, so a spent one does not stop it.
+  const free = callUsd === 0;
+  const held = free
+    ? 0
+    : await holdBudget(
+        projectId,
+        asked * callUsd,
+        deps.dailyBudgetUsd ?? DAILY_ORG_BUDGET_USD,
+        now,
+        db,
+      );
+  const meter = new DecisionSpendMeter(
+    free ? Number.POSITIVE_INFINITY : held,
+    engine.usdPerInputToken,
   );
-  const meter = new DecisionSpendMeter(held, engine.usdPerInputToken);
   let failedUsd = 0;
   try {
     return await Promise.all(
       conversations.map(async (question): Promise<ScoreOutcome> => {
         if (!question) return { status: "skipped", reason: "no_content" };
         const reservation =
-          held > 0
+          free || held > 0
             ? await meter.reserve(engine.model, {
                 inputTokens: maxTokens(config),
                 outputTokens: 0,

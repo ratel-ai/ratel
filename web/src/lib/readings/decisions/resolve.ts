@@ -93,6 +93,7 @@ export function judgeFromConfig(
     feature: options.feature,
     fetchImpl: options.fetchImpl,
     sleep: options.sleep,
+    usdPerInputToken: usdPerInputToken(resolved.name, config),
     ...shared,
     ...(minConfidence === undefined ? {} : { minConfidence }),
   });

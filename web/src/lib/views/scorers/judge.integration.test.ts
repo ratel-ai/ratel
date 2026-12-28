@@ -112,6 +112,34 @@ test("without an engine, without content, or with the budget spent, no call is m
   }
 });
 
+test("a model that costs nothing judges, with the budget spent too, and charges nothing", async () => {
+  const { client, db } = await setup();
+  try {
+    await client.exec(
+      `insert into scorer_judge_spend (project_id, day, usd) values ('${PROJECT}', current_date, 10)`,
+    );
+    const { engine, questions } = fakeEngine("pass");
+    const free = { ...engine, usdPerInputToken: 0 };
+    const traces = [traceFixture(), traceFixture()];
+    const outcomes = await judgeTraces(
+      PROJECT,
+      boolean,
+      traces,
+      { engine: free, loadConversation },
+      db,
+    );
+    assert.deepEqual(
+      outcomes.map(({ status }) => status),
+      ["scored", "scored"],
+    );
+    assert.equal(questions.length, 2);
+    const spend = await client.query("select usd::float8 as usd from scorer_judge_spend");
+    assert.deepEqual(spend.rows, [{ usd: 10 }]);
+  } finally {
+    await client.close();
+  }
+});
+
 test("what the calls used is charged to the daily budget; a failed call keeps its hold", async () => {
   const { client, db } = await setup();
   const spent = () =>

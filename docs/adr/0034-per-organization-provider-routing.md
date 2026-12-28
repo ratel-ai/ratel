@@ -109,7 +109,8 @@ Each outbound call of `web/src` that carries customer content to a third party.
 - A decision call uses the wire format, the model and the log label of the vendor that serves it:
   each feature builds its client with `engineClient` (`decisions/client.ts`).
 - A dollar cap prices a vendor named for an organization at the price of the model that vendor
-  uses: `MODEL_PRICES`, else its list price. `DECISION_MODEL` counts for the configured vendor only.
+  uses: `MODEL_PRICES`, else its list price, else the fallback rate (ADR-0018 §8). `DECISION_MODEL`
+  counts for the configured vendor only; `OPENAI_DECISIONS_MODEL` counts wherever OpenAI serves.
 - A gate that reads the configuration can offer a feature that an organization routed to none
   then reports as not available.
 

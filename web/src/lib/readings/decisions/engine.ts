@@ -1,7 +1,7 @@
 import { type Config, getConfig } from "@/config";
 import { RATEL_BUDGET_PRICES } from "@/lib/ingest/pricing";
 import { getLogger } from "@/lib/platform/logger";
-import { FALLBACK_PRICE_MODEL, priceOverrides } from "@/lib/readings/models/prices";
+import { behindGateway, FALLBACK_PRICE_MODEL, priceOverrides } from "@/lib/readings/models/prices";
 import {
   OPENAI_DECISIONS_MODEL,
   OPENAI_DEFAULT_BASE_URL,
@@ -123,12 +123,15 @@ export function usdPerInputToken(name: DecisionEngineName, config: Config = getC
     ownSettings(name, config).model ??
     (openai ? config.openai.decisionsModel : undefined) ??
     listedModel;
-  const own = priceOverrides(config)[model ?? ""];
+  // A gateway's `openai/model` costs what the model behind it does, unless it has its own price.
+  const behind = model ? behindGateway(model) : null;
+  const overrides = priceOverrides(config);
+  const own = overrides[model ?? ""] ?? overrides[behind ?? ""];
   if (own) return own.input / 1_000_000;
   // A vendor's price is its own model's; another model it serves may cost more.
   const listed = openai ? OPENAI_USD_PER_INPUT_TOKEN : vendor.usdPerInputToken;
   return (
-    (model === listedModel ? listed : undefined) ??
+    ((behind ?? model) === listedModel ? listed : undefined) ??
     RATEL_BUDGET_PRICES[FALLBACK_PRICE_MODEL].input / 1_000_000
   );
 }

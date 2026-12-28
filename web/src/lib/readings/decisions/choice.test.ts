@@ -421,6 +421,10 @@ test("a named OpenAI decision model has its own price, or the fallback rate", ()
     assert.equal(priced({ [name]: "gpt-big", MODEL_PRICES }), 8 / 1_000_000, name);
     assert.equal(priced({ [name]: "gpt-big" }), 5 / 1_000_000, name);
     assert.equal(priced({ [name]: OPENAI_DECISIONS_MODEL }), OPENAI_USD_PER_INPUT_TOKEN, name);
+    // A gateway's id is priced as the model behind it.
+    const gateway = (model: string) => priced({ [name]: `openai/${model}`, MODEL_PRICES });
+    assert.equal(gateway(OPENAI_DECISIONS_MODEL), OPENAI_USD_PER_INPUT_TOKEN, name);
+    assert.equal(gateway("gpt-big"), 8 / 1_000_000, name);
   }
 });
 
