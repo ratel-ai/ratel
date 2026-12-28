@@ -136,14 +136,25 @@ export async function loadSkillGapInputs(
   return { intents, skills };
 }
 
-/** A read given up on after `ms` (null: no limit), so a slow one never holds the page. */
-async function within<T>(ms: number | null, read: Promise<T>): Promise<T> {
-  if (ms === null) return read;
+/**
+ * A read given up on after `ms` (null: no limit), so a slow one never holds the page. Its signal
+ * tells a read of many queries to stop, so it does not go on for nobody.
+ */
+export async function within<T>(
+  ms: number | null,
+  read: (signal?: AbortSignal) => Promise<T>,
+): Promise<T> {
+  if (ms === null) return read();
+  const stop = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`read took more than ${ms} ms`)), ms);
+    timer = setTimeout(() => {
+      const error = new Error(`read took more than ${ms} ms`);
+      stop.abort(error);
+      reject(error);
+    }, ms);
   });
-  return Promise.race([read, late]).finally(() => clearTimeout(timer));
+  return Promise.race([read(stop.signal), late]).finally(() => clearTimeout(timer));
 }
 
 export async function loadFixes(input: {
@@ -301,13 +312,13 @@ export async function loadFixes(input: {
           distinctId,
           fallback: null,
           load: () =>
-            within(
-              supplementary,
+            within(supplementary, (signal) =>
               loadHallucinationFixes({
                 projectId,
                 windowDays: hallucinationWindow,
                 now,
                 db: (deps.db ?? getDb()) as ReturnType<typeof getDb>,
+                signal,
               }),
             ),
         })

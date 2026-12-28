@@ -16,12 +16,14 @@ export async function loadHallucinationFixes(input: {
   windowDays: WindowDays;
   now: Date;
   db: ReturnType<typeof getDb>;
+  /** Aborted, the read of the conversations stops and this throws. */
+  signal?: AbortSignal;
 }): Promise<{ rows: FixRow[]; found: number; capped: boolean }> {
   const { projectId, now, db } = input;
   const window = { from: new Date(now.getTime() - input.windowDays * DAY_MS), to: now };
   const { findings, capped } = await loadPageFindings(projectId, window, db, MAX_FIX_FINDINGS);
   if (findings.length === 0) return { rows: [], found: 0, capped };
-  const evidence = await loadFixEvidence(projectId, findings, db);
+  const evidence = await loadFixEvidence(projectId, findings, db, input.signal);
   // Only a tool that ran for another action needs the names: which real tool was meant.
   const names = findings.some(({ kind }) => kind === "tool_action_changed")
     ? await loadToolNames(projectId, window, db)

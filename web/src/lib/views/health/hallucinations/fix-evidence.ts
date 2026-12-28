@@ -36,6 +36,7 @@ export async function loadFixEvidence(
   projectId: string,
   findings: readonly PageFinding[],
   db: PageDb,
+  signal?: AbortSignal,
 ): Promise<Map<string, FindingEvidence>> {
   if (findings.length === 0) return new Map();
   const turnIds = [...new Set(findings.map((finding) => finding.turnId))];
@@ -74,11 +75,12 @@ export async function loadFixEvidence(
       ? errorEvent.get(`${finding.turnId}:${finding.stepOrdinal}`)
       : undefined;
   const [contents, next, facts] = await Promise.all([
-    loadTurnContents(projectId, [...eventIds], db),
+    loadTurnContents(projectId, [...eventIds], db, signal),
     loadNextContents(
       projectId,
       findings.filter(({ kind }) => NEXT_TURN_KINDS.has(kind)).map(({ turnId }) => turnId),
       db,
+      signal,
     ),
     loadCallFacts(
       projectId,

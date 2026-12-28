@@ -85,6 +85,13 @@ test("a turn's conversation is its trace's last model call, and the next turn's 
   assert.equal(content.reply, "RFI-074 is with Ann.");
   assert.equal(content.calls[0]!.result, '{"rfi":"RFI-074","with":"Ann"}');
   assert.equal(contents.get(second!.id)!.earlierCalls, 1, "the first turn's call is earlier");
+  const stopped = loadTurnContents(
+    PROJECT_ID,
+    [[first!.id, [first!.event]]],
+    db,
+    AbortSignal.abort(new Error("too late")),
+  );
+  await assert.rejects(stopped, /too late/);
   const next = await loadNextContents(PROJECT_ID, [first!.id], db);
   assert.equal(next.get(first!.id)?.reply, "Sorry, RFI-047 is with Bob.");
 });

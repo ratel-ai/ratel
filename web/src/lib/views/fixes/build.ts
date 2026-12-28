@@ -42,6 +42,7 @@ import type { EffectChip, SuggestionRow } from "./crafter-types";
 import { expectedEffect, expectedEffectNote } from "./expected-effect";
 import { fixGroup } from "./groups";
 import {
+  HALLUCINATION_FIX,
   type HallucinationFix,
   type HallucinationFixInput,
   hallucinationFixes,
@@ -1128,7 +1129,7 @@ function hallucinationSeed(fix: HallucinationFix): Seed {
   // One that made a tool change data for another action comes first.
   const rank = sessionFixRank({ severity: fix.acted ? "high" : "medium", sessions: fix.sessions });
   return {
-    id: `hallucination:${fix.sourceId}`,
+    id: `${HALLUCINATION_FIX}${fix.sourceId}`,
     source: "hallucination",
     sourceId: fix.sourceId,
     aliases: [],

@@ -7,6 +7,7 @@ import type { FixPlace, FixRow } from "@/lib/views/health/hallucinations/fixes";
 import { render } from "@/lib/views/tasks/test-support";
 import { buildFixes } from "./build";
 import { possibleEffect, possibleTotal } from "./hallucination-fixes";
+import { within } from "./load";
 import { isTested, problemFigure } from "./review";
 import { fixesInput, PROJECT_ID } from "./test-fixtures";
 
@@ -153,4 +154,16 @@ test("together the fixes add up, and a project without one says nothing", () => 
   const all = model([row(), missing]).open;
   assert.equal(possibleTotal(all)!.figure, "Up to 50%");
   assert.equal(possibleTotal(buildFixes(fixesInput()).open), null);
+});
+
+test("a read over its time is told to stop, and one in time is not", async () => {
+  let told: AbortSignal | undefined;
+  const slow = within(5, (signal) => {
+    told = signal;
+    return new Promise<never>(() => {});
+  });
+  await assert.rejects(slow, /took more than 5 ms/);
+  assert.equal(told?.aborted, true);
+  assert.equal(await within(1_000, async (signal) => signal?.aborted), false);
+  assert.equal(await within(null, async (signal) => signal), undefined);
 });

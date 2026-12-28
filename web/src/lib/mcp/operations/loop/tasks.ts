@@ -229,7 +229,7 @@ export function taskDetailView(read: TaskPageRead, tracker: TruncationTracker) {
 
 export interface TaskOperationDeps {
   /** Fixes open and applied, as the Simulations tab lists them. */
-  loadProjectFixes: (projectId: string) => Promise<FixesModel | null>;
+  loadProjectFixes: (projectId: string, fixId?: string) => Promise<FixesModel | null>;
   taskSimulationListFor: (
     projectId: string,
     taskId: string,
@@ -398,7 +398,8 @@ export function loopTaskReadOperations(deps: TaskOperationDeps = defaultTaskDeps
         limit: limitParam,
       }),
       async execute(ctx, params) {
-        const model = await deps.loadProjectFixes(ctx.projectId);
+        // No hallucination's fix has a task: they are never read for this.
+        const model = await deps.loadProjectFixes(ctx.projectId, params.fixId ?? "");
         if (!model) throw notFound("project");
         const fixes = [...model.open, ...model.applied];
         const tracker = new TruncationTracker();

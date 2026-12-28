@@ -112,7 +112,7 @@ export interface LoopOperationDeps {
   taskEvalViewFor: (projectId: string, taskId: string) => ReturnType<typeof taskEvalViewFor>;
   loadOpenInsights: (projectId: string) => Promise<InsightView[]>;
   loadInsight: (projectId: string, insightId: string) => Promise<InsightView | null>;
-  loadProjectFixes: (projectId: string) => Promise<FixesModel | null>;
+  loadProjectFixes: (projectId: string, fixId?: string) => Promise<FixesModel | null>;
   /** The fixes with the intents each serves, as Fixes reads them, for list_fixes' intent filter. */
   loadProjectFixesWithIntents: (projectId: string) => Promise<FixesModel | null>;
   /** Each simulated fix's eval badge, by fix id, as Fixes shows it (eval gate on). */
@@ -238,15 +238,19 @@ function eventContext(ctx: OperationContext) {
     : { externalId: ctx.auth.externalUserId, projectId: ctx.projectId, ...orgId };
 }
 
-async function requireFixes(deps: LoopOperationDeps, projectId: string): Promise<FixesModel> {
-  const model = await deps.loadProjectFixes(projectId);
+async function requireFixes(
+  deps: LoopOperationDeps,
+  projectId: string,
+  fixId?: string,
+): Promise<FixesModel> {
+  const model = await deps.loadProjectFixes(projectId, fixId);
   if (!model) throw notFound("project");
   return model;
 }
 
 /** A fix by its id, an id merged into it, or `issue:<insight id>`; open or applied. */
 async function requireFix(deps: LoopOperationDeps, projectId: string, id: string): Promise<Fix> {
-  const model = await requireFixes(deps, projectId);
+  const model = await requireFixes(deps, projectId, id);
   const fix = findFix([...model.open, ...model.applied], id);
   if (!fix) throw notFound("fix");
   return fix;

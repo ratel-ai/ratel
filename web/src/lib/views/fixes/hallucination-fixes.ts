@@ -26,6 +26,10 @@ const KIND_OF_CAUSE: Readonly<Record<CauseType, FixKind>> = {
   missing_tool: "rename",
 };
 
+/** Its id on Need you and in the MCP tools starts with this, then its cause. */
+export const HALLUCINATION_FIX = "hallucination:";
+export const isHallucinationFix = (fixId: string): boolean => fixId.startsWith(HALLUCINATION_FIX);
+
 export interface HallucinationFixInput {
   rows: readonly FixRow[];
   /** The hallucinations the causes were read from, with or without one. */

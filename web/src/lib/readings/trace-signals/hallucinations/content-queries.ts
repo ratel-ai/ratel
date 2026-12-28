@@ -41,6 +41,8 @@ export async function loadTurnContents(
   projectId: string,
   turns: ReadonlyArray<readonly [turnId: string, eventIds: readonly string[]]>,
   db: ContentDb = getDb(),
+  /** Aborted, the read stops before its next query and throws. */
+  signal?: AbortSignal,
 ): Promise<Map<string, TurnContent>> {
   const out = new Map<string, TurnContent>();
   const eventIds = [...new Set(turns.flatMap(([, ids]) => ids))];
@@ -48,6 +50,7 @@ export async function loadTurnContents(
   const traceOf = new Map<string, string>();
   const client = await telemetryReadClient();
   for (const ids of chunks(eventIds)) {
+    signal?.throwIfAborted();
     const rows = await eventsById<{ id: string; traceId: string | null }>(
       client,
       projectId,
@@ -61,7 +64,7 @@ export async function loadTurnContents(
     const trace = ids.map((id) => traceOf.get(id)).find((id) => id !== undefined);
     if (trace) turnTrace.set(turnId, trace);
   }
-  const byTrace = await contentsByTrace(projectId, [...turnTrace.values()], db);
+  const byTrace = await contentsByTrace(projectId, [...turnTrace.values()], db, signal);
   for (const [turnId, trace] of turnTrace) {
     const content = byTrace.get(trace);
     if (content) out.set(turnId, content);
@@ -94,6 +97,7 @@ async function contentsByTrace(
   projectId: string,
   traceIds: readonly string[],
   db: ContentDb,
+  signal?: AbortSignal,
 ): Promise<Map<string, TurnContent>> {
   const byTrace = new Map<string, TurnContent>();
   const at = sql`coalesce(${events.occurredAt}, ${events.receivedAt})`;
@@ -110,6 +114,7 @@ async function contentsByTrace(
       .orderBy(asc(events.traceId), asc(at), asc(events.id));
     const readers = new Map<string, TraceReader>();
     for (const batch of batchesOf(calls, BATCH_BYTES)) {
+      signal?.throwIfAborted();
       const rows = await db
         .select({
           id: events.id,
@@ -188,6 +193,7 @@ export async function loadNextContents(
   projectId: string,
   turnIds: readonly string[],
   db: ContentDb = getDb(),
+  signal?: AbortSignal,
 ): Promise<Map<string, TurnContent>> {
   const next = await loadNextTurns(projectId, turnIds, db);
   const out = new Map<string, TurnContent>();
@@ -205,8 +211,8 @@ export async function loadNextContents(
       .where(and(eq(traceTurnSteps.projectId, projectId), inArray(traceTurnSteps.turnId, ids))))
       events.set(row.turnId, [...(events.get(row.turnId) ?? []), row.eventId]);
   const [byTrace, byCalls] = await Promise.all([
-    contentsByTrace(projectId, [...traceOf.values()], db),
-    loadTurnContents(projectId, [...events], db),
+    contentsByTrace(projectId, [...traceOf.values()], db, signal),
+    loadTurnContents(projectId, [...events], db, signal),
   ]);
   for (const [turnId, { id }] of next) {
     const content = byTrace.get(traceOf.get(id) ?? "") ?? byCalls.get(id);
