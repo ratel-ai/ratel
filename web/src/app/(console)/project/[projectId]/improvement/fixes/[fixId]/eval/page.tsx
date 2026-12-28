@@ -1,12 +1,16 @@
-import { notFound } from "next/navigation";
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
-import { EvalGatePage } from "@/components/console/eval-gate/EvalGatePage";
+import {
+  EVAL_GATE_DESCRIPTION,
+  EvalGateActions,
+  EvalGateBody,
+  evalGateTitle,
+} from "@/components/console/eval-gate/EvalGatePage";
 import { FixEvalSkeleton } from "@/components/console/eval-gate/EvalGateSkeleton";
-import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { dbConfigured } from "@/lib/platform/db/request";
-import { loadEvalGatePage } from "@/lib/views/eval-gate/page-model";
-import { loadFixContext } from "@/lib/views/eval-gate/service";
-import { fixIdFromSegment } from "@/lib/views/eval-gate/view";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { fixesCrumbs } from "@/lib/console/crumbs";
+import { readFixEval } from "./reads";
 
 export const metadata = { title: "Eval gate" };
 
@@ -14,35 +18,57 @@ type FixEvalRouteProps = {
   params: Promise<{ projectId: string; fixId: string }>;
 };
 
+type FixEvalIds = { projectId: string; fixId: string };
+
 /**
  * One fix's eval gate (RC-46): the project's runs it is simulated on, what
  * each should do, and before and after. Owned (ADR-0004): the project comes from the console
  * scope.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the header (the crumb to Fixes and the one line at once, the fix's name and "Run
+ * simulation" each in a small Suspense) and the body in its own, so a click shows the header
+ * before any read.
  */
-export default function FixEvalRoute(props: FixEvalRouteProps) {
+export default function FixEvalRoute({ params }: FixEvalRouteProps) {
   return (
-    <Suspense fallback={<FixEvalSkeleton />}>
-      <FixEvalRouteContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        crumbs={fixesCrumbs()}
+        title={
+          <Suspense fallback={<TextPlaceholder className="w-72" />}>
+            {params.then((ids) => (
+              <FixEvalTitle {...ids} />
+            ))}
+          </Suspense>
+        }
+        description={EVAL_GATE_DESCRIPTION}
+        actions={
+          <Suspense fallback={<Skeleton className="h-8 w-36" />}>
+            {params.then((ids) => (
+              <FixEvalActions {...ids} />
+            ))}
+          </Suspense>
+        }
+      />
+      <PageBody wide>
+        <Suspense fallback={<FixEvalSkeleton />}>
+          {params.then((ids) => (
+            <FixEvalBody {...ids} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
 }
 
-async function FixEvalRouteContent({ params }: FixEvalRouteProps) {
-  if (!(await dbConfigured())) notFound();
-  const { projectId, fixId: segment } = await params;
-  const { project, user } = await requireProjectScope(projectId);
-  const fixId = fixIdFromSegment(segment);
-  if (!/^(rewrite|craft|issue|intent):\S{1,200}$/.test(fixId)) notFound();
-  const fix = await loadFixContext(project.id, fixId);
-  const model = await loadEvalGatePage(
-    project.id,
-    fixId,
-    fix?.fix ?? null,
-    undefined,
-    user.externalId,
-  );
-  if (!fix && !model.set) notFound();
-  return <EvalGatePage model={model} />;
+async function FixEvalTitle({ projectId, fixId }: FixEvalIds) {
+  return evalGateTitle(await readFixEval(projectId, fixId));
+}
+
+async function FixEvalActions({ projectId, fixId }: FixEvalIds) {
+  return <EvalGateActions model={await readFixEval(projectId, fixId)} />;
+}
+
+async function FixEvalBody({ projectId, fixId }: FixEvalIds) {
+  return <EvalGateBody model={await readFixEval(projectId, fixId)} />;
 }

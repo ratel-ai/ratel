@@ -3,9 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import { type ReactElement, Suspense } from "react";
-import * as healthPage from "@/app/(console)/project/[projectId]/health/page";
 import * as overviewPage from "@/app/(console)/project/[projectId]/page";
-import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
 import { OverviewSkeleton } from "@/components/console/home/OverviewSkeleton";
 import nextConfig from "../../next.config";
 
@@ -41,10 +39,8 @@ const props = {
   searchParams: new Promise<Record<string, string | string[] | undefined>>(() => {}),
 };
 
-for (const [name, page, Skeleton] of [
-  ["Agent health", healthPage, SummarySkeleton],
-  ["Overview", overviewPage, OverviewSkeleton],
-] as const) {
+// Agent health draws its header first now: `project/[projectId]/header-first.test.ts` covers it.
+for (const [name, page, Skeleton] of [["Overview", overviewPage, OverviewSkeleton]] as const) {
   test(`${name} renders its skeleton before any read, so the App Shell carries it`, () => {
     assert.equal("instant" in page, false, "the pilot is validated, not opted out");
     // Synchronous: params that never resolve still give the boundary and its fallback.

@@ -1,12 +1,10 @@
 import { StatusDot } from "@ratel/design-system/badge";
 import { NounIcon } from "@ratel/design-system/entity";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
-import { fixesCrumbs } from "@/lib/console/crumbs";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import type { EvalGatePageModel, EvalRunSummary } from "@/lib/views/eval-gate/page-model";
 import { MIN_REPLAY_FIDELITY } from "@/lib/views/eval-gate/score";
@@ -28,108 +26,107 @@ const BLOCKED_REASON_ID = "eval-blocked-reason";
 export const EVAL_GATE_DESCRIPTION =
   "The fix's eval gate: your past runs, replayed with the fix applied.";
 
+/** The page's title: the fix's short name, else its eval's, else the page's own. */
+export function evalGateTitle(model: EvalGatePageModel): string {
+  return model.fix?.short ?? model.set?.title ?? "Eval gate";
+}
+
+/** The header's action: run the simulation, once the fix has runs to simulate on. */
+export function EvalGateActions({ model }: { model: EvalGatePageModel }) {
+  if (!model.set) return null;
+  return (
+    <RunSimulationButton
+      projectId={model.projectId}
+      fixId={model.fixId}
+      pending={model.badge.state === "pending"}
+      first={!model.latest}
+      blocked={model.blocked}
+      reasonId={BLOCKED_REASON_ID}
+    />
+  );
+}
+
 /**
  * One fix's eval gate (DESIGN.md, One question per page): "Does this fix make
  * my agent better on my own runs?" Before and after lead, said to be a
  * simulation; then the runs, each editable; then the change and earlier
- * simulations.
+ * simulations. The body, inside the route's `PageBody`: the route draws the header (the fix's
+ * name and `EvalGateActions`, each in its own Suspense) before any read.
  */
-export function EvalGatePage({ model }: { model: EvalGatePageModel }) {
+export function EvalGateBody({ model }: { model: EvalGatePageModel }) {
   const root = `/project/${encodeURIComponent(model.projectId)}`;
-  const title = model.fix?.short ?? model.set?.title ?? "Eval gate";
   const pending = model.badge.state === "pending";
   const latest = model.latest;
   return (
-    <Page>
-      <PageHeader
-        title={title}
-        crumbs={fixesCrumbs(model.projectId, model.fix?.href)}
-        description={EVAL_GATE_DESCRIPTION}
-        actions={
-          model.set ? (
-            <RunSimulationButton
-              projectId={model.projectId}
-              fixId={model.fixId}
-              pending={pending}
-              first={!latest}
-              blocked={model.blocked}
-              reasonId={BLOCKED_REASON_ID}
-            />
-          ) : null
-        }
-      />
-      <PageBody wide>
-        {pending ? <EvalPoller projectId={model.projectId} fixId={model.fixId} /> : null}
-        {!model.fix ? (
-          <Callout tone="warning" title="This fix is no longer open">
-            Its eval stays readable. Picking more runs needs the fix, so only its own runs can be
-            edited.
-          </Callout>
-        ) : model.blocked || model.set?.unsupportedReason ? (
-          <Callout title="This fix can't be simulated yet">
-            <span id={BLOCKED_REASON_ID}>{model.blocked ?? model.set?.unsupportedReason}</span>
-          </Callout>
-        ) : (
-          <Callout
-            title={
-              latest ? simulatedLabel(latest.nSimulated) : "A simulation, never your live agent"
-            }
-          >
-            {howItRanOf(model)}
-          </Callout>
-        )}
+    <>
+      {pending ? <EvalPoller projectId={model.projectId} fixId={model.fixId} /> : null}
+      {!model.fix ? (
+        <Callout tone="warning" title="This fix is no longer open">
+          Its eval stays readable. Picking more runs needs the fix, so only its own runs can be
+          edited.
+        </Callout>
+      ) : model.blocked || model.set?.unsupportedReason ? (
+        <Callout title="This fix can't be simulated yet">
+          <span id={BLOCKED_REASON_ID}>{model.blocked ?? model.set?.unsupportedReason}</span>
+        </Callout>
+      ) : (
+        <Callout
+          title={latest ? simulatedLabel(latest.nSimulated) : "A simulation, never your live agent"}
+        >
+          {howItRanOf(model)}
+        </Callout>
+      )}
 
-        {!model.set ? (
-          <div className="rounded-lg border border-line bg-raised">
-            <EmptyState
-              emblem
-              title="Not simulated yet"
-              description="The eval picks runs from your traces: the issue's own runs first, then runs of the fix's tools and task. You can edit them before or after."
-              action={
-                <RunSimulationButton
-                  projectId={model.projectId}
-                  fixId={model.fixId}
-                  pending={false}
-                  first
-                  blocked={model.blocked}
-                  reasonId={BLOCKED_REASON_ID}
-                />
-              }
-              secondary={<PickRunsButton projectId={model.projectId} fixId={model.fixId} />}
-            />
-          </div>
-        ) : (
-          <>
-            {latest ? (
-              <StatRow stats={statsOf(latest, model.badge.state === "done" && model.badge.stale)} />
-            ) : null}
-            {latest?.evidence ? <EvidenceNote latest={latest} /> : null}
-            <EvalRuns model={model} />
-            {model.cases.some((row) => row.replayPaths) ? (
-              <ReplayPathsSection
-                names={new Map(model.tools.map((tool) => [tool.id, tool.name]))}
-                rows={model.cases.flatMap((row) =>
-                  row.replayPaths
-                    ? [
-                        {
-                          id: row.id,
-                          turnId: row.turnId,
-                          runHref: row.runHref,
-                          label:
-                            row.role === "evidence" ? "Issue's run · not counted" : row.originLabel,
-                          paths: row.replayPaths,
-                        },
-                      ]
-                    : [],
-                )}
+      {!model.set ? (
+        <div className="rounded-lg border border-line bg-raised">
+          <EmptyState
+            emblem
+            title="Not simulated yet"
+            description="The eval picks runs from your traces: the issue's own runs first, then runs of the fix's tools and task. You can edit them before or after."
+            action={
+              <RunSimulationButton
+                projectId={model.projectId}
+                fixId={model.fixId}
+                pending={false}
+                first
+                blocked={model.blocked}
+                reasonId={BLOCKED_REASON_ID}
               />
-            ) : null}
-            <ChangeSection model={model} root={root} />
-            {model.history.length > 1 ? <HistorySection history={model.history} /> : null}
-          </>
-        )}
-      </PageBody>
-    </Page>
+            }
+            secondary={<PickRunsButton projectId={model.projectId} fixId={model.fixId} />}
+          />
+        </div>
+      ) : (
+        <>
+          {latest ? (
+            <StatRow stats={statsOf(latest, model.badge.state === "done" && model.badge.stale)} />
+          ) : null}
+          {latest?.evidence ? <EvidenceNote latest={latest} /> : null}
+          <EvalRuns model={model} />
+          {model.cases.some((row) => row.replayPaths) ? (
+            <ReplayPathsSection
+              names={new Map(model.tools.map((tool) => [tool.id, tool.name]))}
+              rows={model.cases.flatMap((row) =>
+                row.replayPaths
+                  ? [
+                      {
+                        id: row.id,
+                        turnId: row.turnId,
+                        runHref: row.runHref,
+                        label:
+                          row.role === "evidence" ? "Issue's run · not counted" : row.originLabel,
+                        paths: row.replayPaths,
+                      },
+                    ]
+                  : [],
+              )}
+            />
+          ) : null}
+          <ChangeSection model={model} root={root} />
+          {model.history.length > 1 ? <HistorySection history={model.history} /> : null}
+        </>
+      )}
+    </>
   );
 }
 

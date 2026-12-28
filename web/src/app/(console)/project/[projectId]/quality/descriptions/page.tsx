@@ -1,15 +1,16 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Suspense } from "react";
-import { QualityPage } from "@/components/console/quality/QualityPage";
+import { QUALITY_TITLE } from "@/components/console/quality/QualityFrame";
+import {
+  QualityBody,
+  type QualityRoute,
+  qualityHeaderParts,
+} from "@/components/console/quality/QualityPage";
 import { QualitySkeleton } from "@/components/console/quality/QualitySkeleton";
-import { QualityUnavailable } from "@/components/console/quality/states";
-import { dbConfigured } from "@/lib/platform/db/request";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { catalogCrumbs } from "@/lib/console/crumbs";
 
 export const metadata = { title: "Quality descriptions" };
-
-type QualityDescriptionsPageProps = {
-  params: Promise<{ projectId: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-};
 
 /**
  * Quality v2, Descriptions: how often the right tool is found, and the
@@ -17,21 +18,28 @@ type QualityDescriptionsPageProps = {
  * dismiss or revert. `?tool=<toolId>` opens one tool, `?peek=rewrite:<id>` one
  * rewrite: the address Fixes and Agent health link to for a description update.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the page draws its header (title and crumbs at once, the headline, the menus
+ * and the tab counts each in a small Suspense), then the tab's body in its own.
  */
-export default function QualityDescriptionsPage(props: QualityDescriptionsPageProps) {
+export default function QualityDescriptionsPage(props: QualityRoute) {
   return (
-    <Suspense fallback={<QualitySkeleton />}>
-      <QualityDescriptionsPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title={QUALITY_TITLE}
+        crumbs={catalogCrumbs()}
+        {...qualityHeaderParts("descriptions", props)}
+      />
+      <PageBody wide>
+        <Suspense fallback={<QualitySkeleton />}>
+          {props.params.then(({ projectId }) => (
+            <QualityBody
+              projectId={projectId}
+              tab="descriptions"
+              searchParams={props.searchParams}
+            />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
   );
-}
-
-async function QualityDescriptionsPageContent({
-  params,
-  searchParams,
-}: QualityDescriptionsPageProps) {
-  if (!(await dbConfigured())) return <QualityUnavailable />;
-  const [{ projectId }, query] = await Promise.all([params, searchParams]);
-  return <QualityPage projectId={projectId} tab="descriptions" searchParams={query} />;
 }
