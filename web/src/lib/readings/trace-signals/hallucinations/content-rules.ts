@@ -360,13 +360,29 @@ function wrongReference(content: TurnContent): ContentFinding | null {
 
 /** A word that can follow a day of the month: "the 19th is", "the 21st of March". Any other makes it a count: "the 2nd floor". */
 const AFTER_DAY =
-  "(?:is|was|are|were|will|has|had|of|at|for|to|by|from|in|on|as|and|or|but|so|if|with|instead|this|next|because|since|when|while|which|it|we|they|you|i|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+  "(?:is|was|are|were|will|has|had|of|at|for|to|by|from|in the (?:morning|afternoon|evening)|on|as|and|or|but|so|if|with|instead|this|next|because|since|when|while|which|it|we|they|you|i|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 /** A day of the month as written: "the 21st", "on 3rd". */
 const ORDINAL_DAY = new RegExp(
   `\\b(\\d{1,2})(?:st|nd|rd|th)\\b(?![- ]+(?!${AFTER_DAY}\\b)[a-z])`,
   "gi",
 );
 const WEEKDAY = /\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/gi;
+
+/** A full date as tools give it: 2026-12-30, with or without a time. */
+const ISO_DATE = /(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)/g;
+/** A day with its month: "December 30", "30 Dec". */
+const MONTH_DAY =
+  /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)[a-z]*\.? (\d{1,2})\b|\b(\d{1,2}) (?:jan|feb|mar|apr|may|jun|jul|aug|sept?|oct|nov|dec)/gi;
+
+/** The weekdays and days of the month that a text's full dates fall on, as `all` gives them. */
+function datesOf(text: string): string[] {
+  const iso = [...text.matchAll(ISO_DATE)].flatMap(([, year, month, day]) => {
+    const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+    const weekday = date.toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" });
+    return [String(Number(day)), weekday.toLowerCase()];
+  });
+  return [...iso, ...[...text.matchAll(MONTH_DAY)].map((match) => match[1] ?? match[2]!)];
+}
 
 const all = (pattern: RegExp, text: string): string[] =>
   [...text.matchAll(pattern)].map((match) => (match[1] ?? match[0]).toLowerCase());
@@ -430,11 +446,17 @@ function isAbout(call: ContentCall, words: ReadonlySet<string>): boolean {
   return [...words].some((word) => about.has(word));
 }
 
+/** What the agent advises or would do, not what a tool said. */
+const ADVICE =
+  /\b(?:I(?:'|\u2019)d|I would|(?:you|we) (?:should|could|may want|might want)|recommend|suggest)\b/i;
+
 /**
  * A reply date the tools returned another of: a date of the same form in a result about the same
- * thing as the reply's sentence, and the reply's in no result and no message. A date with no tool
- * date to compare to may be advice ("send it by Thursday") or come from before the trace, and is
- * not read. Gives the date said, and the last such call that returned one of that form with it
+ * thing as the reply's sentence, and the reply's in no result and no message, in any writing
+ * ("Wednesday" for 2026-12-30). A date with no tool date to compare to may be advice ("send it by
+ * Thursday") or come from before the trace, and is not read. A reply that gives a tool's date has
+ * it right: another beside it is one the agent works out ("Shipped on Monday. With 2 days in
+ * transit, expect it on Wednesday"). Gives the date said, and the last such call that returned one of that form with it
  * (the turn's later calls may be about something else), or null.
  */
 export function dateMismatch(
@@ -442,19 +464,20 @@ export function dateMismatch(
 ): { said: string; returned: string; callIndex: number } | null {
   const known = [content.setup ?? "", ...content.asks, ...content.calls.map((call) => call.result)];
   for (const pattern of [ORDINAL_DAY, WEEKDAY]) {
-    const given = new Set(known.flatMap((text) => all(pattern, text ?? "")));
+    const given = new Set(
+      known.flatMap((text) => [...all(pattern, text ?? ""), ...datesOf(text ?? "")]),
+    );
     const byTools = new Set(
       content.calls.flatMap((call, i) =>
         ofThisTurn(content, i) ? all(pattern, returnedBy(call)) : [],
       ),
     );
+    if (all(pattern, content.reply ?? "").some((date) => byTools.has(date))) continue;
     for (const sentence of sentencesOf(content.reply ?? "")) {
       const said = [...sentence.matchAll(pattern)].find(
         (match) => !given.has((match[1] ?? match[0]).toLowerCase()),
       );
-      // A sentence that also gives a tool's date has it right: the other is one the agent adds
-      // ("promised for Monday, so the crew can start on Tuesday").
-      if (!said || all(pattern, sentence).some((date) => byTools.has(date))) continue;
+      if (!said || OFFER.test(sentence) || ADVICE.test(sentence)) continue;
       const words = subjectWords(sentence);
       const callIndex = content.calls.findLastIndex(
         (call, i) =>

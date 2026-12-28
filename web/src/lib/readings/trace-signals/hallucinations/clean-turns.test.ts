@@ -340,3 +340,39 @@ test("a person or a project named beside the request is not the record to act on
       reply,
     );
 });
+
+/* --- dates the agent works out --- */
+
+test("a date worked out from what a tool gave is not another date", () => {
+  const on = (result: unknown, reply: string) =>
+    found({ ask: "When is the inspection?", calls: [{ name: "get_order", result }], reply });
+  const shipped = { shipped: "Monday", transit_days: 2, inspection: "on arrival" };
+  assert.deepEqual(
+    on(shipped, "It shipped on Monday. With 2 days in transit, the inspection is on Wednesday."),
+    [],
+  );
+  assert.deepEqual(on(shipped, "It shipped on Tuesday, inspection on arrival."), [
+    ["date_differs", 0],
+  ]);
+  // 2026-12-30 is a Wednesday.
+  const booked = "Inspection booked for 2026-12-30. The inspection office is closed on Friday.";
+  assert.deepEqual(on(booked, "The inspection is on Wednesday, December 30."), []);
+  assert.deepEqual(on(booked, "The inspection is on Thursday."), [["date_differs", 0]]);
+  const written = "Inspection booked for December 30. The office closes on the 24th.";
+  assert.deepEqual(on(written, "The inspection is on the 30th."), []);
+  assert.deepEqual(on(written, "The inspection is on the 29th."), [["date_differs", 0]]);
+});
+
+test("a place in a queue and a day the agent advises are not dates of the answer", () => {
+  const on = (reply: string) =>
+    found({
+      ask: "Where is my ticket?",
+      calls: [{ name: "get_ticket", result: "Ticket: position 4. Last ticket reply on the 2nd." }],
+      reply,
+    });
+  assert.deepEqual(on("Your ticket is 4th in the queue."), []);
+  assert.deepEqual(on("I'd ask about the ticket again on the 9th."), []);
+  assert.deepEqual(on("The last reply on your ticket was on the 3rd in the morning."), [
+    ["date_differs", 0],
+  ]);
+});
