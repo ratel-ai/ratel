@@ -200,13 +200,16 @@ export function abilityFixInputs(
 export const abilityFixTitle = (row: Pick<MissingAbilityRow, "ability">): string =>
   tool(row.ability ?? "do what people ask for");
 
+/** The problem's general name, as "Hallucinations" is one: the fix's title says which tool. */
+const MISSING_TOOL = "Missing tool";
+
 /** The issue the fix resolves, as Fixes lists it. */
 export function abilityIssueRef(projectId: string, input: AbilityFixInput): FixIssueRef {
   const { row } = input;
   return {
     id: row.id,
     kind: row.kind,
-    title: row.title,
+    title: MISSING_TOOL,
     claim: `The agent refused ${count(row.tasks, "request", "requests")} because it cannot ${row.ability}.`,
     cost: "",
     figure: {

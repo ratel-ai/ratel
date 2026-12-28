@@ -61,6 +61,9 @@ test("a named ability is a tool to build, in the shape of every other fix", () =
   assert.equal(fix.why, "The agent refused 7 requests because it cannot schedule inspections.");
   assert.equal(fix.evidence?.detail, "Seen in 7 sessions · 7 refused requests");
   assert.match(fix.actions.copy?.text ?? "", /Give the agent a tool to schedule inspections/);
+  // The problem has a general name; the fix title and the claim say which tool.
+  assert.equal(fix.issues[0]?.title, "Missing tool");
+  assert.match(fix.issues[0]?.claim ?? "", /cannot schedule inspections/);
   assert.equal(fix.issues[0]?.sessions?.length, 5);
 });
 
