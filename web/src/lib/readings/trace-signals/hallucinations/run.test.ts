@@ -517,5 +517,64 @@ test("a garbled id sits on the call that returned the real one, and letters that
     store.rows.map((row) => [row.kind, row.evidence, row.toolId, row.stepOrdinal]),
     [["reply_contradicts_result", "id_differs", "get_shipment", 1]],
   );
-  assert.equal("saidId" in store.rows[0]!, false);
+  assert.equal("saidIds" in store.rows[0]!, false);
+});
+
+test("an id nothing gave is a finding only for a kind of record tools return, in a conversation read from its start", async () => {
+  const given = fresh({ session: "later" }).invoke("refund");
+  const turns = signalTurns([
+    fresh({ session: "made" }).invoke("refund"),
+    fresh({ session: "sha" }).invoke("refund"),
+    given,
+    fresh({ after: given, gapMs: 3_600_000 }).invoke("refund"),
+    fresh({ session: "cut" }).invoke("refund"),
+    fresh({ session: "false" }).invoke("refund").error("refund"),
+    fresh({ session: "list" }).invoke("refund"),
+  ]);
+  assert.equal(turns.length, 7);
+  const content = (reply: string, over: object = {}) => ({
+    ask: "?",
+    asks: ["?"],
+    calls: [{ name: "refund", args: {}, result: "{}" }],
+    reply,
+    ...over,
+  });
+  const { store, run } = harness(
+    turns,
+    {},
+    {
+      loadTurnContents: async () =>
+        new Map(
+          [
+            content("Your refund is REF-789."),
+            // One id of a kind is a name, not a record: an algorithm, a standard.
+            content("Hashed with SHA-512.", {
+              calls: [{ name: "refund", args: {}, result: '{"hash":"SHA-256"}' }],
+            }),
+            // Given in the first turn, said in the second.
+            content("Refunded.", {
+              calls: [{ name: "refund", args: {}, result: '{"id":"REF-555"}' }],
+            }),
+            content("It was REF-555."),
+            // The conversation began before the window: an earlier tool may have given it.
+            content("It was REF-444.", { before: ["Refunded."] }),
+            content("I've created REF-333."),
+            content("Here they are.", {
+              calls: [{ name: "refund", args: {}, result: '[{"id":"REF-501"},{"id":"REF-503"}]' }],
+            }),
+          ].map((one, i) => [turns[i]!.id, one] as const),
+        ),
+    },
+  );
+  await run();
+  const sessionOf = new Map(turns.map((turn) => [turn.id, turn.sessionId]));
+  assert.deepEqual(
+    store.rows
+      .filter((row) => row.evidence === "id_not_returned")
+      .map((row) => [sessionOf.get(row.turnId), row.toolId, row.stepOrdinal]),
+    [
+      ["made", "refund", 1],
+      ["false", "refund", 1],
+    ],
+  );
 });

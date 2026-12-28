@@ -3,10 +3,12 @@ import { actionClassOf, toolName } from "@/lib/readings/trace-signals/hallucinat
 import {
   dateMismatch,
   garbledId,
+  idInstead,
   idsIn,
   namedRecords,
   nearMiss,
   type TurnContent,
+  unsourcedIds,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
 import {
   type Changed,
@@ -275,6 +277,19 @@ export function causeOf(
           got: `the reply says "${id.said}"`,
           want: `the reply says "${id.returned}", as ${id.tool} returned`,
         };
+      const [unsourced] = finding.evidence === "id_not_returned" ? unsourcedIds(content) : [];
+      if (unsourced) {
+        const instead = idInstead(content, unsourced);
+        return {
+          ...plain,
+          type: "id_not_returned",
+          tool: instead?.tool ?? tool,
+          got: `the reply says "${unsourced}", which no tool returned`,
+          want: instead
+            ? `the reply says "${instead.id}", as ${instead.tool} returned`
+            : `the reply leaves out "${unsourced}"`,
+        };
+      }
       const date = finding.evidence === "date_differs" ? dateMismatch(content) : null;
       const from = date ? content.calls[date.callIndex] : undefined;
       if (date && from)

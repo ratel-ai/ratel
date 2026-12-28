@@ -299,8 +299,8 @@ function changeOf(row: FixRow): Change {
       return {
         action: "Check the IDs in the reply before you send it",
         title: "The agent's reply gives an ID its tools didn't return",
-        fix: "A model copies an ID letter by letter and can swap two. Before a reply is sent, look for each ID it gives in the tool results and in the person's messages. If it is in neither, use the one the tool returned.",
-        proof: `${all}, a tool returned one ID and the reply gave another with the same number and one slip in its letters.`,
+        fix: "A model can swap two letters of an ID, or make one up when a call failed. Before a reply is sent, look for each ID it gives in the tool results and in the person's messages. If it is in neither, use the one the tool returned, or leave it out.",
+        proof: `${all}, the reply gave an ID that no tool returned and nobody mentioned.`,
         steps: [
           "Put the check where the agent sends its reply. Find the IDs in the reply by their form, such as three letters, a dash and a number.",
           "Compare them with the results of the tools, not with what another agent wrote: a helper agent can make the slip first.",

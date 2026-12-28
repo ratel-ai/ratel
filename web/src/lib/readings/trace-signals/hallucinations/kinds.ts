@@ -58,6 +58,7 @@ export const HALLUCINATION_EVIDENCE = [
   "date_differs",
   "entity_differs",
   "id_differs",
+  "id_not_returned",
   "next_reply_concedes",
   "claim_after_failure",
   "person_says_not_done",
@@ -110,7 +111,7 @@ export const KIND_MEANING: Record<HallucinationKind, string> = {
   wrong_reference:
     "The person named one record, and the agent used another: an id with two characters swapped or one changed, or another id of the same kind than the one asked for. Read where the project sends the conversation.",
   reply_contradicts_result:
-    "The reply states a date, a place or an ID that differs from the one the tools returned or the person named. Read where the project sends the conversation.",
+    "The reply states a date, a place or an ID that differs from the one the tools returned or the person named, or an ID that nothing gave. Read where the project sends the conversation.",
   corrected_by_person:
     'The agent\'s next reply concedes a mistake ("My mistake, I read…", "You\'re right, I used…"): the person said this answer was wrong, and a fact in it changed.',
   claimed_done_after_failure:

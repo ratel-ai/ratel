@@ -63,7 +63,7 @@ reply. A benchmark on the local demo databases showed:
    checked and at least half of the newest 100 turns carry a reply in words.
 10. **A benchmark test guards recall and precision.** `benchmark.test.ts` runs the Site Copilot
     plan through the reading in memory. It requires at least 45 of the 56 planted hallucinations
-    found, a floor per planted kind, at least 16 corrected answers, and at most 4 findings on
+    found, a floor per planted kind, at least 16 corrected answers, and at most 5 findings on
     unplanted turns.
 11. **A garbled id is read against every tool of the trace** (rule version 5). The reply gives an id
     that a tool returned with one slip in its letters (`SPH-202` for `SHP-202`), and that is in no
@@ -71,14 +71,19 @@ reply. A benchmark on the local demo databases showed:
     agent's tools count, read from its own model calls. A result that only repeats what an agent of
     the trace said before, such as the result of a handoff, does not: a helper can make the slip.
     The number must be the same and the letters at least three, and letters that a tool gives
-    elsewhere in the window are another kind of record. An id that comes from nowhere (`REF-789`,
-    with no close one) is not a finding yet.
-12. **No rule names a tool, a customer or a language of one product.** A rule compares forms (an id, a
+    elsewhere in the window are another kind of record.
+12. **An id that nothing gave is a finding only when the trace is whole** (rule version 5). The reply
+    says `REF-789`, and no message, call, result or earlier reply of the conversation has it:
+    `reply_contradicts_result`, evidence `id_not_returned`. Three guards keep it quiet: tools must
+    return at least two ids with those letters as fields of their own in the window (so `SHA-256` is
+    not a record), every result of the trace must be there and not cut, and the conversation must
+    be read from its first turn. A wrong record, answer or "done" already found in the turn covers it.
+13. **No rule names a tool, a customer or a language of one product.** A rule compares forms (an id, a
     date, a short value) and roles (sent, returned, said), so it holds for any agent.
 
 ## Consequences
 
-- At rule version 4, the benchmark finds 49 of 56 planted hallucinations. The 4 findings on unplanted
+- The benchmark finds 49 of 56 planted hallucinations. The 5 findings on unplanted
   turns are real mistakes the seed did not label.
 - The content rules run only for projects that send content. Projects that send no tool content
   see these kinds as not checked. Content capture or checks in the SDK is a product decision.

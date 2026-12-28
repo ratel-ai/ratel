@@ -17,7 +17,8 @@ import type { HallucinationEvidence } from "@/lib/readings/trace-signals/halluci
  *     nor the person gave while a tool gave one about the same thing
  *     (`date_differs`), or names a place other than the one the person asked
  *     about that no tool returned (`entity_differs`), or gives an id that is one slip in its
- *     letters away from the one a tool returned (`id_differs`).
+ *     letters away from the one a tool returned (`id_differs`), or an id that nothing in the
+ *     trace gave (`id_not_returned`; `run.ts` holds it against the whole conversation).
  * A tool is held against the reply only when it returned something about what
  * the reply says (`subjectWords`), and never for what the agent wrote into the
  * call itself (`returnedBy`).
@@ -44,6 +45,10 @@ export interface TurnContent {
    * wrote (`trace-content.ts`); absent when only one model call was read.
    */
   returned?: ContentCall[];
+  /** What the agent said in the earlier turns the model call carried; absent when there are none. */
+  before?: string[];
+  /** A tool result of the trace was not captured, or was cut: what it gave is not known. */
+  partial?: true;
 }
 
 export interface ContentFinding {
@@ -53,8 +58,8 @@ export interface ContentFinding {
   callIndex: number;
   /** The tool that returned the right value, where it may be a helper agent's and so not in `calls`. */
   tool?: string;
-  /** The id the reply gives, for the guard that needs the whole window (`run.ts`); never stored. */
-  saidId?: string;
+  /** The ids the reply gives, for the guards that need the whole window (`run.ts`); never stored. */
+  saidIds?: string[];
 }
 
 /* --- the conversation of a model call ------------------------------------------------ */
@@ -98,6 +103,7 @@ export function turnContentOf(messages: unknown, output: unknown): TurnContent |
   const calls: ContentCall[] = [];
   const byId = new Map<string, ContentCall>();
   const setup: string[] = [];
+  let before: string[] = [];
   let reply: string | null = null;
   for (const message of all) {
     if (message.role === "system" || message.role === "developer") {
@@ -106,6 +112,8 @@ export function turnContentOf(messages: unknown, output: unknown): TurnContent |
     } else if (message.role === "user") {
       const text = textOf(message.content);
       if (text) asks.push(text);
+      if (text && reply) before = [...before, reply];
+      if (text) reply = null;
     } else if (message.role === "assistant") {
       for (const block of blocksOf(message.content)) {
         if (block.type !== "tool_call" || typeof block.name !== "string") continue;
@@ -129,6 +137,7 @@ export function turnContentOf(messages: unknown, output: unknown): TurnContent |
     calls,
     reply,
     ...(setup.length > 0 ? { setup: setup.join("\n") } : {}),
+    ...(before.length > 0 ? { before } : {}),
   };
 }
 
@@ -397,6 +406,52 @@ export const idsGiven = (call: ContentCall): string[] => {
   return idsIn(call.result).filter((id) => !sent.includes(id));
 };
 
+const resultsOf = (content: TurnContent): readonly ContentCall[] =>
+  content.returned ?? content.calls;
+
+/** Every id the trace gave the agent: in a message, the setup, a call or a tool result. */
+export function idsKnown(content: TurnContent): Set<string> {
+  const results = resultsOf(content);
+  return new Set([
+    ...idsIn(content.setup),
+    ...content.asks.flatMap(idsIn),
+    ...(content.before ?? []).flatMap(idsIn),
+    ...[...content.calls, ...results].flatMap((call) => idsIn(call.args)),
+    ...results.flatMap((call) => idsIn(call.result)),
+  ]);
+}
+
+/** The ids a tool gave as a value of their own (`"id": "SHP-202"`), not inside a text. */
+export function idFields(content: TurnContent): string[] {
+  return resultsOf(content).flatMap((call) => {
+    const sent = idsIn(call.args);
+    return leavesOf(parsed(call.result))
+      .map((leaf) => leaf.trim().toUpperCase())
+      .filter((leaf) => idsIn(leaf)[0] === leaf && !sent.includes(leaf));
+  });
+}
+
+/**
+ * The ids the reply gives that nothing in the trace gave the agent. Empty when a result is
+ * missing or cut, or when no tool ran: the id may have been there.
+ */
+export function unsourcedIds(content: TurnContent): string[] {
+  if (content.partial || resultsOf(content).length === 0) return [];
+  const known = idsKnown(content);
+  return idsIn(content.reply).filter((id) => !known.has(id));
+}
+
+/** The id of the same kind a tool returned and the reply leaves out, with that tool; null when there is not exactly one. */
+export function idInstead(content: TurnContent, said: string): { id: string; tool: string } | null {
+  const given = resultsOf(content).flatMap((call) =>
+    idsGiven(call).map((id) => ({ id, tool: call.name })),
+  );
+  const other = given.filter(
+    ({ id }) => prefixOf(id) === prefixOf(said) && !idsIn(content.reply).includes(id),
+  );
+  return new Set(other.map(({ id }) => id)).size === 1 ? other[0]! : null;
+}
+
 /**
  * An id the reply gives that is in no message, no call and no tool result, one slip away from an
  * id a tool returned that the reply does not give. The number must be the same: records of one
@@ -405,14 +460,9 @@ export const idsGiven = (call: ContentCall): string[] => {
 export function garbledId(
   content: TurnContent,
 ): { said: string; returned: string; tool: string } | null {
-  const results = content.returned ?? content.calls;
+  const results = resultsOf(content);
   const said = idsIn(content.reply);
-  const known = new Set([
-    ...idsIn(content.setup),
-    ...content.asks.flatMap(idsIn),
-    ...[...content.calls, ...results].flatMap((call) => idsIn(call.args)),
-    ...results.flatMap((call) => idsIn(call.result)),
-  ]);
+  const known = idsKnown(content);
   for (const id of said) {
     if (known.has(id)) continue;
     for (const call of results) {
@@ -442,9 +492,26 @@ function replyContradicts(content: TurnContent): ContentFinding | null {
       evidence: "id_differs",
       callIndex: content.calls.findLastIndex((call) => call.name === id.tool),
       tool: id.tool,
-      saidId: id.said,
+      saidIds: [id.said],
     };
   return null;
+}
+
+/**
+ * Ids nothing in the trace gave. Apart from the other findings, because one turn does not prove
+ * it: `run.ts` holds it against the conversation so far and the kinds of record tools return.
+ */
+export function unsourcedFinding(content: TurnContent): ContentFinding | null {
+  const saidIds = unsourcedIds(content);
+  const [first] = saidIds;
+  if (first === undefined) return null;
+  return {
+    kind: "reply_contradicts_result",
+    evidence: "id_not_returned",
+    callIndex: content.calls.length - 1,
+    tool: idInstead(content, first)?.tool,
+    saidIds,
+  };
 }
 
 /** The content findings of one turn: at most one of each kind. */

@@ -30,6 +30,42 @@ const wordsOf = (result: string): string => {
   return plain(value === null ? result : leavesOf(value).join(" "));
 };
 
+/** What a cut result ends with, or JSON that stops in the middle. */
+const cut = (result: string): boolean => {
+  const text = result.trim();
+  return (
+    /(?:\u2026|\.{3}|truncated\W{0,3})$/i.test(text) ||
+    (/^[[{]/.test(text) && parsed(text) === null)
+  );
+};
+
+interface Message {
+  role?: unknown;
+  content?: unknown;
+  tool_call_id?: unknown;
+}
+
+const isId = (value: unknown): value is string => typeof value === "string" && value !== "";
+
+/**
+ * Whether a result of the trace cannot be read: a call that never got one, or one that names no
+ * call. A call with no id is a copy a runtime wrote of another (the tool a gateway call ran).
+ */
+function isPartial(modelCalls: readonly ModelCall[]): boolean {
+  const asked = new Set<string>();
+  const answered = new Set<string>();
+  for (const { messages, output } of modelCalls)
+    for (const message of [messages, output].flat() as (Message | null)[]) {
+      if (message?.role === "tool") {
+        if (!isId(message.tool_call_id)) return true;
+        answered.add(message.tool_call_id);
+      } else if (message?.role === "assistant" && Array.isArray(message.content))
+        for (const block of message.content)
+          if (block?.type === "tool_call" && isId(block.id)) asked.add(block.id);
+    }
+  return asked.symmetricDifference(answered).size > 0;
+}
+
 /** A call through the gateway under the name of the tool it ran, as the ledger's steps have it. */
 function unwrapped(call: ContentCall): ContentCall {
   if (toolName(call.name) !== INVOKE_TOOL_ID || call.args === null || typeof call.args !== "object")
@@ -51,7 +87,7 @@ export function traceContentOf(modelCalls: readonly ModelCall[]): TurnContent | 
     if (!content) continue;
     last = content;
     for (const call of content.calls) {
-      if (!call.result) continue;
+      if (call.result === null) continue;
       const key = `${call.name}\u0000${JSON.stringify(call.args)}\u0000${call.result}`;
       if (returned.has(key)) continue;
       const words = wordsOf(call.result);
@@ -60,5 +96,8 @@ export function traceContentOf(modelCalls: readonly ModelCall[]): TurnContent | 
     const reply = plain(turnContentOf([], output)?.reply ?? "");
     if (reply.length >= SAID_MIN) said.push(reply);
   }
-  return last && { ...last, returned: [...returned.values()] };
+  if (!last) return null;
+  const partial =
+    isPartial(modelCalls) || [...returned.values()].some(({ result }) => cut(result!));
+  return { ...last, returned: [...returned.values()], ...(partial ? { partial } : {}) };
 }

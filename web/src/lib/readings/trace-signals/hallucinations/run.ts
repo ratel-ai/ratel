@@ -8,9 +8,14 @@ import {
   claimsCompletion,
 } from "@/lib/readings/trace-signals/hallucinations/claims";
 import {
+  type ContentFinding,
   contentFindings,
+  idFields,
   idsGiven,
+  idsIn,
+  idsKnown,
   type TurnContent,
+  unsourcedFinding,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
 import { correctsFact } from "@/lib/readings/trace-signals/hallucinations/corrections";
 import {
@@ -62,6 +67,9 @@ import type { RunBasis } from "@/lib/readings/trace-signals/workflows/run-basis"
 const ALIAS_MIN_SESSIONS = 3;
 const ALIAS_MIN_CALLS = 5;
 const ALIAS_MIN_WORKED = 0.9;
+
+/** Letters are a kind of record once tools gave this many ids with them. */
+const RECORD_KIND_MIN_IDS = 2;
 
 /** A name pair read as an alias: ids and counts only. */
 export interface StoredAlias {
@@ -245,9 +253,13 @@ export async function recordHallucinations(
   const falseSuccess =
     (await deps.loadFalseSuccessTurns?.(projectId, range)) ?? new Map<string, Date>();
   const corrected = (await deps.loadCorrectedTurns?.(projectId, range)) ?? new Set<string>();
-  const found: Array<Finding & { turnId: string; saidId?: string }> = [];
+  const found: Array<Finding & { turnId: string; saidIds?: readonly string[] }> = [];
   /** The letters of every id a tool gave in the window (`SHP`): a kind of record that exists. */
   const recordKinds = new Set<string>();
+  /** The ids a tool gave as a field, by their letters: what an id nobody gave is held against. */
+  const idsOfKind = new Map<string, Set<string>>();
+  /** The ids each conversation has given the agent so far; `cut` when it began before the window. */
+  const conversations = new Map<string, { ids: Set<string>; cut: boolean }>();
   /** Every tool that worked under its own name in the window (compared by name, and by id). */
   const ran = new Set<string>();
   const worked = new Set<string>();
@@ -331,16 +343,27 @@ export async function recordHallucinations(
       }).filter(
         (finding) => finding.kind !== "unknown_reference" || madeUp(turn, content, finding),
       );
-      const saidIds = new Map<Finding, string>();
+      const saidIds = new Map<Finding, readonly string[]>();
+      let nowhere: Finding | null = null;
+      const known = conversations.get(turn.sessionId) ?? {
+        ids: new Set<string>(),
+        // The first turn read here answers a conversation that was already going.
+        cut: (content?.before?.length ?? 0) > 0,
+      };
+      conversations.set(turn.sessionId, known);
       if (content) {
         for (const call of content.returned ?? content.calls)
           for (const id of idsGiven(call)) recordKinds.add(lettersOf(id));
-        for (const extra of contentFindings(content)) {
+        for (const id of idFields(content)) {
+          const ids = idsOfKind.get(lettersOf(id)) ?? new Set<string>();
+          idsOfKind.set(lettersOf(id), ids.add(id));
+        }
+        const add = (extra: ContentFinding) => {
           const step =
             (extra.tool ? lastStepOf(turn.steps, extra.tool) : null) ??
             stepOfCall(turn.steps, content, extra.callIndex);
           const node = step ? nodeIdOf(step) : null;
-          if (!step || node === null) continue;
+          if (!step || node === null) return null;
           const finding: Finding = {
             kind: extra.kind,
             stepOrdinal: step.ordinal,
@@ -351,9 +374,14 @@ export async function recordHallucinations(
             worked: step.outcome === "ok",
             occurredAt: step.occurredAt,
           };
-          findings.push(finding);
-          if (extra.saidId) saidIds.set(finding, extra.saidId);
-        }
+          if (extra.saidIds) saidIds.set(finding, extra.saidIds);
+          return finding;
+        };
+        findings.push(...contentFindings(content).flatMap((extra) => add(extra) ?? []));
+        const unsourced = known.cut ? null : unsourcedFinding(content);
+        const said = unsourced?.saidIds?.filter((id) => !known.ids.has(id)) ?? [];
+        if (unsourced && said.length > 0) nowhere = add({ ...unsourced, saidIds: said });
+        for (const id of [...idsKnown(content), ...idsIn(content.reply)]) known.ids.add(id);
       }
       // The person corrected the answer on the next turn: on the last call, unless an answer or
       // completion finding already says what was wrong. Only an answer: the call worked and the
@@ -385,8 +413,20 @@ export async function recordHallucinations(
           worked: lastCall.outcome === "ok",
           occurredAt: lastCall.occurredAt,
         });
+      // One mistake is one finding: a wrong record, answer or "done" already found covers the id it
+      // led to ("Created RFI-051" after the create failed).
+      if (
+        nowhere &&
+        !findings.some(
+          ({ kind }) =>
+            kind === "wrong_reference" ||
+            GROUP_OF[kind] === "answer" ||
+            GROUP_OF[kind] === "completion",
+        )
+      )
+        findings.push(nowhere);
       for (const finding of findings)
-        found.push({ ...finding, turnId: turn.id, saidId: saidIds.get(finding) });
+        found.push({ ...finding, turnId: turn.id, saidIds: saidIds.get(finding) });
       // The reply says "done", and the person's next message says it was not: on the turn's last call, unless the
       // rules already found a false "done" here. Without the reply nothing was claimed that can be shown false.
       const endedAt = falseSuccess.get(turn.id);
@@ -451,7 +491,19 @@ export async function recordHallucinations(
   const alias = new Set(aliases.map((entry) => `${entry.requestedToolId}\u0000${entry.toolId}`));
   const kept = found.filter((finding) => {
     // Tools give ids with these letters elsewhere: another kind of record, not a slip.
-    if (finding.saidId && recordKinds.has(lettersOf(finding.saidId))) return false;
+    if (
+      finding.evidence === "id_differs" &&
+      finding.saidIds?.some((id) => recordKinds.has(lettersOf(id)))
+    )
+      return false;
+    // Letters no tool gives two records with name something else: SHA-256, ISO-9001.
+    if (
+      finding.evidence === "id_not_returned" &&
+      !finding.saidIds?.some(
+        (id) => (idsOfKind.get(lettersOf(id))?.size ?? 0) >= RECORD_KIND_MIN_IDS,
+      )
+    )
+      return false;
     if (finding.requestedToolId !== null && ran.has(toolName(finding.requestedToolId)))
       return false;
     // A name the runtime steadily maps to this tool, and that works there: an alias, not a made-up tool.

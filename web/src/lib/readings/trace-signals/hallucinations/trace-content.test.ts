@@ -72,8 +72,8 @@ test("an id the helper garbles and the agent repeats is found, on the tool that 
   const [finding, ...rest] = contentFindings(traceContentOf(handoff("SPH-202", "SPH-202"))!);
   assert.deepEqual(rest, []);
   assert.deepEqual(
-    [finding?.kind, finding?.evidence, finding?.tool, finding?.saidId],
-    ["reply_contradicts_result", "id_differs", "get_shipment", "SPH-202"],
+    [finding?.kind, finding?.evidence, finding?.tool, finding?.saidIds],
+    ["reply_contradicts_result", "id_differs", "get_shipment", ["SPH-202"]],
   );
   assert.deepEqual(contentFindings(traceContentOf(handoff("SHP-202", "SHP-202"))!), []);
 });
@@ -88,4 +88,44 @@ test("a call through the gateway goes by the tool it ran", () => {
   ])!;
   assert.equal(content.returned?.[0]?.name, "get_shipment");
   assert.equal(contentFindings(content)[0]?.tool, "get_shipment");
+});
+
+test("a result that is missing or cut makes the content partial, and a call still to run does not", () => {
+  const whole = traceContentOf([
+    { messages: [ASK], output: [LOOK] },
+    { messages: [ASK, LOOK, SHIPMENT], output: [says("It is on its way.")] },
+  ])!;
+  assert.equal(whole.partial, undefined);
+  for (const result of ['{"id": "SHP-2', "SHP-201, SHP-202, …", "a long log [truncated]"])
+    assert.equal(
+      traceContentOf([{ messages: [ASK, LOOK, gives("s", result)], output: [says("Here.")] }])!
+        .partial,
+      true,
+      result,
+    );
+  assert.equal(traceContentOf([{ messages: [ASK, LOOK], output: [says("Here.")] }])!.partial, true);
+  // A result that names no call: what it gave is lost.
+  assert.equal(
+    traceContentOf([
+      { messages: [ASK, { role: "tool", content: "SHP-202" }], output: [says("Here.")] },
+    ])!.partial,
+    true,
+  );
+  // A runtime's copy of a gateway call, with no id and no result, takes nothing away.
+  const copy = calls("", "get_shipment", { order: "ORD-1002" });
+  assert.equal(
+    traceContentOf([{ messages: [ASK, LOOK, SHIPMENT, copy], output: [says("Here.")] }])!.partial,
+    undefined,
+  );
+});
+
+test("what the agent said in earlier turns is kept apart from this turn's reply", () => {
+  const content = traceContentOf([
+    {
+      messages: [ASK, LOOK, SHIPMENT, says("It is SHP-202."), user("Thanks. And ORD-1003?")],
+      output: [says("Let me check.")],
+    },
+  ])!;
+  assert.deepEqual(content.before, ["It is SHP-202."]);
+  assert.equal(content.reply, "Let me check.");
 });

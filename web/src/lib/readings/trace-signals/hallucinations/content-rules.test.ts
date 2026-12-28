@@ -7,6 +7,7 @@ import {
   nearMiss,
   type TurnContent,
   turnContentOf,
+  unsourcedIds,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
 
 /** Every name, id and date here is invented. */
@@ -366,4 +367,20 @@ test("a garbled id: the same number under letters one slip away, that nothing el
   // An id the tool only says back is not one it gave.
   const echo = [{ name: "find", args: { q: "SHP-202" }, result: "No parcel SHP-202" }];
   assert.equal(read("SPH-202", { calls: echo }), null);
+});
+
+test("an id nothing gave: not one from a message, a result, an earlier reply, or a result that is not whole", () => {
+  const read = (reply: string, over: Partial<TurnContent> = {}) =>
+    unsourcedIds({
+      ask: "Refund me.",
+      asks: ["Refund ORD-7."],
+      calls: [{ name: "refund", args: { order: "ORD-7" }, result: '{"error":"over the limit"}' }],
+      reply,
+      ...over,
+    });
+  assert.deepEqual(read("Done, your refund is REF-789 for ORD-7."), ["REF-789"]);
+  assert.deepEqual(read("Your refund for ORD-7 needs approval."), []);
+  assert.deepEqual(read("REF-789", { before: ["Your refund is REF-789."] }), []);
+  assert.deepEqual(read("REF-789", { partial: true }), []);
+  assert.deepEqual(read("REF-789", { calls: [] }), []);
 });
