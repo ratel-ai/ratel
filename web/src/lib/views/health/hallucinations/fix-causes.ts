@@ -5,6 +5,7 @@ import {
   idsIn,
   namedRecords,
   nearMiss,
+  ofThisTurn,
   type TurnContent,
 } from "@/lib/readings/trace-signals/hallucinations/content-rules";
 import {
@@ -109,11 +110,12 @@ const should = (change: Changed): string => `${change.argument}: ${quoted(change
 /** An id sent that is one slip away from the one the person wrote, which no call sent. */
 function mistyped(content: TurnContent): Cause | null {
   const asked = idsIn(content.ask);
+  const named = new Set([...asked, ...content.asks.flatMap(idsIn)]);
   const used = new Set(content.calls.flatMap((call) => idsIn(call.args)));
-  for (const call of content.calls)
+  for (const call of content.calls.filter((_, i) => ofThisTurn(content, i)))
     for (const [argument, value] of scalars(call)) {
       const id = idOf(value);
-      if (id === null || asked.includes(id)) continue;
+      if (id === null || named.has(id)) continue;
       const want = asked.find((one) => !used.has(one) && nearMiss(one, id));
       if (want) return idCause("mistyped_id", { tool: call.name, argument, from: id, to: want });
     }
@@ -142,7 +144,7 @@ function otherRecord(content: TurnContent, names: RecordNames): Cause | null {
   if (!only || named.length !== 1) return null;
   const [, { id: want, tool: lister }] = only;
   if (content.calls.some((call) => idsIn(call.args).includes(want))) return null;
-  for (const call of content.calls)
+  for (const call of content.calls.filter((_, i) => ofThisTurn(content, i)))
     for (const [argument, value] of scalars(call)) {
       const id = idOf(value);
       if (id !== null && prefixOf(id) === prefixOf(want))

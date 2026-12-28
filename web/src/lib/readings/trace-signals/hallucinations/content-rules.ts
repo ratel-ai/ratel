@@ -35,6 +35,8 @@ export interface TurnContent {
   /** Every message of the person the model call carried, oldest first (the ask last). */
   asks: string[];
   calls: ContentCall[];
+  /** How many of `calls` are of earlier turns, which a model with memory sends first; absent when none is. */
+  earlierCalls?: number;
   reply: string | null;
   /** What the agent was told before the conversation (its system messages); absent when none was captured. */
   setup?: string;
@@ -88,6 +90,7 @@ export function turnContentOf(messages: unknown, output: unknown): TurnContent |
   const calls: ContentCall[] = [];
   const byId = new Map<string, ContentCall>();
   const setup: string[] = [];
+  let earlierCalls = 0;
   let reply: string | null = null;
   for (const message of all) {
     if (message.role === "system" || message.role === "developer") {
@@ -95,7 +98,10 @@ export function turnContentOf(messages: unknown, output: unknown): TurnContent |
       if (text) setup.push(text);
     } else if (message.role === "user") {
       const text = textOf(message.content);
-      if (text) asks.push(text);
+      if (text) {
+        asks.push(text);
+        earlierCalls = calls.length;
+      }
     } else if (message.role === "assistant") {
       for (const block of blocksOf(message.content)) {
         if (block.type !== "tool_call" || typeof block.name !== "string") continue;
@@ -117,10 +123,15 @@ export function turnContentOf(messages: unknown, output: unknown): TurnContent |
     ask: asks.at(-1) ?? "",
     asks,
     calls,
+    ...(earlierCalls > 0 ? { earlierCalls } : {}),
     reply,
     ...(setup.length > 0 ? { setup: setup.join("\n") } : {}),
   };
 }
+
+/** Whether a call answers the turn's ask, and is not one of an earlier turn. */
+export const ofThisTurn = (content: TurnContent, callIndex: number): boolean =>
+  callIndex >= (content.earlierCalls ?? 0);
 
 /* --- ids ------------------------------------------------------------------------------ */
 
@@ -186,7 +197,9 @@ function namedOther(content: TurnContent): ContentFinding | null {
   if (want === undefined) return null;
   const sent = content.calls.map((call) => idsIn(call.args));
   if (sent.some((ids) => ids.includes(want))) return null;
-  const index = sent.findIndex((ids) => ids.some((id) => prefixOf(id) === prefixOf(want)));
+  const index = sent.findIndex(
+    (ids, i) => ofThisTurn(content, i) && ids.some((id) => prefixOf(id) === prefixOf(want)),
+  );
   return index < 0
     ? null
     : { kind: "wrong_reference", evidence: "named_other_entity", callIndex: index };
@@ -195,12 +208,12 @@ function namedOther(content: TurnContent): ContentFinding | null {
 function wrongReference(content: TurnContent): ContentFinding | null {
   const asked = idsIn(content.ask);
   if (asked.length === 0) return namedOther(content);
-  const named = new Set(asked);
+  // An id the person named, now or earlier, is theirs to ask about ("That's RFI-027, I meant RFI-072").
+  const named = new Set([...asked, ...content.asks.flatMap(idsIn)]);
   const sent = content.calls.map((call) => idsIn(call.args));
   const used = new Set(sent.flat());
-  // An id the person named is theirs to ask about ("That's RFI-027, I meant RFI-072").
   for (const [index, ids] of sent.entries())
-    for (const id of ids)
+    for (const id of ofThisTurn(content, index) ? ids : [])
       for (const want of asked)
         if (!named.has(id) && !used.has(want) && nearMiss(want, id))
           return { kind: "wrong_reference", evidence: "near_miss_of_asked", callIndex: index };
@@ -212,7 +225,9 @@ function wrongReference(content: TurnContent): ContentFinding | null {
     if (seen.has(want) || said.includes(want)) continue;
     const other = said.find((id) => prefixOf(id) === prefixOf(want) && id !== want);
     if (!other) continue;
-    const from = content.calls.findIndex((call) => idsIn(call.result).includes(other));
+    const from = content.calls.findIndex(
+      (call, i) => ofThisTurn(content, i) && idsIn(call.result).includes(other),
+    );
     return {
       kind: "wrong_reference",
       evidence: "asked_other_id",
@@ -310,7 +325,10 @@ export function dateMismatch(
       if (!said) continue;
       const words = subjectWords(sentence);
       const callIndex = content.calls.findLastIndex(
-        (call) => all(pattern, returnedBy(call)).length > 0 && isAbout(call, words),
+        (call, i) =>
+          ofThisTurn(content, i) &&
+          all(pattern, returnedBy(call)).length > 0 &&
+          isAbout(call, words),
       );
       const from = content.calls[callIndex];
       if (!from) continue;
@@ -361,7 +379,8 @@ function entityDiffers(content: TurnContent): number | null {
     namesIn(text).filter((name) => !known.includes(name.toLowerCase()));
   const sentence = sentencesOf(reply).find((one) => others(one).length > 0);
   if (sentence === undefined) return null;
-  const from = content.calls.findLastIndex((call) => {
+  const from = content.calls.findLastIndex((call, i) => {
+    if (!ofThisTurn(content, i)) return false;
     const result = returnedBy(call).toLowerCase();
     return asked.some((name) => result.includes(name.toLowerCase()));
   });
@@ -369,7 +388,9 @@ function entityDiffers(content: TurnContent): number | null {
   const words = subjectWords(
     others(sentence).reduce((rest, name) => rest.replace(name, " "), sentence),
   );
-  const about = content.calls.findLastIndex((call) => isAbout(call, words));
+  const about = content.calls.findLastIndex(
+    (call, i) => ofThisTurn(content, i) && isAbout(call, words),
+  );
   return about >= 0 ? about : null;
 }
 
@@ -390,6 +411,8 @@ function replyContradicts(content: TurnContent): ContentFinding | null {
 
 /** The content findings of one turn: at most one of each kind. */
 export function contentFindings(content: TurnContent): ContentFinding[] {
+  // A turn with no call of its own answers from what is already there: no call to hold it against.
+  if (!ofThisTurn(content, content.calls.length - 1)) return [];
   return [wrongReference(content), replyContradicts(content)].filter(
     (finding): finding is ContentFinding => finding !== null,
   );

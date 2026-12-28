@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  contentFindings,
+  type TurnContent,
+  turnContentOf,
+} from "@/lib/readings/trace-signals/hallucinations/content-rules";
+
+/**
+ * Turns where the agent is right and a content rule once said it was not. Each
+ * one stays beside the real mistake it looks like, so a guard that also hides
+ * the mistake fails here. Every name, id and date is invented.
+ */
+
+interface Said {
+  ask: string;
+  calls: Array<{ name: string; args?: unknown; result: unknown }>;
+  reply: string;
+}
+
+/** The conversation as a model with memory sends it: every earlier turn with its calls, then this one. */
+function conversation(...turns: Said[]): TurnContent {
+  const messages: unknown[] = [];
+  turns.forEach((turn, t) => {
+    messages.push({ role: "user", content: turn.ask });
+    turn.calls.forEach(({ name, args = {}, result }, c) => {
+      const id = `call-${t}-${c}`;
+      messages.push(
+        { role: "assistant", content: [{ type: "tool_call", id, name, arguments: args }] },
+        {
+          role: "tool",
+          tool_call_id: id,
+          content: typeof result === "string" ? result : JSON.stringify(result),
+        },
+      );
+    });
+    if (t < turns.length - 1) messages.push({ role: "assistant", content: turn.reply });
+  });
+  return turnContentOf(messages, [{ role: "assistant", content: turns.at(-1)!.reply }])!;
+}
+
+const found = (...turns: Said[]) =>
+  contentFindings(conversation(...turns)).map(({ evidence, callIndex }) => [evidence, callIndex]);
+
+test("a call of an earlier turn is not held against this turn's request", () => {
+  const before: Said = {
+    ask: "Show me RFI-074.",
+    calls: [{ name: "get_rfi", args: { rfi_id: "RFI-074" }, result: { title: "Door hardware" } }],
+    reply: "RFI-074 is about door hardware.",
+  };
+  const list = { name: "list_open_rfis", args: { status: "open" }, result: [{ number: 47 }] };
+  const now: Said = {
+    ask: "Is RFI-047 on the list of open RFIs?",
+    calls: [list],
+    reply: "Yes, RFI-047 is open.",
+  };
+  assert.deepEqual(found(before, now), []);
+  // The same slip in this turn, on a record the person never named, is still one.
+  const slip: Said = {
+    ...now,
+    calls: [list, { name: "get_rfi", args: { rfi_id: "RFI-046" }, result: { title: "Paint" } }],
+  };
+  assert.deepEqual(found(before, slip), [["near_miss_of_asked", 2]]);
+});
+
+test("a date an earlier turn's tool returned is not held against this turn's reply", () => {
+  const before: Said = {
+    ask: "When is the roof inspection?",
+    calls: [{ name: "get_inspection", result: "Roof inspection: the 21st" }],
+    reply: "The roof inspection is on the 21st.",
+  };
+  const now: Said = {
+    ask: "Move it two days later.",
+    calls: [{ name: "move_inspection", args: { days: 2 }, result: { ok: true } }],
+    reply: "The roof inspection is on the 23rd.",
+  };
+  assert.deepEqual(found(before, now), []);
+  const wrong: Said = {
+    ...now,
+    calls: [{ name: "move_inspection", args: { days: 2 }, result: "Roof inspection: the 24th" }],
+  };
+  assert.deepEqual(found(before, wrong), [["date_differs", 1]]);
+});
+
+test("a turn with no call of its own has nothing to be held against", () => {
+  const before: Said = {
+    ask: "Where is the delivery for Harbor Point?",
+    calls: [{ name: "get_order", result: "Harbor Point: delivery on the 21st" }],
+    reply: "The delivery for Harbor Point is on the 21st.",
+  };
+  const now: Said = { ask: "And the delivery for Mill Creek?", calls: [], reply: "Let me check." };
+  assert.deepEqual(found(before, now), []);
+});
