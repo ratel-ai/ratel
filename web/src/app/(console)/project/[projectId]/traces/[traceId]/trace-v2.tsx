@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import { TraceCommit } from "@/components/console/repositories/TraceCommit";
 import { TraceScores } from "@/components/console/scorers/TraceScores";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
@@ -18,24 +19,21 @@ import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { traceProfileFor } from "@/lib/views/traces/trace-profile";
 import { loadTraceViewProps } from "@/lib/views/traces/trace-view-props";
 
+type TraceSearchParams = TraceListSearchParams & {
+  span?: string | readonly string[];
+  tab?: string | readonly string[];
+};
+
 /**
  * The v2 full trace's data: the same span load and lifecycle records the v1
  * page reads, plus the run summary for the header. The list's query rides
- * along so the crumb goes back to the exact list view.
+ * along so Compare goes back to the exact list view. Once per request (React
+ * `cache`): the page's header parts and its body each ask here. Null without a
+ * database; not found for a trace the project does not have.
  */
-export async function TracePageV2({
-  projectId,
-  traceId,
-  searchParams,
-}: {
-  projectId: string;
-  traceId: string;
-  searchParams: TraceListSearchParams & {
-    span?: string | readonly string[];
-    tab?: string | readonly string[];
-  };
-}) {
-  if (!(await dbConfigured())) return <TracesUnavailable title="Trace" />;
+export const readTracePage = cache(async (projectId: string, traceId: string, query: string) => {
+  if (!(await dbConfigured())) return null;
+  const searchParams = JSON.parse(query) as TraceSearchParams;
   // The project layout already guarded the id against the session.
   const project = { id: projectId };
 
@@ -62,6 +60,31 @@ export async function TracePageV2({
   const list = runsListPath(tracesPath);
   props.listHref = props.listHref.replace(tracesPath, list);
   props.compareHref = props.compareHref.replace(tracesPath, list);
+  return { projectId: project.id, id, props };
+});
+
+/** The address's query as `readTracePage` keys it: the same text for the header and the body. */
+export function traceQueryKey(searchParams: TraceSearchParams): string {
+  return JSON.stringify(searchParams);
+}
+
+/**
+ * The full trace's body: the view under the header the page draws, with the run's session, its
+ * scores and its commit.
+ */
+export async function TracePageV2({
+  projectId,
+  traceId,
+  searchParams,
+}: {
+  projectId: string;
+  traceId: string;
+  searchParams: TraceSearchParams;
+}) {
+  const read = await readTracePage(projectId, traceId, traceQueryKey(searchParams));
+  if (!read) return <TracesUnavailable />;
+  const project = { id: read.projectId };
+  const { id, props } = read;
   // RC-472: a turn links to its full session, and keeps the session's turns on top.
   const traceSession = await loadOrFallback({
     operation: "trace_session",
@@ -89,6 +112,7 @@ export async function TracePageV2({
   return (
     <TraceView
       {...props}
+      bodyOnly
       session={traceSession}
       commit={<TraceCommit commit={commit} />}
       scores={<TraceScores projectId={project.id} scores={scores} />}

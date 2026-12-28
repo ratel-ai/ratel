@@ -15,6 +15,11 @@ export function ConsoleHeader({
   crumbs,
   ...header
 }: Omit<PageHeaderProps, "crumbs"> & { crumbs?: readonly NavCrumb[] }) {
-  const { projectId } = useConsoleLocation();
-  return <PageHeader {...header} crumbs={crumbs ? resolveCrumbs(crumbs, projectId) : undefined} />;
+  const { projectId, search } = useConsoleLocation();
+  return (
+    <PageHeader
+      {...header}
+      crumbs={crumbs ? resolveCrumbs(crumbs, projectId, search) : undefined}
+    />
+  );
 }

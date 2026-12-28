@@ -4,7 +4,7 @@ import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ratel/design-system/menu";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { PageBody } from "@ratel/design-system/page-header";
 import { Pending } from "@ratel/design-system/pending";
 import { DIMMING_REGION } from "@ratel/design-system/pending-reach";
 import { EmptyState, Skeleton } from "@ratel/design-system/states";
@@ -19,6 +19,7 @@ import {
 import { filterAction, timeRangeAction } from "@/components/console/agent/page-actions";
 import { previewKey } from "@/components/console/dashboards/use-widget-preview";
 import { PropertyFilterFields } from "@/components/console/properties/PropertyFilterFields";
+import { HeaderActions } from "@/components/console/shell/HeaderActionsSlot";
 import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { type TimeWindow, TimeWindowMenu } from "@/components/console/traces/TracesHeader";
 import { explorePageView } from "@/lib/agents/page/context";
@@ -135,52 +136,48 @@ export function ExploreView({
   const full = panels.length >= MAX_PANELS;
 
   return (
-    <Page>
-      <PageHeader
-        title="Explore"
-        actions={
-          <>
-            <TimeWindowMenu
-              anchor="time-range"
-              timeWindow={timeWindow}
-              onToday={() =>
-                go((current) =>
-                  withSelectedDays(current, { from: timeWindow.today, to: timeWindow.today }),
-                )
+    <>
+      {/* The page draws the header; these act on the panels this view holds. */}
+      <HeaderActions>
+        <TimeWindowMenu
+          anchor="time-range"
+          timeWindow={timeWindow}
+          onToday={() =>
+            go((current) =>
+              withSelectedDays(current, { from: timeWindow.today, to: timeWindow.today }),
+            )
+          }
+          onSelect={(next) => go((current) => withRangePreset(current, next))}
+        />
+        {explore.problem === null ? (
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={full}
+                  title={full ? `Explore shows ${MAX_PANELS} panels at most.` : undefined}
+                />
               }
-              onSelect={(next) => go((current) => withRangePreset(current, next))}
-            />
-            {explore.problem === null ? (
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      disabled={full}
-                      title={full ? `Explore shows ${MAX_PANELS} panels at most.` : undefined}
-                    />
-                  }
+            >
+              <Plus className="size-3.5" aria-hidden />
+              Add panel
+              <ChevronDown className="size-3.5" aria-hidden />
+            </MenuTrigger>
+            <MenuContent align="end">
+              {STARTING_POINTS.map(({ label, panel }) => (
+                <MenuItem
+                  key={label}
+                  onClick={() => setPanels((current) => [...current, newPanel(panel)])}
                 >
-                  <Plus className="size-3.5" aria-hidden />
-                  Add panel
-                  <ChevronDown className="size-3.5" aria-hidden />
-                </MenuTrigger>
-                <MenuContent align="end">
-                  {STARTING_POINTS.map(({ label, panel }) => (
-                    <MenuItem
-                      key={label}
-                      onClick={() => setPanels((current) => [...current, newPanel(panel)])}
-                    >
-                      {label}
-                    </MenuItem>
-                  ))}
-                </MenuContent>
-              </Menu>
-            ) : null}
-          </>
-        }
-      />
+                  {label}
+                </MenuItem>
+              ))}
+            </MenuContent>
+          </Menu>
+        ) : null}
+      </HeaderActions>
       <PageBody wide>
         <TraceFilterBar
           anchor="filters"
@@ -284,7 +281,7 @@ export function ExploreView({
           dashboards={dashboards}
         />
       ) : null}
-    </Page>
+    </>
   );
 }
 

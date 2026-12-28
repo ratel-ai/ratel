@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { Page as PageFrame } from "@ratel/design-system/page-header";
 import { createElement, type ReactElement, type ReactNode, Suspense } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as sentimentPage from "@/app/(console)/(sentiment-gate)/project/[projectId]/traces/sentiment/page";
 import * as alertPage from "@/app/(console)/project/[projectId]/alerts/[ruleId]/page";
 import * as newAlertPage from "@/app/(console)/project/[projectId]/alerts/new/page";
 import * as alertsPage from "@/app/(console)/project/[projectId]/alerts/page";
@@ -38,7 +39,6 @@ import * as tracesSpansPage from "@/app/(console)/project/[projectId]/traces/(ta
 import * as tracesTurnsPage from "@/app/(console)/project/[projectId]/traces/(tabs)/turns/page";
 import * as tracePage from "@/app/(console)/project/[projectId]/traces/[traceId]/page";
 import * as comparePage from "@/app/(console)/project/[projectId]/traces/compare/page";
-import * as sentimentPage from "@/app/(console)/project/[projectId]/traces/sentiment/page";
 import * as turnPage from "@/app/(console)/project/[projectId]/traces/turns/[turnId]/page";
 import { RankingSkeleton } from "@/components/console/adaptive-ranking/RankingSkeleton";
 import {
@@ -70,12 +70,14 @@ import { SessionIssuesSkeleton } from "@/components/console/session-issues/Sessi
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { SessionSkeleton } from "@/components/console/tasks/TasksSkeleton";
 import { TraceCompareSkeleton } from "@/components/console/traces/compare/TraceCompareSkeleton";
+import { TraceCompareHeader } from "@/components/console/traces/compare/TraceCompareView";
 import {
   ListSkeleton,
   RunsSkeleton,
   TraceSkeleton,
   TurnSkeleton,
 } from "@/components/console/traces/TracesSkeletons";
+import { TurnHeader } from "@/components/console/traces/TurnDetailView";
 
 /**
  * L5, the observe side of the console: each page draws its own header at once. The page is
@@ -93,18 +95,9 @@ const never = new Promise<never>(() => {});
 const props = { params: never, searchParams: never } as never;
 
 const PAGES: readonly [string, Page, (props: never) => ReactNode][] = [
-  ["Traces, Sessions", tracesPage, RunsSkeleton],
-  ["Traces, Turns", tracesTurnsPage, RunsSkeleton],
-  ["Traces, Spans", tracesSpansPage, ListSkeleton],
-  ["Traces, Logs", tracesLogsPage, ListSkeleton],
-  ["Trace", tracePage, TraceSkeleton],
-  ["Compare traces", comparePage, TraceCompareSkeleton],
-  ["Sentiment analysis", sentimentPage, SentimentSkeleton],
-  ["Turn", turnPage, TurnSkeleton],
   ["All intents", intentsPage, IntentsSkeleton],
   ["Flows", flowsPage, IntentsSkeleton],
   ["Map", mapPage, IntentsSkeleton],
-  ["Explore", explorePage, ExploreSkeleton],
   ["Dashboards", dashboardsPage, DashboardsListSkeleton],
   ["Dashboard", dashboardPage, DashboardSkeleton],
   ["Dashboard templates", templatesPage, TemplatesSkeleton],
@@ -129,6 +122,27 @@ const HEADER_PAGES: readonly [string, Page, (props: never) => ReactNode][] = [
   ["Task session", taskSessionPage, SessionSkeleton],
   ["Session issues", sessionIssuesPage, SessionIssuesSkeleton],
   ["Issue session", issueSessionPage, SessionSkeleton],
+  ["Traces, Sessions", tracesPage, RunsSkeleton],
+  ["Traces, Turns", tracesTurnsPage, RunsSkeleton],
+  ["Traces, Spans", tracesSpansPage, ListSkeleton],
+  ["Traces, Logs", tracesLogsPage, ListSkeleton],
+  ["Trace", tracePage, TraceSkeleton],
+  ["Sentiment analysis", sentimentPage, SentimentSkeleton],
+  ["Explore", explorePage, ExploreSkeleton],
+];
+
+/**
+ * Pages whose header is still their area's older one (an eyebrow and a display title, not
+ * `ConsoleHeader`): each draws it outside its Suspense all the same, its body skeleton inside.
+ */
+const OWN_HEADER_PAGES: readonly [
+  string,
+  Page,
+  (props: never) => ReactNode,
+  (props: never) => ReactNode,
+][] = [
+  ["Compare traces", comparePage, TraceCompareHeader, TraceCompareSkeleton],
+  ["Turn", turnPage, TurnHeader, TurnSkeleton],
 ];
 
 /**
@@ -198,6 +212,27 @@ for (const [name, page, Skeleton] of HEADER_PAGES) {
   });
 }
 
+for (const [name, page, Header, Skeleton] of OWN_HEADER_PAGES) {
+  test(`${name} draws its own header outside its Suspense, its body skeleton inside`, () => {
+    assert.equal("instant" in page, false, "validated, not opted out of Cache Components");
+    const tree = page.default(props) as ReactElement;
+    const { outside, boundaries } = walk(tree, { outside: [], boundaries: [] });
+    assert.ok(
+      outside.some((element) => element.type === Header),
+      "the header is the page's, outside any Suspense",
+    );
+    const fallbacks = boundaries.map(
+      (boundary) => (boundary.props as { fallback: ReactElement }).fallback,
+    );
+    assert.ok(
+      fallbacks.some((fallback) => skeletonOf(fallback) === Skeleton),
+      "the body's skeleton",
+    );
+    const html = renderToStaticMarkup(createElement(Skeleton as () => ReactNode));
+    assert.doesNotMatch(html, /<h1|<header/, "a body skeleton draws no header");
+  });
+}
+
 for (const [name, page, Skeleton] of DETAIL_HEADER_PAGES) {
   test(`${name} draws its detail header outside its Suspense, its body skeleton inside`, () => {
     assert.equal("instant" in page, false, "validated, not opted out of Cache Components");
@@ -228,16 +263,12 @@ function title(element: ReactElement): string {
 }
 
 test("the new skeletons draw their page's real title, a placeholder where it is data", () => {
-  assert.equal(title(createElement(ExploreSkeleton)), "Explore");
   assert.equal(title(createElement(DashboardsListSkeleton)), "Dashboards");
   assert.equal(title(createElement(TemplatesSkeleton)), "Templates");
-  // A dashboard's and a turn's names are data: the h1 holds a placeholder.
-  for (const Skeleton of [DashboardSkeleton, TurnSkeleton]) {
-    const html = renderToStaticMarkup(createElement(Skeleton));
-    assert.match(html, /<h1[^>]*>[\s\S]*animate-pulse[\s\S]*<\/h1>/);
-  }
+  // A dashboard's name is data: the h1 holds a placeholder.
+  const html = renderToStaticMarkup(createElement(DashboardSkeleton));
+  assert.match(html, /<h1[^>]*>[\s\S]*animate-pulse[\s\S]*<\/h1>/);
   assert.match(renderToStaticMarkup(createElement(DashboardSkeleton)), />Dashboards</);
-  assert.match(renderToStaticMarkup(createElement(TurnSkeleton)), /Traces · Turn/);
 });
 
 const PROJECT = import.meta.dirname;

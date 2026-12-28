@@ -1,6 +1,6 @@
-import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { LogsView } from "@/components/console/traces/LogsView";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
+import { requestNow } from "@/lib/console/request-now";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { listProjectEvents } from "@/lib/synthesis/traces/events-queries";
@@ -31,7 +31,7 @@ export async function LogsPageV2({
   // The project layout already guarded the id against the session.
   const project = { id: projectId };
 
-  const now = new Date();
+  const now = requestNow();
   const params: EventListSearchParams = { ...searchParams, peek: undefined };
   const name = params.name ?? params.eventName;
   const view = resolveEventListView({ ...params, eventName: name }, now);
@@ -45,10 +45,6 @@ export async function LogsPageV2({
   return (
     <LogsView
       projectId={project.id}
-      // Explore reads spans: the logs' filters are not span filters, so only the window carries over.
-      actions={
-        <ExploreLink href={exploreTracesHref(project.id, "", resolveWidgetRange(params, now))} />
-      }
       now={now.toISOString()}
       timeWindow={traceTimeWindow(params, view.range, now)}
       logs={page.items.map((item) => ({ ...item, occurredAt: item.occurredAt.toISOString() }))}
@@ -62,6 +58,20 @@ export async function LogsPageV2({
       filtered={hasFilters("logs", searchFromParams(params))}
     />
   );
+}
+
+/**
+ * The Logs header's right side, from the address alone (no read): the tab's window for the time
+ * range picker, and Explore.
+ */
+export function logsHeader(projectId: string, searchParams: EventListSearchParams, now: Date) {
+  const params: EventListSearchParams = { ...searchParams, peek: undefined };
+  const view = resolveEventListView({ ...params, eventName: params.name ?? params.eventName }, now);
+  return {
+    timeWindow: traceTimeWindow(params, view.range, now),
+    // Explore reads spans: the logs' filters are not span filters, so only the window carries over.
+    exploreHref: exploreTracesHref(projectId, "", resolveWidgetRange(params, now)),
+  };
 }
 
 /** The experiments seen on this page, most frequent first: the "Add filter" values. */

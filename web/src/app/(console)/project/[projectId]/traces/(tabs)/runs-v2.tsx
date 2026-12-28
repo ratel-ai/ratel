@@ -1,8 +1,8 @@
-import { ExploreLink } from "@/components/console/explore/ExploreLink";
 import { RunsView } from "@/components/console/traces/RunsView";
 import type { TracesEmptyKind } from "@/components/console/traces/TracesEmpty";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
+import { requestNow } from "@/lib/console/request-now";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import {
@@ -57,6 +57,24 @@ const EXPERIMENT_MODE: Readonly<Record<ExperimentMode, string>> = {
   mixed: "Runs in this window are split between its variants and compared.",
 };
 
+// RC-790: the Agent and MCP server filters. Always on here: the core has no
+// `cloud-project-entities` flag.
+const FILTER_OPTIONS = { entities: true };
+
+/**
+ * The Turns header's right side, from the address alone (no read): the tab's window for the time
+ * range picker, and the same turns in Explore.
+ */
+export function runsHeader(projectId: string, searchParams: TraceListSearchParams, now: Date) {
+  const params: TraceListSearchParams = { ...searchParams, peek: undefined };
+  const search = searchFromParams(params);
+  const view = resolveTraceListView(paramsOf(withoutRollupFilters(search, FILTER_OPTIONS)), now);
+  return {
+    timeWindow: traceTimeWindow(params, view.range, now),
+    exploreHref: exploreTracesHref(projectId, search, resolveWidgetRange(params, now)),
+  };
+}
+
 /**
  * The v2 Runs page's data. The same reads the v1 page makes (the trace list,
  * the filtered aggregate, the facets, the experiment banner), with the
@@ -75,14 +93,12 @@ export async function RunsPageV2({
   // The project layout already guarded the id against the session.
   const project = { id: projectId };
 
-  const now = new Date();
+  const now = requestNow();
   const params: TraceListSearchParams = { ...searchParams, peek: undefined };
   const search = searchFromParams(params);
   // RC-506: Turns filters on the per-trace rollup. Its parameters never reach
   // the span-scan options.
-  // RC-790: the Agent and MCP server filters. Always on here: the core has no
-  // `cloud-project-entities` flag.
-  const filterOptions = { entities: true };
+  const filterOptions = FILTER_OPTIONS;
   const view = resolveTraceListView(paramsOf(withoutRollupFilters(search, filterOptions)), now);
   view.queryOptions = {
     ...view.queryOptions,
@@ -214,11 +230,6 @@ export async function RunsPageV2({
     <RunsView
       projectId={project.id}
       profile={profile}
-      actions={
-        <ExploreLink
-          href={exploreTracesHref(project.id, search, resolveWidgetRange(params, now))}
-        />
-      }
       now={now.toISOString()}
       timeWindow={traceTimeWindow(params, view.range, now)}
       rows={rows}

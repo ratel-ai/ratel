@@ -13,6 +13,11 @@ export type NavCrumb = {
   href?: string;
   /** The page's path under its project ("/alerts"), for a crumb drawn before the page knows it. */
   path?: string;
+  /**
+   * A crumb back to a list: the link carries the address's query (its window and filters), less
+   * these keys, the page's own ("span", "tab").
+   */
+  carrySearch?: { without: readonly string[] };
 };
 
 /** One crumb to a page of the project: linked with the project id, else carrying its path. */
@@ -29,12 +34,24 @@ const crumb = projectCrumb;
 export function resolveCrumbs(
   crumbs: readonly NavCrumb[],
   projectId: string | undefined,
+  search = "",
 ): { label: string; href?: string }[] {
-  return crumbs.map(({ label, href, path }) => {
+  return crumbs.map(({ label, href, path, carrySearch }) => {
     if (href) return { label, href };
-    if (path && projectId) return { label, href: `${projectRoot(projectId)}${path}` };
+    if (path && projectId)
+      return {
+        label,
+        href: `${projectRoot(projectId)}${path}${carrySearch ? carried(search, carrySearch.without) : ""}`,
+      };
     return { label };
   });
+}
+
+function carried(search: string, without: readonly string[]): string {
+  const query = new URLSearchParams(search.replace(/^\?/, ""));
+  for (const key of without) query.delete(key);
+  const text = query.toString();
+  return text ? `?${text}` : "";
 }
 
 /**
@@ -69,6 +86,20 @@ export function catalogCrumbs(projectId?: string): NavCrumb[] {
 /** Traces: above a trace, a turn, Compare. */
 export function tracesCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Traces", projectId, "/traces")];
+}
+
+/**
+ * One trace: back to the Turns list it was opened from (RC-503: Traces opens on Sessions), with
+ * the list's window and filters; the trace's own step, tab, peek and pick stay behind.
+ */
+export function traceListCrumbs(): NavCrumb[] {
+  return [
+    {
+      label: "Traces",
+      path: "/traces/turns",
+      carrySearch: { without: ["span", "tab", "peek", "compare", "project"] },
+    },
+  ];
 }
 
 /** Dashboards: above one dashboard and the templates. */

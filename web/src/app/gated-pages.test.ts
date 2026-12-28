@@ -18,6 +18,16 @@ const GATED_GROUPS = [
     redirectOnly: ["sandbox-builds/new"],
   },
   {
+    root: "(console)/(sentiment-gate)/project/[projectId]",
+    gate: "readSentimentScope",
+    redirectOnly: [],
+  },
+  {
+    root: "(console)/(connect-gate)",
+    gate: "readConnectAccess",
+    redirectOnly: [],
+  },
+  {
     // The layout keeps the card mounted across steps; each step is gated in the page too.
     root: "onboarding/[projectId]",
     gate: "withConsoleAccessGate",
