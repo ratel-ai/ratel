@@ -38,7 +38,7 @@ export const PII_READ_ONLY = "Only organization admins can change PII Redaction.
 
 /** Under the preview: what the code in a mask is for. */
 export const PII_CODE_NOTE =
-  "The same value always gets the same code, so you can follow one person without seeing who it is. The codes here are examples: stored codes differ. Keys, passwords and CVVs get no code.";
+  "The same value always gets the same code, so you can follow one person without seeing who it is. The codes here are examples: stored codes differ. Keys, passwords, card numbers, birth dates and government IDs get no code.";
 
 /** A stored choice as the page shows and saves it: always with the one style of a project. */
 export function pageSettings(settings: PiiSettings): PiiSettings {

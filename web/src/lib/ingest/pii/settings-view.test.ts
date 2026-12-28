@@ -83,7 +83,7 @@ test("the page masks with a token per value, whatever style a stored choice hold
     const card = typeGroups(choice)
       .flatMap((group) => group.types)
       .find((row) => row.id === "CREDIT_CARD");
-    assert.match(card?.masked ?? "", /^\[CARD_[0-9a-f]{6}\]$/);
+    assert.match(card?.masked ?? "", /^\[CARD\]$/);
   }
   // Two people stay two people, and one person stays one.
   const [ana, bruno, again] = previewOf(

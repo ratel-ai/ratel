@@ -284,7 +284,7 @@ test("traces: nothing that was sent is in a table, and the raw body is not kept"
     await assertNothingSentIsStored(fresh);
     assert.equal(await count(fresh, "otlp_raw_exports"), 0);
     // The search does find what is stored.
-    for (const mask of ["[EMAIL_", "[CARD_", "[PHONE_", "[NAME_"]) {
+    for (const mask of ["[EMAIL_", "[CARD]", "[PHONE_", "[NAME_"]) {
       assert.ok((await tablesWith(fresh, mask)).length > 0, mask);
     }
     // A session that is an email is a token, the same on every row: sessions still group.

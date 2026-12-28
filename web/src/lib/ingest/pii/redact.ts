@@ -1,8 +1,8 @@
-import { PII_TYPE_IDS, piiTypeInfo } from "@/lib/ingest/pii/catalogue";
+import { PII_TYPE_IDS } from "@/lib/ingest/pii/catalogue";
 import { type Collector, createCollector } from "@/lib/ingest/pii/collect";
 import { findCustom, isAllowed } from "@/lib/ingest/pii/custom-rules";
 import { detectWithRules, ruleDetector } from "@/lib/ingest/pii/detect-rules";
-import { maskFinding, maskIdentityFinding } from "@/lib/ingest/pii/mask";
+import { hasToken, maskFinding, maskIdentityFinding } from "@/lib/ingest/pii/mask";
 import { mergeFindings } from "@/lib/ingest/pii/merge";
 import { findRepeats, type Repeats, repeatsOf } from "@/lib/ingest/pii/repeats";
 import { fieldNameType } from "@/lib/ingest/pii/rules/field-names";
@@ -53,10 +53,10 @@ const LABEL_ONLY = { style: "label", salt: "" } as const;
 
 /**
  * What is found in the name of a field: a long token in every style, so that two names are still
- * two names. A credential is its label, as everywhere: a token of a key lets a reader test a guess.
+ * two names. A type with no token is its label, as everywhere: a token lets a reader test a guess.
  */
 function maskKeyFinding(finding: PiiFinding, original: string, policy: PiiPolicy): string {
-  if (finding.type !== CUSTOM_TYPE && piiTypeInfo(finding.type).group === "secret") {
+  if (finding.type !== CUSTOM_TYPE && !hasToken(finding.type)) {
     return maskFinding(finding, original, LABEL_ONLY);
   }
   return maskIdentityFinding(finding, original, policy);

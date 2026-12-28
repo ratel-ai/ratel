@@ -333,6 +333,34 @@ test("hashed: a CVV stays a label, since its three digits could be guessed from 
   assert.equal(maskValue("CARD_CVV", "123", policy({ style: "hashed" })), "[CVV]");
 });
 
+test("hashed: a value from a short list of possible ones gets no token", () => {
+  const hashed = policy({ style: "hashed" });
+  assert.equal(maskValue("DATE_OF_BIRTH", "1985-12-10", hashed), "[DATE_OF_BIRTH]");
+  assert.equal(maskValue("CREDIT_CARD", "4111 1111 1111 1111", hashed), "[CARD]");
+  assert.equal(maskValue("CARD_EXPIRY", "08/27", hashed), "[CARD_EXPIRY]");
+  assert.equal(maskValue("US_SSN", "536-90-4399", hashed), "[US_SSN]");
+  assert.equal(maskValue("PASSPORT", "L898902C3", hashed), "[PASSPORT]");
+  assert.match(maskValue("PHONE", "+34 612 345 678", hashed), /^\[PHONE_[0-9a-f]{6}\]$/);
+  // Nor as the name of a field; two of them stay two fields.
+  assert.equal(
+    redactText('{"4111 1111 1111 1111":1,"5555 5555 5555 4444":2}', hashed),
+    '{"[CARD]":1,"[CARD]#2":2}',
+  );
+  // An id that groups sessions or users keeps its token.
+  const attributes: Record<string, unknown> = { "user.id": "536-90-4399" };
+  const collector = createCollector();
+  collector.text(
+    "536-90-4399",
+    (text) => {
+      attributes["user.id"] = text;
+    },
+    { identity: true },
+  );
+  redactCollectedSync(collector, hashed);
+  collector.finish();
+  assert.match(String(attributes["user.id"]), /^\[US_SSN_[0-9a-f]{16}\]$/);
+});
+
 test("hashed: one token per value and project, whatever the spelling", () => {
   const hashed = policy({ style: "hashed" });
   const token = maskValue("EMAIL", "ana@example.com", hashed);
@@ -393,7 +421,7 @@ test("merge: a finding that overlaps a part of another keeps the part that is it
   );
   assert.match(
     redactText(text, policy({ style: "hashed" })),
-    /^account number \[BANK_ACCOUNT\] \[CARD_[0-9a-f]{6}\]$/,
+    /^account number \[BANK_ACCOUNT\] \[CARD\]$/,
   );
 });
 

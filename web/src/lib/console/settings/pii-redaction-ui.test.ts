@@ -193,15 +193,17 @@ test("an open category lists its types, each with its example before and after",
   assert.ok(!/data-checked/.test(slice(off, 'data-pii-type="EMAIL"', ">")));
 });
 
-test("values are masked with a code each: there is no style to choose, and no counts", () => {
+test("a value is masked with a code, a card with none: there is no style to choose, and no counts", () => {
   const html = form({ maskStyle: "label" });
   assert.ok(!/Mask style|Masked data|Hashed label|Partial/.test(textOf(html)));
   assert.ok(!html.includes("data-preview-counts"));
   const financial = categoryTypes("financial", { maskStyle: "label" });
   assert.match(
     textOf(slice(financial, 'data-pii-type="CREDIT_CARD"', 'data-pii-type="CARD_CVV"')),
-    /is stored as \[CARD_\w{6}\]/,
+    /is stored as \[CARD\]/,
   );
+  const contact = categoryTypes("contact", { maskStyle: "label" });
+  assert.match(textOf(contact), /is stored as \[EMAIL_\w{6}\]/);
 });
 
 test("the preview is one box: each masked value is marked with no emoji and fades to its original", () => {
@@ -245,7 +247,7 @@ test("the page says what stays readable, and that masking is permanent", () => {
 });
 
 test("the preview follows the single types", () => {
-  assert.match(previewText(form()), /refund the card \[CARD_\w{6}\]/);
+  assert.match(previewText(form()), /refund the card \[CARD\]/);
   assert.match(
     previewText(form({ overrides: { EMAIL: false } })),
     /ana\.rios@example\.com.*\[PHONE_\w{6}\]/,

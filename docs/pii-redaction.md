@@ -73,9 +73,9 @@ Your rules apply on top of the types you chose, and the preview runs them. Save 
 
 ## How masked data looks
 
-A value becomes the name of its type and a short code, in brackets: an email is stored as `[EMAIL_3f9a1c]`. The same value gets the same code everywhere in the project, and another value gets another code. So you can see that two tool calls were about two people, without seeing who they are. The code is made with the deployment's secret, so nobody can compute it from a guessed value without that secret. The text around the value stays as it was, and JSON stays valid.
+A value becomes the name of its type and a short code, in brackets: an email is stored as `[EMAIL_3f9a1c]`. The same value gets the same code everywhere in the project, and another value almost always gets another code (among 10,000 emails, a few pairs share one). So you can see that two tool calls were about two people, without seeing who they are. The code is made with the deployment's secret, so nobody can compute it from a guessed value without that secret. The text around the value stays as it was, and JSON stays valid.
 
-A key, a password and a CVV get no code: an API key is stored as `[API_KEY]`, a CVV as `[CVV]`. A masked value whose range overlaps another one can also be a label with no code.
+A key, a password, a card number, its expiry date and CVV, a birth date and a government ID get no code: an API key is stored as `[API_KEY]`, a birth date as `[DATE_OF_BIRTH]`. There are few possible birth dates, so someone who can send traces and read them could try each one until a code matches. The cost: two cards or two birth dates look the same. Only as a session or user ID does such a value keep a code, so that sessions and users stay apart. A masked value whose range overlaps another one can also be a label with no code.
 
 Data stored before this format has the label alone (`[EMAIL]`). It stays as it is.
 

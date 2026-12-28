@@ -190,6 +190,14 @@ const SAMPLES: Record<string, { pos: Sample[]; neg: string[] }> = {
   },
   PASSPORT_NUMBER: { pos: ["L898902C3", "U12345678"], neg: ["ABCDEFGH", "12345"] },
   DRIVER_LICENSE: { pos: ["D1234567", "MORGA753116SM9IJ"], neg: ["ABCDEFG"] },
+  DRIVER_LICENSE_ID: {
+    pos: [
+      ["Driver ID: D1234567", "D1234567"],
+      ["Drivers lic. D1234567", "D1234567"],
+      ["driver's id number: AB123456", "AB123456"],
+    ],
+    neg: ["Driver ID: DRV-204", "driver id missing for D1234567", "Driver ID: 1234567"],
+  },
   DATE_OF_BIRTH: { pos: ["1985-12-10", "10.12.1985", "12/10/85"], neg: ["1985-12", "10.12"] },
   DATE_OF_BIRTH_TEXT: {
     pos: [
@@ -653,6 +661,15 @@ test("a name next to an address is a person's under billing, shipping and delive
   assert.equal(nameIn("shipping", { name: "Express Saver", price: 5 }).name, "Express Saver");
   assert.equal(nameIn("order", { name: "Blue Lamp", address }).name, "Blue Lamp");
   assert.equal(nameIn("account", { display_name: "Acme Ads", id: 7 }).display_name, "Acme Ads");
+});
+
+test("a house number with its letter is an address, the id of a customer is not", () => {
+  const all = policyOf({ preset: "standard", overrides: {}, maskStyle: "label" }, "s");
+  assert.equal(redactText('{"address":"221B"}', all), '{"address":"[ADDRESS]"}');
+  assert.equal(redactText('{"address_line2":"4B"}', all), '{"address_line2":"[ADDRESS]"}');
+  for (const id of ['{"address":"CUST-1042"}', '{"address":"10425"}']) {
+    assert.equal(redactText(id, all), id);
+  }
 });
 
 test("a paging token stays readable, a credential does not", () => {

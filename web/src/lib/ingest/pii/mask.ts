@@ -13,10 +13,18 @@ import { CUSTOM_TYPE, type PiiFinding, type PiiPolicy } from "@/lib/ingest/pii/t
  *
  * A secret is a label in every style: no part of a key is safe to show, and a token of a key
  * would let a reader test a guess. So is a CVV: it must not be kept in any form.
+ *
+ * A birth date, a national id and a card number have no token either (`hasToken`).
  */
 
 /** Hex characters of a hashed token. Short on purpose: it tells values apart, it does not name them. */
 const TOKEN = 6;
+const NO_TOKEN: ReadonlySet<PiiType> = new Set<PiiType>([
+  "DATE_OF_BIRTH",
+  "CREDIT_CARD",
+  "CARD_CVV",
+  "CARD_EXPIRY",
+]);
 /** For a session or user id, where two users must not share a token. */
 const LONG_TOKEN = 16;
 
@@ -84,11 +92,23 @@ function partial(type: PiiType, value: string): string {
   return label(type);
 }
 
+/**
+ * Whether a value of this type can be told from another by a token. Who can send a trace and read
+ * it can try values until a token matches: a century has 36,500 birth dates, and a national id has
+ * few digits. For these and for a card, what a reader learns is not worth it.
+ */
+export function hasToken(type: PiiType): boolean {
+  const { group } = piiTypeInfo(type);
+  return group !== "secret" && group !== "government" && !NO_TOKEN.has(type);
+}
+
 export function maskValue(type: PiiType, value: string, policy: Pick<PiiPolicy, "style" | "salt">) {
   if (policy.style === "label" || type === "CARD_CVV" || piiTypeInfo(type).group === "secret") {
     return label(type);
   }
-  if (policy.style === "hashed") return hashedLabel(type, value, policy.salt);
+  if (policy.style === "hashed") {
+    return hasToken(type) ? hashedLabel(type, value, policy.salt) : label(type);
+  }
   return partial(type, value);
 }
 

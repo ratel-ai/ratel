@@ -89,8 +89,9 @@ digit alone, with no word that says what it is, is not offered: on real data it 
 value is masked as the name of its type and a code of the value (`[EMAIL_3f9a1c]`, the `hashed`
 style). The first version stored the name alone (`[EMAIL]`, the `label` style), and two tool calls
 about two people then had the same arguments: they could not be told apart, by a reader or by a
-reading. The code is an HMAC under the key described below, cut to six characters. A credential and
-a CVV get no code. The pipeline also knows `label` and a `partial` style (`a***@e***.com`); there is
+reading. The code is an HMAC under the key described below, cut to six characters. A credential, a
+card (its number, expiry date and CVV), a birth date and a government ID get no code: who can send a
+trace and read it could try values until a code matches, and a century has 36,500 birth dates. The pipeline also knows `label` and a `partial` style (`a***@e***.com`); there is
 no style to choose, to keep the page simple: a save with another style is refused, and a stored one
 is read as `hashed`, so that ingest masks as the page shows. The choice is one row in `pii_redaction_settings` (no row: off),
 with a salt per project that never leaves the server. Ingest reads the choice once a minute. The

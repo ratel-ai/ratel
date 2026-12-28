@@ -244,8 +244,11 @@ const ADDRESS_WORD = /(^|_)(address|billing|bill|shipping|ship|delivery|home|bir
 /** An object that only says where something is: what holds it says whose place it is. */
 const LOCATION = /(^|_)(location|geo|geoip|place)$/;
 
-/** One run of plain characters with a digit in it, `CUST-1042`: an id of an address, not one. */
-const ADDRESS_ID = /^(?=.*\d)[\x21-\x7e]+$/;
+/**
+ * One run of plain characters with a digit in it, `CUST-1042`: an id of an address, not one. A
+ * house number with its letter, `221B`, is a part of an address.
+ */
+const ADDRESS_ID = /^(?!\d{1,4}[A-Za-z]$)(?=.*\d)[\x21-\x7e]+$/;
 /** A field that holds a customer's id or the name of a place as often as an address. */
 const SENT_TO = /(^|_)(?:ship|shipping|deliver|delivery|bill)_to$/;
 
