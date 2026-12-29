@@ -100,7 +100,23 @@ export class FilteredSpanProcessor implements SpanProcessor {
 }
 
 function guardedBatchExport(config: RatelExportConfig): SpanProcessor {
-  return new BatchSpanProcessor(new TextGuardExporter(new OTLPTraceExporter(config)), {
-    exportTimeoutMillis: EXPORT_TIMEOUT_MS,
-  });
+  return guardedBatchProcessor(new TextGuardExporter(new OTLPTraceExporter(config)));
+}
+
+/**
+ * The batch processor over a guard. Its flush also waits for a batch that left the queue and is
+ * still in the guard: the processor alone waits only for its queue, and a process that stops after
+ * the flush would lose that batch.
+ */
+export function guardedBatchProcessor(guard: TextGuardExporter): SpanProcessor {
+  const batch = new BatchSpanProcessor(guard, { exportTimeoutMillis: EXPORT_TIMEOUT_MS });
+  return {
+    onStart: (span, parentContext) => batch.onStart(span, parentContext),
+    onEnd: (span) => batch.onEnd(span),
+    forceFlush: async () => {
+      await batch.forceFlush();
+      await guard.forceFlush();
+    },
+    shutdown: () => batch.shutdown(),
+  };
 }

@@ -10,7 +10,7 @@ import { z } from "zod";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { buildRegistry, type McpOperation } from "@/lib/mcp/registry";
-import { currentLogContext } from "@/lib/platform/logger";
+import { currentLogContext, runWithLogContext } from "@/lib/platform/logger";
 
 const exporter = new InMemorySpanExporter();
 trace.setGlobalTracerProvider(
@@ -76,17 +76,22 @@ test("an operation runs in the log context of its project, for an OAuth caller t
     },
   } as McpOperation;
   const member = { organizationId: "org-2", role: "admin", organization: { id: "org-2" } };
-  const result = await dispatchOperation(
-    "demo_op",
-    { projectId: auth.projectId },
-    {
-      registry: buildRegistry([reading]),
-      auth: { kind: "oauth", userId: "u", memberships: [member] } as unknown as McpAuthContext,
-      projectOwner: async () => ({ organizationId: "org-2" }) as never,
-      onHold: async () => false,
-    },
+  const call = () =>
+    dispatchOperation(
+      "demo_op",
+      { projectId: auth.projectId },
+      {
+        registry: buildRegistry([reading]),
+        auth: { kind: "oauth", userId: "u", memberships: [member] } as unknown as McpAuthContext,
+        projectOwner: async () => ({ organizationId: "org-2" }) as never,
+        onHold: async () => false,
+      },
+    );
+  // Inside the job of an agent, whose own project has other names.
+  const result = await runWithLogContext(
+    { requestId: "r", project_id: "home", org_id: "org-1", org_slug: "o", project_path: "o/home" },
+    call,
   );
   assert.equal(result.ok, true);
-  assert.equal(seen.project_id, auth.projectId);
-  assert.equal(seen.org_id, "org-2");
+  assert.deepEqual(seen, { requestId: "r", project_id: auth.projectId, org_id: "org-2" });
 });

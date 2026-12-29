@@ -50,6 +50,9 @@ const METADATA: ReadonlySet<string> = new Set([
   "ratel.cloud.project_id",
 ]);
 
+/** One short word, as an id or a name is: some come from a client's headers. */
+const IDENTIFIER = /^\S{1,200}$/;
+
 /** Loaded at the first export: this module loads before the OpenTelemetry patches of `pg`. */
 const defaultDeps: TextGuardDeps = {
   loadRule: async () => {
@@ -87,16 +90,17 @@ export class TextGuardExporter implements SpanExporter {
       }
     });
     this.pending.add(run);
-    void run.finally(() => this.pending.delete(run));
+    const done = () => void this.pending.delete(run);
+    run.then(done, done);
   }
 
   async forceFlush(): Promise<void> {
-    await Promise.all(this.pending);
+    await Promise.allSettled(this.pending);
     await this.inner.forceFlush?.();
   }
 
   async shutdown(): Promise<void> {
-    await Promise.all(this.pending);
+    await Promise.allSettled(this.pending);
     await this.inner.shutdown();
   }
 
@@ -164,7 +168,7 @@ function metadataOf(attributes: Attributes): Attributes {
       ([key, value]) =>
         typeof value === "number" ||
         typeof value === "boolean" ||
-        (typeof value === "string" && METADATA.has(key)),
+        (typeof value === "string" && METADATA.has(key) && IDENTIFIER.test(value)),
     ),
   );
 }

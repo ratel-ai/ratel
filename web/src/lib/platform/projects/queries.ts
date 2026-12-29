@@ -45,18 +45,32 @@ async function selectProjectById(projectId: string, db: ProjectLookupDb): Promis
   return row ?? null;
 }
 
-/** The organization of each of these projects that exists, in one read. */
+/** The organization of each of these projects that exists, by the id as it was given, in one read. */
 export async function organizationsOfProjects(
   ids: readonly string[],
   db: ProjectLookupDb = getDb(),
 ): Promise<Map<string, string>> {
-  const projectIds = ids.flatMap((id) => parseProjectUuid(id) ?? []);
-  if (projectIds.length === 0) return new Map();
+  const asked = ids.flatMap((id) => {
+    const projectId = parseProjectUuid(id);
+    return projectId ? [{ id, projectId }] : [];
+  });
+  if (asked.length === 0) return new Map();
   const rows = await db
     .select({ id: projects.id, organizationId: projects.organizationId })
     .from(projects)
-    .where(inArray(projects.id, projectIds));
-  return new Map(rows.map((row) => [row.id, row.organizationId]));
+    .where(
+      inArray(
+        projects.id,
+        asked.map(({ projectId }) => projectId),
+      ),
+    );
+  const owners = new Map(rows.map((row) => [row.id, row.organizationId]));
+  return new Map(
+    asked.flatMap(({ id, projectId }) => {
+      const owner = owners.get(projectId);
+      return owner ? [[id, owner] as const] : [];
+    }),
+  );
 }
 
 export async function createProject(

@@ -16,6 +16,7 @@ import { createDrizzleThreadStore, type ThreadStore } from "@/lib/agents/threads
 import { type AgentThread, messageText } from "@/lib/agents/threads/types";
 import { ASK_PROJECT_AGENT_TOOL_ID } from "@/lib/agents/tools/requests";
 import { CREATE_ROUTINE_TOOL_ID } from "@/lib/agents/tools/routines";
+import { setSpanSubject, spanSubject } from "@/lib/contracts/self-telemetry";
 import { defineOperation } from "@/lib/mcp/registry";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
@@ -51,6 +52,9 @@ const caller: UserAgentCaller = {
   memberships: identity.memberships,
 };
 
+/** Whose text a span made in the last read may hold. */
+let textOf: readonly string[] = [];
+
 /** A project read that says which project it read. */
 const peek = defineOperation({
   id: "peek_project",
@@ -61,6 +65,9 @@ const peek = defineOperation({
   mutates: false,
   params: z.object({ projectId: z.string().optional() }),
   async execute(ctx) {
+    const span = {};
+    setSpanSubject(span, ctx);
+    textOf = spanSubject(span).organizationIds;
     return { data: { projectId: ctx.projectId, errors: 3 } };
   },
 });
@@ -108,11 +115,11 @@ function requestDeps(): RequestDeps {
   };
 }
 
-async function toolset(thread: AgentThread, worked: WorkedOrganization) {
+async function toolset(thread: AgentThread, worked: WorkedOrganization, as = identity) {
   return buildUserAgentToolset(
     {
       thread,
-      identity,
+      identity: as,
       threads,
       routines: {
         store: createDrizzleRoutineStore(db),
@@ -181,6 +188,21 @@ test("another user cannot read or write a user agent's thread, and a user of no 
     actionDeps(),
   );
   assert.equal(alone.ok, false);
+});
+
+test("a call of the user agent holds the text of each of its user's organizations", async () => {
+  const thread = await newUserThread();
+  const memberships = [
+    ...identity.memberships,
+    { organizationId: OTHER_ORG, role: "member", organization: { ...ORGANIZATION, id: OTHER_ORG } },
+  ];
+  const { tools } = await toolset(thread, new WorkedOrganization({ organizationId: ORG }), {
+    ...identity,
+    memberships,
+  });
+  // It read in one organization before, or in an earlier message; now it calls another one.
+  await callTool(tools, INVOKE_TOOL_ID, { toolId: "peek_project", args: { projectId: SHOP } });
+  assert.deepEqual([...textOf].sort(), [ORG, OTHER_ORG].sort());
 });
 
 test("the user agent's tools reach every project of its user's organizations and nothing else", async () => {

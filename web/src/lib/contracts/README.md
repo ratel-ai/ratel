@@ -184,6 +184,8 @@ and the edition's copy start their spans with it, and `platform/otel/ratel-expor
 only, never exported). The text guard of the exports reads it (`platform/otel/text-guard.ts`): an
 edition with `TelemetryPort.organizationsWithExportableText` exports the text of the organizations
 that it names only, and a span with no subject exports no text there.
+`withTextOf` marks work that can hold words of several organizations (the user agent): all of them
+must be named.
 
 `timing-spans.ts` is the console's timing marks, shared so the edition marks its own slots the same way: `timed(name, work)`: one span named `name` on the `ratel/perf` tracer around a step of a console page, under the request's span, so server traces show where a page spends its time. Marks: `console.scope` and `console.session` (`getConsoleScope`), `flag.enabled` (each `featureEnabled`, with `flag.key` and `flag.source`), `flag.organizations` (`organizationIdsWithFeature`), `overview.layout`, `overview.agent`, `overview.load`, `dashboard.read`, `dashboard.widgets`, `dashboard.form`, `traces.sessions`, `traces.facets`, `traces.diagnostics`, `health.model`, `health.tasks`, `health.fixes`, `health.state`; in the edition, `ee.gate.auth`, `ee.gate.launch_access` (the console access gate), `ee.session` (`getSessionContext`), `ee.nav.hidden` (each organization the rail lists) and `ee.platform_admin` (the account menu). A name or a string attribute that is not an identifier is dropped, and a failure records the error's type only. Each mark prints `[perf] <name> <ms> ms` in development, or wherever `logging.perfSpans` (`RATEL_PERF_LOG`) is on. The edition marks its gate, session and billing nav with it.
 

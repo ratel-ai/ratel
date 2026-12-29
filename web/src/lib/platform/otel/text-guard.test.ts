@@ -9,7 +9,7 @@ import {
   SimpleSpanProcessor,
   type SpanExporter,
 } from "@opentelemetry/sdk-trace-base";
-import { MODEL_CALL_TRACER, setSpanSubject } from "@/lib/contracts/self-telemetry";
+import { MODEL_CALL_TRACER, setSpanSubject, withTextOf } from "@/lib/contracts/self-telemetry";
 import { traceMcpToolCall } from "@/lib/mcp/telemetry/trace-tool-call";
 import { withAgentRun } from "@/lib/platform/agent-run";
 import { runWithLogContext } from "@/lib/platform/logger";
@@ -19,6 +19,7 @@ import {
   setModelCallTracer,
   trackModelCall,
 } from "@/lib/platform/model-call";
+import { guardedBatchProcessor } from "@/lib/platform/otel/ratel-export";
 import { type TextGuardDeps, TextGuardExporter } from "@/lib/platform/otel/text-guard";
 
 const MARKER = "MARKER-customer-text";
@@ -235,6 +236,57 @@ test("an attribute nobody listed, an event and a status message are text", async
   assert.ok(!payload([span!]).includes(MARKER));
   assert.deepEqual(span!.attributes, { "error.type": "RateLimitError", count: 2 });
   assert.deepEqual(span!.status, { code: SpanStatusCode.ERROR });
+});
+
+test("a metadata value that is not one short word is text: a client can send any header", async () => {
+  const [span] = await exported(editionRule, (provider) => {
+    const made = provider.getTracer(MODEL_CALL_TRACER).startSpan("execute_tool t", {
+      attributes: {
+        "mcp.session.id": `${MARKER} in a header`,
+        "gen_ai.agent.name": MARKER.repeat(50),
+        "gen_ai.tool.name": "run_rql",
+      },
+    });
+    setSpanSubject(made, { organizationId: NO_TEXT });
+    made.end();
+  });
+  assert.deepEqual(span!.attributes, { "gen_ai.tool.name": "run_rql" });
+});
+
+test("work that can hold the text of several organizations needs all of them to be allowed", async () => {
+  for (const [organizations, text] of [
+    [[TEXT], true],
+    [[TEXT, NO_TEXT], false],
+  ] as const) {
+    for (const emit of Object.values(PATHS)) {
+      const spans = await exported(editionRule, async (provider) => {
+        await withTextOf(organizations, () => emit({ organizationId: TEXT }, provider));
+      });
+      assert.equal(payload(spans).includes(MARKER), text);
+    }
+  }
+});
+
+test("a flush waits for the batch that the guard still holds", async () => {
+  const out = new InMemorySpanExporter();
+  let answer: (allowed: ReadonlySet<string>) => void = () => {};
+  const guard = new TextGuardExporter(out, {
+    ...editionRule,
+    loadRule: async () => () => new Promise((resolve) => (answer = resolve)),
+  });
+  const processor = guardedBatchProcessor(guard);
+  const provider = new BasicTracerProvider({ spanProcessors: [processor] });
+  const span = provider.getTracer(MODEL_CALL_TRACER).startSpan("chat m");
+  setSpanSubject(span, { organizationId: TEXT });
+  span.end();
+  // The batch leaves the queue of the processor, and the guard waits for its answer.
+  const first = processor.forceFlush();
+  await new Promise((resolve) => setImmediate(resolve));
+  const second = processor.forceFlush();
+  answer(new Set([TEXT]));
+  await second;
+  assert.equal(out.getFinishedSpans().length, 1);
+  await first;
 });
 
 test("a batch asks once for all its organizations, and each span gets its own answer", async () => {

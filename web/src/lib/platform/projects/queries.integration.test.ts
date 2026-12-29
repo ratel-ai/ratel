@@ -62,16 +62,16 @@ test("project lookup rejects malformed ids before querying PostgreSQL", async ()
   );
 });
 
-test("the owners of several projects are one read; an unknown or malformed id has none", async () => {
+test("the owners of several projects are one read; each by the id asked for, and an unknown or malformed id has none", async () => {
   const { db } = await seed();
   const owners = await organizationsOfProjects(
-    [PROJECT_ID, OTHER_PROJECT_ID, "55555555-5555-4555-8555-555555555555", "_"],
+    [PROJECT_ID.toUpperCase(), OTHER_PROJECT_ID, "55555555-5555-4555-8555-555555555555", "_"],
     db as unknown as ProjectLookupDb,
   );
   assert.deepEqual(
     [...owners].sort(),
     [
-      [PROJECT_ID, ORGANIZATION_ID],
+      [PROJECT_ID.toUpperCase(), ORGANIZATION_ID],
       [OTHER_PROJECT_ID, ORGANIZATION_ID],
     ].sort(),
   );

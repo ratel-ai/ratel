@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getConfig } from "@/config";
 
 /**
@@ -48,6 +49,7 @@ export type SubjectIds = {
  */
 const SUBJECT = Symbol.for("ratel.self-telemetry.subject");
 const NOBODY: SpanSubject = { organizationIds: [], projectIds: [] };
+const textOf = new AsyncLocalStorage<readonly string[]>();
 
 /**
  * Say whose text a self-telemetry span may hold. The text guard of the exports
@@ -57,10 +59,22 @@ const NOBODY: SpanSubject = { organizationIds: [], projectIds: [] };
  */
 export function setSpanSubject(span: object, ...sources: readonly SubjectIds[]): void {
   const subject: SpanSubject = {
-    organizationIds: idsOf(sources.map((source) => source.organizationId)),
+    organizationIds: idsOf([
+      ...sources.map((source) => source.organizationId),
+      ...(textOf.getStore() ?? []),
+    ]),
     projectIds: idsOf(sources.map((source) => source.projectId)),
   };
   (span as { [SUBJECT]?: SpanSubject })[SUBJECT] = subject;
+}
+
+/**
+ * Run work whose words can come from any of these organizations, whatever project each call names:
+ * a user's agent reads in one organization and writes in another. Every span made inside is about
+ * all of them.
+ */
+export function withTextOf<T>(organizationIds: readonly string[], work: () => T): T {
+  return textOf.run([...(textOf.getStore() ?? []), ...organizationIds], work);
 }
 
 /** The subject of a span; nobody when none was set. */
