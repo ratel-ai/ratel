@@ -46,7 +46,7 @@ test("a refusal that follows an ask the hook let through does not run the hook a
   const inputs = hook("continue");
   const input = newProjectInput(ACME, FULL);
   await ask(ACME);
-  await answerRefusedProject(input);
+  assert.equal(await answerRefusedProject(input), "continue");
   assert.equal(inputs.length, 1);
   // The next refusal is another ask: a link to /onboarding.
   await answerRefusedProject(input);

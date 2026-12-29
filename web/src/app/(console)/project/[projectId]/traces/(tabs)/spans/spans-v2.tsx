@@ -74,18 +74,13 @@ export async function SpansPageV2({
 
   const now = requestNow();
   const history = traceHistoryOf(organization);
-  const { params, limited } = limitTraceParams(
-    { ...searchParams, peek: undefined },
-    history?.days ?? null,
-    now,
-  );
+  const { params, view, timeWindow } = spansTab(searchParams, now, history);
   // The exact dimension filters of a group's drill-down. Not part of the
   // cursor's context: the list links carry them beside it.
   const dimensions = agentDimensionFiltersOf(params);
   const requestedGroup = firstParam(params.groupBy);
   const groupBy =
     requestedGroup && GROUPS.has(requestedGroup) ? (requestedGroup as OperationGroupBy) : null;
-  const view = resolveSpanListView(params, now);
   const operationsView = groupBy ? resolveOperationsView(params, now) : null;
   const distinctId = `project:${project.id}`;
   const timeoutMs = supplementaryReadTimeoutMs();
@@ -165,7 +160,7 @@ export async function SpansPageV2({
     <SpansView
       projectId={project.id}
       now={now.toISOString()}
-      timeWindow={withHistory(traceTimeWindow(params, view.range, now), history, limited, now)}
+      timeWindow={timeWindow}
       facets={facets}
       groupBy={groupBy}
       noDimensionValue={noDimensionValue}
@@ -205,18 +200,9 @@ export function spansHeader(
   now: Date,
   history: TraceHistory | null,
 ) {
-  const { params, limited } = limitTraceParams(
-    { ...searchParams, peek: undefined },
-    history?.days ?? null,
-    now,
-  );
+  const { params, timeWindow } = spansTab(searchParams, now, history);
   return {
-    timeWindow: withHistory(
-      traceTimeWindow(params, resolveSpanListView(params, now).range, now),
-      history,
-      limited,
-      now,
-    ),
+    timeWindow,
     // Explore reads turn filters: only the filters that mean the same there carry over.
     exploreHref: exploreTracesHref(
       projectId,
@@ -224,6 +210,18 @@ export function spansHeader(
       resolveWidgetRange(params, now),
     ),
   };
+}
+
+/** The tab's address within the organization's history, for the header and the body alike. */
+function spansTab(searchParams: TraceListSearchParams, now: Date, history: TraceHistory | null) {
+  const { params, limited } = limitTraceParams(
+    { ...searchParams, peek: undefined },
+    history?.days ?? null,
+    now,
+  );
+  const view = resolveSpanListView(params, now);
+  const timeWindow = withHistory(traceTimeWindow(params, view.range, now), history, limited, now);
+  return { params, view, timeWindow };
 }
 
 function exploreSearch(search: string): string {

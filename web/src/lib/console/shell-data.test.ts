@@ -113,6 +113,7 @@ test("the account carries the profile photo the session has, and upstream's name
   const photo = await scopeFor({ avatarUrl: "https://img.example/ada.png" });
   assert.deepEqual(photo.account, {
     id: "u1",
+    externalId: "user_1",
     name: "Ada",
     email: "ada@example.com",
     imageUrl: "https://img.example/ada.png",

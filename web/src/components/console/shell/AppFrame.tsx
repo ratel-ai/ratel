@@ -260,6 +260,7 @@ export function AppFrame({
           <AgentAsksProvider
             projectId={projectId}
             userId={settled?.session.account?.id ?? null}
+            authorId={settled?.session.account?.externalId ?? null}
             organization={shell?.scope.organization}
             enabled={Boolean(shell?.scope.project)}
           >

@@ -182,11 +182,14 @@ export function useAgentAsks(): AgentAsks | null {
 export function AgentAsksProvider({
   projectId,
   userId,
+  authorId,
   organization,
   enabled,
   children,
 }: {
   projectId: string;
+  /** Whose words an ask is, as a message names its author (`MessageDto.authorId`). */
+  authorId: string | null;
   /** The project's organization, for the edition's hook. */
   organization: ConsoleHookOrganization | undefined;
   /** The member: a dismiss kept for the next page is theirs alone. Null: nothing is kept. */
@@ -209,6 +212,7 @@ export function AgentAsksProvider({
           key={`${projectId}:${userId ?? ""}`}
           projectId={projectId}
           userId={userId}
+          authorId={authorId}
           organization={organization}
           onValue={setValue}
         />
@@ -221,11 +225,13 @@ export function AgentAsksProvider({
 function AgentAsksEngine({
   projectId,
   userId,
+  authorId,
   organization,
   onValue,
 }: {
   projectId: string;
   userId: string | null;
+  authorId: string | null;
   organization: ConsoleHookOrganization | undefined;
   onValue: (value: AgentAsks | null) => void;
 }) {
@@ -258,7 +264,7 @@ function AgentAsksEngine({
   const organizationSlug = organization?.slug;
   const runEnded = useCallback(
     (messages: readonly MessageDto[]) => {
-      const refused = refusedAsk(messages, userId);
+      const refused = refusedAsk(messages, authorId);
       if (!refused || !organizationId || !organizationSlug) return;
       const { messageId, ...input } = refused;
       if (toldRefusals.has(messageId)) return;
@@ -269,7 +275,7 @@ function AgentAsksEngine({
         ...input,
       });
     },
-    [projectId, userId, organizationId, organizationSlug],
+    [projectId, authorId, organizationId, organizationSlug],
   );
   // A Reply's card and its next version, on every page.
   const revisions = useCardRevisions(projectId, loadCards, runEnded);

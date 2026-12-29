@@ -1,5 +1,6 @@
 import {
   EXACT_RANGE,
+  MAX_TRACE_WINDOW_DAYS,
   resolveTraceRange,
   type TraceListSearchParams,
 } from "@/lib/synthesis/traces/view";
@@ -25,9 +26,13 @@ export function limitTimeWindow(
   days: HistoryDays,
   now: Date,
 ): { since: Date; until: Date; limited: boolean } {
-  const start = days === null ? null : new Date(now.getTime() - days * DAY_MS);
-  if (!start || since.getTime() >= start.getTime()) return { since, until, limited: false };
-  return { since: start, until: until.getTime() > start.getTime() ? until : now, limited: true };
+  if (days === null) return { since, until, limited: false };
+  const start = now.getTime() - days * DAY_MS;
+  if (since.getTime() >= start) return { since, until, limited: false };
+  if (until.getTime() > start) return { since: new Date(start), until, limited: true };
+  // No window of the pages is longer than the longest one.
+  const longest = Math.min(days, MAX_TRACE_WINDOW_DAYS);
+  return { since: new Date(now.getTime() - longest * DAY_MS), until: now, limited: true };
 }
 
 /**
@@ -92,8 +97,11 @@ export function withHistory(
 /** The neutral line of a limited window; null when nothing was limited. */
 export function historyLine(window: TraceTimeWindow): string | null {
   if (!window.history?.limited) return null;
-  const only = window.preset === "relative" ? "" : " only";
-  return `Showing${only} the last ${dayCount(window.history.days)}.`;
+  const { days } = window.history;
+  // A range that ends earlier shows only a part of the last days.
+  if (window.preset !== "relative")
+    return `History goes back ${days} ${days === 1 ? "day" : "days"}.`;
+  return `Showing the last ${dayCount(days)}.`;
 }
 
 /** "14 days", "day". */

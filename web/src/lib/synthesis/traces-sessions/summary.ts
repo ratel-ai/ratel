@@ -186,7 +186,6 @@ export async function loadTabSummary(
   );
 }
 
-/** Hourly bars for a short timeframe, daily for a long one. */
 /** A preset window as it is, or its part in the history as a range. */
 function limitWindow(window: TracesWindow, historyDays: HistoryDays, now: Date): SummaryTimeframe {
   const range = tracesWindowRange(window, now);
@@ -194,6 +193,7 @@ function limitWindow(window: TracesWindow, historyDays: HistoryDays, now: Date):
   return limited ? { since, until, from: since.toISOString().slice(0, 10), to: range.to } : window;
 }
 
+/** Hourly bars for a short timeframe, daily for a long one. */
 function bucketOf(timeframe: SummaryTimeframe): TabAggregateOptions["volumeBucket"] {
   if (typeof timeframe === "string") return timeframe === "30d" ? "day" : "hour";
   const days =

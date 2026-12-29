@@ -25,7 +25,14 @@ async function handlePost(
     // One organization per session: the project must be one of its projects.
     findProject: async (id) => {
       const scope = await findProjectScope(id);
-      return scope ? { projectId: scope.project.id, organizationId: scope.organization.id } : null;
+      // The rows of an RQL result, which keeps the full history.
+      return scope
+        ? {
+            projectId: scope.project.id,
+            organizationId: scope.organization.id,
+            historyDays: null,
+          }
+        : null;
     },
     setLogContext: (fields) => setRequestLogContext(request, fields),
     loadRecords,

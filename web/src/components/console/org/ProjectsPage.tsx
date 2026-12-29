@@ -15,6 +15,7 @@ import {
 import { billingSelfServe } from "@/lib/platform/entitlements";
 import {
   PROJECT_LIMIT_PARAM,
+  PROJECT_LIMIT_TOLD_VALUE,
   PROJECT_LIMIT_VALUE,
   projectCapacity,
   projectLimitMessage,
@@ -66,7 +67,8 @@ export async function ProjectsPage({
   const { organization, projects, capacity } = await readProjects(slug);
   const billingEnabled = billingSelfServe(organization);
   // Set by whichever surface refused: the action behind the button, or /onboarding.
-  const refused = first(searchParams[PROJECT_LIMIT_PARAM]) === PROJECT_LIMIT_VALUE;
+  const limitParam = first(searchParams[PROJECT_LIMIT_PARAM]);
+  const refused = limitParam === PROJECT_LIMIT_VALUE || limitParam === PROJECT_LIMIT_TOLD_VALUE;
 
   const input = newProjectInput(organization, projectUse(capacity));
 

@@ -15,7 +15,7 @@ function deps(
     dbConfigured: () => true,
     getSession: async () => ({ userId: "user_1" }),
     findProject: async (projectId) =>
-      projectId === PROJECT ? { projectId, organizationId: ORG } : null,
+      projectId === PROJECT ? { projectId, organizationId: ORG, historyDays: null } : null,
     setLogContext: (fields) => logged.push(fields),
     logged,
     ...overrides,

@@ -92,6 +92,27 @@ test("a hook that never answers is reported after one second, and the core conti
   assert.equal(seen.length, 1);
 });
 
+test("a hook that only listens can take its time, and its error is reported", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const seen = reports();
+  const { projectsInUse: _, projectLimit: __, atLimit: ___, ...where } = INPUT;
+  const input = {
+    ...where,
+    project: { id: "p" },
+    cap: "user" as const,
+    resetsAt: null,
+    ask: "Why?",
+  };
+  installConsoleHooks({ onAgentBudgetReached: () => new Promise(() => {}) });
+  assert.equal(await runConsoleHook("onAgentBudgetReached", input), "continue");
+  mock.timers.tick(CONSOLE_HOOK_TIMEOUT_MS * 2);
+  assert.deepEqual(seen, []);
+  installConsoleHooks({ onAgentBudgetReached: () => Promise.reject(new Error("late")) });
+  await runConsoleHook("onAgentBudgetReached", input);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(seen, ["late"]);
+});
+
 test("the last install wins, and an old remover leaves it in place", () => {
   const changes: boolean[] = [];
   const stop = subscribeConsoleHooks(() => changes.push(hasConsoleHook("beforeCreateProject")));

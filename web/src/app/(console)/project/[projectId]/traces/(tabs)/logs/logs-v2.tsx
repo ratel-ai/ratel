@@ -35,13 +35,7 @@ export async function LogsPageV2({
 
   const now = requestNow();
   const history = traceHistoryOf(organization);
-  const { params, limited } = limitTraceParams<EventListSearchParams>(
-    { ...searchParams, peek: undefined },
-    history?.days ?? null,
-    now,
-  );
-  const name = params.name ?? params.eventName;
-  const view = resolveEventListView({ ...params, eventName: name }, now);
+  const { params, view, timeWindow } = logsTab(searchParams, now, history);
   const page = await withStatementTimeout(
     (db) => listProjectEvents(project.id, view.queryOptions, db),
     {
@@ -53,7 +47,7 @@ export async function LogsPageV2({
     <LogsView
       projectId={project.id}
       now={now.toISOString()}
-      timeWindow={withHistory(traceTimeWindow(params, view.range, now), history, limited, now)}
+      timeWindow={timeWindow}
       logs={page.items.map((item) => ({ ...item, occurredAt: item.occurredAt.toISOString() }))}
       experiments={experimentValues(
         page.items.flatMap((item) => (item.experimentName ? [item.experimentName] : [])),
@@ -77,17 +71,24 @@ export function logsHeader(
   now: Date,
   history: TraceHistory | null,
 ) {
+  const { params, timeWindow } = logsTab(searchParams, now, history);
+  return {
+    timeWindow,
+    // Explore reads spans: the logs' filters are not span filters, so only the window carries over.
+    exploreHref: exploreTracesHref(projectId, "", resolveWidgetRange(params, now)),
+  };
+}
+
+/** The tab's address within the organization's history, for the header and the body alike. */
+function logsTab(searchParams: EventListSearchParams, now: Date, history: TraceHistory | null) {
   const { params, limited } = limitTraceParams<EventListSearchParams>(
     { ...searchParams, peek: undefined },
     history?.days ?? null,
     now,
   );
   const view = resolveEventListView({ ...params, eventName: params.name ?? params.eventName }, now);
-  return {
-    timeWindow: withHistory(traceTimeWindow(params, view.range, now), history, limited, now),
-    // Explore reads spans: the logs' filters are not span filters, so only the window carries over.
-    exploreHref: exploreTracesHref(projectId, "", resolveWidgetRange(params, now)),
-  };
+  const timeWindow = withHistory(traceTimeWindow(params, view.range, now), history, limited, now);
+  return { params, view, timeWindow };
 }
 
 /** The experiments seen on this page, most frequent first: the "Add filter" values. */
