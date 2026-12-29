@@ -122,8 +122,9 @@ compare, for example `{ "model": ["claude-sonnet-5-5", "claude-sonnet-5-6"] }`:
 | Result first | judge | | | | no |
 | 150 words or fewer | check | `output.words` | `lte` | `150` | no |
 
-A judge asks one thing, and only what it can see. Ratel gives it the input, the output and the first
-8,000 characters of the tool calls, so do not ask it to compare the text with the tool results.
+A judge asks one thing, and only what it can see. Ratel gives it the input, the output and a part of
+each tool call: a long result is cut. So let it compare the text with `referenceFacts`, not with the
+tool results.
 
 - Agrees with the data: "`referenceFacts` in the output is correct. Is `answer` free of a figure or a
   fact that contradicts a line of `referenceFacts`? A figure or a fact that `referenceFacts` does not
