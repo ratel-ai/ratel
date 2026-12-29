@@ -50,7 +50,7 @@ organization's:
 
 - `resolveDecisionEngine(config, vendor?)`, `decisionEngineConfigured(config, vendor?)`,
   `judgeFromConfig(config, { vendor })`, `decisionClosedQuestions({ vendor })`,
-  `projectClosedQuestions(projectId)`. `decisions.apiKey`, `decisions.baseUrl` and
+  `vendorClosedQuestions(vendor)`, `projectClosedQuestions(projectId)`. `decisions.apiKey`, `decisions.baseUrl` and
   `decisions.model` belong to the vendor the configuration names; another vendor named for an
   organization is reached with its own key, address and model only.
 - `anthropicClient(options, config, backend?)`, `anthropicConfigured(config, backend?)`,
@@ -81,7 +81,7 @@ Each outbound call of `web/src` that carries customer content to a third party.
 | Topics: names, placement, sentiment | `readings/topics/job.ts`, job `assign_topics` | both | yes (project) | yes |
 | Intent names | `readings/intent-engine/names-job.ts`, `job.ts`, job `cluster_intents` | Claude | yes (project) | yes |
 | Outcome questions (Sentiment analysis) | `readings/trace-signals/outcomes/run-job.ts`, `views/traces/sentiment/page-load.ts` | decisions | yes (project) | yes: the edition's `closedQuestions` port names its vendor and is asked only for an organization with that vendor; else the core's engine |
-| Session issue judge, checks and reads | `views/health/issue-judge/job.ts` | both | yes (organization) | yes |
+| Session issue judge, checks and reads | `views/health/issue-judge/job.ts` | both | yes (organization) | yes; the checks and reads ask the edition's `closedQuestions` port as the outcome questions do |
 | Eval judge | `views/evals/adapters/decision-judge.ts` (`judgeFor(subject)`) | decisions | yes (organization) | yes: the core's judge. The edition's `evalJudge` port wins and routes itself |
 | Change selection | `views/repositories/selection/classify.ts` via `before-after/check.ts` | decisions | yes (project) | yes |
 | Ask suggestions | `views/ask/suggest-pick.ts` | decisions | yes (project) | yes |

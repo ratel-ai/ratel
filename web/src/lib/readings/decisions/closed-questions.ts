@@ -11,7 +11,7 @@ import {
   type ClosedQuestionsPort,
 } from "@/lib/contracts/closed-questions";
 import type { DecisionFraming, DecisionOption, DecisionResult } from "@/lib/contracts/models";
-import { providersForProject } from "@/lib/platform/provider-routing";
+import { type ProviderRoutingDeps, providersForProject } from "@/lib/platform/provider-routing";
 import { engineClient } from "./client";
 import {
   preferredDecisionEngine,
@@ -154,15 +154,25 @@ export function decisionClosedQuestions(deps: DecisionQuestionsDeps = {}): Close
 }
 
 /**
- * The engine a project's questions go to, by the decision vendor of the project's organization
- * (`providersForProject`, ADR-0034): the edition's own when it is that vendor's, else the core's.
+ * The engine the questions of an organization go to, by its decision vendor (`providersFor`,
+ * ADR-0034; null for none, undefined for the one the settings name): the edition's own when it is
+ * that vendor's, else the core's over it.
  */
+export function vendorClosedQuestions(
+  vendor: DecisionVendorName | null | undefined,
+  edition: ClosedQuestionsPort | undefined = composition.closedQuestions,
+): ClosedQuestionsPort {
+  return closedQuestionsPort(edition, decisionClosedQuestions({ vendor }), vendor);
+}
+
+/** The engine a project's questions go to: that of its organization (`vendorClosedQuestions`). */
 export async function projectClosedQuestions(
   projectId: string,
   edition: ClosedQuestionsPort | undefined = composition.closedQuestions,
+  routing: ProviderRoutingDeps = {},
 ): Promise<ClosedQuestionsPort> {
-  const { decisions } = await providersForProject(projectId);
-  return closedQuestionsPort(edition, decisionClosedQuestions({ vendor: decisions }), decisions);
+  const { decisions } = await providersForProject(projectId, routing);
+  return vendorClosedQuestions(decisions, edition);
 }
 
 /**

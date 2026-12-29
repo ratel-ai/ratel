@@ -1,7 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { type Config, getConfig } from "@/config";
-import { composition } from "@/lib/composition/ports";
-import type { ClosedQuestionClient, ClosedQuestionsPort } from "@/lib/contracts/closed-questions";
+import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
 import type { TextModel } from "@/lib/contracts/models";
 import { ratelBudgetCostFor } from "@/lib/ingest/pricing";
 import { loadToolCorpus } from "@/lib/ingest/runtime-catalog/inventory";
@@ -13,10 +12,7 @@ import { getLogger } from "@/lib/platform/logger";
 import type { Organization } from "@/lib/platform/organizations";
 import { type ProviderChoice, providersFor } from "@/lib/platform/provider-routing";
 import type { AnthropicBackend } from "@/lib/readings/anthropic/client";
-import {
-  closedQuestionsPort,
-  decisionClosedQuestions,
-} from "@/lib/readings/decisions/closed-questions";
+import { vendorClosedQuestions } from "@/lib/readings/decisions/closed-questions";
 import type { DecisionVendorName } from "@/lib/readings/decisions/vendors";
 import { models } from "@/lib/readings/models";
 import { DAILY_ORG_BUDGET_USD } from "@/lib/views/eval-gate/models";
@@ -127,21 +123,13 @@ function questionClient(
   feature: string = CHECK_FEATURE,
   vendor?: DecisionVendorName | null,
 ): ClosedQuestionClient | null {
-  const port = questionsPort(vendor);
+  const port = vendorClosedQuestions(vendor);
   return port.configured() ? port.client({ feature, projectId }) : null;
 }
 
 /** Whether there is a question engine at all: without one, the reads have nothing to ask. */
 function questionsConfigured(vendor?: DecisionVendorName | null): boolean {
-  return questionsPort(vendor).configured();
-}
-
-function questionsPort(vendor: DecisionVendorName | null | undefined): ClosedQuestionsPort {
-  return closedQuestionsPort(
-    composition.closedQuestions,
-    decisionClosedQuestions({ vendor }),
-    vendor,
-  );
+  return vendorClosedQuestions(vendor).configured();
 }
 
 async function organizationOf(projectId: string): Promise<Pick<Organization, "id"> | null> {

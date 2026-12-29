@@ -13,6 +13,7 @@ import {
   closedQuestionsOver,
   closedQuestionsPort,
   decisionClosedQuestions,
+  projectClosedQuestions,
 } from "./closed-questions";
 import { DecisionCallError } from "./openai";
 
@@ -212,4 +213,23 @@ test("with no organization's vendor, the one the settings name decides", () => {
     closedQuestionsPort(edition, core, undefined, () => resolveConfig({ env })).client()?.model;
   assert.equal(pick({}), "core-model");
   assert.equal(pick({ DECISION_PROVIDER: "levanto" }), "edition-model");
+});
+
+test("a project's questions go to the edition's engine only when its organization has that vendor", async () => {
+  const edition = engine("edition-model", { vendor: "levanto" });
+  const asked: string[] = [];
+  const portFor = (decisions: DecisionVendorName | null) =>
+    projectClosedQuestions("project-1", edition, {
+      organizationOf: async (projectId) => `organization of ${projectId}`,
+      port: {
+        forOrganization: async (organizationId) => {
+          asked.push(organizationId);
+          return { decisions, claude: null };
+        },
+      },
+    });
+  assert.equal((await portFor("levanto")).client()?.model, "edition-model");
+  assert.notEqual((await portFor("openai")).client()?.model, "edition-model");
+  assert.equal((await portFor(null)).configured(), false);
+  assert.deepEqual(asked, Array(3).fill("organization of project-1"));
 });
