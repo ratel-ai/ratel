@@ -235,10 +235,13 @@ export async function stageTraces(traces: ReadonlyArray<StagedTrace>): Promise<v
 
 const CHUNK = 500;
 /**
- * The content that a chunk of a correction holds at most, less for one larger trace. A correction
- * runs over all the stored traces, and some projects store large messages.
+ * The content that a chunk of a correction holds at most; a larger trace is a chunk of its own. A
+ * correction runs over all the stored traces, and some projects store large messages.
  */
 const CHUNK_BYTES = 32 * 1024 * 1024;
+
+/** What a span takes with no content. */
+const SPAN_BYTES = 1_000;
 
 function chunksOf(traceIds: readonly string[]): string[][] {
   const chunks: string[][] = [];
@@ -257,7 +260,7 @@ async function chunksBySize(
   const sizes = await chRows<{ traceId: string; bytes: number }>(
     client,
     ch`SELECT trace_id AS traceId,
-        sum(length(attributes_json) + length(coalesce(events, '')) + length(coalesce(links, '')))
+        sum(${raw(String(SPAN_BYTES))} + length(attributes_json) + length(coalesce(events, '')) + length(coalesce(links, '')))
           AS bytes
       FROM spans
       WHERE project_id = ${projectId} AND ${days ? startedOnOneOf(days) : EVERY_DAY}
@@ -318,7 +321,7 @@ export function stagedKey(table: string, projectId: string, key: string): string
   return `${table}:${projectId}:${key}`;
 }
 
-/** The traces whose summary was written after `asOf`. A correction keeps the version, so it is none. */
+/** The traces whose summary was written after `asOf`. A correction only adds one to the version, so it is none. */
 function tracesWrittenSince(summaries: readonly Record<string, unknown>[], asOf: number): string[] {
   return summaries.flatMap((row) =>
     Number(row.version) > asOf - CLOCK_MARGIN_US ? [row.trace_id as string] : [],
