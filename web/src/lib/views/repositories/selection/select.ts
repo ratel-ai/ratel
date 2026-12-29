@@ -27,6 +27,8 @@ import { type DiffFile, parseUnifiedDiff } from "./diff";
 export type EvalTarget = {
   id: string;
   name: string;
+  /** The sandbox it runs on; null or absent: any sandbox. */
+  sandbox?: string | null;
   /** Every tool its rows exercise: expected calls, checks that name a tool, its traces' calls. */
   tools: string[];
   /** Prompt names (a prompt file's name without its extension). */
