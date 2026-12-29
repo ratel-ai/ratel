@@ -247,7 +247,8 @@ You can redeliver a delivery from there. Ratel handles each delivery id once.
 - A pull request of a simulated agent that needs no rebuild waits for a version of its head commit,
   and its before/after times out after 30 minutes.
 - A check compares the versions of one sandbox. When the head commit of a pull request makes images
-  for more than one sandbox, the check runs for the newest one that has evals. When the image of a
-  sandbox with no evals is ready before the other image comes, the check is skipped.
+  for more than one sandbox, the check runs for the newest one with evals that the change
+  touches. When an image with no such eval is ready before the other image comes, the check is
+  skipped.
 - The before/after runs each picked eval with all its rows. It does not replay traces yet.
 - Ratel does not post a GitHub check run yet: the result is the pull request comment.
