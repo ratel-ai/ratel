@@ -1,4 +1,8 @@
-import { taskFilterOf } from "@/lib/views/traces/sentiment/page-paths";
+import {
+  TASK_FILTERS,
+  type TaskFilter,
+  taskFilterOf,
+} from "@/lib/views/traces/sentiment/page-paths";
 
 /**
  * Task economics: traffic, successful tasks, the success rate and the cost per
@@ -91,6 +95,38 @@ export function taskEconomics(
     costPerSuccess: spendUsd !== null && pricedSuccessful > 0 ? spendUsd / pricedSuccessful : null,
     coverage: traffic > 0 ? pricedTasks / traffic : null,
   };
+}
+
+/** What a task of one status took on average. */
+export interface StatusAverages {
+  status: TaskFilter;
+  tasks: number;
+  /** Tool calls a task; null with no task, or when the whole window has no tool call. */
+  toolCalls: number | null;
+  /** Cost of a priced task, in USD; null with no priced task. */
+  costUsd: number | null;
+}
+
+/**
+ * The averages of each status, in the order the console lists them. A window with no tool call at
+ * all is an agent that sends none, so it gives null: a 0 would say its tasks needed no tool (pure).
+ */
+export function statusAverages(
+  groups: ReadonlyArray<Pick<TaskGroup, "result" | "tasks" | "pricedTasks" | "costUsd">>,
+  /** Tool calls by stored result. */
+  toolCalls: ReadonlyMap<string, number>,
+): StatusAverages[] {
+  const sent = TASK_FILTERS.some((status) => (toolCalls.get(status) ?? 0) > 0);
+  return TASK_FILTERS.map((status) => {
+    const numbers = taskEconomics(groups.filter((group) => group.result === status));
+    return {
+      status,
+      tasks: numbers.traffic,
+      toolCalls:
+        sent && numbers.traffic > 0 ? (toolCalls.get(status) ?? 0) / numbers.traffic : null,
+      costUsd: numbers.spendUsd === null ? null : numbers.spendUsd / numbers.pricedTasks,
+    };
+  });
 }
 
 /** A task as the estimate of a fix reads it. */
@@ -246,6 +282,8 @@ export interface TaskEconomicsReport {
   /** The previous window of the same length; null when either window is too small to compare. */
   previous: EconomicsNumbers | null;
   change: EconomicsChange | null;
+  /** What a task of each status took on average. */
+  averages: StatusAverages[];
   /** Every UTC day the window touches, oldest first. */
   days: Array<EconomicsNumbers & { day: string }>;
   /** By the intent of each task's first turn, most traffic first; `id: null` is "No intent". */
@@ -277,6 +315,8 @@ export function taskEconomicsReport(input: {
   intentOf: ReadonlyMap<string, { id: string; label: string }>;
   capped: boolean;
   minTasks: number;
+  /** Tool calls of the window's tasks by stored result; left out, no average of them. */
+  toolCalls?: ReadonlyMap<string, number>;
   sessions?: SessionCoverage | null;
   modelChecked?: number | null;
 }): TaskEconomicsReport {
@@ -358,6 +398,7 @@ export function taskEconomicsReport(input: {
     totals,
     previous: change ? before : null,
     change,
+    averages: statusAverages(input.groups, input.toolCalls ?? new Map()),
     days,
     intents,
     capped: input.capped,

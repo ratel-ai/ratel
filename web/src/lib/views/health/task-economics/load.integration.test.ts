@@ -62,6 +62,24 @@ test("task economics: totals equal the rows, and the days and the intents add up
     Math.abs((totals.costPerSuccess ?? 0) - (0.5 * totals.pricedTasks) / totals.pricedSuccessful) <
       1e-9,
   );
+  // The averages: the tool calls of a plain walk over each task's turns, and $0.50 a priced task.
+  const calls = await client.query<{ status: string; n: number }>(
+    `select t.result as status, count(*)::int as n
+       from trace_task_outcomes t cross join unnest(t.turn_ids) as turn(id)
+       join trace_turn_steps s on s.turn_id = turn.id and s.kind = 'invoke'
+      group by t.result`,
+  );
+  const callsOf = new Map(calls.rows.map((row) => [row.status, row.n]));
+  assert.ok((callsOf.get("not_completed") ?? 0) > 0, "the fixture calls tools");
+  for (const row of report.averages) {
+    assert.equal(row.tasks, byResult.get(row.status) ?? 0);
+    assert.equal(
+      row.toolCalls,
+      row.tasks === 0 ? null : (callsOf.get(row.status) ?? 0) / row.tasks,
+      row.status,
+    );
+    if (row.tasks > 0) assert.ok(Math.abs((row.costUsd ?? 0) - 0.5) < 1e-9, row.status);
+  }
   assert.equal(report.change, null, "no previous window");
   const [withResult] = (
     await client.query<{ n: number }>(

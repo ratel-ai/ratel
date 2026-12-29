@@ -32,9 +32,12 @@ place. The outcome reading stores each task's cost on `trace_task_outcomes` (`co
 6. **Intents.** A task's intent is the intent of its first turn. Tasks with none go in a
    `No intent` row. The split reads at most 20,000 tasks, newest first, and says when it is
    capped. Without the cap, the days and the intents each add up to the totals.
-7. **One function, one loader.** The pure `taskEconomics()` holds the definitions, and
+7. **Averages by status.** Beside each status: tool calls a task, over all its tasks, and cost a
+   task, over its priced ones. With no tool call in the window, or no priced task, there is no
+   number.
+8. **One function, one loader.** The pure `taskEconomics()` holds the definitions, and
    `loadTaskEconomics()` is the only reader. Every surface reads the loader.
-8. **Switch.** The numbers sit behind the `sentimentAnalysis` switch. No new flag, no model
+9. **Switch.** The numbers sit behind the `sentimentAnalysis` switch. No new flag, no model
    call, and the health score does not change.
 
 ## Consequences

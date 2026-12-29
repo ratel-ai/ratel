@@ -5,7 +5,7 @@ import {
   TaskEconomics,
   TaskEconomicsSkeleton,
 } from "@/components/console/health/focused/TaskEconomics";
-import { TaskStatusRows } from "@/components/console/health/v2/TaskStrip";
+import { type StatusRowAverages, TaskStatusRows } from "@/components/console/health/v2/TaskStrip";
 import { plural } from "@/components/console/sentiment/copy";
 import { fmtCount } from "@/lib/platform/format";
 import { windowPhrase } from "@/lib/readings/trace-signals/view";
@@ -16,7 +16,9 @@ import {
 } from "@/lib/views/health/task-economics/model";
 import { type EconomicsStat, economicsStats } from "@/lib/views/health/task-economics/stats";
 import { economicsDays, economicsIntentRows } from "@/lib/views/health/task-economics/view";
+import { formatUsd } from "@/lib/views/health/tiles";
 import { NO_VALUE } from "@/lib/views/home/overview-model";
+import type { TaskFilter } from "@/lib/views/traces/sentiment/page-paths";
 
 /** How many numbers the panel shows, for the skeleton. */
 const PANEL_STATS = 4;
@@ -48,6 +50,27 @@ export function panelStats(
     },
     ...pick("costPerSuccess"),
   ];
+}
+
+/** The averages of each status as the rows show them (pure). */
+export function averageCells(
+  report: Pick<TaskEconomicsReport, "averages">,
+): Record<TaskFilter, StatusRowAverages> {
+  return Object.fromEntries(
+    report.averages.map(({ status, toolCalls, costUsd }) => [
+      status,
+      {
+        toolCalls:
+          toolCalls === null
+            ? NO_VALUE
+            : toolCalls.toLocaleString("en-US", {
+                minimumFractionDigits: 1,
+                maximumFractionDigits: 1,
+              }),
+        cost: costUsd === null ? NO_VALUE : formatUsd(costUsd),
+      },
+    ]),
+  ) as Record<TaskFilter, StatusRowAverages>;
 }
 
 /** What the numbers rest on, in one line (pure): the sessions they cover, and whether a model checked the answers. */
@@ -94,7 +117,13 @@ export function TaskDetails({
       {card.total > 0 ? (
         <div data-task-details-part="statuses">
           <p className="h-7 text-ui text-fg-muted">{`${plural(card.total, "task")} ${windowPhrase(card.windowDays)}`}</p>
-          <TaskStatusRows card={card} />
+          {economics ? (
+            <Suspense fallback={<TaskStatusRows card={card} averages={{}} />}>
+              <StatusRows card={card} report={economics} />
+            </Suspense>
+          ) : (
+            <TaskStatusRows card={card} />
+          )}
         </div>
       ) : null}
     </div>
@@ -105,6 +134,18 @@ export function TaskDetails({
 async function read(report: Promise<TaskEconomicsReport | null>) {
   const loaded = await report;
   return loaded && loaded.totals.traffic + loaded.totals.unknown > 0 ? loaded : null;
+}
+
+/** The status rows with what a task of each status took; the dash where there is nothing to average. */
+async function StatusRows({
+  card,
+  report,
+}: {
+  card: TaskCompletionCard;
+  report: Promise<TaskEconomicsReport | null>;
+}) {
+  const loaded = await read(report);
+  return <TaskStatusRows card={card} averages={loaded && averageCells(loaded)} />;
 }
 
 async function Numbers({ report }: { report: Promise<TaskEconomicsReport | null> }) {

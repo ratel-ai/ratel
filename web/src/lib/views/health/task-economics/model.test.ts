@@ -5,6 +5,7 @@ import {
   type EstimateTask,
   economicsChange,
   fixEstimate,
+  statusAverages,
   type TaskGroup,
   taskEconomics,
   taskEconomicsReport,
@@ -306,4 +307,28 @@ test("the notes say how many sessions have no result, and that no model checked 
   ]);
   // Not read is not zero.
   assert.deepEqual(kinds({ sessions: null, modelChecked: null }), ["no_comparison"]);
+});
+
+test("averages by status: tool calls over every task, cost over the priced ones only", () => {
+  const groups = [
+    group("completed", 4, 2, 1),
+    group("completed", 6, 3, 1.5, "2026-12-11"),
+    group("completed_after_friction", 2, 2, 3),
+    group("unknown", 9, 9, 90),
+  ];
+  const calls = new Map([
+    ["completed", 15],
+    ["unknown", 500],
+  ]);
+  assert.deepEqual(statusAverages(groups, calls), [
+    { status: "completed", tasks: 10, toolCalls: 1.5, costUsd: 0.5 },
+    // Its tasks made no call, but the agent sends them: a real 0.
+    { status: "completed_after_friction", tasks: 2, toolCalls: 0, costUsd: 1.5 },
+    { status: "not_completed", tasks: 0, toolCalls: null, costUsd: null },
+  ]);
+});
+
+test("averages by status: no price and no tool call in the window give no number, never 0", () => {
+  const [completed] = statusAverages([group("completed", 3)], new Map([["unknown", 4]]));
+  assert.deepEqual(completed, { status: "completed", tasks: 3, toolCalls: null, costUsd: null });
 });

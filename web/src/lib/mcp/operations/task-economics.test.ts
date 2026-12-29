@@ -58,6 +58,7 @@ const report = (windowDays: number) =>
     intentOf: new Map([["t1", { id: "i1", label: "Book a room" }]]),
     capped: false,
     minTasks: 5,
+    toolCalls: new Map([["completed", 6]]),
   });
 
 function harness(over: Partial<TaskEconomicsOperationDeps> = {}, windowLimit = 30) {
@@ -92,6 +93,7 @@ interface Out {
   requestedWindowDays?: number;
   totals: { traffic: number; successful: number; costPerSuccessUsd: number | null };
   change: unknown;
+  averagesByStatus: unknown;
   days: Array<{ day: string; traffic: number }>;
   intents: Array<{ id: string | null; label: string | null; traffic: number }>;
   coverage: number | null;
@@ -108,6 +110,11 @@ test("get_task_economics returns totals, change, days, intents, coverage and not
   assert.ok(Math.abs((out.totals.costPerSuccessUsd ?? 0) - 4 / 3) < 1e-9);
   assert.equal(out.change, null);
   assert.equal(out.days.length, 7);
+  assert.deepEqual(out.averagesByStatus, [
+    { status: "completed", tasks: 3, toolCalls: 2, costUsd: 1 },
+    { status: "completed_after_friction", tasks: 0, toolCalls: null, costUsd: null },
+    { status: "not_completed", tasks: 1, toolCalls: 0, costUsd: 1 },
+  ]);
   assert.deepEqual(
     out.intents.map((intent) => [intent.id, intent.label, intent.traffic]),
     [

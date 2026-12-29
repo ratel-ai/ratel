@@ -30,7 +30,7 @@ import type {
 /**
  * Task economics over MCP (`get_task_economics`): traffic, successful tasks,
  * the success rate and the cost per successful task of a window, in total, by
- * UTC day and by intent, from the same loader the console reads
+ * UTC day and by intent, and what a task of each status took on average, from the same loader the console reads
  * (`views/health/task-economics/`, ADR 0038). Behind `sentimentAnalysis`, as
  * task completion is, and cut to the plan's Agent health window. Intent names
  * are written from people's asks, so they are returned only to a caller that
@@ -134,6 +134,12 @@ export function taskEconomicsOperations(
             totals: { ...numbersView(report.totals), unknown: report.totals.unknown },
             previous: report.previous ? numbersView(report.previous) : null,
             change: report.change,
+            averagesByStatus: report.averages.map((row) => ({
+              status: row.status,
+              tasks: row.tasks,
+              toolCalls: row.toolCalls,
+              costUsd: row.costUsd,
+            })),
             // Behind `sessionIssues` too: the fewest issues behind 80% of the failed tasks.
             ...(taskIssues ? { fixFirst: fixFirstView(taskIssues) } : {}),
             days: report.days.map((day) => ({ day: day.day, ...numbersView(day) })),
@@ -153,7 +159,7 @@ export function taskEconomicsOperations(
           },
           hint: contentHint(
             content,
-            "Rates and coverage are 0 to 1. change: traffic, successful and costPerSuccess as a share of the previous window, successRate in points; null when either window has too few tasks.",
+            "Rates and coverage are 0 to 1. change: traffic, successful and costPerSuccess as a share of the previous window, successRate in points; null when either window has too few tasks. averagesByStatus: per task; toolCalls is null when the agent sends none, costUsd when no task of the status is priced.",
           ),
         };
       },

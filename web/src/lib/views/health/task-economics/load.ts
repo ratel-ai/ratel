@@ -1,5 +1,6 @@
 import { and, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { getConfig } from "@/config";
+import { traceTurnSteps } from "@/lib/ledger/schema";
 import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
@@ -59,6 +60,36 @@ async function loadTaskGroups(
       ),
     )
     .groupBy(day, traceTaskOutcomes.result);
+}
+
+/** Tool calls in the turns of the window's tasks, by stored result. */
+async function loadToolCalls(
+  projectId: string,
+  from: Date,
+  to: Date,
+  db: PageDb,
+): Promise<Map<string, number>> {
+  const rows = await db
+    .select({ result: traceTaskOutcomes.result, calls: sql<number>`count(*)::int`.mapWith(Number) })
+    .from(traceTaskOutcomes)
+    .innerJoin(
+      traceTurnSteps,
+      and(
+        eq(traceTurnSteps.projectId, traceTaskOutcomes.projectId),
+        sql`${traceTurnSteps.turnId} = any(${traceTaskOutcomes.turnIds})`,
+        // The predicate of `trace_turn_steps_tool_calls_idx`, word for word, so the index alone answers.
+        sql`${traceTurnSteps.kind} = 'invoke' and ${traceTurnSteps.targetType} = 'tool' and ${traceTurnSteps.targetId} is not null`,
+      ),
+    )
+    .where(
+      and(
+        eq(traceTaskOutcomes.projectId, projectId),
+        gte(traceTaskOutcomes.endedAt, from),
+        lt(traceTaskOutcomes.endedAt, to),
+      ),
+    )
+    .groupBy(traceTaskOutcomes.result);
+  return new Map(rows.map((row) => [row.result, row.calls]));
 }
 
 /** The window's tasks with a result, newest first, at most `max`. */
@@ -157,12 +188,13 @@ export async function loadTaskEconomics(
   const to = options.now ?? new Date();
   const from = new Date(to.getTime() - windowDays * DAY_MS);
   const before = new Date(from.getTime() - windowDays * DAY_MS);
-  const [groups, previousGroups, { tasks, capped }, results, seen] = await Promise.all([
+  const [groups, previousGroups, { tasks, capped }, results, seen, toolCalls] = await Promise.all([
     loadTaskGroups(projectId, from, to, db),
     loadTaskGroups(projectId, before, from, db),
     loadIntentTasks(projectId, from, to, db, options.maxTasks ?? MAX_PAGE_TASKS),
     loadResultCounts(projectId, from, to, db),
     loadSessionsSeen(projectId, from, to),
+    loadToolCalls(projectId, from, to, db),
   ]);
   // A task's id is its first turn's id: the intent of what the person first asked.
   const intentOf = await loadTurnIntents(
@@ -179,6 +211,7 @@ export async function loadTaskEconomics(
     intentTasks: tasks,
     intentOf,
     capped,
+    toolCalls,
     sessions: coverageOf(seen, results.sessions),
     modelChecked: results.modelChecked,
     minTasks: options.minTasks ?? getConfig().traceOutcomes.minSessions,

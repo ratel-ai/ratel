@@ -22,6 +22,9 @@ definitions are in [ADR 0038](../../../../../../docs/adr/0038-task-economics.md)
 - The cost is the one the outcome reading stored on each task (`cost_usd`, `priced`). A task
   is priced only when every model call linked to it has a price. A stored cost follows a price
   change only when the task is read again.
+- `averages` is what a task of each status took: its tool calls (`invoke` steps of its turns in
+  `trace_turn_steps`) over all its tasks, and its cost over the priced ones. An agent that sends no
+  tool call, or a status with no priced task, has no number, never 0.
 - Intents are the intent of each task's first turn (the task id), through
   `loadTurnIntents`. A task with no intent goes in the `No intent` row. The split reads at most
   `MAX_PAGE_TASKS` (20,000) tasks, newest first; with more, `capped` is true and a note says
@@ -46,7 +49,7 @@ panel over the page kept in the address (`rc=1`), so a reload opens it again. To
 the four numbers (`panelStats`: success rate, total tasks, average daily tasks from the first day
 with a task (`averageDailyTasks`), cost per successful task), what to fix first (`task-issues/fix-first.ts`, in its own Suspense,
 so the numbers never wait for it), the status
-rows, the daily charts over the last N days (`economicsDays`), the intents in a short box that scrolls on its own, then Root cause
+rows with average tool calls and cost (the page's own card has neither), the daily charts over the last N days (`economicsDays`), the intents in a short box that scrolls on its own, then Root cause
 analysis. A status row or an intent narrows Root cause analysis at the panel's bottom. The page
 reads task economics only while the panel is open. A click on the page outside the panel, or
 Escape, closes it.

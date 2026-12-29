@@ -72,6 +72,7 @@ const REPORT = taskEconomicsReport({
   ]),
   capped: false,
   minTasks: 1,
+  toolCalls: new Map([["completed", 10]]),
 });
 
 const ROUTER = {
@@ -172,6 +173,7 @@ test("the page's task card keeps the tasks line, the status rows and See more de
   );
   assert.doesNotMatch(text, /See root causes|Success rate|Cost per successful task/);
   assert.doesNotMatch(html, /data-health-task-economics|data-economics-stat/);
+  assert.doesNotMatch(html, /Avg tool calls|Avg cost|data-task-status-average/);
   // The link opens the panel by its address, so a reload opens it again.
   assert.match(html, /<a[^>]*data-task-completion-open=""[^>]*href="[^"]*rc=1[^"]*"/);
 });
@@ -194,6 +196,19 @@ test("Task details shows the numbers, the days, the intents, the status rows, th
   const stats = [...html.matchAll(/data-economics-stat="(\w+)"/g)].map((match) => match[1]);
   assert.deepEqual(stats, ["successRate", "total", "daily", "costPerSuccess"]);
   assert.match(html, /Couldn(?:&#x27;|')t load root cause analysis/);
+});
+
+test("the panel's status rows add average tool calls and cost, with a dash where nothing is known", async () => {
+  const html = await stream(panel().content);
+  const rows = html.slice(html.indexOf('data-task-details-part="statuses"'));
+  const row = (status: string) => {
+    const from = rows.indexOf(`data-task-status="${status}"`);
+    return visibleText(rows.slice(from, rows.indexOf("</li>", from))).replace(/\s+/g, " ");
+  };
+  // 10 calls and $2 over 4 completed tasks; no task after friction; one failed at $1, with no call.
+  assert.match(row("completed"), /287 Avg tool calls 2\.5 ?Avg cost \$0\.50/);
+  assert.match(row("completed_after_friction"), /20 Avg tool calls – ?Avg cost –/);
+  assert.match(row("not_completed"), /22 Avg tool calls 0\.0 ?Avg cost \$1\.00/);
 });
 
 test("Task details closes on a click outside it; Root cause analysis alone keeps the old behavior", () => {

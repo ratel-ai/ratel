@@ -1,4 +1,5 @@
 import { cn } from "@ratel/design-system/cn";
+import { Skeleton } from "@ratel/design-system/states";
 import { ArrowRight, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { formatHallucinationRate } from "@/components/console/hallucinations/copy";
@@ -10,11 +11,19 @@ import { NONE_FOUND } from "@/lib/views/health/hallucinations/clean";
 import type { HallucinationRateCard } from "@/lib/views/health/hallucinations/rate-card";
 import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import { TASK_FILTER_LABEL, TASK_FILTER_MEANING } from "@/lib/views/traces/sentiment/page-kinds";
+import type { TaskFilter } from "@/lib/views/traces/sentiment/page-paths";
 
 const LINK =
   "rounded-sm underline-offset-4 outline-none hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-focus";
 
 const ROW = "flex h-8 items-center gap-2 text-ui";
+const AVERAGE = "w-24 shrink-0 text-right tabular-nums";
+
+/** The two averages of a status row, as text. */
+export interface StatusRowAverages {
+  toolCalls: string;
+  cost: string;
+}
 
 /**
  * What the window's tasks came to, beside the score: a bar where only what went wrong has a
@@ -70,8 +79,16 @@ function Tasks({ card }: { card: TaskCompletionCard }) {
 /**
  * The bar where only what went wrong has a color, then one row per status. A status that needs
  * explaining opens Task details narrowed to it; inside the panel it narrows Root cause analysis.
+ * The panel adds two columns, average tool calls and cost; the page's card has none.
  */
-export function TaskStatusRows({ card }: { card: TaskCompletionCard }) {
+export function TaskStatusRows({
+  card,
+  averages = null,
+}: {
+  card: TaskCompletionCard;
+  /** Null draws no columns; a status that is missing is still loading. */
+  averages?: Partial<Record<TaskFilter, StatusRowAverages>> | null;
+}) {
   return (
     <div data-task-status-rows="">
       <span
@@ -90,6 +107,13 @@ export function TaskStatusRows({ card }: { card: TaskCompletionCard }) {
           ) : null,
         )}
       </span>
+      {averages ? (
+        <div aria-hidden className="flex h-7 items-center gap-2 text-xs text-fg-subtle">
+          <span className="min-w-0 flex-1" />
+          <span className={AVERAGE}>Avg tool calls</span>
+          <span className={AVERAGE}>Avg cost</span>
+        </div>
+      ) : null}
       <ul aria-label="Tasks by status" className="divide-y divide-line">
         {card.statuses.map((status) => {
           const cells = (
@@ -103,6 +127,12 @@ export function TaskStatusRows({ card }: { card: TaskCompletionCard }) {
               <span className="w-12 text-right text-xs text-fg-subtle tabular-nums">
                 {formatCount(status.tasks)}
               </span>
+              {averages ? (
+                <>
+                  <Average label="Avg tool calls" value={averages[status.filter]?.toolCalls} />
+                  <Average label="Avg cost" value={averages[status.filter]?.cost} />
+                </>
+              ) : null}
             </>
           );
           return (
@@ -123,6 +153,22 @@ export function TaskStatusRows({ card }: { card: TaskCompletionCard }) {
         })}
       </ul>
     </div>
+  );
+}
+
+/** One average, with its column's name for a screen reader; a placeholder while it loads. */
+function Average({ label, value }: { label: string; value: string | undefined }) {
+  return (
+    <span className={AVERAGE} data-task-status-average="">
+      {value === undefined ? (
+        <Skeleton className="ml-auto h-3 w-10" />
+      ) : (
+        <>
+          <span className="sr-only">{`${label} `}</span>
+          {value}
+        </>
+      )}
+    </span>
   );
 }
 
