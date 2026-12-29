@@ -52,7 +52,8 @@ organization's:
   `judgeFromConfig(config, { vendor })`, `decisionClosedQuestions({ vendor })`,
   `vendorClosedQuestions(vendor)`, `projectClosedQuestions(projectId)`. `decisions.apiKey`, `decisions.baseUrl` and
   `decisions.model` belong to the vendor the configuration names; another vendor named for an
-  organization is reached with its own key, address and model only.
+  organization is reached with its own key, address and model only. `vendors.sageBaseUrl`
+  (`SAGE_BASE_URL`) is Sage's address in both cases, so an edition that promises a region sets it.
 - `anthropicClient(options, config, backend?)`, `anthropicConfigured(config, backend?)`,
   `servingBackend(config, backend?)`, `models.text`/`models.chat`/`claudeFor` with `{ claude }`,
   `agentModelConfig(config, claude?)`. One process can hold an API client for one organization and
