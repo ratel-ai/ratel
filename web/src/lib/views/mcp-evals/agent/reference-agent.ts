@@ -55,7 +55,11 @@ const API_NAME = /^[A-Za-z0-9_-]{1,128}$/;
 const logger = getLogger("mcp-evals/agent");
 
 type Usage = Required<NonNullable<RunResponse["usage"]>>;
-type Asked = { ok: true; message: AgentAnswer } | Extract<WorkResult, { ok: false }>;
+/** What the provider counted for the last call: its request and its answer. */
+type Counted = { messages: number; tokens: number };
+type Asked =
+  | { ok: true; message: AgentAnswer; counted: Counted }
+  | Extract<WorkResult, { ok: false }>;
 
 export function referenceAgent(deps: ReferenceAgentDeps): ReferenceAgent {
   return {
@@ -76,6 +80,7 @@ export function referenceAgent(deps: ReferenceAgentDeps): ReferenceAgent {
       const toolCalls: NonNullable<RunResponse["toolCalls"]> = [];
       const usage: Usage = { inputTokens: 0, cachedTokens: 0, outputTokens: 0, costUsd: 0 };
       let room = MAX_KEPT_CHARS;
+      let counted: Counted | null = null;
 
       for (let step = 0; step < MAX_STEPS; step++) {
         const request: AgentRequest = {
@@ -85,8 +90,9 @@ export function referenceAgent(deps: ReferenceAgentDeps): ReferenceAgent {
           output_config: { effort: "medium" },
           ...(tools.length > 0 ? { tools } : {}),
         };
-        const asked = await ask(model, request, task, usage, deps);
+        const asked = await ask(model, request, counted, task, usage, deps);
         if (!asked.ok) return asked;
+        counted = asked.counted;
         const { content, stop_reason: stop } = asked.message;
         if (stop === "refusal") return failed("refused", "The model declined the request.");
         if (stop === "max_tokens") {
@@ -140,6 +146,7 @@ const NO_TOOL: ToolAnswer = {
 async function ask(
   model: AgentModel,
   request: AgentRequest,
+  counted: Counted | null,
   { subject, signal }: AgentTask,
   usage: Usage,
   { budget, sleep }: ReferenceAgentDeps,
@@ -150,8 +157,7 @@ async function ask(
     // A limit of Ratel is no fault of the server.
     return stopped("too_large", message);
   }
-  // A token has at least one byte of text.
-  const most = mostOf(bytes + ENVELOPE_TOKENS, request.max_tokens);
+  const most = mostOf(mostTokens(request, bytes, counted), request.max_tokens);
   const worst = agentCallCost(model.name, most) * model.priceFactor;
   signal.throwIfAborted();
   const hold = await budget.hold(subject, worst);
@@ -172,7 +178,8 @@ async function ask(
       usage.cachedTokens += used.cachedTokens ?? 0;
       usage.outputTokens += used.outputTokens ?? 0;
       usage.costUsd += usd;
-      return { ok: true, message };
+      const tokens = (used.inputTokens ?? 0) + (used.outputTokens ?? 0);
+      return { ok: true, message, counted: { messages: request.messages.length, tokens } };
     } catch (error) {
       if (canRetry(error) && attempt < TRIES && !signal.aborted) {
         await sleep(2_000 * 2 ** attempt);
@@ -186,6 +193,19 @@ async function ask(
       return stopped("model_error", `The call to the model failed (${kind}).`);
     }
   }
+}
+
+/**
+ * The most tokens that the provider can count for a request. A token has at least one byte of text.
+ * A later step starts with the whole request of the step before, which never changes in a run, and
+ * the provider counted that part and the answer. So only the messages after it count by their
+ * bytes. They hold the answer a second time, which is more than enough.
+ */
+function mostTokens({ messages }: AgentRequest, bytes: number, counted: Counted | null): number {
+  const byBytes = bytes + ENVELOPE_TOKENS;
+  if (!counted) return byBytes;
+  const added = Buffer.byteLength(JSON.stringify(messages.slice(counted.messages)));
+  return Math.min(byBytes, counted.tokens + added + ENVELOPE_TOKENS);
 }
 
 /** A name that the API takes for each tool, and no name two times. */

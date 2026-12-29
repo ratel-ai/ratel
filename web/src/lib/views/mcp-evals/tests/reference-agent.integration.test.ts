@@ -201,6 +201,41 @@ test("the hold covers a call that writes its whole request to the cache", async 
   for (const { held, settled } of calls) assert.ok(settled > 0 && settled <= held);
 });
 
+test("a later step holds the measured tokens of the step before, and still covers its cost", async () => {
+  const description = "d".repeat(100_000);
+  const { made, requests } = model([
+    [use("orders_get", {}, "t1")],
+    [use("orders_get", {}, "t2")],
+    [say("ok")],
+  ]);
+  const create = made.create;
+  let tokens = 0;
+  made.create = async (request, signal) => {
+    const sent = plain(request).messages;
+    // The first request has a token for each four bytes. A later one has all of the step before,
+    // and the most that its new messages can add: a token for each byte.
+    tokens =
+      requests.length === 0
+        ? Math.floor(Buffer.byteLength(JSON.stringify(plain(request))) / 4)
+        : tokens + 100 + Buffer.byteLength(JSON.stringify(sent.slice(-2))) + 2_000;
+    // The cache of the step before is lost: the whole request is written again.
+    const usage = {
+      input_tokens: 0,
+      cache_creation_input_tokens: tokens,
+      output_tokens: requests.length === 2 ? request.max_tokens : 100,
+    };
+    return { ...(await create(request, signal)), usage } as unknown as Anthropic.Message;
+  };
+  const { budget, calls } = recordedBudget();
+  const tools = [{ name: "orders_get", description, inputSchema: {}, readOnly: true }];
+  assert.ok((await (await setup(made, null, budget)).run({ tools })).ok);
+  const [first, second, third] = calls;
+  assert.ok(first && second && third);
+  for (const { held, settled } of calls) assert.ok(settled <= held, `${settled} > ${held}`);
+  assert.ok(second.held < first.held / 2, `${second.held} after ${first.held}`);
+  assert.ok(third.held < first.held / 2);
+});
+
 test("each step marks the tools, the step before and its own end for the cache, and the text stays", async () => {
   const { made, requests } = model([
     [use("orders_get", {}, "t1"), use("orders_get", {}, "t2")],
