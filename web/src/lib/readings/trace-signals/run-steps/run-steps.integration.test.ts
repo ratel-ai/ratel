@@ -142,6 +142,56 @@ test("a busy window reads its newest spans and says so", async () => {
   assert.equal(page.truncated, true);
 });
 
+test("a window of several weeks reads its newest spans, newest first", async () => {
+  await setupDb();
+  // Out of time order, so the order comes from the read.
+  for (const day of ["08-05", "08-31", "08-12", "08-28", "08-20", "08-24"]) {
+    await insertSpan({ traceId: `weeks-${day}`, name: day, at: `2026-${day}T06:00:00Z` });
+  }
+  const page = await loadStepSpans(PROJECT_ID, WINDOW, undefined, 4);
+  assert.deepEqual(
+    page.spans.map((span) => span.name),
+    ["08-31", "08-28", "08-24", "08-20"],
+  );
+  assert.equal(page.truncated, true);
+});
+
+test("a quiet window reads back to its start", async () => {
+  await setupDb();
+  for (const day of ["06-10", "07-15", "08-30"]) {
+    await insertSpan({ traceId: `quiet-${day}`, name: day, at: `2026-${day}T06:00:00Z` });
+  }
+  const window = { start: new Date("2026-06-04T00:00:00Z"), end: NOW };
+  const page = await loadStepSpans(PROJECT_ID, window, undefined, 3);
+  assert.deepEqual(
+    page.spans.map((span) => span.name),
+    ["08-30", "07-15", "06-10"],
+  );
+  assert.equal(page.truncated, false, "exactly the limit is not a cut window");
+});
+
+test("a span on the edge of a slice is read once, and the window keeps its bounds", async () => {
+  await setupDb();
+  // The slices end 1, 3, 7 and 15 days before the window's end.
+  const edges = {
+    end: "2026-09-02T00:00:00Z",
+    "minus 1 day": "2026-09-01T00:00:00Z",
+    "minus 3 days": "2026-08-30T00:00:00Z",
+    "minus 7 days": "2026-08-26T00:00:00Z",
+    start: "2026-08-01T00:00:00Z",
+    "before start": "2026-07-31T23:59:59.999Z",
+  };
+  for (const [name, at] of Object.entries(edges)) {
+    await insertSpan({ traceId: `edge-${name}`, name, at });
+  }
+  const page = await loadStepSpans(PROJECT_ID, WINDOW);
+  assert.deepEqual(
+    page.spans.map((span) => span.name),
+    ["minus 1 day", "minus 3 days", "minus 7 days", "start"],
+  );
+  assert.equal(page.truncated, false);
+});
+
 test("the signal run stores step sequences", async () => {
   const { client, db } = await setupDb();
   await seedLedger(client, db, [turn({ lane: "otlp", traceId: "mcp-0" }).end("task_get")]);

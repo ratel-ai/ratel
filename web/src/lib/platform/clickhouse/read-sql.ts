@@ -142,14 +142,18 @@ const READ_SETTINGS = {
   join_use_nulls: 1,
 } as const;
 
-/** The rows of a query, as JSON objects. */
-export async function chRows<T>(client: ClickHouseClient, query: ChSql): Promise<T[]> {
+/** The rows of a query, as JSON objects. `settings` are this query's own, beside the shared ones. */
+export async function chRows<T>(
+  client: ClickHouseClient,
+  query: ChSql,
+  settings: Record<string, string | number> = {},
+): Promise<T[]> {
   const { query: text, params } = render(query);
   const result = await client.query({
     query: text,
     query_params: params,
     format: "JSONEachRow",
-    clickhouse_settings: READ_SETTINGS,
+    clickhouse_settings: { ...READ_SETTINGS, ...settings },
   });
   return result.json<T>();
 }
