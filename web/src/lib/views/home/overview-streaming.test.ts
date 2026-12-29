@@ -93,6 +93,9 @@ test("the Overview page reads only the layout before its frame; the sections awa
   assert.deepEqual(body.match(/\bawait\b[^;]*/g), ["await layoutRead"]);
   for (const name of ["StatusSection", "BodySection", "ContextSection", "WidgetSection"])
     assert.match(page, new RegExp(`<Suspense[^>]*fallback=[\\s\\S]{0,200}?<${name}\\b`), name);
+  // On top of the grid the agent's panel has no boundary of its own: the grid awaits it.
+  assert.match(page, /agentBlock: leads \? \(\s*agentPanel\s*\) : \(/);
+  assert.match(page, /const \[agent, [^\]]*\] = await Promise\.all\(\[\s*agentBlock,/);
   // Each widget calls its own reads, never the whole Overview's.
   assert.doesNotMatch(page, /loadFocusedOverview/);
 });
