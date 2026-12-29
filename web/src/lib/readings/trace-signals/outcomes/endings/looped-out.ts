@@ -55,6 +55,14 @@ function endedUnanswered(calls: readonly RunModelCall[], lastToolAt: number): bo
   return reason.length > 0 ? askedForTool(last) : last.outputTokens === 0;
 }
 
+/** Lookups whose verb the action classes do not know: `grep_repo`, `glob`, `web_browse`. */
+const LOOKUP = /(?:^|[^a-z])(?:grep|glob|scan|browse|inspect|explore|tail|ls|cat)(?:[^a-z]|$)/i;
+
+const looksUp = (tool: string): boolean => {
+  const actionClass = actionClassOf(tool);
+  return actionClass === "read" || (actionClass === null && LOOKUP.test(tool));
+};
+
 /**
  * Whether the loop's last call may be the agent's last word: the run closed on
  * it, and some tool of the loop does more than look things up. An agent can
@@ -62,7 +70,7 @@ function endedUnanswered(calls: readonly RunModelCall[], lastToolAt: number): bo
  */
 function mayEndOnTool(calls: readonly RunModelCall[], loop: LoopEnd): boolean {
   const lastModelAt = Math.max(...calls.map(({ at }) => at));
-  return lastModelAt <= loop.lastAt && loop.toolIds.some((tool) => actionClassOf(tool) !== "read");
+  return lastModelAt <= loop.lastAt && !loop.toolIds.every(looksUp);
 }
 
 /**

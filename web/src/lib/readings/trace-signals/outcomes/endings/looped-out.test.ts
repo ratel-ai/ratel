@@ -152,3 +152,17 @@ test("a run that closes on a tool it may speak through can't tell; one still ask
     ],
   );
 });
+
+test("a loop of lookups fails, also where the verb is no known one; a tool of unknown work can't tell", async () => {
+  const ending = async (tool: string) => {
+    const read = await loopedOut.read(
+      [turnOf("t", stepsOf(tool, tool, tool, tool), "r")],
+      contextOf({ r: { failed: false, calls: [modelCall(T0 + 2_500, "tool_calls")] } }),
+    );
+    return read.get("t");
+  };
+  for (const tool of ["grep_repo", "glob", "list_files", "web__browse"])
+    assert.equal(await ending(tool), "looped_out", tool);
+  for (const tool of ["respond", "final_answer", "concat_and_reply"])
+    assert.equal(await ending(tool), "cant_tell", tool);
+});
