@@ -16,6 +16,7 @@ import { productName } from "@/lib/platform/product-name";
 import { hallucinationOrganizationIds } from "@/lib/readings/trace-signals/hallucinations/gate";
 import { sentimentOrganizationIds } from "@/lib/readings/trace-signals/outcomes/gate";
 import { evalsOrganizationIds } from "@/lib/views/evals/gate";
+import { harnessOrganizationIds } from "@/lib/views/harness/gate";
 import { sandboxOrganizationIds } from "@/lib/views/sandboxes/gate";
 
 /**
@@ -106,12 +107,14 @@ async function readSwitches(
     evalsOrganizations,
     sentimentOrganizations,
     hallucinationOrganizations,
+    harnessOrganizations,
     hiddenOrganizationNav,
   ] = await Promise.all([
     sandboxOrganizationIds(organizations),
     evalsOrganizationIds(organizations),
     sentimentOrganizationIds(organizations).catch(() => []),
     hallucinationOrganizationIds(organizations).catch(() => []),
+    harnessOrganizationIds(organizations),
     hiddenNavByOrganization(ui?.hiddenOrganizationNav, organizations),
   ]);
   return {
@@ -120,6 +123,7 @@ async function readSwitches(
     evalsOrganizations,
     sentimentOrganizations,
     hallucinationOrganizations,
+    harnessOrganizations,
   };
 }
 

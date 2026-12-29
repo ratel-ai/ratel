@@ -51,12 +51,13 @@ test("the project menu keeps the requested order and selects the page under each
     sandboxPage: true,
     sentiment: true,
     hallucinations: true,
+    harness: true,
   });
   assert.deepEqual(
     items.map((i) => [i.label, ...(i.children ?? []).map((x) => x.label)]),
     [
       ["Overview"],
-      ["Improvements", "Need you", "Shipped"],
+      ["Improvements", "Need you", "Shipped", "Harness"],
       ["Agent Health"],
       ["Traces"],
       ["Systems", "All Systems", "Agents", "Workflows", "MCP Servers"],
@@ -79,7 +80,7 @@ test("the project menu keeps the requested order and selects the page under each
   for (const item of flattenNav(items)) assert.ok(item.href.startsWith(projectRoot(P1)));
 });
 test("the menu respects independent feature switches", () => {
-  for (const switchName of ["evalsPage", "sandboxPage", "hallucinations", "sentiment"]) {
+  for (const switchName of ["evalsPage", "sandboxPage", "hallucinations", "sentiment", "harness"]) {
     const ids = (on: boolean) =>
       flattenNav(consoleNav({ projectId: P1, additions: [], [switchName]: on })).map((i) => i.id);
     const expected =
@@ -88,6 +89,7 @@ test("the menu respects independent feature switches", () => {
         sandboxPage: ["sandboxes"],
         hallucinations: ["health-hallucinations"],
         sentiment: ["traces-sentiment"],
+        harness: ["harness"],
       }[switchName] ?? [];
     for (const id of expected) {
       assert.ok(ids(true).includes(id));

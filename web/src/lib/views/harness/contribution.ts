@@ -48,7 +48,16 @@ export function changedCases(
   arms: readonly Arm[],
   arm: ArmName,
 ): { better: string[]; worse: string[] } | null {
-  const [before, after] = [passesOf(arms, "baseline"), passesOf(arms, arm)];
+  return comparedCases(arms, "baseline", arm);
+}
+
+/** The cases that passed in `to` and failed in `from`, and the other way round. */
+export function comparedCases(
+  arms: readonly Arm[],
+  from: ArmName,
+  to: ArmName,
+): { better: string[]; worse: string[] } | null {
+  const [before, after] = [passesOf(arms, from), passesOf(arms, to)];
   if (!before || !after) return null;
   const changed = (by: number) =>
     [...before].flatMap(([id, passed]) => ((after.get(id) ?? passed) - passed === by ? [id] : []));

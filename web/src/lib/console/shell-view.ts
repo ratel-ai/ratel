@@ -45,6 +45,8 @@ export type ShellSwitches = {
   sandboxOrganizations?: readonly string[];
   /** The organizations with `evals` on: their rail shows Evals. */
   evalsOrganizations?: readonly string[];
+  /** The organizations with `harness` on: their rail shows Harness under Improvements. */
+  harnessOrganizations?: readonly string[];
 };
 
 /** The edition's pages in the rail: known before anything is read. */
@@ -129,6 +131,7 @@ export function shellRail(
     hallucinations,
     sandboxPage: on(switches.sandboxOrganizations),
     evalsPage: on(switches.evalsOrganizations),
+    harness: on(switches.harnessOrganizations),
   });
   const organizationItems = project
     ? consoleNav({

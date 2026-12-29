@@ -23,6 +23,12 @@ const GATED_GROUPS = [
     redirectOnly: [],
   },
   {
+    // No gate layout: the pages under the shared project layout check the switch alone.
+    root: "(console)/project/[projectId]/improvement/harness",
+    gate: "harnessEnabledForProject",
+    redirectOnly: [],
+  },
+  {
     root: "(console)/(connect-gate)",
     gate: "readConnectAccess",
     redirectOnly: [],

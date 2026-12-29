@@ -80,6 +80,7 @@ export const ACTION_FILES = {
     "app/(console)/project/[projectId]/agent/*actions.ts",
     "app/(console)/project/[projectId]/improvement/fixes/request-actions.ts",
     "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts",
+    "app/(console)/project/[projectId]/improvement/harness/actions.ts",
     "app/(console)/project/[projectId]/settings/geo-actions.ts",
     "app/(console)/project/[projectId]/settings/property-actions.ts",
     "app/(console)/project/[projectId]/settings/privacy/*actions.ts",
@@ -337,6 +338,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/agents/fix-requests/prompt-edit-actions.ts#testPromptEditAsMember": "test_fix",
   "app/(console)/project/[projectId]/improvement/fixes/prompt-edit-actions.ts#testPromptEditAction":
     "test_fix",
+  "app/(console)/project/[projectId]/improvement/harness/actions.ts#startHarnessRunAction":
+    "start_harness_run",
   "lib/agents/slack/actions.ts#readCardChannel": "get_agent_slack_channel",
   "lib/agents/slack/actions.ts#setCardChannel": "set_agent_slack_channel",
   "app/(console)/project/[projectId]/settings/notifications/card-channel-actions.ts#readCardChannelAction":

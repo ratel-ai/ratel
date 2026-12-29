@@ -50,6 +50,9 @@ depends on what the traces have says so in `inspect`, before the training.
 | `batches.ts` | The scorings that a method asks for while it trains: each one is kept, and leaves enough sandbox runs for the arms |
 | `arms.ts` | The arms: which ones a run has, their budget, their start and their results |
 | `contribution.ts` | Pure: the share of the gain that each candidate brings, with a paired interval, and the cases that an arm made better or worse |
+| `page-model.ts`, `page-load.ts` | The Harness pages: their reads, and what they show in words. `separation` says whether two arms can be told apart (the exact sign test over the changed cases) |
+| `start-as-member.ts` | "Start a run" of the page, for a signed-in member |
+| `paths.ts` | The addresses of the pages |
 | `budget.ts` | The daily limit of sandbox runs, asked before a start |
 | `pipeline.ts` | `createHarnessDeps`: the parts above as the dependencies of a run |
 | `start.ts` | `startHarnessRun`: the refusals, the row and its job |

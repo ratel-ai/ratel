@@ -98,6 +98,7 @@ export function consoleNav({
   hallucinations = false,
   sandboxPage = false,
   evalsPage = false,
+  harness = false,
 }: {
   projectId: string | undefined;
   organizationSlug?: string;
@@ -117,6 +118,8 @@ export function consoleNav({
   sandboxPage?: boolean;
   /** `evals` on for the shown organization: Evals before Sandboxes. */
   evalsPage?: boolean;
+  /** `harness` on for the shown organization: Harness under Improvements. */
+  harness?: boolean;
 }): NavItem[] {
   const root = projectId ? projectRoot(projectId) : null;
   const projectPage = (item: ProjectNavGroup["items"][number]): NavItem => ({
@@ -353,6 +356,7 @@ export function consoleNav({
           sandboxPage,
           evalsPage,
           hallucinations,
+          harness,
         })
       : core),
     ...additions.map((item) => ({
@@ -375,11 +379,13 @@ function stageRailNav(
     sandboxPage,
     evalsPage,
     hallucinations,
+    harness,
   }: {
     sentiment: boolean;
     sandboxPage: boolean;
     evalsPage: boolean;
     hallucinations: boolean;
+    harness: boolean;
   },
 ): NavItem[] {
   const pick = (id: string): NavItem => {
@@ -468,7 +474,11 @@ function stageRailNav(
   };
   return [
     pick("overview"),
-    group("fixes-group", "Improvements", "improvements", [pick("fixes"), ship]),
+    group("fixes-group", "Improvements", "improvements", [
+      pick("fixes"),
+      ship,
+      ...(harness ? [harnessItem(root)] : []),
+    ]),
     health,
     ...stage("investigate", "Investigate", [
       pick("traces"),
@@ -526,6 +536,17 @@ function stageRailNav(
     agent,
     pick("settings"),
   ];
+}
+
+/** Harness (`harness`, ADR-0039): prompts and playbooks learned from the traces, under Improvements. */
+function harnessItem(root: string): NavItem {
+  return {
+    id: "harness",
+    label: "Harness",
+    href: `${root}/improvement/harness`,
+    icon: "improvements",
+    keywords: ["optimizer", "gepa", "ace", "playbook", "lessons", "better prompt", "arms"],
+  };
 }
 
 /** Hallucinations (`hallucinationDetection`): what the agent made up, an Insights page. */

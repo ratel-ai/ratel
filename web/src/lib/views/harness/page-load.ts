@@ -1,0 +1,73 @@
+import { listPrompts } from "@/lib/catalog/agent-config/queries";
+import { getDb } from "@/lib/platform/db/client";
+import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
+import { loadHarnessCases } from "./cases";
+import { type RunListRow, type RunPageModel, runListRow, runPageModel } from "./page-model";
+import {
+  armResultsOf,
+  candidatesOf,
+  candidateTexts,
+  getHarnessRun,
+  type HarnessDb,
+  listHarnessRuns,
+} from "./queries";
+import type { HarnessRunRow } from "./schema";
+
+/** The reads of the Harness pages. The callers check the project and the switch first. */
+
+const LIST_LIMIT = 100;
+const ASK_CHARS = 160;
+
+export type HarnessListPage = {
+  runs: RunListRow[];
+  /** The Catalog prompts that a run can improve. */
+  prompts: Array<{ id: string; name: string }>;
+};
+
+export async function loadHarnessList(
+  projectId: string,
+  db: HarnessDb = getDb(),
+): Promise<HarnessListPage> {
+  const [runs, prompts] = await Promise.all([
+    listHarnessRuns(projectId, LIST_LIMIT, db),
+    listPrompts(projectId, { status: "published" }, db),
+  ]);
+  return {
+    runs: runs.map(runListRow),
+    prompts: prompts.map(({ id, name }) => ({ id, name })),
+  };
+}
+
+/** One run with its results. Null: the project has no such run. */
+export async function loadHarnessRunPage(
+  projectId: string,
+  runId: string,
+  db: HarnessDb = getDb(),
+): Promise<RunPageModel | null> {
+  const run = await getHarnessRun(projectId, runId, db);
+  if (!run) return null;
+  const [candidates, arms] = await Promise.all([
+    candidatesOf(run.id, db),
+    armResultsOf(run.id, db),
+  ]);
+  const [texts, asks] = await Promise.all([
+    candidateTexts(candidates, db),
+    arms.length > 0 ? asksOf(run, db) : new Map<string, string>(),
+  ]);
+  return runPageModel({ run, candidates, texts, arms, asks });
+}
+
+/** What the person asked in each test case. A project that keeps no captured text has none. */
+async function asksOf(run: HarnessRunRow, db: HarnessDb): Promise<Map<string, string>> {
+  if (!run.split || !run.datasetId) return new Map();
+  const { test } = await loadHarnessCases(run, { datasets: createDrizzleDatasetStore(db) });
+  return new Map(
+    test.flatMap(({ id, content }) => {
+      const input = content?.input;
+      const text = typeof input === "string" ? input : input ? JSON.stringify(input) : "";
+      const ask = text.trim().replace(/\s+/g, " ");
+      if (!ask) return [];
+      return [[id, ask.length > ASK_CHARS ? `${ask.slice(0, ASK_CHARS)}…` : ask] as const];
+    }),
+  );
+}
