@@ -23,6 +23,7 @@ const tsconfigPath =
   process.env.RATEL_EDITION_DIR && existsSync(editionTsconfig)
     ? fromWeb(editionTsconfig)
     : undefined;
+const skipSourceMaps = process.env.SKIP_SOURCE_MAPS === "1";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -57,6 +58,9 @@ const nextConfig: NextConfig = {
   // BROWSER_SOURCEMAPS=1, and its last builder step hands the maps to the edition and then deletes
   // them (web/Dockerfile), so they are never served. Plain builds emit none.
   productionBrowserSourceMaps: process.env.BROWSER_SOURCEMAPS === "1",
+  // SKIP_SOURCE_MAPS=1 (the stage `build-evals` of web/Dockerfile) makes no source map at all, so the
+  // build needs less memory and time. The traces of an error then name the built files.
+  enablePrerenderSourceMaps: !skipSourceMaps,
   transpilePackages: ["@ratel/brand", "@ratel/design-system"],
   // Next 16.3 type-checks the whole tsconfig project with `tsc`, tests included; the image has no
   // repo scripts/ for them. Keep the compiler-API checker; `pnpm typecheck` covers the tests.
@@ -70,6 +74,9 @@ const nextConfig: NextConfig = {
     agentUpgrade: false,
     useTypeScriptCli: false,
     turbopackFileSystemCacheForBuild: process.env.BUILD_CACHE !== "0",
+    ...(skipSourceMaps
+      ? { turbopackSourceMaps: false, turbopackInputSourceMaps: false, serverSourceMaps: false }
+      : {}),
   },
   // The perf scripts' builds (web/scripts/perf, RATEL_PERF_BUILD=1) skip the type check: on a
   // busy machine it is most of a build, and `pnpm typecheck` and CI check the same code. So do image

@@ -314,6 +314,10 @@ repository is linked, the page of the server in Ratel chooses the stage, the por
    (`printf 'rtl_%s' "$(openssl rand -hex 24)"`). Never use a key of a real deployment.
 2. Choose `EVAL_API_KEY` as the token of the server.
 
+The stage `build-evals` builds the app of this image with no type check and no source maps
+(`SKIP_TYPECHECK=1`, `SKIP_SOURCE_MAPS=1`), because Ratel builds it in a VM of 4 CPUs and 8 GB
+(`BOAT_BUILD_VM_TYPE`). CI checks the types, and the release images do not use this stage.
+
 The times of the data count back from the build. Build the image again when a case needs recent data.
 
 ## API keys and scopes

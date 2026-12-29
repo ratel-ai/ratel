@@ -104,6 +104,18 @@ describe("startVm", () => {
     assert.deepEqual(create?.json?.network, { mode: "deny", inbound: "boat-only" });
   });
 
+  test("only a VM that builds from source has the size of a build", async () => {
+    const prepare = { ...RUN, purpose: "prepare" as const };
+    await provider().startVm({ ...prepare, buildsSource: true });
+    await provider({ buildVmType: "large" }).startVm({ ...prepare, buildsSource: true });
+    await provider({ vmType: "large" }).startVm({ ...prepare, buildsSource: true });
+    await provider({ buildVmType: "large" }).startVm(prepare);
+    assert.deepEqual(
+      calls("POST", /\/sandboxes$/).map(({ json }) => json?.type),
+      ["default", "large", "large", "small"],
+    );
+  });
+
   test("an allow list goes as the allow mode", async () => {
     const network = {
       inbound: "closed" as const,
