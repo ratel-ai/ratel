@@ -109,7 +109,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: "agent-needs-you",
     target: "needs-you",
     title: "The agent leaves cards for you",
-    body: "Here the agent left cards from the demo's traces. Accept a proposal to apply it, with no model call, or use Copy prompt in its menu to hand it to Claude Code.",
+    body: "Here the agent left cards from the demo's traces. Press a card's main button to apply it, with no model call, or use Copy prompt in its menu to hand it to Claude Code.",
     placement: "bottom",
     demoOnly: true,
   },

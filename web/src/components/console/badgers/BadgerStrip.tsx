@@ -42,14 +42,14 @@ export function BadgerStrip({
 }) {
   return (
     <div
-      className={cn("relative h-32 overflow-clip bg-forest", className)}
+      className={cn("relative h-32 overflow-clip bg-art-ground", className)}
       data-badger-strip={mood}
     >
       <span
         aria-hidden
         className={cn(
           "absolute top-[16%] right-[14%] aspect-square h-[44%] rounded-full transition-colors duration-500 motion-reduce:transition-none",
-          mood === "sunrise" ? "bg-coral" : "bg-cream",
+          mood === "sunrise" ? "bg-art-coral" : "bg-art-cream",
         )}
       />
       {pose ? (

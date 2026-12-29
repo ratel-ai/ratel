@@ -13,6 +13,7 @@ import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import { evalsEnabledForProject } from "@/lib/views/evals/gate";
 import { loadEvalPage, loadRunPage } from "@/lib/views/evals/pages-load";
 import { runHref } from "@/lib/views/evals/paths";
+import { isHallucinationFix } from "@/lib/views/fixes/hallucination-fixes";
 import { loadFixes } from "@/lib/views/fixes/load";
 import type { EvidenceRun } from "@/lib/views/home/card-evidence";
 import { loadRecords } from "@/lib/views/traces/records-route";
@@ -44,7 +45,12 @@ export const cardEvidenceReads: CardEvidenceReads = {
   async fix(projectId, fixId) {
     const organization = await getOrganizationByProjectId(projectId);
     if (!organization) return null;
-    const { open } = await loadFixes({ projectId, organization, topics: false });
+    const { open } = await loadFixes({
+      projectId,
+      organization,
+      topics: false,
+      hallucinations: isHallucinationFix(fixId),
+    });
     return open.find((fix) => fix.id === fixId || fix.aliases.includes(fixId)) ?? null;
   },
 
@@ -93,6 +99,7 @@ export const cardEvidenceReads: CardEvidenceReads = {
     const page = id ? await loadRunPage(projectId, evalId, id) : null;
     if (!page) return null;
     const { model, evalName } = page;
+    const trials = Object.values(model.counts).reduce((sum, count) => sum + count, 0);
     return {
       kind: "eval",
       name: evalName,
@@ -101,6 +108,7 @@ export const cardEvidenceReads: CardEvidenceReads = {
       running: model.state === "running",
       score: model.score,
       counts: model.counts,
+      unit: trials > model.rows.length ? "trial" : "case",
       scorers: model.scorers.map(({ name }) => {
         const cells = model.rows
           .flatMap((row) => row.cells)

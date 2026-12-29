@@ -105,7 +105,7 @@ test("a call that makes a scorer or a dashboard comes before the facts; any othe
 
 test("the line under the evidence says what Accept does, only while the card is open", () => {
   const open = { status: "open", action: alert } as const;
-  assert.equal(acceptLine(open), "Accept creates the alert.");
+  assert.equal(acceptLine(open), "You find it in Monitoring › Alerts.");
   assert.equal(acceptLine({ ...open, status: "resolved" }), null);
   assert.equal(acceptLine({ status: "open", action: null }), null);
   assert.equal(
@@ -117,7 +117,7 @@ test("the line under the evidence says what Accept does, only while the card is 
       status: "open",
       action: { operationId: "decide_fix_request", params: { outcome: "approved" } },
     }),
-    "Accept approves this fix.",
+    "The fix page shows the next step.",
   );
   assert.match(
     acceptLine({

@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { fixHref } from "@/lib/views/fixes/href";
 import {
   acceptLine,
   type CardEvidenceData,
@@ -28,7 +29,14 @@ import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { traceHref } from "@/lib/views/scorers/paths";
 import { AgentCardDetails, hasMore } from "../AgentCardDetails";
 import { FixCardFace } from "../FixCardFace";
-import { CHANGE_HEIGHT, ChangedLines, EVIDENCE_HEIGHT, FactRows, PreviewLine } from "./parts";
+import {
+  CHANGE_HEIGHT,
+  ChangedLines,
+  EVIDENCE_HEIGHT,
+  FactRows,
+  HELD_HEIGHT,
+  PreviewLine,
+} from "./parts";
 import { type EvidenceRead, useCardEvidence } from "./reader";
 
 /**
@@ -60,6 +68,8 @@ export type CardEvidenceView = {
   elsewhere?: boolean;
   read: EvidenceRead | null;
   reader: ReturnType<typeof useCardEvidence>;
+  /** The read failed: what shows in its place keeps the height of its skeleton. */
+  held?: boolean;
 };
 
 /** What a card shows beside its message; null for a card with only text. */
@@ -86,7 +96,9 @@ export function useEvidenceView(
   // A fix whose text could not be read still has its figures on the card.
   if (failed && !(first.body.kind === "fix" && card.fix)) {
     const plan = cardEvidence(card, { read: "failed" });
-    return plan ? { plan, read: null, reader: null, elsewhere: reader === null } : null;
+    return plan
+      ? { plan, read: null, reader: null, elsewhere: reader === null, held: reader !== null }
+      : null;
   }
   return { plan: first, read: reader?.read ?? { state: "failed" }, reader };
 }
@@ -101,6 +113,7 @@ export function CardEvidence({
   preview = false,
   updating = false,
   cut = false,
+  titleCut = false,
 }: {
   /** The id of the details, for the button that opens them. */
   id: string;
@@ -115,12 +128,14 @@ export function CardEvidence({
   updating?: boolean;
   /** The message does not fit its lines: the details have all of it. */
   cut?: boolean;
+  /** The title does not fit its lines. */
+  titleCut?: boolean;
 }) {
   const { plan, read } = view;
   const data = read?.state === "read" ? read.data : null;
   const Icon = ICON[plan.body.kind];
   const line = acceptLine(card);
-  const more = cut || hasMore(card, plan);
+  const more = cut || titleCut || hasMore(card, plan);
   const link = preview ? null : linkOf(projectId, data);
   return (
     <SplitCardEvidence
@@ -161,8 +176,10 @@ export function CardEvidence({
           aria-label={`Details of ${card.title}`}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a region that scrolls takes the keyboard.
           tabIndex={0}
+          data-card-scroll
           className={cn(
-            "overflow-y-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-focus",
+            // It scrolls: a finger or a mouse in it never drags the card.
+            "touch-auto overflow-y-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-focus",
             EVIDENCE_HEIGHT,
           )}
         >
@@ -171,6 +188,7 @@ export function CardEvidence({
             projectId={projectId}
             card={card}
             preview={preview}
+            title={titleCut}
             summary={cut}
           />
         </section>
@@ -235,7 +253,7 @@ export function CardEvidencePreview({
 function Body({
   projectId,
   card,
-  view: { plan, read, reader, elsewhere },
+  view: { plan, read, reader, elsewhere, held },
   data,
 }: {
   projectId: string;
@@ -251,8 +269,14 @@ function Body({
           <ChangedLines change={data} />
         ) : read?.state === "reading" ? (
           <Skeleton className={cn("w-full", CHANGE_HEIGHT)} />
+        ) : (
+          <p className={cn("flex items-center text-ui text-fg-subtle", CHANGE_HEIGHT)}>
+            The change cannot be read now. The fix page has it.
+          </p>
+        )}
+        {card.fix ? (
+          <FixCardFace fix={card.fix} testHref={fixHref(projectId, { peek: card.fix.fixId })} />
         ) : null}
-        {card.fix ? <FixCardFace fix={card.fix} /> : null}
         {card.fix ? null : <FactsLine plan={plan} />}
       </div>
     );
@@ -268,6 +292,21 @@ function Body({
       </div>
     );
   }
+  const own = <OwnWords card={card} plan={plan} elsewhere={elsewhere} />;
+  return held ? <div className={cn("flex flex-col justify-center", HELD_HEIGHT)}>{own}</div> : own;
+}
+
+/** What the card says itself, for a body with nothing to read. */
+function OwnWords({
+  card,
+  plan,
+  elsewhere,
+}: {
+  card: NeedsYouCard;
+  plan: EvidencePlan;
+  elsewhere?: boolean;
+}) {
+  const { body } = plan;
   switch (body.kind) {
     case "facts":
       return (
@@ -340,6 +379,9 @@ function titleOf(plan: EvidencePlan, data: CardEvidenceData | null): string {
       return data.title;
     case "run":
       return data.run.title;
+    case "runs":
+      // The runs that are there: the card can name one that is gone.
+      return `${data.runs.length} ${data.runs.length === 1 ? "run" : "runs"}`;
     default:
       return plan.title;
   }

@@ -55,6 +55,8 @@ export type FixCardVisual = {
   stage: { code: string; label: string; tone: FixCardTone };
   /** What a person must see to before the fix can be applied; empty when ready. */
   attention: string[];
+  /** No eval has tested the fix, and none runs: a person can start a test. */
+  untested?: true;
   live: FixLiveMetric | null;
   eval: FixEvalResult | null;
   /**
@@ -78,7 +80,11 @@ export type FixCardInput = {
     issues: readonly { title: string; figure: { display: string; caption: string } | null }[];
   };
   /** The fix's stage (`agents/fix-requests`); null when it could not be read. */
-  stage: { stage: string; attention: readonly { text: string }[]; test: FixCardTest | null } | null;
+  stage: {
+    stage: string;
+    attention: readonly { text: string; code?: string }[];
+    test: FixCardTest | null;
+  } | null;
   /** The fix's eval gate badge (a simulation on past runs); null when none. */
   badge: EvalBadge | null;
   /** What a hand-off copies, for a fix that Ratel does not apply (`handoffOf`). */
@@ -101,6 +107,9 @@ const STAGE: Record<string, { label: string; tone: FixCardTone }> = {
   archived: { label: "Archived", tone: "quiet" },
 };
 
+/** The attention items (`agents/fix-requests/stage.ts`) of a fix that no eval has tested. */
+const UNTESTED: ReadonlySet<string> = new Set(["not_tested", "test_no_eval"]);
+
 const CELL_ORDER: readonly FixCardCellState[] = ["regressed", "fixed", "pass", "fail", "invalid"];
 
 const DAY_MS = 86_400_000;
@@ -113,10 +122,18 @@ export function fixCardVisual(input: FixCardInput): FixCardVisual {
     task: fix.subject.tasks[0]?.label ?? null,
     stage: stageOf(stage),
     attention: stage?.attention.map((item) => item.text) ?? [],
+    ...(stage?.attention.some(({ code }) => code !== undefined && UNTESTED.has(code))
+      ? { untested: true as const }
+      : {}),
     live: liveOf(input),
     eval: evalOf(stage?.test ?? null, input.badge),
     handoff: input.handoff ?? null,
   };
+}
+
+/** The live figure when it says something: a count of zero is no figure to lead with. */
+export function liveShown({ live }: Pick<FixCardVisual, "live">): FixLiveMetric | null {
+  return live?.points && !live.points.some(({ value }) => value > 0) ? null : live;
 }
 
 /** Counts per UTC day over the last `days` days, today included, oldest first. */

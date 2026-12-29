@@ -29,6 +29,7 @@ import { GitHubLogo } from "@/components/console/onboarding/flow/steps/brand-log
 import { cardPrompt } from "@/lib/agents/cards/prompt";
 import { fixHref } from "@/lib/views/fixes/href";
 import { type CardBadgeTone, cardFace, resolutionWord } from "@/lib/views/home/card-buttons";
+import type { EvidencePlan } from "@/lib/views/home/card-evidence";
 import { cardTopic, topicWords } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard, NeedsYouSetup } from "@/lib/views/home/needs-you";
 import { AgentCardDetails, cardFixId, hasMore } from "./AgentCardDetails";
@@ -184,6 +185,8 @@ export function AgentCard({
   const detailsId = useId();
   const summary = useRef<HTMLParagraphElement>(null);
   const clamped = useClamped(summary, details, card.summary);
+  const title = useRef<HTMLHeadingElement>(null);
+  const titleCut = useClamped(title, false, card.title);
   const evidence = useEvidenceView(card, { wanted: !behind && !ghost, preview });
   const face = cardFace(onAct || preview ? card : { ...card, actions: [] });
   // A preview's buttons do nothing.
@@ -261,7 +264,7 @@ export function AgentCard({
       data-lifted={linked}
       data-revising={revising ? "" : undefined}
       actions={actions()}
-      tall={evidence?.plan.reads}
+      tall={evidence ? evidence.plan.reads || rowsOf(evidence.plan) > ROWS_OPEN : false}
       preview={evidence && !large ? <CardEvidencePreview card={card} view={evidence} /> : undefined}
       evidence={
         evidence ? (
@@ -275,6 +278,7 @@ export function AgentCard({
             preview={preview}
             updating={revising}
             cut={clamped}
+            titleCut={titleCut}
           />
         ) : undefined
       }
@@ -303,6 +307,7 @@ export function AgentCard({
       {large ? <div className="mt-5">{topic}</div> : null}
       {revision?.replaced ? <VersionLine /> : null}
       <SplitCardTitle
+        ref={title}
         id={`${summaryId}-title`}
         compact={!large}
         className={large ? "mt-2" : "mt-1.5"}
@@ -321,10 +326,16 @@ export function AgentCard({
         </SplitCardText>
       ) : (
         <div className={large ? "mt-3" : "mt-1.5"}>
-          <AgentCardDetails id={detailsId} projectId={projectId} card={card} preview={preview} />
+          <AgentCardDetails
+            id={detailsId}
+            projectId={projectId}
+            card={card}
+            preview={preview}
+            title={titleCut}
+          />
         </div>
       )}
-      {!evidence && (clamped || details || hasMore(card, null)) ? (
+      {!evidence && (clamped || titleCut || details || hasMore(card, null)) ? (
         <button
           type="button"
           onClick={() => setDetails((current) => !current)}
@@ -553,7 +564,7 @@ export function AgentCard({
             data-card-review-fix
           >
             Review fix
-            <ArrowRight aria-hidden className="size-3.5" />
+            {crowded ? null : <ArrowRight aria-hidden className="size-3.5" />}
           </Link>
         ) : null}
       </footer>
@@ -692,6 +703,9 @@ function VersionLine() {
   );
 }
 
+/** A tight line's glyphs reach this far past their box: no line is hidden for it. */
+const GLYPH_PX = 8;
+
 /**
  * Whether the collapsed summary is cut, measured on the element: its three lines hide text when it
  * scrolls further than it shows. An open card keeps the last measure, so its toggle stays.
@@ -706,13 +720,20 @@ function useClamped(
   useLayoutEffect(() => {
     const node = target.current;
     if (!node || open) return;
-    const measure = () => setClamped(node.scrollHeight > node.clientHeight);
+    const measure = () => setClamped(node.scrollHeight > node.clientHeight + GLYPH_PX);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
   }, [target, open, text]);
   return clamped;
+}
+
+/** The rows of facts or of a change that a one-column card shows at once: more wait to be opened. */
+const ROWS_OPEN = 3;
+
+function rowsOf({ body, facts }: EvidencePlan): number {
+  return body.kind === "facts" ? facts.length : body.kind === "change" ? body.rows.length : 0;
 }
 
 /** When the card was made, or when the member asked for it. */

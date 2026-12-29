@@ -3,7 +3,7 @@ import Link from "next/link";
 import { type ReactNode, useId } from "react";
 import { FIX_STAGE_TONE, FixCardFace } from "@/components/console/agent/FixCardFace";
 import type { FixStageView } from "@/lib/agents/fix-requests/view";
-import type { FixCardVisual } from "@/lib/views/fix-requests/card-visual";
+import { type FixCardVisual, liveShown } from "@/lib/views/fix-requests/card-visual";
 import type { FixExample } from "@/lib/views/fix-tests/example";
 import type { Fix } from "@/lib/views/fixes/types";
 
@@ -104,9 +104,9 @@ export function AffectedAnswer({ fix, example }: { fix: Fix; example: FixExample
 
 /** The live metric next to the eval results, as on the fix's card. */
 export function MetricStrip({ face }: { face: FixCardVisual }) {
-  if (!face.live && !face.eval) return null;
+  if (!liveShown(face) && !face.eval) return null;
   // The attention items are said once, in the verification note under it.
-  return <FixCardFace fix={{ ...face, attention: [] }} />;
+  return <FixCardFace fix={{ ...face, attention: [], untested: undefined }} />;
 }
 
 /**

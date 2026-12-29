@@ -10,13 +10,14 @@ import { traceHref } from "@/lib/views/scorers/paths";
 /**
  * All that a card holds, in the place of its evidence (`Details`), or under the message of a card
  * with no evidence: where it comes from, its whole summary, why it matters, each fact, each
- * reference, and the exact call that Accept runs. No frame of its own.
+ * reference, and the exact call that its accept runs. No frame of its own.
  */
 export function AgentCardDetails({
   id,
   projectId,
   card,
   preview = false,
+  title = false,
   summary = true,
 }: {
   id: string;
@@ -24,12 +25,15 @@ export function AgentCardDetails({
   card: NeedsYouCard;
   /** A card that is not made yet: its trace and eval references are words, not links. */
   preview?: boolean;
+  /** The whole title too: the message cuts it. */
+  title?: boolean;
   /** The whole summary: false when the message beside it shows all of it. */
   summary?: boolean;
 }) {
   const origin = originText(card.origin);
   return (
     <div id={id} className="flex flex-col gap-3 text-ui text-fg-muted" data-card-details>
+      {title ? <p className="font-medium text-pretty text-fg">{card.title}</p> : null}
       {origin ? <p className="text-fg-subtle">{origin}</p> : null}
       {summary ? <p className="text-pretty whitespace-pre-line text-fg">{card.summary}</p> : null}
       {card.why ? <p className="text-pretty whitespace-pre-line">{card.why}</p> : null}
@@ -171,7 +175,7 @@ function RefLink({
   );
 }
 
-/** A proposal's exact call: what Accept runs, param by param. */
+/** A proposal's exact call: what its accept runs, param by param. */
 function ActionDiff({ action }: { action: NonNullable<NeedsYouCard["action"]> }) {
   const { label, effect } = callText(action);
   const lines = Object.entries(action.params).map(
@@ -180,7 +184,7 @@ function ActionDiff({ action }: { action: NonNullable<NeedsYouCard["action"]> })
   return (
     <figure className="flex flex-col gap-1.5">
       <figcaption>
-        <span className="font-medium text-fg">Accept runs</span> {label}{" "}
+        <span className="font-medium text-fg">It runs</span> {label}{" "}
         <span className="font-mono text-xs text-fg-subtle">{action.operationId}</span>
       </figcaption>
       {effect ? <p>{effect}</p> : null}

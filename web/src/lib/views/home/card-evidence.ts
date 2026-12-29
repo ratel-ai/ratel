@@ -4,7 +4,7 @@ import type { StepKind } from "@/lib/synthesis/traces/v2/span-kind";
 import type { DashboardRange } from "@/lib/views/dashboards/links";
 import type { WidgetInput, WidgetResult } from "@/lib/views/dashboards/types";
 import type { DiffRow } from "@/lib/views/prompt-edits/domain/edit";
-import { callText, operationLabel } from "./card-buttons";
+import { acceptWords, operationLabel } from "./card-buttons";
 import type { NeedsYouCard } from "./needs-you";
 
 /**
@@ -69,6 +69,8 @@ export type CardEvidenceData =
       run: EvidenceRun;
       steps: EvidenceStep[];
       moreSteps: number;
+      /** Where the time went, of every step of the run; null when no step has a time. */
+      slowest: { name: string; durationMs: number } | null;
     }
   | { kind: "runs"; runs: EvidenceRun[] }
   | {
@@ -80,6 +82,8 @@ export type CardEvidenceData =
       /** The share of passed checks, 0 to 1; null when nothing was scored. */
       score: number | null;
       counts: { pass: number; fail: number; invalid: number; open: number };
+      /** What `counts` counts: a case has one trial, or several. */
+      unit: "case" | "trial";
       scorers: { name: string; pass: number; rated: number }[];
     }
   | {
@@ -133,23 +137,24 @@ export function cardEvidence(
   return wanted ? plan(card, { kind: "unread" }, wanted.title) : null;
 }
 
-/** What Accept does, for the line under the evidence; null when there is nothing to accept. */
+/**
+ * The line under the evidence: where the result of an accept goes, or what happens next
+ * (`acceptWords`, as the button's words); null when there is nothing to accept or to add.
+ */
 export function acceptLine({
   status,
   action,
 }: Pick<CardEvidenceInput, "status" | "action">): string | null {
-  if (status !== "open" || !action) return null;
-  const { label, effect } = callText(action);
-  if (effect) return effect;
-  const verb = VERBS[String(action.params.action)];
-  const noun = action.operationId.startsWith("change_")
-    ? action.operationId.slice("change_".length).replaceAll("_", " ")
-    : null;
-  if (action.operationId === "decide_fix_request" && action.params.outcome === "approved") {
-    return "Accept approves this fix.";
-  }
-  if (verb && noun) return `Accept ${verb} the ${noun}.`;
-  return `Accept runs: ${label.charAt(0).toLowerCase()}${label.slice(1)}.`;
+  return status === "open" && action ? acceptWords(action).next : null;
+}
+
+/** The longest step that has none under it: a parent holds the time of its children. */
+export function slowestStep(rows: readonly EvidenceStep[]): EvidenceStep | null {
+  return rows.reduce<EvidenceStep | null>((top, row, index) => {
+    const next = rows[index + 1];
+    const leaf = index > 0 && (!next || next.depth <= row.depth);
+    return leaf && row.durationMs > (top?.durationMs ?? 0) ? row : top;
+  }, null);
 }
 
 /** The steps of a run that fit a card: the root, the failed ones, then the longest, as they ran. */
@@ -171,12 +176,6 @@ export function runSteps(
     more: Math.max(0, rows.length - limit),
   };
 }
-
-const VERBS: Readonly<Record<string, string>> = {
-  create: "creates",
-  update: "changes",
-  delete: "removes",
-};
 
 function readBody(card: CardEvidenceInput): { body: EvidenceBody; title: string } | null {
   const of = <T extends NonNullable<NeedsYouCard["visual"]>[number]["type"]>(type: T) =>

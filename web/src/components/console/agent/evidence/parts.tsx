@@ -4,10 +4,12 @@ import type { CardEvidenceData } from "@/lib/views/home/card-evidence";
 
 /** What the evidence of a card is built from, for the bodies that are read and the ones that are not. */
 
-/** The height of a body that is read, and of its skeleton. */
-export const EVIDENCE_HEIGHT = "h-60 in-data-[split-card=compact]:h-44";
-/** The height of a fix's changed lines, and of their skeleton: four lines. */
-export const CHANGE_HEIGHT = "min-h-28 in-data-[split-card=compact]:min-h-24";
+/** The height of a body that is read, and of its skeleton: the longest form of each body fits. */
+export const EVIDENCE_HEIGHT = "h-60";
+/** The least height after a failed read, so the card keeps its place: a body and its facts. */
+export const HELD_HEIGHT = "min-h-60";
+/** The height of a fix's change, and of its skeleton: four lines, or two sentences, and the rest. */
+export const CHANGE_HEIGHT = "h-32";
 
 /** A fix's change: the lines that move, removed and added, or what to change in sentences. */
 export function ChangedLines({ change }: { change: Extract<CardEvidenceData, { kind: "fix" }> }) {

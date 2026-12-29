@@ -96,7 +96,7 @@ export function EvidencePreview({ data }: { data: CardEvidenceData }) {
     case "eval":
       return (
         <PreviewLine
-          label="Cases passed"
+          label={passedOf(data)}
           figure={
             <>
               {data.counts.pass}
@@ -186,12 +186,7 @@ function ThresholdChart({
 
 /** How long the run took, where the time went, and its steps on the run's own time. */
 function RunBody({ data }: { data: Data<"run"> }) {
-  const { run, steps } = data;
-  const slowest = steps.slice(1).reduce<EvidenceStep | null>(
-    // A parent holds its children's time: only a step with none under it is where time goes.
-    (top, step) => (isLeaf(steps, step) && step.durationMs > (top?.durationMs ?? 0) ? step : top),
-    null,
-  );
+  const { run, steps, slowest } = data;
   const share = slowest && run.durationMs > 0 ? slowest.durationMs / run.durationMs : 0;
   return (
     <div className={cn("flex flex-col justify-center gap-4", EVIDENCE_HEIGHT)}>
@@ -268,7 +263,8 @@ function EvalBody({ data }: { data: Data<"eval"> }) {
     <div className={cn("flex flex-col justify-center gap-5", EVIDENCE_HEIGHT)}>
       <div className="flex flex-col gap-2.5">
         <p className="text-xs text-fg-subtle">
-          {data.running ? "Cases passed so far" : "Cases passed"}
+          {passedOf(data)}
+          {data.running ? " so far" : ""}
         </p>
         <p className="numeral-lg text-fg">
           {pass}
@@ -286,7 +282,7 @@ function EvalBody({ data }: { data: Data<"eval"> }) {
       </div>
       {data.scorers.length > 0 ? (
         <ul aria-label="Scorers" className="flex flex-col divide-y divide-line">
-          {data.scorers.slice(0, 3).map((scorer) => (
+          {data.scorers.slice(0, invalid > 0 ? 2 : 3).map((scorer) => (
             <li key={scorer.name} className="flex h-9 items-center gap-3 text-ui">
               <span className="min-w-0 flex-1 truncate text-fg-muted">{scorer.name}</span>
               <span className="shrink-0 text-fg tabular-nums">
@@ -346,10 +342,9 @@ function totalOf({ counts }: Data<"eval">): number {
   return counts.pass + counts.fail;
 }
 
-/** A step that has no step under it, among the shown ones. */
-function isLeaf(steps: readonly EvidenceStep[], step: EvidenceStep): boolean {
-  const next = steps[steps.indexOf(step) + 1];
-  return !next || next.depth <= step.depth;
+/** What the counts are of: an eval can try each case more than once. */
+function passedOf({ unit }: Data<"eval">): string {
+  return unit === "trial" ? "Trials passed" : "Cases passed";
 }
 
 /** The first series of a chart over time, for the small picture; null for any other chart. */

@@ -1,11 +1,13 @@
 import { cn } from "@ratel/design-system/cn";
+import Link from "next/link";
 import { Sparkline } from "@/components/console/health/primitives/Sparkline";
-import type {
-  FixCardCellState,
-  FixCardTone,
-  FixCardVisual,
-  FixEvalResult,
-  FixLiveMetric,
+import {
+  type FixCardCellState,
+  type FixCardTone,
+  type FixCardVisual,
+  type FixEvalResult,
+  type FixLiveMetric,
+  liveShown,
 } from "@/lib/views/fix-requests/card-visual";
 
 /**
@@ -13,7 +15,7 @@ import type {
  * two columns with a line between them, each labeled with its source. Left, what happens in the agent's runs now (a live metric with its
  * 7-day trend). Right, the fix tested on a set of cases (passes before and after, and one cell per
  * case). A blocked fix says what needs attention under them. A column with no data is left out:
- * no empty chart.
+ * no empty chart, no count of zero. A fix that no eval has tested says so, with the way to test it.
  */
 
 /** The stage word's color, at the end of the card's first line. */
@@ -35,8 +37,17 @@ const CELL: Record<FixCardCellState, { className: string; label: string }> = {
   invalid: { className: "border border-dashed border-fg/30", label: "no valid result" },
 };
 
-export function FixCardFace({ fix }: { fix: FixCardVisual }) {
-  const columns = [fix.live, fix.eval].filter(Boolean).length;
+export function FixCardFace({
+  fix,
+  testHref,
+}: {
+  fix: FixCardVisual;
+  /** Where a person starts a test of the fix; absent: the line has no link. */
+  testHref?: string;
+}) {
+  const live = liveShown(fix);
+  const untested = fix.untested === true && !fix.eval;
+  const columns = [live, fix.eval].filter(Boolean).length;
   return (
     <div className="@container/fix flex flex-col gap-2.5" data-fix-card-face={fix.stage.code}>
       {columns > 0 ? (
@@ -47,11 +58,24 @@ export function FixCardFace({ fix }: { fix: FixCardVisual }) {
               "@min-[400px]/fix:grid-cols-[2fr_3fr] @min-[400px]/fix:gap-0 @min-[400px]/fix:divide-x @min-[400px]/fix:divide-line",
           )}
         >
-          {fix.live ? <LiveColumn live={fix.live} padded={columns === 2} /> : null}
+          {live ? <LiveColumn live={live} padded={columns === 2} /> : null}
           {fix.eval ? <EvalColumn result={fix.eval} padded={columns === 2} /> : null}
         </div>
       ) : null}
-      {fix.attention.length > 0 && fix.stage.tone !== "ready" ? (
+      {untested ? (
+        <p className="flex items-center gap-1.5 text-ui text-fg-muted" data-fix-card-untested>
+          Not tested yet.
+          {testHref ? (
+            <Link
+              href={testHref}
+              className="rounded-sm font-medium text-fg outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+            >
+              Start a test
+            </Link>
+          ) : null}
+        </p>
+      ) : null}
+      {!untested && fix.attention.length > 0 && fix.stage.tone !== "ready" ? (
         <ul className="flex flex-col gap-0.5 text-xs text-fg-muted" data-fix-card-attention>
           {fix.attention.slice(0, 2).map((text) => (
             <li key={text} className="flex gap-1.5">

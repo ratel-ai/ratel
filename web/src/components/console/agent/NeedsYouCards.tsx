@@ -89,7 +89,7 @@ const DRAG_AWAY = 72;
 const FLICK_SPEED = 0.5;
 /** What a drag never starts on: the card's own controls and its text fields. */
 const CONTROLS =
-  "button, a, input, textarea, select, summary, label, [role='button'], [contenteditable]";
+  "button, a, input, textarea, select, summary, label, [role='button'], [contenteditable], [data-card-scroll]";
 /** How the deck moves: out of a press, out of a flick, and back when let go too soon. */
 const DECK_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 const FLICK_EASE = "cubic-bezier(0.2, 0.7, 0.3, 1)";
@@ -386,6 +386,8 @@ export function NeedsYouCards({
     if (!swipeable || count < 2 || event.button !== 0) return;
     // A press on the pile counts too: while the deck moves, the next card is where the open one was.
     const target = event.target as Element;
+    // A menu of the card is drawn elsewhere on the page, and its events still come here.
+    if (!event.currentTarget.contains(target)) return;
     if (!target.closest("[data-pile]") && target.closest(CONTROLS)) return;
     finishNow.current?.();
     const press = {
@@ -807,8 +809,10 @@ function HudDeck({
   }, []);
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || count < 2 || shift > 0) return;
-    if ((event.target as Element).closest(CONTROLS)) return;
     const node = event.currentTarget;
+    // A menu of the card is drawn elsewhere on the page, and its events still come here.
+    if (!node.contains(event.target as Element)) return;
+    if ((event.target as Element).closest(CONTROLS)) return;
     // The deck follows the drag a little: the card under the dragged one starts to come up.
     const deckNode = node.parentElement;
     const press = {

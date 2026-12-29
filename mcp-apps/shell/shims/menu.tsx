@@ -15,9 +15,18 @@ import {
  * short menu uses, without Base UI's menu and its positioning (~90 KB). It opens under its trigger;
  * the arrow keys move, Escape closes and gives the focus back, a press outside closes.
  */
-type MenuState = { open: boolean; setOpen: (open: boolean) => void };
+type MenuState = {
+  open: boolean;
+  setOpen: (open: boolean) => void;
+  /** Closes, with the focus back on the trigger. */
+  close: () => void;
+};
 
-const MenuContext = createContext<MenuState>({ open: false, setOpen: () => {} });
+const MenuContext = createContext<MenuState>({
+  open: false,
+  setOpen: () => {},
+  close: () => {},
+});
 const ITEMS = '[role="menuitem"]:not(:disabled)';
 
 export function Menu({ children }: { children: ReactNode }) {
@@ -32,6 +41,10 @@ export function Menu({ children }: { children: ReactNode }) {
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
+  const close = () => {
+    setOpen(false);
+    root.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
     if (!open) return;
     if (event.key === "Tab") {
@@ -39,8 +52,7 @@ export function Menu({ children }: { children: ReactNode }) {
       return;
     }
     if (event.key === "Escape") {
-      setOpen(false);
-      root.current?.querySelector<HTMLElement>("[aria-haspopup]")?.focus();
+      close();
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       const items = [...(root.current?.querySelectorAll<HTMLElement>(ITEMS) ?? [])];
       const at = items.indexOf(document.activeElement as HTMLElement);
@@ -51,7 +63,7 @@ export function Menu({ children }: { children: ReactNode }) {
     event.stopPropagation();
   };
   return (
-    <MenuContext.Provider value={{ open, setOpen }}>
+    <MenuContext.Provider value={{ open, setOpen, close }}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the keys of the menu inside it. */}
       <span ref={root} className="relative inline-flex" onKeyDown={onKeyDown}>
         {children}
@@ -98,7 +110,7 @@ export function MenuItem({
   icon?: ReactNode;
   onClick?: () => void;
 }) {
-  const { setOpen } = useContext(MenuContext);
+  const { close } = useContext(MenuContext);
   return (
     <button
       type="button"
@@ -110,7 +122,7 @@ export function MenuItem({
         className,
       )}
       onClick={() => {
-        setOpen(false);
+        close();
         onClick?.();
       }}
     >

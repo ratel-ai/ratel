@@ -58,6 +58,10 @@
   --color-accent-subtle: var(--ds-accent-subtle);
   --color-focus: var(--ds-focus);
   --color-scrim: var(--ds-scrim);
+  /* The ground and the two discs of an illustration: the brand, the same in both themes. */
+  --color-art-ground: #023a2e;
+  --color-art-cream: #eee3ce;
+  --color-art-coral: #ed5126;
   --color-brand-cream: var(--ds-brand-cream);
   --color-success: var(--ds-success);
   --color-success-subtle: var(--ds-success-subtle);

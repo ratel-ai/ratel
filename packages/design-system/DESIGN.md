@@ -265,7 +265,7 @@ Accept does. While it loads, a `Skeleton` holds the height of the body. A read t
 nothing, shows the card's own facts, never an empty chart.
 
 **Illustrations.** The badger art is for Ratel's own words: a setup card and the empty pile ("All
-quiet"), as one flat `forest` strip with one badger and one disc (`BadgerStrip`). Cream is
+quiet"), as one flat evergreen strip (`art-ground`) with one badger and one disc (`BadgerStrip`). Cream is
 before the first run, coral after it. A card of the agent has evidence, never an illustration. One
 illustration per view, and none beside a chart.
 

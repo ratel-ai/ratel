@@ -43,6 +43,27 @@ test("one run is its steps, cut to a card with the rest counted", async () => {
   assert.equal(evidence.moreSteps, 3);
 });
 
+test("the slowest step is a leaf of the whole run, also when the card does not draw it", async () => {
+  const step = (id: string, depth: number, durationMs: number) => ({
+    id,
+    name: id,
+    depth,
+    durationMs,
+  });
+  const steps = [
+    step("root", 0, 10_000),
+    step("parent", 1, 8_000),
+    ...Array.from({ length: 16 }, (_, index) => step(`child ${index}`, 2, 500 - index)),
+    step("answer", 1, 900),
+  ];
+  const evidence = await read([{ type: "traces", traceIds: ["t1"] }], {
+    runs: async () => [{ traceId: "t1" }] as never,
+    steps: async () => steps as EvidenceStep[],
+  });
+  assert.ok(evidence?.kind === "run");
+  assert.deepEqual(evidence.slowest, { name: "answer", durationMs: 900 });
+});
+
 test("a prompt edit shows only the lines that move", () => {
   const detail = {
     source: "prompt",
@@ -84,6 +105,6 @@ test("a description that only grows shows the new words, a rewrite both", () => 
 
 test("a change with no text is said in sentences, and the rest is counted", () => {
   const change = changeOf(fix({ source: "issue", changes: ["a", "b", "c", "d"], caveat: null }));
-  assert.deepEqual([change?.lines, change?.changes, change?.more], [null, ["a", "b", "c"], 1]);
+  assert.deepEqual([change?.lines, change?.changes, change?.more], [null, ["a", "b"], 2]);
   assert.equal(changeOf(fix({ source: "issue", changes: [], caveat: null })), null);
 });

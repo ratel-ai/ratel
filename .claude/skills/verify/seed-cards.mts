@@ -32,6 +32,12 @@ import { fixTests } from "@/lib/views/fix-tests/schema";
 import { testKeyOf } from "@/lib/views/fix-tests/start";
 import { promptFixFacts } from "@/lib/views/prompt-edits/fixes";
 import { promptEditProposals } from "@/lib/views/prompt-edits/schema";
+import {
+  sandboxes,
+  sandboxRunConfigReads,
+  sandboxRuns,
+  sandboxVersions,
+} from "@/lib/views/sandboxes/schema";
 
 const CASES = 20;
 /** The cases that pass before the change, and after it. */
@@ -105,7 +111,7 @@ async function cardsOf(projectId: string): Promise<Record<string, Card>> {
       why: "Each refund outside the window is money that the policy does not give back.",
       evidence: [{ label: "Failed runs", value: "6" }],
       visual: [{ type: "fix", fixId }],
-      action: { operationId: "decide_fix_request", params: { requestId: randomUUID(), outcome: "approved" } },
+      action: { operationId: "decide_fix_request", params: { requestId: randomUUID(), outcome: "approved", publish: true } },
     },
     trace: {
       kind: "notification",
@@ -234,7 +240,7 @@ async function seedFix(projectId: string) {
     })
     .returning();
   if (!proposal) throw new Error("no proposal");
-  const { evalId, evalVersionId, runs } = await seedEval(projectId);
+  const { evalId, evalVersionId, runs } = await seedEval(projectId, [base.id, candidate.id]);
   const fixId = `prompt:${proposal.id}`;
   // The keys the app computes, so the test counts for the fix as it is now.
   const facts = (await promptFixFacts(projectId, new Date(), db)).get(fixId);
@@ -255,14 +261,14 @@ async function seedFix(projectId: string) {
     baselineExperimentId: runs[0],
     candidateExperimentId: runs[1],
     startedBy: "auto",
-    // The app also starts a test of its own, refused here (no sandbox runs): the newest one shows.
-    createdAt: new Date(Date.now() + 86_400_000),
     finishedAt: new Date(),
   });
   return { fixId, evalId, runId: runs[1] as string };
 }
 
-async function seedEval(projectId: string) {
+/** `promptIds`: the prompt version that the runs before and after the change read. */
+async function seedEval(projectId: string, promptIds: readonly [string, string]) {
+  const sandboxVersionId = await seedSandbox(projectId);
   const datasetId = randomUUID();
   const evalId = randomUUID();
   const versionId = randomUUID();
@@ -312,8 +318,9 @@ async function seedEval(projectId: string) {
     })) as never,
   );
   const runs: string[] = [];
-  for (const passed of [PASSED.before, PASSED.after]) {
+  for (const [side, passed] of [PASSED.before, PASSED.after].entries()) {
     const id = randomUUID();
+    const sandboxRunIds = await seedSandboxRuns(projectId, sandboxVersionId, promptIds[side] ?? "");
     runs.push(id);
     await db.insert(evalExperiments).values({
       id,
@@ -321,7 +328,7 @@ async function seedEval(projectId: string) {
       organizationId: LOCAL_ORGANIZATION_ID,
       evalId,
       datasetId,
-      sandboxVersionId: randomUUID(),
+      sandboxVersionId,
       sandboxName: "support-bot",
       gitCommit: createHash("sha1").update(id).digest("hex"),
       gitDirty: false,
@@ -344,6 +351,7 @@ async function seedEval(projectId: string) {
           caseVersionId: one.versionId,
           position: index,
           index: 0,
+          sandboxRunId: sandboxRunIds[index],
           state: "done",
           result,
           scorers: [
@@ -354,6 +362,51 @@ async function seedEval(projectId: string) {
     );
   }
   return { evalId, evalVersionId: versionId, runs };
+}
+
+async function seedSandbox(projectId: string): Promise<string> {
+  const sandboxId = randomUUID();
+  const id = randomUUID();
+  await db.insert(sandboxes).values({ id: sandboxId, projectId, name: "support-bot-cards" });
+  await db.insert(sandboxVersions).values({
+    id,
+    projectId,
+    sandboxId,
+    config: {},
+    bundleSha256: createHash("sha256").update(id).digest("hex"),
+    bundleBytes: 1024,
+    status: "ready",
+  } as never);
+  return id;
+}
+
+/** One finished run per case, each with its read of the pinned prompt version. */
+async function seedSandboxRuns(projectId: string, versionId: string, promptVersionId: string) {
+  const ids = Array.from({ length: CASES }, () => randomUUID());
+  await db.insert(sandboxRuns).values(
+    ids.map((id) => ({
+      id,
+      projectId,
+      versionId,
+      runInput: {},
+      status: "completed",
+      durationMs: 1_200,
+      tokenHash: createHash("sha256").update(id).digest("hex"),
+      timeoutS: 60,
+      requestedBy: "verify",
+      finishedAt: new Date(),
+      usageRecordedAt: new Date(),
+    })) as never,
+  );
+  await db.insert(sandboxRunConfigReads).values(
+    ids.map((runId) => ({
+      projectId,
+      runId,
+      ok: true,
+      prompts: [{ name: "refunds", version: null, versionId: promptVersionId, pinned: true }],
+    })) as never,
+  );
+  return ids;
 }
 
 main()

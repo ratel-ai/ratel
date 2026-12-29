@@ -6,6 +6,7 @@ import {
   type EvidenceRun,
   type EvidenceStep,
   runSteps,
+  slowestStep,
 } from "@/lib/views/home/card-evidence";
 import { type DiffRow, diffLines } from "@/lib/views/prompt-edits/domain/edit";
 import { type CardActionDeps, readAgentCard } from "./actions";
@@ -30,7 +31,7 @@ export interface CardEvidenceReads {
 
 /** The changed lines of a fix that a card shows; the fix's panel has them all. */
 export const CHANGED_LINES = 4;
-const CHANGES = 3;
+const CHANGES = 2;
 
 /** The evidence of one card for the signed-in member; an error when they do not see the card. */
 export async function agentCardEvidence(
@@ -69,7 +70,14 @@ export async function readCardEvidence(
       ]);
       if (!run || steps.length === 0) return null;
       const shown = runSteps(steps);
-      return { kind: "run", run, steps: shown.steps, moreSteps: shown.more };
+      const slowest = slowestStep(steps);
+      return {
+        kind: "run",
+        run,
+        steps: shown.steps,
+        moreSteps: shown.more,
+        slowest: slowest && { name: slowest.name, durationMs: slowest.durationMs },
+      };
     }
     case "runs": {
       const runs = await reads.runs(projectId, body.traceIds);

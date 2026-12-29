@@ -127,21 +127,22 @@ export function SplitCard({
             data-split-evidence=""
           >
             {previewed ? (
-              <Fold open={!opened} wide={false}>
-                <div className="flex min-h-18 items-center gap-3 py-3">
-                  <div className="min-w-0 flex-1">{preview}</div>
-                  <IconButton
-                    label="Show the evidence"
-                    size="icon-sm"
-                    variant="ghost"
-                    className="shrink-0 text-fg-muted"
-                    icon={<Maximize2 aria-hidden />}
-                    aria-expanded={false}
-                    aria-controls={evidenceId}
-                    onClick={() => change(true)}
-                  />
-                </div>
-              </Fold>
+              <>
+                {/* One button for both ways, so the focus stays on it. */}
+                <IconButton
+                  label={opened ? "Hide the evidence" : "Show the evidence"}
+                  size="icon-sm"
+                  variant="ghost"
+                  className="absolute top-4 right-0 z-1 text-fg-muted"
+                  icon={opened ? <Minus aria-hidden /> : <Maximize2 aria-hidden />}
+                  aria-expanded={opened}
+                  aria-controls={evidenceId}
+                  onClick={() => change(!opened)}
+                />
+                <Fold open={!opened} wide={false}>
+                  <div className="flex min-h-18 flex-col justify-center py-3 pr-11">{preview}</div>
+                </Fold>
+              </>
             ) : isTall ? (
               <button
                 type="button"
@@ -166,23 +167,10 @@ export function SplitCard({
                 className={cn(
                   "flex h-full flex-col",
                   compact ? "" : "px-5 @min-[440px]/split:px-7",
-                  // Room for the button that closes it, in the corner.
+                  // Room for its button, in the corner.
                   previewed && "[&_[data-split-evidence-head]]:pr-9",
                 )}
               >
-                {previewed && opened ? (
-                  <IconButton
-                    label="Hide the evidence"
-                    size="icon-sm"
-                    variant="ghost"
-                    className="absolute top-4 right-0 z-1 text-fg-muted"
-                    icon={<Minus aria-hidden />}
-                    aria-expanded
-                    aria-controls={evidenceId}
-                    autoFocus
-                    onClick={() => change(false)}
-                  />
-                ) : null}
                 {evidence}
               </div>
             </Fold>

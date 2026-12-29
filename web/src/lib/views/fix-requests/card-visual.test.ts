@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { CaseOutcome } from "@/lib/views/fix-tests/domain/result";
-import { dailySeries, type FixCardInput, fixCardVisual, LIVE_DAYS, MAX_CELLS } from "./card-visual";
+import {
+  dailySeries,
+  type FixCardInput,
+  fixCardVisual,
+  LIVE_DAYS,
+  liveShown,
+  MAX_CELLS,
+} from "./card-visual";
 
 const NOW = new Date("2026-12-16T15:00:00Z");
 
@@ -249,4 +256,22 @@ test("property: a daily series has one point per day, oldest first, and sums the
       inside,
     );
   }
+});
+
+test("a live count of zero is no figure to show, and a figure with no series is", () => {
+  const live = { label: "Failed runs like these", caption: "Live runs", display: "0" };
+  const points = (value: number) => [{ day: "2026-12-29", value }];
+  assert.equal(liveShown({ live: { ...live, points: points(0) } }), null);
+  assert.equal(liveShown({ live: { ...live, points: points(2) } })?.label, live.label);
+  assert.equal(liveShown({ live: { ...live, points: null } })?.label, live.label);
+  assert.equal(liveShown({ live: null }), null);
+});
+
+test("a fix that no eval has tested says so, and any other attention does not", () => {
+  const untested = (code: string) =>
+    fixCardVisual(withStage({ stage: "drafted", test: null, attention: [{ code, text: "why" }] }))
+      .untested;
+  assert.equal(untested("not_tested"), true);
+  assert.equal(untested("test_no_eval"), true);
+  assert.equal(untested("prompt_base_moved"), undefined);
 });
