@@ -188,6 +188,7 @@ test("a prepare goes preparing, then ready with the smoke result, a snapshot and
   assert.equal(t.provider.starts.length, 2);
   assert.equal(prepare?.purpose, "prepare");
   assert.equal(prepare?.keepSnapshots, true);
+  assert.equal(prepare?.buildsSource, false, "a pushed image is only loaded");
   assert.equal(prepare?.fromSnapshot, undefined);
   assert.deepEqual(prepare?.network, { inbound: "open", outbound: { mode: "open" } });
   const rows = await t.vmRows();

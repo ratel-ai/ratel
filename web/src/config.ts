@@ -974,7 +974,7 @@ export const CONFIG_SCHEMA = schema({
     boatApiKey: optional("BOAT_API_KEY", headerKey, { sensitive: true }),
     /** The base URL of the API of the VM service. */
     boatApiUrl: setting("BOAT_API_URL", trimmed, D.sandboxes.boatApiUrl),
-    /** The machine size of each VM. */
+    /** The machine size of each VM, except one that builds an image from its source (`BOAT_BUILD_VM_TYPE`). */
     boatVmType: setting(
       "BOAT_VM_TYPE",
       z.enum(["small", "default", "large", "xlarge"]),

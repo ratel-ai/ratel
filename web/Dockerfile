@@ -177,6 +177,8 @@ FROM source AS build-evals
 ENV RATEL_COMPOSITION=oss
 RUN rm -rf "web/src/app/(ee)"
 RUN SKIP_TYPECHECK=1 SKIP_SOURCE_MAPS=1 pnpm --filter @ratel/platform build
+# As in build-oss: the MCP Apps views and the RQL parser must be in the standalone output.
+RUN ls web/.next/standalone/web/.next/server/assets/views.*.json
 RUN node web/scripts/check-rql-parser.mjs web/.next/standalone/web
 
 # The source is mounted, not copied: it is more than 1 GB with its node_modules.
