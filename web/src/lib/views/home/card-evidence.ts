@@ -1,0 +1,255 @@
+import type { MetricForm } from "@/lib/contracts/query";
+import type { MetricResult } from "@/lib/synthesis/metrics/query";
+import type { StepKind } from "@/lib/synthesis/traces/v2/span-kind";
+import type { DashboardRange } from "@/lib/views/dashboards/links";
+import type { WidgetInput, WidgetResult } from "@/lib/views/dashboards/types";
+import type { DiffRow } from "@/lib/views/prompt-edits/domain/edit";
+import { callText, operationLabel } from "./card-buttons";
+import type { NeedsYouCard } from "./needs-you";
+
+/**
+ * The evidence of a card: the right half, beside its message. `cardEvidence` picks what it shows
+ * from what the card holds, the first of this order: a widget, a fix, trace ids, an eval, a call
+ * that makes an alert, a scorer or a dashboard, the facts, the reason, any other call. Some of
+ * them are read from the project (`reads`), after the message shows: `CardEvidenceData` is that
+ * read's answer (`lib/agents/cards/evidence.ts`). A read that failed falls back to what the card
+ * itself says. Pure, client-safe.
+ */
+
+/** The rows of a list of facts, and the ones under a body that has its own drawing. */
+const FACTS = 5;
+const FACTS_UNDER = 2;
+/** The steps of a run that a card draws. */
+export const RUN_STEPS = 6;
+
+export type EvidenceBody =
+  | { kind: "chart" }
+  | { kind: "fix"; fixId: string }
+  | { kind: "run"; traceId: string }
+  | { kind: "runs"; traceIds: string[] }
+  | { kind: "eval"; evalId: string; runId?: string }
+  | { kind: "alert" }
+  | { kind: "facts" }
+  | { kind: "reason" }
+  | { kind: "change"; rows: { label: string; value: string }[] }
+  /** The read failed, and the card holds nothing else to show. */
+  | { kind: "unread" };
+
+export type EvidencePlan = {
+  body: EvidenceBody;
+  /** The header's words, before and without the read. */
+  title: string;
+  /** The body needs a read of the project; it shows a skeleton until then. */
+  reads: boolean;
+  facts: NeedsYouCard["evidence"];
+  moreFacts: number;
+};
+
+export type CardEvidenceInput = Pick<
+  NeedsYouCard,
+  "status" | "kind" | "why" | "evidence" | "visual" | "action"
+>;
+
+/** What the project's data says of a card, for the bodies that are read. */
+export type CardEvidenceData =
+  | { kind: "chart"; widget: WidgetInput; result: WidgetResult; range: DashboardRange }
+  | {
+      kind: "fix";
+      title: string;
+      /** "v3 → candidate"; null for a change with no versions. */
+      versions: string | null;
+      /** The changed lines, cut to a card; null when the change is not a text. */
+      lines: DiffRow[] | null;
+      /** What to change, in sentences, for a change that is not a text. */
+      changes: string[];
+      more: number;
+    }
+  | {
+      kind: "run";
+      run: EvidenceRun;
+      steps: EvidenceStep[];
+      moreSteps: number;
+    }
+  | { kind: "runs"; runs: EvidenceRun[] }
+  | {
+      kind: "eval";
+      name: string;
+      href: string;
+      at: string;
+      running: boolean;
+      /** The share of passed checks, 0 to 1; null when nothing was scored. */
+      score: number | null;
+      counts: { pass: number; fail: number; invalid: number; open: number };
+      scorers: { name: string; pass: number; rated: number }[];
+    }
+  | {
+      kind: "alert";
+      name: string;
+      /** "Latency p95 is above 2 s over 5 minutes". */
+      rule: string;
+      threshold: number;
+      /** Its metric over the last 7 days; null for a query with no chart, or one that failed. */
+      chart: { form: MetricForm; result: MetricResult } | null;
+    };
+
+export type EvidenceRun = {
+  traceId: string;
+  title: string;
+  startedAt: string;
+  durationMs: number;
+  /** Null when a model call of the run has no price. */
+  costUsd: number | null;
+  failed: boolean;
+  /** Still open, or its root never arrived. */
+  incomplete: boolean;
+};
+
+export type EvidenceStep = {
+  id: string;
+  name: string;
+  kind: StepKind;
+  failed: boolean;
+  depth: number;
+  durationMs: number;
+  offsetRatio: number;
+  durationRatio: number;
+};
+
+/** The calls whose rule is the evidence: they make a thing that watches the agent. */
+const RULES = new Set(["change_scorer", "change_dashboard"]);
+
+export function cardEvidence(
+  card: CardEvidenceInput,
+  { read = "wanted" }: { read?: "wanted" | "failed" } = {},
+): EvidencePlan | null {
+  const wanted = readBody(card);
+  if (wanted && read === "wanted") return plan(card, wanted.body, wanted.title, true);
+  if (card.action && RULES.has(card.action.operationId)) return change(card, card.action);
+  if (card.evidence.length > 0) return plan(card, { kind: "facts" }, "What I found");
+  if (card.why) return plan(card, { kind: "reason" }, "Why it matters");
+  if (card.action) return change(card, card.action);
+  return wanted ? plan(card, { kind: "unread" }, wanted.title) : null;
+}
+
+/** What Accept does, for the line under the evidence; null when there is nothing to accept. */
+export function acceptLine({
+  status,
+  action,
+}: Pick<CardEvidenceInput, "status" | "action">): string | null {
+  if (status !== "open" || !action) return null;
+  const { label, effect } = callText(action);
+  if (effect) return effect;
+  const verb = VERBS[String(action.params.action)];
+  const noun = action.operationId.startsWith("change_")
+    ? action.operationId.slice("change_".length).replaceAll("_", " ")
+    : null;
+  if (action.operationId === "decide_fix_request" && action.params.outcome === "approved") {
+    return "Accept approves this fix.";
+  }
+  if (verb && noun) return `Accept ${verb} the ${noun}.`;
+  return `Accept runs: ${label.charAt(0).toLowerCase()}${label.slice(1)}.`;
+}
+
+/** The steps of a run that fit a card: the root, the failed ones, then the longest, as they ran. */
+export function runSteps(
+  rows: readonly EvidenceStep[],
+  limit: number = RUN_STEPS,
+): { steps: EvidenceStep[]; more: number } {
+  const rank = (row: EvidenceStep, index: number) =>
+    index === 0 ? Number.POSITIVE_INFINITY : row.failed ? Number.MAX_VALUE : row.durationMs;
+  const kept = new Set(
+    rows
+      .map((row, index) => ({ index, rank: rank(row, index) }))
+      .sort((a, b) => (b.rank === a.rank ? a.index - b.index : b.rank - a.rank))
+      .slice(0, limit)
+      .map(({ index }) => index),
+  );
+  return {
+    steps: rows.filter((_, index) => kept.has(index)),
+    more: Math.max(0, rows.length - limit),
+  };
+}
+
+const VERBS: Readonly<Record<string, string>> = {
+  create: "creates",
+  update: "changes",
+  delete: "removes",
+};
+
+function readBody(card: CardEvidenceInput): { body: EvidenceBody; title: string } | null {
+  const of = <T extends NonNullable<NeedsYouCard["visual"]>[number]["type"]>(type: T) =>
+    card.visual?.find(
+      (item): item is Extract<NonNullable<NeedsYouCard["visual"]>[number], { type: T }> =>
+        item.type === type,
+    );
+  const widget = of("widget");
+  if (widget) {
+    const { title } = widget.definition;
+    return { body: { kind: "chart" }, title: typeof title === "string" && title ? title : "Chart" };
+  }
+  const fix = of("fix");
+  if (fix) return { body: { kind: "fix", fixId: fix.fixId }, title: "Proposed change" };
+  const traceIds = [...new Set(of("traces")?.traceIds ?? [])];
+  const [traceId] = traceIds;
+  if (traceId) {
+    return traceIds.length === 1
+      ? { body: { kind: "run", traceId }, title: "The run" }
+      : { body: { kind: "runs", traceIds }, title: `${traceIds.length} runs` };
+  }
+  const run = of("eval");
+  if (run) {
+    const { evalId, runId } = run;
+    return {
+      body: { kind: "eval", evalId, ...(runId ? { runId } : {}) },
+      title: "Eval result",
+    };
+  }
+  // An alert that goes away has no rule to show.
+  if (card.action?.operationId === "change_alert" && isRecord(card.action.params.alert)) {
+    const { name } = card.action.params.alert;
+    return { body: { kind: "alert" }, title: typeof name === "string" && name ? name : "Alert" };
+  }
+  return null;
+}
+
+function change(card: CardEvidenceInput, action: NonNullable<CardEvidenceInput["action"]>) {
+  return plan(card, { kind: "change", rows: changeRows(action.params) }, "What changes");
+}
+
+function plan(
+  card: CardEvidenceInput,
+  body: EvidenceBody,
+  title: string,
+  reads = false,
+): EvidencePlan {
+  const shown = card.evidence.slice(0, body.kind === "facts" ? FACTS : FACTS_UNDER);
+  return { body, title, reads, facts: shown, moreFacts: card.evidence.length - shown.length };
+}
+
+/** A call's params as rows for a person: its own values, one level into its object, no ids of the engine. */
+function changeRows(params: Record<string, unknown>): { label: string; value: string }[] {
+  const rows = Object.entries(params).flatMap(([key, value]) =>
+    key === "action" || key === "projectId"
+      ? []
+      : isRecord(value)
+        ? Object.entries(value).flatMap(row)
+        : row([key, value]),
+  );
+  return rows.slice(0, FACTS);
+}
+
+function row([key, value]: [string, unknown]): { label: string; value: string }[] {
+  const text = Array.isArray(value)
+    ? value.every((item) => typeof item !== "object")
+      ? value.join(", ")
+      : ""
+    : typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+      ? String(value)
+      : "";
+  const label = operationLabel(key.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase());
+  return text ? [{ label, value: text }] : [];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

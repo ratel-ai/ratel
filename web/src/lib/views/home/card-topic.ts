@@ -1,7 +1,7 @@
 import type { NeedsYouCard } from "./needs-you";
 
 /**
- * What a card is about, for the small tag at its top and the tint of its surface. The topic comes
+ * What a card is about, for the line over its title and a mini card's tag. The topic comes
  * from the card's kind, the operation a proposal would run and where the card comes from:
  *
  * - `agent`: the proposal changes how the agent is set up (a prompt, a model, a skill, the memory,
@@ -76,6 +76,29 @@ export function cardTopic(card: CardTopicInput): CardTopic {
   }
   if (card.origin?.kind === "request") return TOPICS.answer;
   return TOPICS[fromGithub(card.origin) ? "code" : "notification"];
+}
+
+/** What a card is about in one or two short words, for the line over its title: "Edit a prompt", "Refunds". */
+export function topicWords(
+  card: CardTopicInput & Partial<Pick<NeedsYouCard, "fix">>,
+): [string] | [string, string] {
+  if (card.fix) {
+    return card.fix.task ? [card.fix.kindLabel, card.fix.task] : [card.fix.kindLabel];
+  }
+  const { id, label } = cardTopic(card);
+  const thing = card.action ? operationThing(card.action.operationId) : null;
+  if (thing) return [label, thing];
+  if (id !== "answer" && card.origin?.kind === "routine") return [label, card.origin.name];
+  return [label];
+}
+
+/** The thing that a call changes, as a word: `change_alert` is about an alert. */
+function operationThing(operationId: string): string | null {
+  const words = operationId.split("_").map((word) => word.replace(/s$/, ""));
+  const thing = OPERATION_WORDS.flatMap((group) => group.words).find((word) =>
+    words.includes(word),
+  );
+  return thing ? `${thing.charAt(0).toUpperCase()}${thing.slice(1)}` : null;
 }
 
 /** `change_task_scorer` is about a scorer: whole words of the id, never a part of a word. */

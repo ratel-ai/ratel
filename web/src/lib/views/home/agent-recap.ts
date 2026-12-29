@@ -1,36 +1,35 @@
 /**
- * The recap at the top of the Overview's agent block: how many cards wait for the
- * member, how many asks the agent works on now, and how many cards it finished this week. What is
- * zero is left out; with nothing at all there is no recap. Pure.
+ * The words of the header row over the agent's cards on the Overview: how many cards are for the
+ * member, how many asks the agent works on now, and how many cards it finished this week. A note
+ * at zero is left out. Pure.
  */
 
-export interface RecapPart {
-  kind: "waiting" | "working" | "done";
-  /** The number as shown: "5+" when the list it comes from was cut. */
-  count: string;
-  label: string;
+export interface PileWords {
+  title: string;
+  notes: string[];
 }
 
-export function agentRecap(input: {
+export function pileWords(input: {
+  /** The cards that wait for the member (`countedCards`). */
   waiting: number;
+  /** Every card of the pile, with Ratel's own offer. */
+  cards: number;
   working: number;
   done: number;
   /** The finished cards were cut at the list's limit: there may be more. */
   doneCapped: boolean;
-}): RecapPart[] {
-  const parts: RecapPart[] = [
-    {
-      kind: "waiting",
-      count: String(input.waiting),
-      label: input.waiting === 1 ? "waits for you" : "wait for you",
-    },
-    { kind: "working", count: String(input.working), label: "in progress" },
-    {
-      kind: "done",
-      count: `${input.done}${input.doneCapped ? "+" : ""}`,
-      label: "done this week",
-    },
-  ];
-  const counts = { waiting: input.waiting, working: input.working, done: input.done };
-  return parts.filter((part) => counts[part.kind] > 0);
+}): PileWords {
+  const { waiting, cards, working, done, doneCapped } = input;
+  return {
+    title:
+      cards === 0
+        ? "All quiet"
+        : waiting === 0
+          ? "Suggested setup"
+          : `${waiting} ${waiting === 1 ? "card" : "cards"} for you`,
+    notes: [
+      ...(working > 0 ? [`${working} in progress`] : []),
+      ...(done > 0 ? [`${done}${doneCapped ? "+" : ""} done this week`] : []),
+    ],
+  };
 }

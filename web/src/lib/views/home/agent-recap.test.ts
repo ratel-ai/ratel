@@ -1,35 +1,29 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentRecap } from "./agent-recap";
+import { pileWords } from "./agent-recap";
 
-test("the recap says what waits, what the agent works on and what it finished, in that order", () => {
-  assert.deepEqual(
-    agentRecap({ waiting: 2, working: 1, done: 4, doneCapped: false }).map(
-      ({ kind, count, label }) => [kind, count, label],
-    ),
-    [
-      ["waiting", "2", "wait for you"],
-      ["working", "1", "in progress"],
-      ["done", "4", "done this week"],
-    ],
-  );
+const words = (over: Partial<Parameters<typeof pileWords>[0]> = {}) =>
+  pileWords({ waiting: 3, cards: 3, working: 0, done: 0, doneCapped: false, ...over });
+
+test("the header counts the cards for the member, and one card reads as one", () => {
+  assert.equal(words().title, "3 cards for you");
+  assert.equal(words({ waiting: 1, cards: 1 }).title, "1 card for you");
 });
 
-test("one card waits: the verb agrees", () => {
-  assert.equal(
-    agentRecap({ waiting: 1, working: 0, done: 0, doneCapped: false })[0]?.label,
-    "waits for you",
-  );
+test("Ratel's own offer is not counted, and alone it names itself", () => {
+  assert.equal(words({ waiting: 1, cards: 2 }).title, "1 card for you");
+  assert.equal(words({ waiting: 0, cards: 1 }).title, "Suggested setup");
 });
 
-test("what is zero is left out, and with nothing at all there is no recap", () => {
-  assert.deepEqual(
-    agentRecap({ waiting: 0, working: 2, done: 0, doneCapped: false }).map(({ kind }) => kind),
-    ["working"],
-  );
-  assert.deepEqual(agentRecap({ waiting: 0, working: 0, done: 0, doneCapped: false }), []);
+test("no card is all quiet", () => {
+  assert.equal(words({ waiting: 0, cards: 0 }).title, "All quiet");
+});
+
+test("what the agent works on, then what it finished; a note at zero is left out", () => {
+  assert.deepEqual(words({ working: 1, done: 4 }).notes, ["1 in progress", "4 done this week"]);
+  assert.deepEqual(words().notes, []);
 });
 
 test("a list of finished cards cut at its limit says at least", () => {
-  assert.equal(agentRecap({ waiting: 0, working: 0, done: 5, doneCapped: true })[0]?.count, "5+");
+  assert.deepEqual(words({ done: 5, doneCapped: true }).notes, ["5+ done this week"]);
 });
