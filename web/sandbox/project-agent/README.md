@@ -159,8 +159,9 @@ request. The eval on Ratel must have no params: then each version uses the model
   of the pull request also gets a run.
 - The version before is the base commit when it has an image, and else the newest image of `main`. That
   image can be older than the base commit, so a result can include other changes of `main`.
-- Ratel waits 30 minutes for the image of a commit, from the time of the push of the commit. A draft
-  that you mark ready later gets no result for that commit. Push one more commit then.
+- Ratel waits 30 minutes for the image of a commit, from the time of the push of the commit. When the
+  image comes later, for example for a draft that you mark ready, Ratel runs the eval then, if the
+  commit is still the newest one of the pull request.
 - To run the eval on a draft or for another change, start the workflow by hand on the branch:
   `gh workflow run evals.yml --ref <branch>`. The counts are in the summary of the job. Ratel writes
   no comment for it.
