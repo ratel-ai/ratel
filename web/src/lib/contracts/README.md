@@ -66,7 +66,7 @@ on the rest, and `OSS_OPT_IN` stays off until its own `FF_*` is set. A value of 
 project and person; a forced value still comes first, and a failed read is off. The core reads switches through `featureEnabled` (`lib/platform/experimental-features.ts`),
 and `get_flag_status` reports what it returns. How to add or remove a switch: [Feature flags in AGENTS.md](../../../../AGENTS.md#feature-flags).
 
-`entitlements.ts` is what an organization may have and use (`maxIndexedPropertiesPerProject`, optional: the trace properties of its own a project may index; absent reads as none, and core adds no cap). Its optional `limitNotice(org, key, { limit, used })` writes what a person is told when a limit is reached, passed or 0: a message and an action (a label and a link) or null. The open-source adapter names the setting to raise; absent, core gives the count and the limit (`indexedLimitMessage`) and names no plan and no setting. Its optional `checkAgentBudget` answers, before each agent model call, whether the caps leave room, or which cap (organization or user) refused and when it resets (ADR-0016); the open-source adapter always allows, and absent allows. Its optional `plans` is the plan
+`entitlements.ts` is what an organization may have and use (`maxIndexedPropertiesPerProject`, optional: the trace properties of its own a project may index; absent reads as none, and core adds no cap; `traceHistoryDays`, optional: the days of history that the Traces tabs open, absent or infinite for no limit). Its optional `limitNotice(org, key, { limit, used })` writes what a person is told when a limit is reached, passed or 0: a message and an action (a label and a link) or null. The open-source adapter names the setting to raise; absent, core gives the count and the limit (`indexedLimitMessage`) and names no plan and no setting. Its optional `checkAgentBudget` answers, before each agent model call, whether the caps leave room, or which cap (organization or user) refused and when it resets (ADR-0016), with `unchecked` when the budget could not be read; the open-source adapter always allows, and absent allows. Its optional `plans` is the plan
 table of an edition that sells plans: the organization's plan and subscription state
 (`summary`), the cheapest plan whose Agent health window reaches a number of days, the cheapest
 that shows Agent health in full (optional, named by the locks), and a plan's name. The open-source edition leaves it out, so no plan is named and billing is never self-serve.
@@ -156,6 +156,15 @@ closes an open one. The edition answers for who is asking and keeps that record 
 `CardPreviewSeam`, which installs a loader of `AgentCardPreview`, the Overview's own card in a
 preview mode (its buttons drawn and disabled, no link, no network call). An edition's page reads the
 loader (`cardPreviewLoader`) to draw a card that is not made yet as a member would see it.
+
+`console-hooks.ts` is the browser's console hooks ([ADR-0039](../../../../docs/adr/0039-console-hooks.md)):
+named moments of the console that an edition can answer. The edition installs them from
+`EditionUi.ConsoleOverlays` with `installConsoleHooks(hooks)`, which returns the function that removes
+them. `beforeCreateProject` (a person asks for a new project) and `beforeOpenHistory` (a person picks a
+time range older than `traceHistoryDays`) answer `"continue"` or `"handled"`; `onAgentBudgetReached` (the
+agent refused the person's ask because a budget is used) has no answer. The core calls
+`runConsoleHook(name, input)`: no hook, an error or no answer in one second is `"continue"`. A hook is
+never a permission: the server checks each limit itself. The open-source edition installs none.
 
 `CoreServices.onboarding` (`onboarding.ts`) is project creation for a page the edition owns, such
 as Cloud's invitation page: `createFirstProject` takes a name, the organization and the person,
