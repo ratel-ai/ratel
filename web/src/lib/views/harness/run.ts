@@ -12,7 +12,13 @@ import {
   updateHarnessRun,
 } from "./queries";
 import type { HarnessCandidateRow, HarnessRunRow, NewHarnessRunRow } from "./schema";
-import type { HarnessTrainer, TrainerContext, TrainerEvaluation, TrainerReply } from "./trainer";
+import type {
+  HarnessTrainer,
+  TrainerContext,
+  TrainerEvaluation,
+  TrainerReply,
+  TrainerStep,
+} from "./trainer";
 import type { HarnessCase, HarnessMethodId, HarnessVariant, MethodProgress } from "./types";
 
 /**
@@ -122,8 +128,12 @@ async function train(
     return end(run, "failed", "training_failed", why.join(" "), deps);
   }
   if ((await candidatesOf(run.id, deps.db)).length === 0) {
+    const why = run.methods.flatMap((method) => {
+      const message = run.progress[method]?.message;
+      return message ? [`${method}: ${message}`] : [];
+    });
     const message = "No method found something better than the prompt that the agent has.";
-    return end(run, "completed", "no_candidate", message, deps);
+    return end(run, "completed", "no_candidate", [message, ...why].join(" "), deps);
   }
   return updateHarnessRun(run.id, { status: "scoring" }, deps.db);
 }
@@ -149,16 +159,17 @@ async function trainMethod(
     for (;;) {
       if (deps.now().getTime() > deadline) return;
       const over = progress.steps >= MAX_STEPS;
-      const step = over
-        ? { state: progress.state, next: "finalize" as const }
+      const step: TrainerStep<unknown> = over
+        ? { state: progress.state, next: "finalize" }
         : await trainer.step(progress.state, context);
       if (step.next === "finalize") {
         const draft = await trainer.finalize(step.state, context);
         if (draft && draft.kind !== trainer.kind) {
           throw new Error(`the method ${id} makes a ${trainer.kind}, not a ${draft.kind}`);
         }
-        if (draft) await storeCandidate(run, id, draft, deps.db);
-        await save(id, { phase: "done", steps: progress.steps, state: step.state });
+        const candidate = draft ? await storeCandidate(run, id, draft, deps.db) : null;
+        const done = { phase: "done" as const, steps: progress.steps, state: step.state };
+        await save(id, !candidate && step.reason ? { ...done, message: step.reason } : done);
         return;
       }
       // A step that waits runs again: it is not one more step.
