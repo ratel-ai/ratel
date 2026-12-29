@@ -161,7 +161,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/onboarding/actions.ts#startWatchingAction": "change_alert",
   "app/onboarding/actions.ts#addSetupDashboardAction": "change_dashboard",
   "app/onboarding/actions.ts#githubInstallAction": {
-    none: "a person installs the GitHub App on GitHub's page in a browser; repository_list says what the project can link after that",
+    none: "a person installs the GitHub App on GitHub's page in a browser, with their own GitHub sign-in",
   },
   "app/onboarding/actions.ts#sandboxStepFactAction": "sandbox_list",
   "app/onboarding/actions.ts#trackOnboardingStepAction": SETUP_EVENT,
