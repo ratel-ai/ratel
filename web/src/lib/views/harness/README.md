@@ -31,6 +31,7 @@ that starts no sandbox run answers 0 from `sandboxRuns`, and can answer the scor
 | `types.ts` | The words that the tables, the pipeline and the methods share: a case, a split, a variant, a score, a playbook |
 | `trainer.ts` | The interface of a method, and what a method gets (`TrainerContext`) |
 | `methods/` | The registry (`index.ts`) and one file for each method: `gepa` (prompt) and `ace` (playbook). `trainer: null` is a method that is not built |
+| `methods/ace/` | ACE. `trainer.ts` is the loop (score a train batch, reflect, curate, validate) with its eval budget and model cost cap, `edits.ts` the add, count and remove edits and the size limit, `prompts.ts` the two model calls. The candidate is the playbook with the best validation score, and only when it beats the baseline |
 | `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results` (migration 0170) |
 | `queries.ts` | The reads and writes of a run and its candidates, the claim of one job, the spend that counts in the shared daily budget |
 | `split.ts` | `splitCases` (pure): train, validation and test sets. A session is in one set, the test set is the newest sessions, and the seed picks the validation sessions |
