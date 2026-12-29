@@ -279,6 +279,37 @@ test("the version of a pull request build shows the branch, number and title its
   });
 });
 
+test("a push that moves the default branch to a built pull request commit makes its version run by name", async () => {
+  script();
+  const d = deps();
+  const start = (trigger: string, branch: string, pullRequest: number | null) =>
+    startSourceBuild(
+      {
+        projectId: PROJECT_ID,
+        codeAgentId: t.codeAgentId,
+        commitSha: SHA,
+        trigger,
+        branch,
+        pullRequest,
+      },
+      d,
+    );
+  const { build: first } = await start("pull_request", "fix/refund", 12);
+  await runSourceBuild(PROJECT_ID, { buildId: first.id }, d);
+  const versionId = (await d.builds.get(first.id))?.sandboxVersionId;
+  assert.ok(versionId);
+  const name = (await d.versions.get(PROJECT_ID, versionId))?.name ?? "";
+  assert.equal(await d.versions.newestReady(PROJECT_ID, name), null);
+  // Another event of the pull request changes nothing.
+  await start("pull_request", "fix/refund", 12);
+  assert.equal(await d.versions.newestReady(PROJECT_ID, name), null);
+  // A fast-forward merge: one commit is built one time, so main takes the build over.
+  assert.equal((await start("push", "main", null)).reused, true);
+  const merged = await d.versions.newestReady(PROJECT_ID, name);
+  assert.equal(merged?.id, versionId);
+  assert.deepEqual(merged?.origin, { branch: "main", pullRequest: null, pullRequestTitle: null });
+});
+
 test("a source build started by hand names no branch it does not know", async () => {
   script();
   const d = deps();

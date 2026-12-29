@@ -93,8 +93,9 @@ rule, `domain/by-name.ts` (`newestByName`), and `VersionStore.newestReady` choos
 each reader: the newest ready one that is not `onlyById`. The store sets `onlyById`
 (`adapters/only-by-id.ts`) from the origin above: a pull request, or a branch that is not the default
 branch of the linked repository that has the commit (`project_repositories`,
-`repository_commits`). With no such link the branch excludes nothing, and a version with no origin
-runs by name. When only `onlyById` versions are ready, a run by name is refused with their ids
+`repository_commits`; with no row of the commit, any linked repository of the project). A commit of
+a repository that is not linked is excluded only as a pull request, and a version with no origin
+runs by name. A build that did not end yet is found by its key (`build_key_id`). When only `onlyById` versions are ready, a run by name is refused with their ids
 (`onlyByIdRefusal`). The snapshot sweep always keeps the version that a run by name takes. The
 console marks an `onlyById` version (`OnlyByIdBadge`) and the MCP tools give the field.
 

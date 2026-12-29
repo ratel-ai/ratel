@@ -194,6 +194,7 @@ test("a run by name never takes a version of a pull request; its id does", async
   const refused = await start();
   assert.ok(!refused.ok);
   assert.equal(refused.reason, "not_ready");
+  assert.equal(refused.onlyById, true);
   assert.match(refused.message, /has no ready version of the default branch/);
   assert.match(refused.message, /99999999-9999-4999-8999-999999999991 \(pull request #12\)/);
 });

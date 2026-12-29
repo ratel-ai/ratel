@@ -6,7 +6,8 @@ import type { VersionStatus } from "./version";
  * default branch of its repository, or of a push that says no branch (RTL-847). A version of a pull
  * request or of another branch is `onlyById`: it is code that is not merged, so it runs only in the
  * check of its pull request, or when a run gives its id. It stays so after a merge: the push to the
- * default branch makes its own version. The store sets `onlyById` (`adapters/only-by-id.ts`). Pure,
+ * default branch makes its own version. Only a source build differs: a commit is built one time, so
+ * a push that moves the default branch to the same commit takes the version over. The store sets `onlyById` (`adapters/only-by-id.ts`). Pure,
  * so a client component can import it.
  */
 export type ByNameVersion = { name: string; status: VersionStatus; onlyById?: boolean };

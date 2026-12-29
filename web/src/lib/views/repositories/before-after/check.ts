@@ -83,6 +83,8 @@ export type CheckSelection = Selection & {
   withVersion?: boolean;
   /** The sandbox whose evals it holds; absent when the head commit had no version yet. */
   sandbox?: string;
+  /** A source build of the same commit that failed: the evals of its agent did not run. */
+  failedBuildId?: string;
   /** The agents the change changes; absent when the change is not known. */
   agents?: AgentChange[];
 };
@@ -291,20 +293,30 @@ async function advance(
 
   const head = await deps.commits.find(projectId, key.repositoryId, key.headSha);
   const targets = await deps.evals.targets(projectId);
-  const { after, selection } = await chooseVersion(check, link, head, targets, deps);
+  const chosen = await chooseVersion(check, link, head, targets, deps);
+  const { after } = chosen;
   const source = deps.sourceBuild
     ? await deps.sourceBuild(projectId, key.repositoryId, key.headSha)
     : ({ mode: "ci" } as const);
   // One that still runs, of any agent that the change touches: `sourceBuildFacts` gives it first.
   const building =
     source.mode === "ratel_build" && source.build && isOpen(source.build) ? source.build : null;
+  const failed =
+    source.mode === "ratel_build" && source.build?.state === "failed" ? source.build : null;
+  const { failedBuildId: _, ...read } = chosen.selection;
+  const selection = failed ? { ...read, failedBuildId: failed.id } : read;
   if (selection.mode === "none") {
     // Until each image is ready, an image for another sandbox with evals can still come.
     const otherCanCome =
       after !== null &&
       (building !== null || COMING.includes(after.status)) &&
       targets.some((one) => !runsOn(one, after.sandbox));
-    if (!otherCanCome) return end(deps, check, "skipped", selection.reason, selection);
+    if (!otherCanCome) {
+      // The evals that the change touches can be the ones of the agent whose build failed.
+      const other = after !== null && targets.some((one) => !runsOn(one, after.sandbox));
+      if (failed && other) return failedBuild(deps, check, failed, selection);
+      return end(deps, check, "skipped", selection.reason, selection);
+    }
   }
 
   if (building) {
@@ -323,10 +335,7 @@ async function advance(
       const reason = `Ratel has no build of ${short(key.headSha)}`;
       return end(deps, check, "skipped", reason, selection);
     }
-    if (build.state === "failed") {
-      const reason = REASON_TEXT[build.reason ?? "error"];
-      return end(deps, check, "failed", reason, selection, { sourceBuildId: build.id });
-    }
+    if (failed) return failedBuild(deps, check, failed, selection);
   }
 
   if (after?.status === "failed") {
@@ -388,6 +397,17 @@ async function end(
     ...extra,
   });
   return { checkId: check.id, state, reason };
+}
+
+/** Ends the check with the reason of a source build that failed. */
+function failedBuild(
+  deps: BeforeAfterDeps,
+  check: Check,
+  build: { id: string; reason: BuildReason | null },
+  selection: CheckSelection,
+) {
+  const reason = REASON_TEXT[build.reason ?? "error"];
+  return end(deps, check, "failed", reason, selection, { sourceBuildId: build.id });
 }
 
 /**
@@ -560,15 +580,17 @@ async function versionsOfHead(
 
 /**
  * The version of the head commit that a waiting check needs, for the drain step: the newest one of
- * the sandbox that the check chose, else the newest one. Null while a source build still runs: its
- * end queues the check.
+ * the sandbox that the check chose, else the newest one. While a source build still runs, its image
+ * counts as `preparing`: the end of the build queues the check.
  */
 export async function versionToWaitFor(
   check: Pick<Check, "projectId" | "repositoryId" | "headSha" | "selection">,
   deps: Pick<BeforeAfterDeps, "commits" | "versions" | "sourceBuild">,
-): Promise<VersionFacts | null> {
+): Promise<(Pick<VersionFacts, "status"> & { id?: string }) | null> {
   const source = await deps.sourceBuild?.(check.projectId, check.repositoryId, check.headSha);
-  if (source?.mode === "ratel_build" && source.build && isOpen(source.build)) return null;
+  if (source?.mode === "ratel_build" && source.build && isOpen(source.build)) {
+    return { status: "preparing" };
+  }
   const versions = await versionsOfHead(check, deps);
   const chosen = versions.find(({ sandbox }) => sandbox === check.selection?.sandbox);
   return chosen ?? versions[0] ?? null;

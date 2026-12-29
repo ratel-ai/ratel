@@ -724,7 +724,8 @@ test("sandbox_list and sandbox_run: a version of a pull request is marked, and n
       "sandbox_run",
       { name: "support-agent", input: {} },
       {
-        listVersions: async () => [pullRequest],
+        listVersions: async (_projectId, _limit, name) =>
+          name === "support-agent" ? [pullRequest] : [],
         newestReady: async () => null,
         startRun: async (versionId) => {
           started.push(versionId);

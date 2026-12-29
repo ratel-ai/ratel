@@ -85,12 +85,17 @@ export async function getSandboxVersion(
   return version ? summary(version) : null;
 }
 
-/** The newest first, with the configuration and the smoke check of each version. */
+/**
+ * The newest first, with the configuration and the smoke check of each version. `sandboxName`: only
+ * the versions of that sandbox.
+ */
 export async function listSandboxVersionDetails(
   projectId: string,
   limit: number,
+  sandboxName?: string,
 ): Promise<SandboxVersionDetail[]> {
-  const versions = await createDrizzleVersionStore(getDb()).list(projectId, limit);
+  const options = sandboxName === undefined ? {} : { sandboxName };
+  const versions = await createDrizzleVersionStore(getDb()).list(projectId, limit, options);
   return versions.map(detail);
 }
 

@@ -50,8 +50,12 @@ import {
  */
 export interface SandboxOperationDeps {
   enabled(projectId: string): Promise<boolean>;
-  /** The newest first. */
-  listVersions(projectId: string, limit: number): Promise<SandboxVersionDetail[]>;
+  /** The newest first. `sandboxName`: only the versions of that sandbox. */
+  listVersions(
+    projectId: string,
+    limit: number,
+    sandboxName?: string,
+  ): Promise<SandboxVersionDetail[]>;
   getVersion(projectId: string, versionId: string): Promise<SandboxVersionDetail | null>;
   newestReady(projectId: string, name: string): Promise<SandboxVersionDetail | null>;
   startRun(versionId: string, input: unknown, options: StartRunOptions): Promise<StartRunResult>;
@@ -376,7 +380,10 @@ async function findVersion(
   const version = await deps.newestReady(projectId, params.name);
   if (!version) {
     const name = params.name.slice(0, 63);
-    const unmerged = onlyByIdRefusal(await deps.listVersions(projectId, VERSIONS_READ), name);
+    const unmerged = onlyByIdRefusal(
+      await deps.listVersions(projectId, VERSIONS_READ, params.name),
+      params.name,
+    );
     if (unmerged) throw new McpOperationError("conflict", unmerged, { reason: "only_by_id" });
     throw needsPerson("not_found", `No ready version of the sandbox "${name}" found.`, {
       reason: "no_ready_version",

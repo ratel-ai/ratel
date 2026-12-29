@@ -2,6 +2,7 @@ import type { SealedSecretsKey } from "@/lib/platform/sealed-secrets";
 import type { ProviderKind } from "./adapters/provider-from-env";
 import { type RatelYaml, secretNamesOf } from "./domain/config";
 import type { SmokeResult, ToolMode } from "./domain/contract";
+import { declaredSecrets } from "./domain/declared-secrets";
 import type { VersionOrigin } from "./domain/origin";
 import type { SandboxRun } from "./domain/run";
 import { runView } from "./domain/run";
@@ -65,9 +66,9 @@ export type SandboxDetailModel = ServerState & {
   versions: VersionRow[];
   /** The runs that a person or a key started, the newest first. */
   runs: RunRow[];
-  /** Each name that the newest version declares, with the level that gives its value. */
+  /** Each name that `declaredSecrets` gives, with the level that gives its value. */
   secrets: SandboxSecretRow[];
-  /** Sandbox values of names that the newest version does not declare. */
+  /** Sandbox values of names that those versions do not declare. */
   undeclared: Array<{ name: string; updatedAt: string }>;
 };
 
@@ -143,7 +144,10 @@ export async function loadSandboxList(
       lastRunAt: sandbox.lastRunAt?.toISOString() ?? null,
     })),
     projectSecrets: projectSecretRows(
-      sandboxes.map(({ name, newest }) => ({ name, secrets: secretNamesOf(newest.config) })),
+      sandboxes.map(({ name, newest, newestMerged }) => ({
+        name,
+        secrets: declaredSecrets(newestMerged ? [newest, newestMerged] : [newest]),
+      })),
       secrets,
     ),
   };
@@ -170,7 +174,7 @@ export async function loadSandboxDetail(
   ]);
   const newest = versions[0];
   if (!newest) return null;
-  const declared = secretNamesOf(newest.config);
+  const declared = declaredSecrets(versions);
   const updatedAt = (rows: typeof atProject, secret: string) =>
     rows.find((row) => row.name === secret)?.updatedAt.toISOString() ?? null;
   const sources = secretSources(declared, [

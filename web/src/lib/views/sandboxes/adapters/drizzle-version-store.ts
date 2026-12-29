@@ -5,13 +5,13 @@ import { SERVER_NAMES } from "../domain/server-image";
 import type { SandboxVersion, VersionStatus } from "../domain/version";
 import type { VersionStore } from "../ports/version-store";
 import { sandboxes, sandboxVersions } from "../schema";
-import { ONLY_BY_ID } from "./only-by-id";
+import { BUILD_OF_VERSION, ONLY_BY_ID } from "./only-by-id";
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinctOn" | "update" | "transaction">;
 
 /**
  * The origin that the build which made a version recorded (`sandbox_builds`, by its foreign key
- * `sandbox_version_id`, in the same project): the fallback for a version whose push recorded none,
+ * `sandbox_version_id`, or by the key of the build, in the same project): the fallback for a version whose push recorded none,
  * such as a version from before the origin columns or one a simulated build pushed. Never looked
  * up from the commit. The table belongs to `repositories/builder`, so it is named here, not imported.
  */
@@ -19,7 +19,7 @@ const BUILD_ORIGIN = sql<VersionOrigin | null>`(
   select json_build_object(
     'branch', b.branch, 'pullRequest', b.pull_request, 'pullRequestTitle', b.pull_request_title)
   from sandbox_builds b
-  where b.sandbox_version_id = ${sandboxVersions.id} and b.project_id = ${sandboxVersions.projectId}
+  where b.project_id = ${sandboxVersions.projectId} and ${BUILD_OF_VERSION}
   order by b.created_at desc
   limit 1)`;
 

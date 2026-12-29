@@ -105,6 +105,36 @@ test("a push with no branch, and a branch of a repository that is not linked, ru
   assert.equal(await t.byName(), noBranch);
 });
 
+test("a branch whose commit has no row is compared with each linked repository of the project", async () => {
+  const t = await setup();
+  await t.link(PROJECT_ID, "main");
+  const main = await t.push(origin("main"));
+  const branch = await t.push(origin("feat/x"));
+  // `recordPush` keeps no row of a push with uncommitted changes.
+  await t.client.query("delete from repository_commits");
+  assert.equal(await t.byName(), main);
+  assert.equal(await t.onlyById(branch), true);
+});
+
+test("a version of a build that did not end yet is known by the key of the build", async () => {
+  const t = await setup();
+  const main = await t.push(null);
+  const pushed = await t.push(null);
+  const key = "77777777-7777-4777-8777-777777777777";
+  await t.client.query("update sandbox_versions set api_key_id = $1 where id = $2", [key, pushed]);
+  await t.client.query(
+    `with agent as (insert into code_agents (project_id, repository_id, folder, language, name,
+         entry_point, framework, detected_at_sha, status)
+       values ($1, $2, '', 'python', 'a', 'a.py', 'none', $3, 'detected') returning id)
+     insert into sandbox_builds (project_id, code_agent_id, commit_sha, trigger, pull_request, state,
+       build_key_id)
+     select $1, id, $3, 'pull_request', 12, 'building', $4 from agent`,
+    [PROJECT_ID, REPOSITORY, "0".repeat(40), key],
+  );
+  assert.equal(await t.byName(), main);
+  assert.equal((await t.versions.get(PROJECT_ID, pushed))?.origin?.pullRequest, 12);
+});
+
 test("a version that a build made takes the pull request and the branch of its build", async () => {
   const t = await setup();
   await t.link(PROJECT_ID, "main");

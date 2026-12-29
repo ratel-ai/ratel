@@ -177,8 +177,9 @@ ready version of the default branch, or of a push that names no branch (`ratel p
 `--ci`). This is true for an eval run, `ratel run`, the API and the MCP tools. A version of a pull
 request or of another branch runs only in the check of its pull request, or when a run gives its id.
 The **Versions** tab marks it. It stays marked after the merge: the push to the default branch makes
-its own version. Ratel knows the default branch from the linked repository. With no link, only the
-versions of pull requests are kept out.
+its own version. **Build on Ratel** builds a commit one time: when the default branch moves to the
+same commit (a fast-forward), its version becomes one of the default branch. Ratel knows the default
+branch from the linked repository. With no link, only the versions of pull requests are kept out.
 
 The comment holds names and scores only, never the content of a row or a trace. The checks of a
 sandbox are also in its **Pull requests** tab.

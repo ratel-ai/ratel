@@ -12,12 +12,12 @@ import { codeAgents } from "../../code-agents/schema";
 import { projectRepositories } from "../../schema";
 import type { SourceBuildDeps } from "../build";
 
-type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinctOn">;
+type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinctOn" | "update">;
 
-/** The reads of a source build on Postgres. */
+/** The reads of a source build on Postgres, and the take-over of a merged one. */
 export function sourceBuildReads(
   db: Db,
-): Pick<SourceBuildDeps, "reusable" | "startedToday" | "agent" | "repository"> {
+): Pick<SourceBuildDeps, "reusable" | "adopt" | "startedToday" | "agent" | "repository"> {
   return {
     async reusable(codeAgentId, commitSha) {
       const [row] = await db
@@ -33,6 +33,32 @@ export function sourceBuildReads(
         )
         .orderBy(desc(sandboxBuilds.createdAt))
         .limit(1);
+      return (row as SandboxBuild | undefined) ?? null;
+    },
+
+    async adopt(buildId, branch) {
+      const [build] = await db
+        .select({ projectId: sandboxBuilds.projectId, sha: sandboxBuilds.commitSha })
+        .from(sandboxBuilds)
+        .where(eq(sandboxBuilds.id, buildId));
+      if (!build) return null;
+      // The versions first: when the second write fails, the next delivery does both again. Each
+      // version of the commit that Ratel built is merged code now, whichever agent it is of.
+      await db
+        .update(sandboxVersions)
+        .set({ gitBranch: branch, gitPullRequest: null, gitPullRequestTitle: null })
+        .where(
+          and(
+            eq(sandboxVersions.projectId, build.projectId),
+            eq(sandboxVersions.gitCommit, build.sha),
+            eq(sandboxVersions.source, "ratel_build"),
+          ),
+        );
+      const [row] = await db
+        .update(sandboxBuilds)
+        .set({ trigger: "push", branch, pullRequest: null, pullRequestTitle: null })
+        .where(eq(sandboxBuilds.id, buildId))
+        .returning();
       return (row as SandboxBuild | undefined) ?? null;
     },
 

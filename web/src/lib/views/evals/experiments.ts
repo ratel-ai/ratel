@@ -135,6 +135,11 @@ export type StartExperimentResult =
        * still building: its status. A push does not help it, so a tool says no person's step.
        */
       versionStatus?: VersionStatus;
+      /**
+       * Set on `not_ready` when the ready versions are all of pull requests or other branches: the
+       * message says the two ways on, and a plain push is not one of them.
+       */
+      onlyById?: true;
     };
 export type StartRefusal =
   | "sandboxes_off"
@@ -869,7 +874,7 @@ export async function notReady(
   }
   if (newest && BUILDING.has(newest.status)) return versionNotReady(newest, "newest");
   const unmerged = onlyByIdRefusal(versions, sandbox);
-  if (unmerged) return refused("not_ready", unmerged);
+  if (unmerged) return { ...refused("not_ready", unmerged), onlyById: true };
   return sandbox === null
     ? refused("not_ready", "No sandbox version is ready. Push one first.")
     : refused("not_ready", `No version of the sandbox ${sandbox} is ready. Push one first.`);

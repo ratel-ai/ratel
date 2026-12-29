@@ -33,6 +33,8 @@ export function personStepOf(
     secrets?: readonly string[] | undefined;
     /** On `not_ready`: the status of the version the call named or the eval pins. */
     versionStatus?: string | undefined;
+    /** On `not_ready`: only versions of pull requests or other branches are ready. */
+    onlyById?: boolean | undefined;
   },
   projectId: string,
   link: ConsoleLink,
@@ -52,6 +54,8 @@ export function personStepOf(
       // A named or pinned version, or a newest one still building: a push makes another version,
       // so the agent waits or picks another one, as the refusal says.
       if (refusal.versionStatus) return null;
+      // A plain push of any branch would run by name. The refusal says which push helps.
+      if (refusal.onlyById) return null;
       // The newest version failed with unset secrets: they come first, then a push.
       if (refusal.sandbox && refusal.secrets?.length) {
         return {
