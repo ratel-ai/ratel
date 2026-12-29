@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eq } from "drizzle-orm";
 import { createDrizzleRetentionStore } from "../adapters/drizzle-retention-store";
+import { createDrizzleDeclaredSecrets } from "../adapters/drizzle-secret-store";
 import { createDrizzleVersionStore } from "../adapters/drizzle-version-store";
 import type { VersionOrigin } from "../domain/origin";
 import { sandboxVersions } from "../schema";
@@ -36,13 +37,18 @@ async function setup() {
       [projectId, repositoryId, defaultBranch],
     );
   /** A ready version, a minute after the last one, with the row of its commit. */
-  const push = async (from: VersionOrigin | null, name = NAME, projectId = PROJECT_ID) => {
+  const push = async (
+    from: VersionOrigin | null,
+    name = NAME,
+    projectId = PROJECT_ID,
+    apiKeyId: string | null = null,
+  ) => {
     n += 1;
     const commit = String(n).padStart(40, "0");
     const created = await versions.create(
       {
         projectId,
-        apiKeyId: null,
+        apiKeyId,
         config: { ...CONFIG, name },
         image: IMAGE,
         git: { commit, dirty: false },
@@ -116,12 +122,10 @@ test("a branch whose commit has no row is compared with each linked repository o
   assert.equal(await t.onlyById(branch), true);
 });
 
-test("a version of a build that did not end yet is known by the key of the build", async () => {
+test("a push with the key of a build that did not end yet keeps the pull request of the build", async () => {
   const t = await setup();
   const main = await t.push(null);
-  const pushed = await t.push(null);
   const key = "77777777-7777-4777-8777-777777777777";
-  await t.client.query("update sandbox_versions set api_key_id = $1 where id = $2", [key, pushed]);
   await t.client.query(
     `with agent as (insert into code_agents (project_id, repository_id, folder, language, name,
          entry_point, framework, detected_at_sha, status)
@@ -131,8 +135,32 @@ test("a version of a build that did not end yet is known by the key of the build
      select $1, id, $3, 'pull_request', 12, 'building', $4 from agent`,
     [PROJECT_ID, REPOSITORY, "0".repeat(40), key],
   );
+  const pushed = await t.push(null, NAME, PROJECT_ID, key);
   assert.equal(await t.byName(), main);
   assert.equal((await t.versions.get(PROJECT_ID, pushed))?.origin?.pullRequest, 12);
+  // Another key, and the same key in another project, name no build.
+  const other = await t.push(null, NAME, PROJECT_ID, "88888888-8888-4888-8888-888888888888");
+  assert.equal(await t.byName(), other);
+  const elsewhere = await t.push(null, NAME, OTHER_PROJECT_ID, key);
+  assert.equal((await t.versions.get(OTHER_PROJECT_ID, elsewhere))?.origin, null);
+});
+
+test("the links of another project never change the secrets that a sandbox declares", async () => {
+  const t = await setup();
+  await t.link(PROJECT_ID, "main");
+  await t.link(OTHER_PROJECT_ID, "develop");
+  const secret = async (id: string, name: string) =>
+    t.db
+      .update(sandboxVersions)
+      .set({ config: { ...CONFIG, secrets: [name] } })
+      .where(eq(sandboxVersions.id, id));
+  await secret(await t.push(origin("main")), "MAIN_KEY");
+  await secret(await t.push(origin("develop")), "NEW_KEY");
+  await t.client.query("delete from repository_commits");
+  assert.deepEqual(await createDrizzleDeclaredSecrets(t.db)(PROJECT_ID, NAME), [
+    "MAIN_KEY",
+    "NEW_KEY",
+  ]);
 });
 
 test("a version that a build made takes the pull request and the branch of its build", async () => {

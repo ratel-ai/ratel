@@ -310,6 +310,41 @@ test("a push that moves the default branch to a built pull request commit makes 
   assert.deepEqual(merged?.origin, { branch: "main", pullRequest: null, pullRequestTitle: null });
 });
 
+test("a push that takes the build over while it stores its version makes that version run by name", async () => {
+  script();
+  const d = deps();
+  const start = (trigger: string, branch: string, pullRequest: number | null) =>
+    startSourceBuild(
+      {
+        projectId: PROJECT_ID,
+        codeAgentId: t.codeAgentId,
+        commitSha: SHA,
+        trigger,
+        branch,
+        pullRequest,
+      },
+      d,
+    );
+  const { build: first } = await start("pull_request", "fix/refund", 12);
+  // The build read its pull request already; the push to main comes before the version is there.
+  const versions = {
+    ...d.versions,
+    create: async (...input: Parameters<typeof d.versions.create>) => {
+      await start("push", "main", null);
+      return d.versions.create(...input);
+    },
+  };
+  await runSourceBuild(PROJECT_ID, { buildId: first.id }, { ...d, versions });
+  const versionId = (await d.builds.get(first.id))?.sandboxVersionId ?? "";
+  const version = await d.versions.get(PROJECT_ID, versionId);
+  assert.deepEqual(version?.origin, { branch: "main", pullRequest: null, pullRequestTitle: null });
+  assert.equal((await d.versions.newestReady(PROJECT_ID, version?.name ?? ""))?.id, versionId);
+  const { rows } = await t.client.query("select branch from repository_commits where sha = $1", [
+    SHA,
+  ]);
+  assert.deepEqual(rows, [{ branch: "main" }]);
+});
+
 test("a source build started by hand names no branch it does not know", async () => {
   script();
   const d = deps();

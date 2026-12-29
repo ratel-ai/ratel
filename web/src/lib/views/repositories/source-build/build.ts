@@ -274,16 +274,20 @@ async function buildVersion(
   if (!stored.ok) throw new Error(`the source tarball was not stored (${stored.reason})`);
   await deps.versions.markUploaded(projectId, version.id);
   await deps.builds.patch(build.id, { sandboxVersionId: version.id });
+  // A push can take the build over between the read above and the new version. The patch waits for
+  // `adopt`, so this read sees it, and a later `adopt` sees the version.
+  const now = (await deps.builds.get(build.id)) ?? from;
+  if (from.pullRequest !== null && now.pullRequest === null && now.branch) {
+    await deps.adopt(build.id, now.branch);
+  }
   await deps
     .recordCommit({
       projectId,
       repositoryId: agent.repositoryId,
       sha: commitSha,
       branch:
-        build.pullRequest === null
-          ? repository.defaultBranch
-          : `refs/pull/${build.pullRequest}/head`,
-      pullRequest: build.pullRequest,
+        now.pullRequest === null ? repository.defaultBranch : `refs/pull/${now.pullRequest}/head`,
+      pullRequest: now.pullRequest,
       versionId: version.id,
     })
     .catch((error: unknown) =>

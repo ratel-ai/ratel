@@ -12,7 +12,7 @@ import { codeAgents } from "../../code-agents/schema";
 import { projectRepositories } from "../../schema";
 import type { SourceBuildDeps } from "../build";
 
-type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinctOn" | "update">;
+type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinctOn" | "update" | "transaction">;
 
 /** The reads of a source build on Postgres, and the take-over of a merged one. */
 export function sourceBuildReads(
@@ -37,29 +37,27 @@ export function sourceBuildReads(
     },
 
     async adopt(buildId, branch) {
-      const [build] = await db
-        .select({ projectId: sandboxBuilds.projectId, sha: sandboxBuilds.commitSha })
-        .from(sandboxBuilds)
-        .where(eq(sandboxBuilds.id, buildId));
-      if (!build) return null;
-      // The versions first: when the second write fails, the next delivery does both again. Each
-      // version of the commit that Ratel built is merged code now, whichever agent it is of.
-      await db
-        .update(sandboxVersions)
-        .set({ gitBranch: branch, gitPullRequest: null, gitPullRequestTitle: null })
-        .where(
-          and(
-            eq(sandboxVersions.projectId, build.projectId),
-            eq(sandboxVersions.gitCommit, build.sha),
-            eq(sandboxVersions.source, "ratel_build"),
-          ),
-        );
-      const [row] = await db
-        .update(sandboxBuilds)
-        .set({ trigger: "push", branch, pullRequest: null, pullRequestTitle: null })
-        .where(eq(sandboxBuilds.id, buildId))
-        .returning();
-      return (row as SandboxBuild | undefined) ?? null;
+      // The build first: its row lock orders this with a build that names its new version.
+      return db.transaction(async (tx) => {
+        const [build] = await tx
+          .update(sandboxBuilds)
+          .set({ trigger: "push", branch, pullRequest: null, pullRequestTitle: null })
+          .where(eq(sandboxBuilds.id, buildId))
+          .returning();
+        if (!build) return null;
+        // Each version of the commit that Ratel built is merged code now, whichever agent it is of.
+        await tx
+          .update(sandboxVersions)
+          .set({ gitBranch: branch, gitPullRequest: null, gitPullRequestTitle: null })
+          .where(
+            and(
+              eq(sandboxVersions.projectId, build.projectId),
+              eq(sandboxVersions.gitCommit, build.commitSha),
+              eq(sandboxVersions.source, "ratel_build"),
+            ),
+          );
+        return build as SandboxBuild;
+      });
     },
 
     async startedToday(organizationId, now) {

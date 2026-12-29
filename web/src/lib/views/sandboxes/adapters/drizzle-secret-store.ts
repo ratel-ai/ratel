@@ -100,6 +100,8 @@ export function createDrizzleDeclaredSecrets(db: Pick<Db, "select">) {
           createdAt: sandboxVersions.createdAt,
         })
         .from(sandboxVersions)
+        // `ONLY_BY_ID` needs a join in a read that selects it.
+        .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
         .where(and(eq(sandboxVersions.sandboxId, sandbox.id), where))
         .orderBy(desc(sandboxVersions.createdAt))
         .limit(1);

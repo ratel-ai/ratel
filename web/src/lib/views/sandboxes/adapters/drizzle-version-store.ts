@@ -5,21 +5,21 @@ import { SERVER_NAMES } from "../domain/server-image";
 import type { SandboxVersion, VersionStatus } from "../domain/version";
 import type { VersionStore } from "../ports/version-store";
 import { sandboxes, sandboxVersions } from "../schema";
-import { BUILD_OF_VERSION, ONLY_BY_ID } from "./only-by-id";
+import { ONLY_BY_ID } from "./only-by-id";
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinctOn" | "update" | "transaction">;
 
 /**
  * The origin that the build which made a version recorded (`sandbox_builds`, by its foreign key
- * `sandbox_version_id`, or by the key of the build, in the same project): the fallback for a version whose push recorded none,
- * such as a version from before the origin columns or one a simulated build pushed. Never looked
- * up from the commit. The table belongs to `repositories/builder`, so it is named here, not imported.
+ * `sandbox_version_id`, in the same project): the fallback for a version whose push recorded none,
+ * such as a version from before the origin columns. Never looked up from the commit. The table
+ * belongs to `repositories/builder`, so it is named here, not imported.
  */
 const BUILD_ORIGIN = sql<VersionOrigin | null>`(
   select json_build_object(
     'branch', b.branch, 'pullRequest', b.pull_request, 'pullRequestTitle', b.pull_request_title)
   from sandbox_builds b
-  where b.project_id = ${sandboxVersions.projectId} and ${BUILD_OF_VERSION}
+  where b.project_id = ${sandboxVersions.projectId} and b.sandbox_version_id = ${sandboxVersions.id}
   order by b.created_at desc
   limit 1)`;
 
@@ -61,6 +61,7 @@ export function createDrizzleVersionStore(
         if (!checked.ok) return checked;
 
         const { name } = input.config;
+        const origin = input.origin ?? (await originOfBuildKey(tx, input));
         await tx
           .insert(sandboxes)
           .values({ projectId: input.projectId, name })
@@ -81,9 +82,9 @@ export function createDrizzleVersionStore(
             source: input.source ?? "push",
             gitCommit: input.git?.commit ?? null,
             gitDirty: input.git?.dirty ?? null,
-            gitBranch: input.origin?.branch ?? null,
-            gitPullRequest: input.origin?.pullRequest ?? null,
-            gitPullRequestTitle: input.origin?.pullRequestTitle ?? null,
+            gitBranch: origin?.branch ?? null,
+            gitPullRequest: origin?.pullRequest ?? null,
+            gitPullRequestTitle: origin?.pullRequestTitle ?? null,
             bundleSha256: input.bundle.sha256,
             bundleBytes: input.bundle.bytes,
             apiKeyId: input.apiKeyId,
@@ -218,4 +219,25 @@ export function toVersion(
     buildStartedAt: row.buildStartedAt,
     createdAt: row.createdAt,
   };
+}
+
+/**
+ * The origin of the build that a push is for, by the key that the core made for this build only.
+ * The version keeps it at once: the build names its version only when the builder ended.
+ */
+async function originOfBuildKey(
+  db: Pick<Db, "select">,
+  { projectId, apiKeyId }: { projectId: string; apiKeyId: string | null },
+): Promise<VersionOrigin | null> {
+  if (!apiKeyId) return null;
+  const [build] = await db
+    .select({
+      branch: sql<string | null>`b.branch`,
+      pullRequest: sql<number | null>`b.pull_request`,
+      pullRequestTitle: sql<string | null>`b.pull_request_title`,
+    })
+    .from(sql`sandbox_builds b`)
+    .where(sql`b.project_id = ${projectId} and b.build_key_id = ${apiKeyId}`)
+    .limit(1);
+  return build ? buildOriginOf(build) : null;
 }
