@@ -11,7 +11,7 @@ import {
   addDays,
   type DayRange,
   isIndexed,
-  startedOn,
+  startedOnOneOf,
   startOf,
 } from "@/lib/synthesis/traces/clickhouse/day-range";
 import type { SeenDays } from "@/lib/synthesis/traces/clickhouse-stage";
@@ -51,6 +51,8 @@ export type SpanCall = PricedRow & { traceId: string; spanId: string; days: Seen
 
 type ReadDb = Pick<ReturnType<typeof getDb>, "select">;
 type DayCount = { day: string; calls: number };
+/** Days that are read at once. `on` are those that hold a call. */
+type CallDays = DayRange & { on: string[] };
 
 /** The calls read at once. A page that is written is a part of a batch. */
 const BATCH = 20_000;
@@ -142,17 +144,18 @@ export async function* eventCalls(
  * The days in ranges of at most `batchSize` calls, so that days with few calls share one read. A
  * day with more is a range of its own, as is a day that the index cannot find.
  */
-function rangesOf(days: readonly DayCount[], batchSize: number): DayRange[] {
-  const ranges: DayRange[] = [];
+function rangesOf(days: readonly DayCount[], batchSize: number): CallDays[] {
+  const ranges: CallDays[] = [];
   let calls = 0;
   for (const next of days) {
     const last = ranges.at(-1);
     const fits = calls + next.calls <= batchSize;
     if (last && fits && isIndexed({ from: last.from, to: next.day })) {
       last.to = next.day;
+      last.on.push(next.day);
       calls += next.calls;
     } else {
-      ranges.push({ from: next.day, to: next.day });
+      ranges.push({ from: next.day, to: next.day, on: [next.day] });
       calls = next.calls;
     }
   }
@@ -198,7 +201,7 @@ async function spanBatch(
   client: ClickHouseClient,
   projectId: string,
   where: ChSql,
-  range: DayRange,
+  range: CallDays,
   after: SpanPosition | undefined,
   batchSize: number,
 ): Promise<(Omit<SpanCall, "days"> & { day: string })[]> {
@@ -225,11 +228,13 @@ async function spanBatch(
         ${CH_WRITTEN} AS written, ${CH_EMITTER_COSTS} AS emitterCosts,
         if(cost_usd IS NULL, NULL, toDecimalString(cost_usd, 6)) AS costUsd
       FROM spans FINAL
-      WHERE is_deleted = 0 AND project_id = ${projectId} AND ${startedOn(range)} AND ${inTable}
+      WHERE is_deleted = 0 AND project_id = ${projectId} AND ${startedOnOneOf(range.on)}
+        AND ${inTable}
         AND ${position} AND ${CH_PRICEABLE} AND ${where}
       ORDER BY ${order}
       LIMIT ${raw(String(batchSize))}
       SETTINGS split_intersecting_parts_ranges_into_layers_final = 0`,
+    SENDS_PROGRESS,
   );
   const count = (value: string | number | null) => (value === null ? null : Number(value));
   return rows.map(({ startedMs, receivedMs, ...row }) => ({
@@ -323,7 +328,7 @@ const ANCHOR_COLUMNS = ch`trace_id AS traceId, span_id AS spanId, ${CH_WRITTEN} 
 async function readAnchorSpans(
   client: ClickHouseClient,
   projectId: string,
-  range: DayRange,
+  range: CallDays,
   rows: readonly PricedRow[],
   strayKeys: ReadonlyMap<string, PriceKeys>,
 ): Promise<void> {
@@ -331,15 +336,17 @@ async function readAnchorSpans(
     traceId && spanId ? [{ traceId, spanId }] : [],
   );
   if (anchored.length === 0) return;
+  const days = range.on.flatMap((day) => [addDays(day, -1), day, addDays(day, 1)]);
   const spans = await chRows<AnchorSpan>(
     client,
     ch`SELECT ${ANCHOR_COLUMNS}
       FROM spans FINAL
       WHERE is_deleted = 0 AND project_id = ${projectId}
-        AND ${startedOn({ from: addDays(range.from, -1), to: addDays(range.to, 1) })}
+        AND ${startedOnOneOf([...new Set(days)])}
         AND trace_id IN ${[...new Set(anchored.map((row) => row.traceId))]}
         AND span_id IN ${[...new Set(anchored.map((row) => row.spanId))]}
         AND ${CH_HAS_KEYS}`,
+    SENDS_PROGRESS,
   );
   const found = new Map(spans.map((span) => [anchorKey(span.traceId, span.spanId), span]));
   for (const row of rows) {

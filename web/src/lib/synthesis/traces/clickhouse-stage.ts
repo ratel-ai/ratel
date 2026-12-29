@@ -17,7 +17,7 @@ import {
   writeClickHouseRows,
 } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
-import { startedOnOneOf } from "./clickhouse/day-range";
+import { isIndexed, startedOnOneOf } from "./clickhouse/day-range";
 import { tracesReader } from "./clickhouse-write";
 
 /**
@@ -42,8 +42,13 @@ export type SeenDays = { on: readonly string[]; asOf: number };
  */
 export type StagedTrace = { projectId: string; traceId: string; days?: SeenDays };
 
-/** The version of each `traces` row a correction wrote, by {@link stagedKey}. */
-export type Corrected = Map<string, number>;
+/** A correction of stored rows ({@link withClickHouseStage}), as the caller follows it. */
+export type Correction = {
+  /** The version of the summary of each staged trace after the correction, by {@link stagedKey}. */
+  summaries: Map<string, number>;
+  /** How many traces the next chunk holds: it follows the size of their content. */
+  chunk: number;
+};
 
 type Stage = {
   tx: StageDb;
@@ -56,7 +61,7 @@ type Stage = {
   before: Map<string, string>;
   /** The version of each staged row, by the keys of `before`. */
   versions: Map<string, number>;
-  corrected?: Corrected;
+  correction?: Correction;
 };
 
 const stages = new AsyncLocalStorage<Stage>();
@@ -162,15 +167,15 @@ const TRACES: OnlyWriter = { ...tracesReader, table: "traces" };
  * Runs `work` on a stage. `tx` must be a transaction: the stage lives until its commit. A stage
  * inside a stage of the same `tx` is the outer one.
  *
- * With `corrected`, the work corrects a value of rows that are right otherwise (a re-price): each
+ * With `correction`, the work corrects a value of rows that are right otherwise (a re-price): each
  * changed row is written as the next version of the row that was read. So every other write since
  * that read wins (a sweep that added new spans to a summary), and the caller finds the rows that
- * lost by the versions in `corrected`. A correction never changes the start of a span.
+ * lost by the versions in `correction.summaries`. A correction never changes the start of a span.
  */
 export async function withClickHouseStage<T>(
   tx: StageDb,
   work: () => Promise<T>,
-  { corrected }: { corrected?: Corrected } = {},
+  { correction }: { correction?: Correction } = {},
 ): Promise<T> {
   if (stages.getStore()?.tx === tx) return work();
   const client = await onlyClient();
@@ -182,7 +187,7 @@ export async function withClickHouseStage<T>(
     chunks: [],
     before: new Map(),
     versions: new Map(),
-    corrected,
+    correction,
   };
   try {
     const result = await stages.run(stage, () =>
@@ -204,14 +209,15 @@ export async function withClickHouseStage<T>(
 export async function stageTraces(traces: ReadonlyArray<StagedTrace>): Promise<void> {
   const stage = stages.getStore();
   if (!stage) throw new Error("stored spans are changed on a stage (withClickHouseStage)");
-  // The traces of one day share a read, and so do those of more than one: each read has the days it needs.
+  // The traces of one day share a read, and so do those of more than one: each read has the days it
+  // needs. A day that the index cannot find is not added to the days of other traces.
   const fresh = new Map<string, { projectId: string; days?: SeenDays; traceIds: string[] }>();
   for (const { projectId, traceId, days } of traces) {
     const staged = stage.traces.get(projectId) ?? new Set<string>();
     stage.traces.set(projectId, staged);
     if (staged.has(traceId)) continue;
     staged.add(traceId);
-    const key = `${projectId}:${days && (days.on.length === 1 ? days.on[0] : "many")}`;
+    const key = `${projectId}:${days && readOf(days.on)}`;
     const group = fresh.get(key) ?? { projectId, days, traceIds: [] };
     if (days && group.days && days !== group.days)
       group.days = {
@@ -221,25 +227,38 @@ export async function stageTraces(traces: ReadonlyArray<StagedTrace>): Promise<v
     group.traceIds.push(traceId);
     fresh.set(key, group);
   }
-  let size = stage.corrected ? FIRST_CHUNK : CHUNK;
+  const { correction } = stage;
   for (const { projectId, days, traceIds } of fresh.values()) {
     for (let from = 0, to = 0; from < traceIds.length; from = to) {
-      to = from + size;
+      to = from + (correction?.chunk ?? CHUNK);
       const chunk = traceIds.slice(from, to);
       const bytes = await stageChunk(stage, projectId, chunk, days);
-      if (stage.corrected)
-        size = Math.min(CHUNK, Math.max(1, Math.floor((CHUNK_BYTES * chunk.length) / (bytes + 1))));
+      if (correction) correction.chunk = chunkOf(chunk.length, bytes);
     }
   }
 }
 
 const CHUNK = 500;
+/** The first chunk of a correction, before the size of the content is known. */
+export const FIRST_CHUNK = 20;
 /**
- * A correction runs over all the stored traces, whose content can be large: its chunks start small
- * and grow, up to {@link CHUNK} traces, as long as one holds about this much content.
+ * The content that a chunk of a correction holds, about. A correction runs over all the stored
+ * traces, and some projects store large messages.
  */
 const CHUNK_BYTES = 32 * 1024 * 1024;
-const FIRST_CHUNK = 100;
+
+/** The size of the next chunk, up to {@link CHUNK}, after one of `traces` traces held `bytes`. */
+function chunkOf(traces: number, bytes: number): number {
+  return Math.min(CHUNK, Math.max(1, Math.floor((CHUNK_BYTES * traces) / (bytes + 1))));
+}
+
+/** Which read of a stage takes a trace with these days. */
+function readOf(days: readonly string[]): string {
+  const [day] = days;
+  if (days.length === 1 && day) return day;
+  const sorted = [...days].sort();
+  return isIndexed({ from: sorted[0] ?? "", to: sorted.at(-1) ?? "" }) ? "many" : "not indexed";
+}
 
 /** Stages some traces of a project; returns the size of the content of their spans. */
 async function stageChunk(
@@ -288,28 +307,24 @@ const CLOCK_MARGIN_US = 5 * 60_000_000;
 async function writeChanged(stage: Stage): Promise<void> {
   // A correction writes the summary first. When the write stops between the two, the spans still
   // have the old value, so the next run finds them and writes both again.
-  const writers = stage.corrected ? [TRACES, SPANS] : [SPANS, TRACES];
+  const writers = stage.correction ? [TRACES, SPANS] : [SPANS, TRACES];
   for (const { projectId, traceIds } of stage.chunks) {
     for (const writer of writers) {
-      const changed = (await readStaged(stage.tx, writer, projectId, traceIds)).filter(
-        (row) => stage.before.get(stagedKey(writer.table, projectId, row._key)) !== comparable(row),
-      );
+      const rows = await readStaged(stage.tx, writer, projectId, traceIds);
       const now = writeVersion();
-      const versionOf = ({ _key }: CopyRow) => {
-        if (!stage.corrected) return now;
-        const key = stagedKey(writer.table, projectId, _key);
-        const next = (stage.versions.get(key) ?? 0) + 1;
-        if (writer.table === "traces") stage.corrected.set(key, next);
-        return next;
-      };
-      await writeClickHouseRows(
-        stage.tx,
-        writer,
-        projectId,
-        changed.map((row) => ({ ...row, version: versionOf(row) })),
+      const changed: CopyRow[] = [];
+      for (const row of rows) {
+        const key = stagedKey(writer.table, projectId, row._key);
+        const same = stage.before.get(key) === comparable(row);
+        const read = stage.versions.get(key) ?? 0;
+        const version = stage.correction ? read + 1 : now;
+        if (writer.table === "traces") stage.correction?.summaries.set(key, same ? read : version);
+        if (!same) changed.push({ ...row, version });
+      }
+      await writeClickHouseRows(stage.tx, writer, projectId, changed, {
         // A span whose start changed is deleted under its old one. A correction changes none.
-        { moved: writer.table === "spans" && !stage.corrected },
-      );
+        moved: writer.table === "spans" && !stage.correction,
+      });
     }
   }
 }

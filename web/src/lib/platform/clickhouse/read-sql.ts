@@ -144,11 +144,12 @@ const READ_SETTINGS = {
 
 /**
  * For a query that can work for longer than the client waits for an answer
- * (`telemetry.clickhouse.requestTimeoutMs`): the server sends its progress while it works.
+ * (`telemetry.clickhouse.requestTimeoutMs`, 30 s): the server sends its progress while it works.
+ * Each one is a header, and Node takes 16 KB of them: with this interval, about half an hour.
  */
 export const SENDS_PROGRESS: ClickHouseSettings = {
   send_progress_in_http_headers: 1,
-  http_headers_progress_interval_ms: "10000",
+  http_headers_progress_interval_ms: "20000",
 };
 
 /** The rows of a query, as JSON objects. */

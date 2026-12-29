@@ -13,7 +13,8 @@ import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 import {
-  type Corrected,
+  type Correction,
+  FIRST_CHUNK,
   type StagedTrace,
   stagedKey,
   stageTraces,
@@ -285,12 +286,13 @@ async function repriceSpans(
 ): Promise<number | typeof STALE> {
   const progress = progressOf("spans", projectIds.length, log);
   const client = await onlyClient();
+  const correction: Correction = { summaries: new Map(), chunk: FIRST_CHUNK };
   for (const [index, projectId] of projectIds.entries()) {
     for await (const batch of spanCalls(client, projectId, where)) {
       for (const rows of pagesOf(batch)) {
         const byId = new Map(rows.map((row) => [row.id, row]));
         const traces = new Map<string, StagedTrace>();
-        const corrected: Corrected = new Map();
+        correction.summaries.clear();
         const written = await write(rows, (tx, updates) =>
           // The update runs on a stage of the page's traces, which writes the changed spans and
           // summaries to ClickHouse (`clickhouse-stage.ts`).
@@ -308,11 +310,11 @@ async function repriceSpans(
                 where t.id = v.id::uuid`);
               await recomputeTraceSummaries(tx, [...traces.values()], { keepUpdatedAt: true });
             },
-            { corrected },
+            { correction },
           ),
         );
         if (written === STALE) return STALE;
-        await settleSummaries(db, client, projectId, traces, corrected);
+        await settleSummaries(db, client, projectId, traces, correction);
         progress.changed += written;
       }
       progress.read(index, batch.length);
@@ -324,29 +326,29 @@ async function repriceSpans(
 /**
  * Recomputes the summaries of a page that another writer wrote since the page read them. That row
  * is newer, so it stays, but its cost can be the sum of the old costs. A recompute adds the new
- * ones and keeps the rest of it.
+ * ones and keeps the rest of it. It looks at each trace of the page, also at one whose summary was
+ * right: a run that stopped can have written the summary and not the spans.
  */
 async function settleSummaries(
   db: RepriceDb,
   client: ClickHouseClient,
   projectId: string,
   traces: ReadonlyMap<string, StagedTrace>,
-  first: Corrected,
+  correction: Correction,
 ): Promise<void> {
-  let written = first;
-  for (let attempt = 0; attempt < SETTLE_TRIES && written.size > 0; attempt += 1) {
-    const sent = written;
+  const { summaries } = correction;
+  for (let attempt = 0; attempt < SETTLE_TRIES && summaries.size > 0; attempt += 1) {
     const stored = await chRows<{ traceId: string; version: number }>(
       client,
       ch`SELECT trace_id AS traceId, version FROM traces FINAL
         WHERE project_id = ${projectId} AND trace_id IN ${[...traces.keys()]}`,
     );
     const lost = stored.flatMap(({ traceId, version }) => {
-      const mine = sent.get(stagedKey("traces", projectId, traceId));
+      const mine = summaries.get(stagedKey("traces", projectId, traceId));
       return mine !== undefined && Number(version) !== mine ? [traces.get(traceId)!] : [];
     });
     if (lost.length === 0) return;
-    const corrected: Corrected = new Map();
+    summaries.clear();
     await withClickHouseWrites(db, () =>
       db.transaction((tx) =>
         withClickHouseStage(
@@ -355,11 +357,10 @@ async function settleSummaries(
             await stageTraces(lost);
             await recomputeTraceSummaries(tx, lost, { keepUpdatedAt: true });
           },
-          { corrected },
+          { correction },
         ),
       ),
     );
-    written = corrected;
   }
 }
 

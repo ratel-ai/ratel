@@ -989,6 +989,32 @@ for (const table of ["traces", "spans"])
     }
   });
 
+test("a sweep that writes the old cost during the run after a stopped one does not win", async () => {
+  const { client, db } = await setup();
+  const alter = (change: string) => clickHouse().command({ query: `ALTER TABLE spans ${change}` });
+  try {
+    const at = new Date("2026-11-05T10:00:00Z");
+    await seedSpans([call("t", at)]);
+    await sweep(db);
+    await alter("ADD CONSTRAINT stop CHECK coalesce(cost_usd, 0) = 0");
+    await assert.rejects(repriceUnpriced(db), /stop/);
+    await alter("DROP CONSTRAINT stop");
+    // The summary is right now and the span is not. The sweep reads the span before it is written.
+    const late = async (transaction: number) => {
+      if (transaction > 1) return;
+      const receivedAt = new Date(Date.now() - 120_000);
+      await seedSpans([call("t", at, { inputTokens: 7, costUsd: "0.000018", receivedAt })]);
+      await sweep(db);
+      assert.equal((await summaryOf("t")).cost, 0.000018);
+    };
+    await repriceUnpriced(around(db, "after", late));
+    assert.equal((await summaryOf("t")).cost, 2.500018);
+  } finally {
+    await alter("DROP CONSTRAINT IF EXISTS stop");
+    await client.close();
+  }
+});
+
 test("the traces of a page share its reads: one long trace is one page, and traces over many days one read", async () => {
   const { client, db } = await setup();
   try {
