@@ -5,6 +5,7 @@ import type { HarnessMethod } from "./methods";
 import {
   candidatesOf,
   claimHarnessRun,
+  dropScoringVersions,
   type HarnessDb,
   releaseHarnessRun,
   storeCandidate,
@@ -233,6 +234,7 @@ async function end(
   outcomeMessage: string | null,
   deps: HarnessDeps,
 ): Promise<HarnessRunRow> {
+  await dropScoringVersions(run, { runEnds: true }, deps.db);
   logger.info(
     { project_id: run.projectId, run_id: run.id, status, outcome: outcomeCode },
     "harness run ended",

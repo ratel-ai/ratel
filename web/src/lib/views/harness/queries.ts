@@ -1,5 +1,6 @@
-import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
 import { createPromptCandidate } from "@/lib/catalog/agent-config/queries";
+import { promptVersions } from "@/lib/catalog/agent-config/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 import { playbookSchema } from "./playbook";
@@ -9,6 +10,7 @@ import {
   type HarnessRunRow,
   harnessArmResults,
   harnessCandidates,
+  harnessEvaluations,
   harnessRuns,
   type NewHarnessRunRow,
 } from "./schema";
@@ -181,6 +183,71 @@ export async function candidatesOf(
     .from(harnessCandidates)
     .where(eq(harnessCandidates.runId, runId))
     .orderBy(asc(harnessCandidates.createdAt));
+}
+
+/**
+ * The version of the run's prompt with this text: the base, one that the run made before, or a new
+ * unpublished one. A sandbox can only read a text that is a version.
+ */
+export async function versionWithText(
+  run: HarnessRunRow,
+  text: string,
+  db: HarnessDb = getDb(),
+): Promise<string> {
+  if (text === run.baseText) return run.baseVersionId;
+  const [made] = await db
+    .select({ id: promptVersions.id })
+    .from(promptVersions)
+    .where(and(madeBy(run), eq(promptVersions.text, text)))
+    .limit(1);
+  if (made) return made.id;
+  const version = await createPromptCandidate(
+    run.projectId,
+    run.promptId,
+    { baseVersion: run.baseVersion, text, createdBy: harnessActor(run.id) },
+    db,
+  );
+  if (!version.ok) throw new Error(`the prompt version is refused: ${version.reason}`);
+  return version.row.id;
+}
+
+/**
+ * Deletes the unpublished versions that the run made only to score a text, so they do not stay in
+ * the history of the prompt. A candidate stays. So does the version of an open scoring, unless the
+ * run ends: then nobody reads that scoring.
+ */
+export async function dropScoringVersions(
+  run: HarnessRunRow,
+  { runEnds }: { runEnds: boolean },
+  db: HarnessDb = getDb(),
+): Promise<void> {
+  const candidates = await candidatesOf(run.id, db);
+  const open = runEnds
+    ? []
+    : (
+        await Promise.all(
+          [harnessEvaluations, harnessArmResults].map((table) =>
+            db
+              .select({ ref: table.ref })
+              .from(table)
+              .where(and(eq(table.runId, run.id), eq(table.status, "pending"))),
+          ),
+        )
+      ).flat();
+  const kept = [
+    ...candidates.flatMap(({ promptVersionId }) => promptVersionId ?? []),
+    ...open.flatMap(({ ref }) => ref?.promptVersionId ?? []),
+  ];
+  await db.delete(promptVersions).where(and(madeBy(run), notInArray(promptVersions.id, kept)));
+}
+
+function madeBy(run: HarnessRunRow) {
+  return and(
+    eq(promptVersions.projectId, run.projectId),
+    eq(promptVersions.promptId, run.promptId),
+    eq(promptVersions.createdBy, harnessActor(run.id)),
+    isNull(promptVersions.version),
+  );
 }
 
 export async function armResultsOf(

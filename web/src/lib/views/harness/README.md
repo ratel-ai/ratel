@@ -18,6 +18,12 @@ one candidate for each method, and scores the candidates in arms on the same tes
    state and return `next: "wait"`.
 4. Test it with a fake context. `tests/support.ts` has a dummy trainer.
 
+## Adding an evaluator
+
+Implement `HarnessEvaluator` in its own file, add its name to `EvaluatorKind` (`types.ts`), and add
+it to `chooseEvaluator` and `evaluatorOf`. The training and the arms use it with no other change. One
+that starts no sandbox run answers 0 from `sandboxRuns`, and can answer the score at once.
+
 ## Files
 
 | File | What it holds |
@@ -29,7 +35,13 @@ one candidate for each method, and scores the candidates in arms on the same tes
 | `queries.ts` | The reads and writes of a run and its candidates, the claim of one job, the spend that counts in the shared daily budget |
 | `split.ts` | `splitCases` (pure): train, validation and test sets. A session is in one set, the test set is the newest sessions, and the seed picks the validation sessions |
 | `cases.ts` | The newest closed turns as cases, without the runs of a sandbox: frozen in an eval dataset when the project allows it, else without text. A run can use the split of an earlier run |
-| `playbook.ts` | What a playbook may hold |
+| `playbook.ts` | What a playbook may hold, and `variantText`: the prompt with the playbook as one fixed section |
+| `evaluator.ts` | `HarnessEvaluator`: what scores a variant on cases. `chooseEvaluator` is the one place that decides it for a project |
+| `sandbox-evaluator.ts` | The project's own agent as the evaluator: one eval run on the frozen cases, with the variant's text pinned |
+| `batches.ts` | The scorings that a method asks for while it trains: each one is kept, and leaves enough sandbox runs for the arms |
+| `arms.ts` | The arms: which ones a run has, their budget, their start and their results |
+| `budget.ts` | The daily limit of sandbox runs, asked before a start |
+| `pipeline.ts` | `createHarnessDeps`: the parts above as the dependencies of a run |
 | `start.ts` | `startHarnessRun`: the refusals, the row and its job |
 | `run.ts` | `advanceHarnessRun`: the pipeline, as far as it can go in one job |
 | `model.ts` | One model call of a method, inside the cap of its feature and the daily budget |

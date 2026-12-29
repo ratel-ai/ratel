@@ -42,12 +42,9 @@ export type StoredSplit = {
   test: SplitCase[];
 };
 
-/**
- * What an evaluation runs in place of the baseline. Null is the baseline's own part. `versionId`
- * is the stored version of the text, when it has one.
- */
+/** What an evaluation runs in place of the baseline. Null is the baseline's own part. */
 export type HarnessVariant = {
-  prompt: { text: string; versionId?: string } | null;
+  prompt: { text: string } | null;
   playbook: Playbook | null;
 };
 
@@ -76,8 +73,8 @@ export type VariantScore = {
 /** What an evaluator started, so a later job reads it. */
 export type EvaluationRef = {
   experimentId: string;
-  /** A prompt version made for this evaluation only: it goes when the evaluation ends. */
-  temporaryVersionId: string | null;
+  /** The prompt version that its agent reads. */
+  promptVersionId: string;
 };
 
 export type MethodProgress = {

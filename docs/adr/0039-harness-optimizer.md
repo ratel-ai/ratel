@@ -30,21 +30,31 @@ compare them with the same measure.
    candidate), `playbook` (the baseline with the playbook) and `both`. An arm with no candidate is
    not run. With no candidate at all, no arm runs. Each arm keeps its pass rate, its cost and its
    latency; what nothing measured is null, never 0.
-5. **A method never sees the test cases.** The pipeline gives it the train and validation cases, and
+   A playbook is one fixed section at the end of the system prompt, so both kinds of candidate are a
+   text that the agent reads.
+5. **One evaluator for the training and the arms.** `HarnessEvaluator` scores a variant on cases,
+   and one function (`chooseEvaluator`) decides which one a project gets. The first runs the
+   project's own agent: an eval run (`views/evals`) of the eval that the caller names, or of the one
+   whose newest run read the prompt, on the frozen cases with the text pinned as a prompt version. A
+   text that is not a candidate is an unpublished version only while its scoring is open. A trial
+   whose agent did not read the pinned version is invalid: it says nothing about the variant.
+   A project without sandboxes, without the consent to read text or without such an eval is refused.
+6. **A method never sees the test cases.** The pipeline gives it the train and validation cases, and
    refuses an evaluation of another case.
    The split is by session and by time: all turns of a session are in one set, and the test set is
    the newest sessions (30% of the cases). The run stores the split, so a later run can use it. A
    run with too few cases is refused and trains nothing. The runs of a sandbox are never cases. The
    text of a case is frozen in an eval dataset only when the project lets Ratel read captured text
    (`read_content`).
-6. **Short jobs, saved state.** An evaluation takes minutes and a run takes hours. The job
+7. **Short jobs, saved state.** An evaluation takes minutes and a run takes hours. The job
    `advance_harness_run` goes as far as it can in two minutes and saves the method's state after each
    step. A drain step queues the job again each minute while the run is open. A step can run again
    after a process stops, so an evaluation is kept by its cases and variant and is paid one time.
-7. **Money has three limits.** Each model call has a cap in the feature table (`maxCallUsd`). All
+8. **Money has three limits.** Each model call has a cap in the feature table (`maxCallUsd`). All
    calls count in the organization's one daily model budget (`evalGateSeams.spendSince`). Sandbox
-   runs count in `sandbox_runs_per_day`.
-8. **New tables only** (migration 0170): `harness_runs`, `harness_candidates`,
+   runs count in `sandbox_runs_per_day`: a run whose arms do not fit is refused before any sandbox
+   run starts, and a scoring of the training is refused when it would take the runs of the arms.
+9. **New tables only** (migration 0170): `harness_runs`, `harness_candidates`,
    `harness_evaluations` (the scorings that a training asked for) and `harness_arm_results`.
 
 ## Consequences
