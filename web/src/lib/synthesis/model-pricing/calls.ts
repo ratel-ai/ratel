@@ -56,6 +56,8 @@ type CallDays = DayRange & { on: string[] };
 
 /** The calls read at once. A page that is written is a part of a batch. */
 const BATCH = 20_000;
+/** The events that wait for one read of the whole project, about ({@link straysOf}). */
+const STRAYS = 50_000;
 const CACHE_WRITE_KEY = GEN_AI.usageCacheCreation;
 /** The keys a price reads off a span, as ClickHouse's `spans` holds them (`->>` of the Map). */
 const CH_WRITTEN = raw(
@@ -66,10 +68,6 @@ const CH_EMITTER_COSTS = raw(
 );
 /** The UTC day of a span. `toDate` of the sorting key ends in 2149, before some broken clocks. */
 const CH_DAY = raw("toString(toDate32(started_at))");
-/** The spans that hold one of those keys. */
-const CH_HAS_KEYS = raw(
-  `(${[CACHE_WRITE_KEY, ...EMITTER_COST_KEYS].map((key) => `mapContains(attributes, '${key}')`).join(" OR ")})`,
-);
 /** Ingest prices a call only when it reported input or output tokens. */
 const CH_PRICEABLE = ch`model IS NOT NULL AND (input_tokens IS NOT NULL OR output_tokens IS NOT NULL)`;
 
@@ -124,20 +122,40 @@ export async function* eventCalls(
     .groupBy(sql`1`)
     .orderBy(sql`1`);
   if (days.length === 0) return;
-  const strayKeys = await strayPriceKeys(client, projectId);
+  let strays: PricedRow[] = [];
   for (const range of rangesOf(days, batchSize)) {
     let after: { trace: string; id: string } | undefined;
     for (;;) {
       const rows = await eventBatch(db, matching, range, after, batchSize);
-      if (rows.length > 0) {
-        await readAnchorSpans(client, projectId, range, rows, strayKeys);
-        yield rows;
+      const missing = new Set(await readAnchorSpans(client, projectId, rows, range.on));
+      if (missing.size < rows.length) yield rows.filter((row) => !missing.has(row));
+      strays.push(...missing);
+      if (strays.length >= STRAYS) {
+        yield* straysOf(client, projectId, strays, batchSize);
+        strays = [];
       }
       const last = rows.at(-1);
       if (!last || rows.length < batchSize) break;
       after = { trace: last.traceId ?? "", id: last.id };
     }
   }
+  yield* straysOf(client, projectId, strays, batchSize);
+}
+
+/**
+ * The events whose span did not start on their day: the clock of the span is broken ({@link callTime}),
+ * the span was sent again with another start, or it is gone. They are looked for in the whole
+ * project, many at once, and a price then reads what was found.
+ */
+async function* straysOf(
+  client: ClickHouseClient,
+  projectId: string,
+  strays: PricedRow[],
+  batchSize: number,
+): AsyncGenerator<PricedRow[]> {
+  await readAnchorSpans(client, projectId, strays);
+  for (let from = 0; from < strays.length; from += batchSize)
+    yield strays.slice(from, from + batchSize);
 }
 
 /**
@@ -313,66 +331,40 @@ function hasUsage(): SQL | undefined {
   );
 }
 
-type PriceKeys = Pick<PricedRow, "written" | "emitterCosts">;
-type AnchorSpan = PriceKeys & { traceId: string; spanId: string };
-const anchorKey = (traceId: string, spanId: string) => `${traceId}:${spanId}`;
-const ANCHOR_COLUMNS = ch`trace_id AS traceId, span_id AS spanId, ${CH_WRITTEN} AS written,
-  ${CH_EMITTER_COSTS} AS emitterCosts`;
-
 /**
- * Sets `written` and `emitterCosts` of a batch of events from the spans they came from. An event
- * has the time of its span, so the read takes the days of the batch, with one day on each side
- * for a span that was sent again with another start. The traces of a batch are next to each other
- * in the table (`eventBatch`).
+ * Sets `written` and `emitterCosts` of the events from the spans they came from, and returns the
+ * events whose span it did not find. An event has the time of its span, so `days` are the days of
+ * the events; without them it reads the whole project.
  */
 async function readAnchorSpans(
   client: ClickHouseClient,
   projectId: string,
-  range: CallDays,
   rows: readonly PricedRow[],
-  strayKeys: ReadonlyMap<string, PriceKeys>,
-): Promise<void> {
+  days?: readonly string[],
+): Promise<PricedRow[]> {
   const anchored = rows.flatMap(({ traceId, spanId }) =>
     traceId && spanId ? [{ traceId, spanId }] : [],
   );
-  if (anchored.length === 0) return;
-  const days = range.on.flatMap((day) => [addDays(day, -1), day, addDays(day, 1)]);
-  const spans = await chRows<AnchorSpan>(
+  if (anchored.length === 0) return [];
+  const spans = await chRows<{
+    traceId: string;
+    spanId: string;
+    written: string | null;
+    emitterCosts: (string | null)[];
+  }>(
     client,
-    ch`SELECT ${ANCHOR_COLUMNS}
+    ch`SELECT trace_id AS traceId, span_id AS spanId, ${CH_WRITTEN} AS written,
+        ${CH_EMITTER_COSTS} AS emitterCosts
       FROM spans FINAL
-      WHERE is_deleted = 0 AND project_id = ${projectId}
-        AND ${startedOnOneOf([...new Set(days)])}
+      WHERE is_deleted = 0 AND project_id = ${projectId} AND ${days ? startedOnOneOf(days) : raw("1")}
         AND trace_id IN ${[...new Set(anchored.map((row) => row.traceId))]}
-        AND span_id IN ${[...new Set(anchored.map((row) => row.spanId))]}
-        AND ${CH_HAS_KEYS}`,
+        AND span_id IN ${[...new Set(anchored.map((row) => row.spanId))]}`,
     SENDS_PROGRESS,
   );
-  const found = new Map(spans.map((span) => [anchorKey(span.traceId, span.spanId), span]));
-  for (const row of rows) {
-    const key = anchorKey(row.traceId ?? "", row.spanId ?? "");
-    const span = found.get(key) ?? strayKeys.get(key);
+  const found = new Map(spans.map((span) => [`${span.traceId}:${span.spanId}`, span]));
+  return rows.filter((row) => {
+    const span = found.get(`${row.traceId}:${row.spanId}`);
     if (span) Object.assign(row, { written: span.written, emitterCosts: span.emitterCosts });
-  }
-}
-
-/**
- * What the price reads off the spans of a project whose clock is broken: their event has the time
- * of its receipt ({@link callTime}), which says nothing about the day of the span. One read for the
- * project, of two time columns; it normally finds none.
- */
-async function strayPriceKeys(
-  client: ClickHouseClient,
-  projectId: string,
-): Promise<Map<string, PriceKeys>> {
-  const spans = await chRows<AnchorSpan>(
-    client,
-    ch`SELECT ${ANCHOR_COLUMNS}
-      FROM spans FINAL
-      PREWHERE project_id = ${projectId}
-        AND (started_at < ${startOf("2020-01-01")} OR started_at > received_at + toIntervalDay(1))
-      WHERE is_deleted = 0 AND ${CH_HAS_KEYS}`,
-    SENDS_PROGRESS,
-  );
-  return new Map(spans.map((span) => [anchorKey(span.traceId, span.spanId), span]));
+    return !span && row.traceId && row.spanId;
+  });
 }

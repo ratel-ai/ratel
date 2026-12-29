@@ -913,23 +913,14 @@ test("a run reads whole projects a fixed number of times; every other read of th
   try {
     const PAGES = 3;
     const calls = Array.from({ length: PAGES * 1_000 }, (_, n) =>
-      call(`t${n}`, new Date(Date.UTC(2026, 10, 1 + (n % 2))), {
+      call(n < 3 ? "trace" : `t${n}`, new Date(Date.UTC(2026, 10, 1 + (n % 2))), {
         spanId: `r${n}`,
         inputTokens: 1_000,
       }),
     );
     await seedSpans(calls);
-    for (const { spanId } of calls.slice(0, 3))
-      await event(
-        client,
-        PROJECT,
-        "gpt-4o",
-        1_000,
-        0,
-        spanId,
-        null,
-        new Date(Date.UTC(2026, 10, 1)),
-      );
+    for (const { spanId, startedAt } of calls.slice(0, 3))
+      await event(client, PROJECT, "gpt-4o", 1_000, 0, spanId, null, startedAt);
     await clickHouse().command({ query: "SYSTEM FLUSH LOGS" });
     const [start] = await chRows<{ at: string }>(clickHouse(), ch`SELECT toString(now64(6)) AS at`);
     assert.deepEqual(await repriceUnpriced(db, { projectId: PROJECT }), {
@@ -945,9 +936,9 @@ test("a run reads whole projects a fixed number of times; every other read of th
     );
     assert.ok(reads.length > PAGES);
     for (const { query } of reads) assert.match(query, /project_id = /);
-    // The days that hold a call, the traces over more than one day, and the broken clocks.
+    // The days that hold a call, and the traces over more than one day.
     const whole = reads.filter(({ query }) => !query.includes("started_at >= "));
-    assert.equal(whole.length, 3);
+    assert.equal(whole.length, 2);
   } finally {
     await client.close();
   }
@@ -1114,7 +1105,7 @@ test("the batches of one large day read it about once, not from each batch to it
   }
 });
 
-test("an event reads the cache writes of its span, also when the clock of the span is broken", async () => {
+test("an event reads the cache writes of its span, also when the span is not on its day", async () => {
   const { client, db } = await setup();
   try {
     // claude-sonnet-5-5: $2 per 1M input, $2.50 per 1M cache write.
