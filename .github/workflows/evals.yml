@@ -36,7 +36,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: evals-${{ github.event.pull_request.number || github.ref }}
+  # A draft has its own group: its run does nothing, and must not cancel the run of the ready event.
+  group: evals-${{ github.event.pull_request.draft && 'draft-' || '' }}${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:

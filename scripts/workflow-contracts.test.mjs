@@ -579,9 +579,12 @@ test("evals runs on a ready pull request of this repository only, within the wai
 });
 
 test("a new commit cancels the older evals of its pull request, and main cancels nothing", () => {
-  const pr = (number) => concurrency("evals.yml", { event_name: "pull_request", event: { pull_request: { number } } }, {});
+  const pr = (number, draft = false) =>
+    concurrency("evals.yml", { event_name: "pull_request", event: { pull_request: { number, draft } } }, {});
   assert.equal(pr(7).group, "evals-7");
   assert.equal(pr(7).cancel, true);
+  // The run of a draft does nothing: one that starts late must not cancel the run of the ready event.
+  assert.notEqual(pr(7, true).group, pr(7).group);
   const main = concurrency("evals.yml", { event_name: "push", ref: "refs/heads/main", event: {} }, {});
   assert.equal(main.cancel, false);
 });
