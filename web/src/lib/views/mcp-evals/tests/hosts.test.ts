@@ -71,7 +71,8 @@ function decideWith(
 }
 
 test("a host with no alias, or with an alias that is no production host, opens", async () => {
-  for (const records of [{}, { [OPEN]: "cdn.example.net" }]) {
+  const cases: Array<Record<string, string>> = [{}, { [OPEN]: "cdn.example.net" }];
+  for (const records of cases) {
     const decision = await decideWith(records);
     assert.ok(decision.ok);
     assert.deepEqual(decision.policy.allow, [OPEN]);
