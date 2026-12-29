@@ -194,6 +194,7 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   list_fixes: "improve",
   get_fix: "improve",
   start_harness_run: "improve",
+  approve_harness_candidate: "improve",
   list_harness_runs: "improve",
   get_harness_run: "improve",
   list_fix_requests: "improve",

@@ -64,6 +64,7 @@ function deps(over: Partial<AgentConfigPullDeps> = {}) {
       seen.configReads += 1;
       return CONFIG;
     },
+    livePlaybook: async () => null,
     ...over,
   };
   return { value, seen };
@@ -252,4 +253,32 @@ test("a run token reads only its own run's project", async () => {
   };
   await handleAgentConfigPull(runReq(), value);
   assert.deepEqual(asked, [PROJECT]);
+});
+
+/* — The approved playbook (ADR-0039) ———————————————————————————————————————————— */
+
+const PLAYBOOK = { id: "s-uuid", playbook: { version: 2, text: "## Playbook\n\n- Be brief.\n" } };
+
+test("an approved playbook is in the body and in the ETag", async () => {
+  const { value, seen } = deps({ livePlaybook: async () => PLAYBOOK });
+  const res = await handleAgentConfigPull(req({ "if-none-match": CURRENT.etag }), value);
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(agentConfigResponseSchema.safeParse(body).success, true);
+  assert.deepEqual(body.playbook, PLAYBOOK.playbook);
+  const etag = res.headers.get("etag") ?? "";
+  assert.notEqual(etag, CURRENT.etag);
+  const reads = seen.configReads;
+  assert.equal((await handleAgentConfigPull(req({ "if-none-match": etag }), value)).status, 304);
+  assert.equal(seen.configReads, reads);
+});
+
+test("a sandbox run gets the live playbook, but not with a pinned prompt", async () => {
+  const bodyWith = async (pins: Record<string, string>) => {
+    const { value } = runDeps(pins);
+    value.livePlaybook = async () => PLAYBOOK;
+    return (await handleAgentConfigPull(runReq(), value)).json();
+  };
+  assert.deepEqual((await bodyWith({})).playbook, PLAYBOOK.playbook);
+  assert.equal("playbook" in (await bodyWith({ "support-agent": "ver-cand" })), false);
 });

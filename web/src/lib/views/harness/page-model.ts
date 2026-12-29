@@ -3,9 +3,12 @@ import { experimentHref, turnHref } from "@/lib/views/evals/paths";
 import { type DiffRow, diffLines } from "@/lib/views/prompt-edits/domain/edit";
 import { changedCases, comparedCases } from "./contribution";
 import { harnessRunHref } from "./paths";
+import { playbookSection } from "./playbook";
 import type { HarnessArmResultRow, HarnessCandidateRow, HarnessRunRow } from "./schema";
+import type { ShipState } from "./ship";
 import type {
   ArmName,
+  CandidateKind,
   EvaluatorKind,
   HarnessMethodId,
   MethodProgress,
@@ -77,8 +80,20 @@ export type RunPageModel = {
   comparison: string | null;
   evaluator: EvaluatorKind | null;
   standIn: StandInView | null;
-  prompt: { summary: string; diff: DiffRow[] } | null;
-  playbook: { summary: string; items: PlaybookItem[] } | null;
+  prompt: { summary: string; diff: DiffRow[]; ship: ShipView } | null;
+  /** `markdown`: the section that goes at the end of the system prompt. */
+  playbook: { summary: string; items: PlaybookItem[]; markdown: string; ship: ShipView } | null;
+};
+
+export type ShipView = {
+  candidateId: string;
+  kind: CandidateKind;
+  state: ShipState["state"];
+  canShip: boolean;
+  reason: string | null;
+  /** Null: it never went live. */
+  version: number | null;
+  shippedAt: string | null;
 };
 
 export type StandInView = {
@@ -130,8 +145,10 @@ export function runPageModel(input: {
   arms: readonly HarnessArmResultRow[];
   /** What the person asked in each test case, when the project keeps captured text. */
   asks: ReadonlyMap<string, string>;
+  /** Where each candidate is on its way to the agent, by its id. */
+  ships: ReadonlyMap<string, ShipState>;
 }): RunPageModel {
-  const { run, candidates, texts, arms, asks } = input;
+  const { run, candidates, texts, arms, asks, ships } = input;
   const unreliable = run.outcomeCode === "unreliable";
   const caseLink = (id: string): CaseLink => ({
     id,
@@ -169,9 +186,36 @@ export function runPageModel(input: {
     standIn: standInOf(arms),
     prompt:
       gepa && text !== undefined
-        ? { summary: gepa.summary, diff: diffLines(run.baseText, text) }
+        ? {
+            summary: gepa.summary,
+            diff: diffLines(run.baseText, text),
+            ship: shipView(gepa, ships),
+          }
         : null,
-    playbook: ace?.playbook ? { summary: ace.summary, items: ace.playbook.items } : null,
+    playbook: ace?.playbook
+      ? {
+          summary: ace.summary,
+          items: ace.playbook.items,
+          markdown: playbookSection(ace.playbook) ?? "",
+          ship: shipView(ace, ships),
+        }
+      : null,
+  };
+}
+
+function shipView(
+  { id, kind }: HarnessCandidateRow,
+  ships: ReadonlyMap<string, ShipState>,
+): ShipView {
+  const ship = ships.get(id);
+  return {
+    candidateId: id,
+    kind,
+    state: ship?.state ?? "closed",
+    canShip: ship?.canShip ?? false,
+    reason: ship?.reason ?? null,
+    version: ship?.shipment?.version ?? null,
+    shippedAt: ship?.shipment?.shippedAt.toISOString() ?? null,
   };
 }
 

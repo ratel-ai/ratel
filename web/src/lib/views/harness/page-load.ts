@@ -12,6 +12,7 @@ import {
   listHarnessRuns,
 } from "./queries";
 import type { HarnessRunRow } from "./schema";
+import { shipStatesOf } from "./ship";
 
 /** The reads of the Harness pages. The callers check the project and the switch first. */
 
@@ -50,11 +51,12 @@ export async function loadHarnessRunPage(
     candidatesOf(run.id, db),
     armResultsOf(run.id, db),
   ]);
-  const [texts, asks] = await Promise.all([
+  const [texts, asks, ships] = await Promise.all([
     candidateTexts(candidates, db),
     arms.length > 0 ? asksOf(run, db) : new Map<string, string>(),
+    shipStatesOf(run, candidates, db),
   ]);
-  return runPageModel({ run, candidates, texts, arms, asks });
+  return runPageModel({ run, candidates, texts, arms, asks, ships });
 }
 
 /** What the person asked in each test case. A project that keeps no captured text has none. */

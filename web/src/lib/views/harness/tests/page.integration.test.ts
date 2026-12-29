@@ -12,6 +12,7 @@ import { HARNESS_METHODS } from "../methods";
 import { loadHarnessList, loadHarnessRunPage } from "../page-load";
 import { getHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
 import { harnessArmResults, harnessRuns } from "../schema";
+import { type ShipAsMemberDeps, shipCandidateAsMember } from "../ship-as-member";
 import { type StartAsMemberDeps, startHarnessRunAsMember } from "../start-as-member";
 import type { ArmName, CaseResult, StandInFacts } from "../types";
 import { BASE_TEXT, seedPrompt } from "./test-support";
@@ -56,7 +57,9 @@ async function setup(over: Partial<StartAsMemberDeps> = {}, enabled = true) {
   const view = async (runId: string) => {
     const model = await loadHarnessRunPage(PROJECT_ID, runId, db);
     assert.ok(model);
-    const html = render(createElement(HarnessRunView, { model }));
+    const html = render(
+      createElement(HarnessRunView, { model, projectId: PROJECT_ID, canShip: true }),
+    );
     return { model, html, text: visibleText(html) };
   };
   return { db, start, started, view };
@@ -215,6 +218,46 @@ test("the learned text is with the score, under a note that a person must read i
   assert.match(text, /Say the delivery date\. 16 3/);
   assert.match(text, /A person must read this text before it goes live/);
   assert.match(text, /learned to hide/);
+});
+
+test("each candidate has Approve and ship until it is live, and a support session has no button", async () => {
+  const t = await setup();
+  const runId = await t.started();
+  await finish(t, runId, FOUR);
+  const before = await t.view(runId);
+  assert.equal(before.text.match(/Approve and ship/g)?.length, 2);
+  assert.match(before.html, /Copy as Markdown/);
+  const locked = visibleText(
+    render(
+      createElement(HarnessRunView, {
+        model: before.model,
+        projectId: PROJECT_ID,
+        canShip: false,
+      }),
+    ),
+  );
+  assert.doesNotMatch(locked, /Approve and ship/);
+
+  const candidateId = before.model.playbook?.ship.candidateId;
+  const ship = (over: Partial<ShipAsMemberDeps> = {}, projectId = PROJECT_ID) =>
+    shipCandidateAsMember(
+      { projectId, candidateId },
+      {
+        findScope: async (id) =>
+          id === PROJECT_ID
+            ? { projectId: id, organizationId: ORGANIZATION_ID, userId: "user-1" }
+            : null,
+        isRestricted: async () => false,
+        ship: () => ({ db: t.db, enabled: async () => true, now: () => new Date() }),
+        ...over,
+      },
+    );
+  assert.equal((await ship({ isRestricted: async () => true })).ok, false);
+  assert.equal((await ship({}, ORGANIZATION_ID)).ok, false);
+  assert.deepEqual(await ship(), { ok: true, version: 1 });
+  const { text } = await t.view(runId);
+  assert.match(text, /Live: version 1, shipped/);
+  assert.equal(text.match(/Approve and ship/g)?.length, 1);
 });
 
 test("a stand-in agent is named with its fidelity, and unreliable scores name no winner", async () => {

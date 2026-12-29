@@ -6,28 +6,35 @@ import { getLogger } from "@/lib/platform/logger";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { harnessHref } from "@/lib/views/harness/paths";
 import {
+  type ShipCandidateAnswer,
+  type ShipCandidateInput,
+  shipCandidateAsMember,
+} from "@/lib/views/harness/ship-as-member";
+import {
   type StartHarnessAnswer,
   type StartHarnessInput,
   startHarnessRunAsMember,
 } from "@/lib/views/harness/start-as-member";
-import { liveStartDeps } from "@/lib/views/harness/wiring";
+import { liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
 
 const logger = getLogger("harness/actions");
+
+async function memberScope(projectId: string) {
+  const scope = await findProjectScope(projectId);
+  return (
+    scope && {
+      projectId: scope.project.id,
+      organizationId: scope.organization.id,
+      userId: scope.user.externalId,
+    }
+  );
+}
 
 /** Starts a run (ADR-0039), as `start_harness_run`. The switch is checked by the start itself. */
 export async function startHarnessRunAction(input: StartHarnessInput): Promise<StartHarnessAnswer> {
   try {
     const answer = await startHarnessRunAsMember(input, {
-      findScope: async (projectId) => {
-        const scope = await findProjectScope(projectId);
-        return (
-          scope && {
-            projectId: scope.project.id,
-            organizationId: scope.organization.id,
-            userId: scope.user.externalId,
-          }
-        );
-      },
+      findScope: memberScope,
       isRestricted: isRestrictedBySupportSession,
       start: liveStartDeps,
     });
@@ -36,5 +43,23 @@ export async function startHarnessRunAction(input: StartHarnessInput): Promise<S
   } catch (err) {
     logger.error({ err, project_id: input?.projectId }, "harness_run_start_failed");
     return { ok: false, message: "The run did not start. Try again." };
+  }
+}
+
+/** Approves and ships a candidate, as `approve_harness_candidate`. */
+export async function shipHarnessCandidateAction(
+  input: ShipCandidateInput,
+): Promise<ShipCandidateAnswer> {
+  try {
+    const answer = await shipCandidateAsMember(input, {
+      findScope: memberScope,
+      isRestricted: isRestrictedBySupportSession,
+      ship: liveShipDeps,
+    });
+    if (answer.ok) revalidatePath(harnessHref(input.projectId), "layout");
+    return answer;
+  } catch (err) {
+    logger.error({ err, project_id: input?.projectId }, "harness_ship_failed");
+    return { ok: false, message: "Nothing was shipped. Try again." };
   }
 }

@@ -11,12 +11,13 @@ import type {
 import type { setRequestLogContext as setRequestLogContextFn } from "@/lib/platform/request-log";
 import { reportServerException } from "@/lib/platform/telemetry";
 import type { publishedConfig as publishedConfigFn } from "./queries";
-import { configVersionOf, type Revision, type WirePrompt } from "./wire";
+import { configVersionOf, type Revision, type WirePlaybook, type WirePrompt } from "./wire";
 
 /**
  * `GET /v1/agent-config` (ADR-0019): the project's published prompts and models for the SDK,
  * with a project API key (`catalog:read`). The ETag comes from the published revisions alone,
- * so a client that is up to date gets its 304 without the server reading any prompt's text. The
+ * so a client that is up to date gets its 304 without the server reading any prompt's text. An approved
+ * playbook (ADR-0039) is one more revision and the field `playbook`. The
  * 200 body carries the version of the rows it serves, read in the same pass.
  */
 export interface AgentConfigPullDeps {
@@ -27,6 +28,8 @@ export interface AgentConfigPullDeps {
   touchApiKey: typeof touchApiKeyFn;
   publishedRevisions: (projectId: string) => Promise<Revision[]>;
   publishedConfig: (projectId: string) => ReturnType<typeof publishedConfigFn>;
+  /** The approved playbook of the project. Null: there is none, and the body has no such field. */
+  livePlaybook: (projectId: string) => Promise<LivePlaybook | null>;
   setRequestLogContext?: typeof setRequestLogContextFn;
   /**
    * Sandbox run tokens (#810). Only this route takes them: a run token reads the config of its
@@ -34,6 +37,8 @@ export interface AgentConfigPullDeps {
    */
   runToken?: RunTokenConfig;
 }
+
+export type LivePlaybook = { id: string; playbook: WirePlaybook };
 
 /**
  * How a sandbox run token reads the agent config. `promptPins` names, by prompt name, the prompt
@@ -107,20 +112,29 @@ export async function handleAgentConfigPull(
   deps.setRequestLogContext?.(req, { project_id: projectId });
 
   const inm = req.headers.get("if-none-match");
-  const current = configVersionOf(await deps.publishedRevisions(projectId));
+  const [revisions, live] = await Promise.all([
+    deps.publishedRevisions(projectId),
+    deps.livePlaybook(projectId),
+  ]);
+  const current = configVersionOf([...revisions, ...playbookRevision(live)]);
   if (ifNoneMatchMatches(inm, current.etag)) {
     await touchBestEffort(deps, apiKeyId, projectId);
     return new Response(null, { status: 304, headers: headers(current.etag) });
   }
 
   const config = await deps.publishedConfig(projectId);
-  const served = configVersionOf(config.revisions);
+  const served = configVersionOf([...config.revisions, ...playbookRevision(live)]);
   await touchBestEffort(deps, apiKeyId, projectId);
   if (ifNoneMatchMatches(inm, served.etag)) {
     return new Response(null, { status: 304, headers: headers(served.etag) });
   }
   return Response.json(
-    { configVersion: served.hex, prompts: config.prompts, models: config.models },
+    {
+      configVersion: served.hex,
+      prompts: config.prompts,
+      models: config.models,
+      ...(live ? { playbook: live.playbook } : {}),
+    },
     { headers: headers(served.etag) },
   );
 }
@@ -140,6 +154,8 @@ async function pullForRun(
   if (!run) return fail("unauthorized", "Invalid or revoked API key.");
   const { runId, projectId, promptPins } = run;
   deps.setRequestLogContext?.(req, { project_id: projectId });
+  // A pinned text is the whole prompt that the test compares, so the live playbook stays out of it.
+  const live = Object.keys(promptPins).length ? null : await deps.livePlaybook(projectId);
   const config = await deps.publishedConfig(projectId);
   const pinned = Object.keys(promptPins).length
     ? await runToken.pinned(projectId, promptPins)
@@ -162,6 +178,7 @@ async function pullForRun(
       id: `pin:${one.versionId}`,
       version: 0,
     })),
+    ...playbookRevision(live),
   ]);
   await recordBestEffort(runToken, {
     runId,
@@ -179,9 +196,18 @@ async function pullForRun(
     return new Response(null, { status: 304, headers: headers(served.etag) });
   }
   return Response.json(
-    { configVersion: served.hex, prompts, models: config.models },
+    {
+      configVersion: served.hex,
+      prompts,
+      models: config.models,
+      ...(live ? { playbook: live.playbook } : {}),
+    },
     { headers: headers(served.etag) },
   );
+}
+
+function playbookRevision(live: LivePlaybook | null): Revision[] {
+  return live ? [{ kind: "playbook", id: live.id, version: live.playbook.version }] : [];
 }
 
 async function recordBestEffort(runToken: RunTokenConfig, read: ConfigRead): Promise<void> {

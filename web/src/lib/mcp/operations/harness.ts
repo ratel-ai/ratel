@@ -17,6 +17,7 @@ import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { wilsonInterval } from "@/lib/readings/stats";
 import { changedCases, contributionOf, type Share } from "@/lib/views/harness/contribution";
 import { harnessEnabledForProject } from "@/lib/views/harness/gate";
+import { playbookSection } from "@/lib/views/harness/playbook";
 import {
   armResultsOf,
   candidatesOf,
@@ -30,13 +31,20 @@ import type {
   HarnessCandidateRow,
   HarnessRunRow,
 } from "@/lib/views/harness/schema";
+import {
+  type ShipDeps,
+  type ShipResult,
+  type ShipState,
+  shipHarnessCandidate,
+  shipStatesOf,
+} from "@/lib/views/harness/ship";
 import { type StartHarnessDeps, startHarnessRun } from "@/lib/views/harness/start";
 import type { ArmName, HarnessMethodId } from "@/lib/views/harness/types";
-import { liveStartDeps } from "@/lib/views/harness/wiring";
+import { liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
 
 /**
- * The Harness optimizer as tools (ADR-0039, `harness`): start a run, list the runs, and read one
- * with its candidates, its arms and what each candidate adds. A candidate is learned from captured
+ * The Harness optimizer as tools (ADR-0039, `harness`): start a run, list the runs, read one
+ * with its candidates, its arms and what each candidate adds, and approve and ship a candidate. A candidate is learned from captured
  * text, so its text follows `content-access.ts`.
  */
 
@@ -44,6 +52,7 @@ export type HarnessOperationDeps = {
   db: () => HarnessDb;
   enabled: (projectId: string) => Promise<boolean>;
   start: () => StartHarnessDeps;
+  ship: () => ShipDeps;
   organizationIdOf: (projectId: string) => Promise<string | null>;
   contentOptIn: (projectId: string) => Promise<boolean>;
 };
@@ -52,6 +61,7 @@ const liveDeps: HarnessOperationDeps = {
   db: getDb,
   enabled: (projectId) => harnessEnabledForProject(projectId),
   start: liveStartDeps,
+  ship: liveShipDeps,
   organizationIdOf: async (projectId) => (await getOrganizationByProjectId(projectId))?.id ?? null,
   ...defaultContentAccessDeps,
 };
@@ -122,6 +132,47 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       },
     }),
     defineOperation({
+      id: "approve_harness_candidate",
+      domain: "writes",
+      title: "Approve and ship a harness candidate",
+      description:
+        "Put a candidate of a finished harness run live. A prompt becomes the next live version of its Catalog prompt, if the version that the run improved is still live. A playbook replaces the live playbook of the project (playbook in GET /v1/agent-config). It changes what the live agent reads: call it only after a person read the text and the worse cases and said yes. The project agent cannot approve.",
+      keywords: ["ship prompt", "ship playbook", "approve candidate", "publish harness candidate"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        candidateId: uuidParam().describe("The candidate id, from get_harness_run."),
+      }),
+      async execute(ctx, { candidateId }) {
+        await requireEnabled(deps, ctx);
+        if (ctx.auth.kind === "project-agent") {
+          throw new McpOperationError("forbidden", "A person must approve a harness candidate.", {
+            reason: "needs_person",
+          });
+        }
+        const shipped = await shipHarnessCandidate(
+          { projectId: ctx.projectId, candidateId, actor: requester(ctx.auth) },
+          deps.ship(),
+        );
+        if (!shipped.ok) throw shipRefusal(shipped);
+        const { shipment, already } = shipped;
+        return {
+          data: {
+            candidateId,
+            kind: shipment.kind,
+            version: shipment.version,
+            shippedAt: shipment.shippedAt.toISOString(),
+            already,
+          },
+          hint:
+            shipment.kind === "playbook"
+              ? "The agent must add playbook.text of GET /v1/agent-config to its system prompt."
+              : "publish_prompt with the older version restores the prompt.",
+        };
+      },
+    }),
+    defineOperation({
       id: "list_harness_runs",
       domain: "improvement",
       title: "List harness runs",
@@ -163,8 +214,9 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         const db = deps.db();
         const run = await getHarnessRun(ctx.projectId, runId, db);
         if (!run) throw notFound("harness run");
-        const [candidates, rows, readable] = await Promise.all([
-          candidatesOf(run.id, db),
+        const candidates = await candidatesOf(run.id, db);
+        const [ships, rows, readable] = await Promise.all([
+          shipStatesOf(run, candidates, db),
           armResultsOf(run.id, db),
           mayReadContent(ctx, deps),
         ]);
@@ -183,7 +235,9 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
               })),
             },
             ...(readable ? { baseText: run.baseText || null } : { contentWithheld: true }),
-            candidates: candidates.map((one) => candidateView(one, texts, readable)),
+            candidates: candidates.map((one) =>
+              candidateView(one, texts, readable, ships.get(one.id)),
+            ),
             arms: arms.map((row) => armView(row, arms)),
             contribution: contribution && {
               cases: contribution.cases,
@@ -213,6 +267,13 @@ function refusal({
   const kind =
     code === "off" ? "forbidden" : code === "already_running" ? "conflict" : "invalid_params";
   return new McpOperationError(kind, message, { reason: code });
+}
+
+function shipRefusal({ code, message }: Extract<ShipResult, { ok: false }>): McpOperationError {
+  if (code === "not_found") return notFound("harness candidate");
+  return new McpOperationError(code === "off" ? "forbidden" : "conflict", message, {
+    reason: code,
+  });
 }
 
 function runView(run: HarnessRunRow) {
@@ -246,6 +307,7 @@ function candidateView(
   { id, method, kind, promptVersionId, playbook, summary }: HarnessCandidateRow,
   texts: ReadonlyMap<string, string>,
   readable: boolean,
+  ship: ShipState | undefined,
 ) {
   return {
     id,
@@ -253,11 +315,19 @@ function candidateView(
     kind,
     promptVersionId,
     lessons: playbook?.items.length ?? null,
+    ship: ship && {
+      state: ship.state,
+      version: ship.shipment?.version ?? null,
+      shippedAt: ship.shipment?.shippedAt.toISOString() ?? null,
+      canShip: ship.canShip,
+      reason: ship.reason,
+    },
     ...(readable
       ? {
           summary,
           text: promptVersionId ? (texts.get(promptVersionId) ?? null) : null,
           playbook: playbook?.items ?? null,
+          playbookMarkdown: playbookSection(playbook),
         }
       : {}),
   };

@@ -29,10 +29,21 @@ export interface WireModel {
   version: number;
 }
 
+/**
+ * The approved playbook of the project (ADR-0039): `text` is a Markdown section that the agent
+ * appends to its system prompt.
+ */
+export interface WirePlaybook {
+  version: number;
+  text: string;
+}
+
 export interface AgentConfigResponse {
   configVersion: string;
   prompts: WirePrompt[];
   models: WireModel[];
+  /** Absent: a person approved no playbook. */
+  playbook?: WirePlaybook;
 }
 
 const wirePrompt = z.object({
@@ -59,6 +70,7 @@ export const agentConfigResponseSchema = z.object({
   configVersion: z.string().regex(/^[0-9a-f]{64}$/),
   prompts: z.array(wirePrompt),
   models: z.array(wireModel),
+  playbook: z.object({ version: z.number().int().min(1), text: z.string().min(1) }).optional(),
 });
 
 export function toWirePrompt(row: {
@@ -98,7 +110,7 @@ export function toWireModel(row: {
 
 /** One published row as the config version sees it: its kind, its stored id and its counter. */
 export interface Revision {
-  kind: AgentConfigKind;
+  kind: AgentConfigKind | "playbook";
   id: string;
   version: number;
 }

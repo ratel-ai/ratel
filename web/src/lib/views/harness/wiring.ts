@@ -18,6 +18,7 @@ import { completeWithinBudget } from "./model";
 import { createHarnessDeps } from "./pipeline";
 import { queueHarnessRun } from "./queue";
 import type { HarnessDeps } from "./run";
+import type { ShipDeps } from "./ship";
 import type { StartHarnessDeps } from "./start";
 
 /** The Harness optimizer on the database, the model kit and the evals (ADR-0039). */
@@ -59,5 +60,13 @@ export function liveStartDeps(): StartHarnessDeps {
     enabled: (projectId) => harnessEnabledForProject(projectId),
     methods: HARNESS_METHODS,
     queue: (projectId, runId) => queueHarnessRun(projectId, runId, db),
+  };
+}
+
+export function liveShipDeps(): ShipDeps {
+  return {
+    db: getDb(),
+    enabled: (projectId) => harnessEnabledForProject(projectId),
+    now: () => new Date(),
   };
 }

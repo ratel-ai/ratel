@@ -97,6 +97,17 @@ compare them with the same measure.
 13. **MCP operations** `start_harness_run`, `list_harness_runs` and `get_harness_run`, listed only with
     the switch on. The text of a candidate is learned from captured text, so a caller that may not
     read captured text gets the numbers without it.
+14. **Approve and ship is one act of a person**, on the page and as `approve_harness_candidate`. The
+    project agent cannot do it. `harness_shipments` (migration 0174) keeps each one.
+    - A prompt candidate is published with `publishPromptVersion`, as a proposed prompt edit is
+      (ADR-0030), and only on the version that the run improved. A prompt in code has no prompt
+      candidate (decision 11), so there is no pull request.
+    - A project has one live playbook. `GET /v1/agent-config` returns it as `playbook: { version,
+      text }`, where `text` is the section to add at the end of the system prompt. The field is absent
+      when there is none. A new approval replaces the live one, and a replaced one can be approved again.
+    - A sandbox run with a pinned prompt gets no playbook: the pinned text is all that it tests.
+    - The switch of one project does not take back an approved playbook. With Harness off for the
+      whole deployment, the field is not served.
 
 ## Consequences
 

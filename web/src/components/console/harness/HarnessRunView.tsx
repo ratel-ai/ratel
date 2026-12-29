@@ -1,21 +1,33 @@
 "use client";
 
 import { StatusDot } from "@ratel/design-system/badge";
+import { CopyButton } from "@ratel/design-system/code";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
+import type { ReactNode } from "react";
 import { useRefreshWhile } from "@/components/console/evals/use-refresh-while";
 import { fmtCost } from "@/lib/platform/format";
 import { formatPercent, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
 import type { RunPageModel, StandInView } from "@/lib/views/harness/page-model";
 import type { PlaybookItem } from "@/lib/views/harness/types";
 import { ArmCard } from "./ArmCard";
+import { ShipCandidate } from "./ShipCandidate";
 
 /**
  * One run: the arms side by side on the same cases, and under them what the methods learned, so a
  * person reads the text and the regressed cases with the score.
  */
-export function HarnessRunView({ model }: { model: RunPageModel }) {
+export function HarnessRunView({
+  model,
+  projectId,
+  canShip,
+}: {
+  model: RunPageModel;
+  projectId: string;
+  /** False in a support session, which changes nothing. */
+  canShip: boolean;
+}) {
   useRefreshWhile(model.state.open);
   const learned = model.prompt || model.playbook;
   return (
@@ -56,8 +68,16 @@ export function HarnessRunView({ model }: { model: RunPageModel }) {
             mistakes from the customer, and the score did not show it.
           </Callout>
           <div className="grid items-start gap-6 xl:grid-cols-2">
-            {model.prompt ? <PromptDiff {...model.prompt} /> : null}
-            {model.playbook ? <Lessons {...model.playbook} /> : null}
+            {model.prompt ? (
+              <PromptDiff {...model.prompt}>
+                <ShipCandidate projectId={projectId} ship={model.prompt.ship} allowed={canShip} />
+              </PromptDiff>
+            ) : null}
+            {model.playbook ? (
+              <Lessons {...model.playbook}>
+                <ShipCandidate projectId={projectId} ship={model.playbook.ship} allowed={canShip} />
+              </Lessons>
+            ) : null}
           </div>
         </Section>
       ) : null}
@@ -131,7 +151,11 @@ function StandIn({ standIn }: { standIn: StandInView }) {
   );
 }
 
-function PromptDiff({ summary, diff }: NonNullable<RunPageModel["prompt"]>) {
+function PromptDiff({
+  summary,
+  diff,
+  children,
+}: Pick<NonNullable<RunPageModel["prompt"]>, "summary" | "diff"> & { children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <h3 className="text-sm font-medium text-fg">New prompt from GEPA</h3>
@@ -160,6 +184,7 @@ function PromptDiff({ summary, diff }: NonNullable<RunPageModel["prompt"]>) {
           </div>
         ))}
       </pre>
+      {children}
     </div>
   );
 }
@@ -186,10 +211,18 @@ const LESSON_COLUMNS: readonly Column<PlaybookItem>[] = [
   },
 ];
 
-function Lessons({ summary, items }: NonNullable<RunPageModel["playbook"]>) {
+function Lessons({
+  summary,
+  items,
+  markdown,
+  children,
+}: Omit<NonNullable<RunPageModel["playbook"]>, "ship"> & { children: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-2" data-playbook="">
-      <h3 className="text-sm font-medium text-fg">Playbook from ACE</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-medium text-fg">Playbook from ACE</h3>
+        <CopyButton text={markdown} label="Copy as Markdown" />
+      </div>
       {summary ? <p className="text-ui text-fg-muted">{summary}</p> : null}
       <DataTable
         caption="Lessons of the playbook"
@@ -200,6 +233,7 @@ function Lessons({ summary, items }: NonNullable<RunPageModel["playbook"]>) {
       <p className="text-xs text-fg-subtle">
         How often each lesson helped or harmed a run while ACE learned.
       </p>
+      {children}
     </div>
   );
 }
