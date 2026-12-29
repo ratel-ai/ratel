@@ -88,7 +88,7 @@ RQL (Ratel Query Language, `synthesis/rql`) answers a trace question that no que
   only when the values repeat (at least two spans per distinct value) and the key holds no captured
   text, credential, location or identity; else `valuesWithheld` says why.
 - `run_rql` takes `text`, an optional `rqlVersion` (default: the current one) and `since`/`until`
-  (default: the last 24 hours; a window over 30 days is refused). It runs kind `sql` of the query
+  (default: the last 24 hours; a window over 30 days is refused, but one that is at most 10 minutes longer is read whole). It runs kind `sql` of the query
   object through `runQuery` with `purpose: "agent"`, the same path as `query_monitoring` (whose
   kind `sql` reads up to 372 days, as the console), and gives `summary`, `columns`, `rows` and
   `truncated`. The `table` view of `mcp-apps/` draws it.
