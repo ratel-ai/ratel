@@ -55,7 +55,8 @@ export async function readTourOffer(
   });
   if (!shouldOfferTour(tourStatus)) return false;
   const { project } = scope;
-  return (
-    project.isDemo || (await readOverviewSetup(project.id).catch(() => null))?.setup.over === true
-  );
+  if (project.isDemo) return true;
+  const read = await readOverviewSetup(project.id).catch(() => null);
+  // Who is there when the setup ends did it, or saw it: the tour does not open over the end.
+  return read !== null && read.setup.over && !read.setup.completed;
 }

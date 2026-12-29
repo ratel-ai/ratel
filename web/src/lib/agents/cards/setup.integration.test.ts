@@ -255,7 +255,7 @@ test("a new project has one setup card, first, with its place in the count; a sk
   assert.deepEqual(await front({ user: "ben" }), ["traces", 2, 4], "a skip is the project's");
 
   assert.ok((await skip("traces")).ok);
-  assert.deepEqual(await ids(EMPTY), [], "the next card needs a run");
+  assert.deepEqual(await front(), ["traces", 2, 4], "the next card needs a run: its way stays");
   facts = { ...facts, traces: "done" };
   assert.deepEqual(await front(), ["first_run", 3, 4]);
   assert.ok((await skip("first_run")).ok);

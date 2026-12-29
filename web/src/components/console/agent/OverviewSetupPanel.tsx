@@ -1,14 +1,15 @@
 "use client";
 
+import { Button } from "@ratel/design-system/button";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
   loadOverviewHistory,
   undoOverviewLayout,
 } from "@/app/(console)/project/[projectId]/overview-actions";
 import { settleOnboardingTourAction } from "@/app/(console)/tour-actions";
-import { type SetupHold, SetupHoldContext } from "@/components/console/onboarding/setup/hold";
+import { SetupStateContext, useSetupState } from "@/components/console/onboarding/setup/hold";
 import type { SetupNode } from "@/components/console/onboarding/setup/SetupNodes";
 import { SetupProgress } from "@/components/console/onboarding/setup/SetupProgress";
 import { withSetup } from "@/lib/agents/cards/list";
@@ -46,6 +47,9 @@ export function OverviewSetupPanel({
   projectId,
   initial,
   setup = [],
+  setupOver = false,
+  setupCompleted = false,
+  unread = false,
   notice,
   recent = [],
 }: {
@@ -57,6 +61,12 @@ export function OverviewSetupPanel({
    * the one in front, and the ones out of the count.
    */
   setup?: readonly SetupNode[];
+  /** The setup of the project is over: no card of it is left to come. */
+  setupOver?: boolean;
+  /** This load of the page is the one that found the setup complete. */
+  setupCompleted?: boolean;
+  /** The setup could not be read: the page cannot say that nothing waits. */
+  unread?: boolean;
   /** What the agent's cards came to lately, under the stack. */
   recent?: readonly RecentWorkRow[];
   /** The agent's limit state, when a cap warns or refused. */
@@ -97,13 +107,17 @@ export function OverviewSetupPanel({
 
   // The setup is what the page read: its cards and what they draw always come together. A card that
   // holds the page stays as it was read, until the person goes on.
-  const [hold, setHold] = useState<SetupHold | null>(null);
+  const state = useSetupState();
+  const { hold } = state;
   const kept = useRef({ initial, setup });
   if (!hold) kept.current = { initial, setup };
   const page = kept.current;
   const nodes = new Map(page.setup.map((node) => [node.id, node]));
   const own = page.initial.filter((card) => nodes.has(card.id) && !asks?.away.includes(card.id));
-  useSetupChanges(own, asks, hold !== null);
+  useSetupChanges(own, asks, { held: hold !== null, over: setupOver });
+  useEffect(() => {
+    if (setupCompleted) void settleOnboardingTourAction().catch(() => undefined);
+  }, [setupCompleted]);
   const drawn = (card: NeedsYouCard) => nodes.get(card.id) ?? null;
 
   if (!asks) {
@@ -118,8 +132,10 @@ export function OverviewSetupPanel({
         data-overview-setup
       >
         {notice ? <div className="mb-4">{notice}</div> : null}
+        {/* The place of the done line below, so the card stays the same one when the agent's state comes. */}
+        {null}
         <div className="mb-6">
-          <SetupHoldContext.Provider value={setHold}>
+          <SetupStateContext.Provider value={state}>
             <NeedsYouCards
               key="stack"
               projectId={projectId}
@@ -130,7 +146,7 @@ export function OverviewSetupPanel({
               actions={<AskAgentButton onClick={() => {}} />}
               ownCard={drawn}
             />
-          </SetupHoldContext.Provider>
+          </SetupStateContext.Provider>
         </div>
         <RecentWork rows={recent} className="mb-8" />
       </section>
@@ -194,7 +210,7 @@ export function OverviewSetupPanel({
       {/* With no card the stack says that all is quiet: an empty space reads as a page that did not load. */}
       {/* The tour's Needs you step lights up the cards, only while some wait (`tour-steps.ts`). */}
       <div className="mb-6" data-tour={counted > 0 ? "needs-you" : undefined}>
-        <SetupHoldContext.Provider value={setHold}>
+        <SetupStateContext.Provider value={state}>
           <NeedsYouCards
             // A card that arrives, or a card's next version, opens the stack again at the top.
             key={revisions.pinned ?? asks.state.arrived ?? "stack"}
@@ -211,7 +227,7 @@ export function OverviewSetupPanel({
             ownCard={drawn}
             notes={notes}
             actions={ask}
-            empty={<AllQuiet>{ask}</AllQuiet>}
+            empty={unread ? <SetupUnread /> : <AllQuiet>{ask}</AllQuiet>}
             // Reply opens the HUD on this card: its box takes the reply, and the agent makes the
             // card's next version.
             onReply={(card) => {
@@ -226,10 +242,31 @@ export function OverviewSetupPanel({
               replaced: revisions.replaced.includes(card.id),
             })}
           />
-        </SetupHoldContext.Provider>
+        </SetupStateContext.Provider>
       </div>
       <RecentWork rows={recent} className="mb-8" />
     </section>
+  );
+}
+
+/** In the place of "All quiet" when the setup could not be read: it may still ask for the person. */
+function SetupUnread() {
+  const router = useRouter();
+  const [reading, startRead] = useTransition();
+  return (
+    <div role="alert" className="surface-split flex items-center gap-4 px-5 py-4">
+      <p className="min-w-0 flex-1 text-ui text-pretty text-fg-muted">
+        The setup of this project could not be read.
+      </p>
+      <Button
+        size="sm"
+        className="rounded-full"
+        loading={reading}
+        onClick={() => startRead(() => router.refresh())}
+      >
+        Try again
+      </Button>
+    </div>
   );
 }
 
@@ -241,7 +278,11 @@ const GETTING_STARTED = "Getting started";
  * done elsewhere (by an agent over MCP, in another tab) brings the next card with no reload, but
  * for a card that holds the page (`SetupHold`). The focus follows the card in front.
  */
-function useSetupChanges(own: readonly NeedsYouCard[], asks: AgentAsks | null, held: boolean) {
+function useSetupChanges(
+  own: readonly NeedsYouCard[],
+  asks: AgentAsks | null,
+  { held, over }: { held: boolean; over: boolean },
+) {
   const router = useRouter();
   const asked = useRef<string | null>(null);
   const mine = stepsOf(own);
@@ -260,14 +301,14 @@ function useSetupChanges(own: readonly NeedsYouCard[], asks: AgentAsks | null, h
     if (shown.current === mine) return;
     shown.current = mine;
     // The person who sees the setup end knows their way: the tour does not open on the next load.
-    if (!mine) void settleOnboardingTourAction().catch(() => undefined);
+    if (!mine && over) void settleOnboardingTourAction().catch(() => undefined);
     // The button that was pressed is gone with its card: the next card takes the focus.
     if (document.activeElement && document.activeElement !== document.body) return;
     const card =
       document.querySelector<HTMLElement>("[data-top] [data-setup-card]") ??
       document.querySelector<HTMLElement>("[data-card-stack-heading]");
     card?.focus({ preventScroll: true });
-  }, [mine]);
+  }, [mine, over]);
 }
 
 /** The setup as one value: which card is in front, and how many there are. */

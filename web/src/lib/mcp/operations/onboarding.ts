@@ -305,7 +305,7 @@ export function onboardingOperations(
       domain: "onboarding",
       title: "Read a project's onboarding steps",
       description:
-        "The project's onboarding steps in order (name, GitHub, traces, dashboards, alert and scorer, then for later the sample, an import of past runs, Slack, sandbox and evals, as the project has them), each done, running, todo or skipped, and the next one. A step a person must do returns personStep and consoleUrl; a step for you returns its tools or its command. card is the setup card that the person has in front of them on the Overview now, with its place in the count, or null.",
+        "The project's onboarding steps in order (GitHub, traces, dashboards, alert, scorer, then the ones for later), each done, running, todo or skipped, and the next one. A step a person must do returns personStep and consoleUrl; a step for you returns its tools or its command. card: the setup card that the person has in front on the Overview, with its place in the count, or null.",
       keywords: ["onboarding", "next step", "progress"],
       scope: "project",
       mutates: false,

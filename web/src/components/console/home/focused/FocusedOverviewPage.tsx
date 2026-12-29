@@ -253,10 +253,12 @@ async function AgentPanelSection({
     loadOrFallback({
       operation: "overview_setup",
       distinctId: `project:${projectId}`,
-      fallback: [],
+      fallback: null,
       load: async () => {
         const read = await readOverviewSetup(projectId);
-        return read ? setupNodes(read.scope, read.setup) : [];
+        if (!read) return { nodes: [], over: false, completed: false };
+        const { over, completed } = read.setup;
+        return { nodes: await setupNodes(read.scope, read.setup), over, completed };
       },
     }),
     loadOrFallback({
@@ -271,7 +273,10 @@ async function AgentPanelSection({
     <OverviewSetupPanel
       projectId={projectId}
       initial={initial}
-      setup={setup}
+      setup={setup?.nodes ?? []}
+      setupOver={setup?.over ?? false}
+      setupCompleted={setup?.completed ?? false}
+      unread={setup === null}
       recent={recent}
       notice={agentBudgetNotice(loaded.limit, Upsell, organizationId)}
     />

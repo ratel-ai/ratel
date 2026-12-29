@@ -87,7 +87,8 @@ export function setupCards(db: ReturnType<typeof getDb>, deps: SetupCardsDeps): 
       if (!setup) return [];
       const offer = setup.established ? await github.read(subject) : null;
       return [
-        ...(setup.front ? [cardOf(subject, setup.front, setup)] : []),
+        // In front it asks for the person, also when they put it off before.
+        ...(setup.front ? [{ ...cardOf(subject, setup.front, setup), myState: null }] : []),
         ...setup.extras.map((step) => cardOf(subject, step, setup)),
         ...(offer && !offer.myState ? [offer] : []),
       ];

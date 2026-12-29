@@ -80,7 +80,7 @@ export function Switch({
       <span
         aria-hidden
         className={cn(
-          "inline-block size-4 rounded-full bg-white shadow-sm transition-transform duration-200 ease-out motion-reduce:transition-none",
+          "inline-block size-4 rounded-full bg-art-cream shadow-sm transition-transform duration-200 ease-out motion-reduce:transition-none",
           checked ? "translate-x-[18px]" : "translate-x-0.5",
         )}
       />

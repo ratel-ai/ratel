@@ -45,6 +45,10 @@ function project(given: Partial<WatchDeps> = {}) {
   const scorers: string[] = [];
   const deps: WatchDeps = {
     signals: async () => watchSignals(NEW),
+    existing: async () => ({
+      alert: new Set(alerts.map(({ name }) => name)),
+      scorer: new Set(scorers),
+    }),
     destinations: async () => ({ ids: ["d1"] }),
     createAlert: async ({ name, destinationIds }) => {
       alerts.push({ name, destinationIds });
@@ -95,4 +99,17 @@ test("a Slack channel that refuses leaves the alerts in the console", async () =
   const result = await p.start("errors");
   assert.ok(result.ok && result.problem === "Not in the channel." && result.made.length === 1);
   assert.deepEqual(p.alerts[0]?.destinationIds, []);
+});
+
+test("a signal that the project has already is not made again", async () => {
+  const p = project();
+  await p.start("errors", "no-errors");
+  const again = await p.start("errors", "latency", "no-errors");
+  assert.ok(again.ok);
+  assert.deepEqual(again.made, ["errors", "latency", "no-errors"]);
+  assert.deepEqual(
+    p.alerts.map(({ name }) => name),
+    ["Runs fail", "Runs get slow"],
+  );
+  assert.deepEqual(p.scorers, ["Runs without errors"]);
 });

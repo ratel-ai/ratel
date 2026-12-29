@@ -35,7 +35,19 @@ export function HowIWork() {
               id={`${id}-${name}`}
               aria-selected={name === beat}
               aria-controls={`${id}-panel`}
+              tabIndex={name === beat ? 0 : -1}
               onClick={() => setBeat(name)}
+              onKeyDown={(event) => {
+                const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+                if (step === 0) return;
+                event.preventDefault();
+                const next = SAMPLE_BEATS.at(
+                  (SAMPLE_BEATS.indexOf(name) + step) % SAMPLE_BEATS.length,
+                );
+                if (!next) return;
+                setBeat(next);
+                document.getElementById(`${id}-${next}`)?.focus();
+              }}
               className={cn(
                 "flex flex-col gap-2 rounded-sm py-1 text-left text-ui font-medium outline-none transition-colors duration-120 focus-visible:ring-2 focus-visible:ring-focus",
                 name === beat ? "text-fg" : "text-fg-subtle hover:text-fg",

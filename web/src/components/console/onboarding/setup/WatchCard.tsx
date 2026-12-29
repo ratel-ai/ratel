@@ -16,7 +16,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { settleOnboardingTourAction } from "@/app/(console)/tour-actions";
 import { startWatchingAction } from "@/app/onboarding/actions";
 import { SlackLogo } from "@/components/console/onboarding/flow/steps/brand-logos";
@@ -26,7 +26,7 @@ import { requestTour } from "@/lib/console/onboarding/tour-request";
 import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
 import { INSTALL_NOTICES } from "@/lib/views/slack/types";
-import { useSetupHold } from "./hold";
+import { useKept, useSetupHold } from "./hold";
 import { SETUP_BODY, SetupRow, SetupRows, SetupSkeleton, Switch } from "./parts";
 import {
   QuietButton,
@@ -48,6 +48,9 @@ export type WatchTarget =
 
 export type WatchSetup = { signals: readonly WatchChoice[]; target: WatchTarget };
 
+const NO_SIGNALS: ReadonlySet<string> = new Set();
+const NO_FAILURES: Readonly<Record<string, string>> = {};
+
 /**
  * What should I watch for you: two alerts and one scorer as switches. "Start watching" makes the
  * chosen ones in one action; one that fails is named on its row, and the others stay. When it was
@@ -68,11 +71,14 @@ export function WatchCard({
   /** Null while it loads. */
   setup: WatchSetup | null;
 }) {
-  const hold = useSetupHold();
-  const [complete, setComplete] = useState(false);
-  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
-  const [made, setMade] = useState<ReadonlySet<string>>(new Set());
-  const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
+  const { hold, setHold } = useSetupHold();
+  const complete = hold === "complete";
+  const [off, setOff] = useKept<ReadonlySet<string>>("watch.off", NO_SIGNALS);
+  const [made, setMade] = useKept<ReadonlySet<string>>("watch.made", NO_SIGNALS);
+  const [failed, setFailed] = useKept<Readonly<Record<string, string>>>(
+    "watch.failed",
+    NO_FAILURES,
+  );
   const signals = setup?.signals ?? [];
   const chosen = signals.filter(({ id }) => !off.has(id) && !made.has(id));
   return (
@@ -95,8 +101,7 @@ export function WatchCard({
                 setFailed(problems);
               }}
               onComplete={() => {
-                hold("complete");
-                setComplete(true);
+                setHold("complete");
                 void settleOnboardingTourAction().catch(() => undefined);
               }}
             />
@@ -195,12 +200,11 @@ function Start({
   /** The setup ends here. */
   onComplete: () => void;
 }) {
-  const hold = useSetupHold();
+  const { hold, setHold } = useSetupHold();
   const { refresh, busy } = useOnboardingCard();
-  const [starting, setStarting] = useState(false);
   const done = () => {
     if (last) return onComplete();
-    hold(null);
+    setHold(null);
     toast({
       title: "I'm watching",
       description: "I bring you a card when something needs you.",
@@ -210,17 +214,15 @@ function Start({
   };
   async function start() {
     if (chosen.length === 0) return done();
-    setStarting(true);
     // What the action makes is a new state of the setup: the card stays to say what came of it.
-    hold("busy");
+    setHold("busy");
     const result = await startWatchingAction(projectId, chosen, {
       step: card.step,
       place: card.place,
       total: card.total,
     }).catch(() => ({ ok: false as const, error: "The network failed. Try again." }));
-    setStarting(false);
     if (!result.ok) {
-      hold(some ? "failed" : null);
+      setHold(some ? "failed" : null);
       toast({ title: "Couldn't start", description: result.error, tone: "danger" });
       return;
     }
@@ -233,13 +235,13 @@ function Start({
     }
     onResult(result.made, Object.fromEntries(result.failed.map(({ id, error }) => [id, error])));
     if (result.failed.length === 0) done();
-    else hold("failed");
+    else setHold("failed");
   }
   return (
     <Button
       variant="primary"
       className="rounded-full"
-      loading={starting || busy}
+      loading={hold === "busy" || busy}
       // With nothing chosen there is nothing to start, but for a person who goes on after a failure.
       disabled={chosen.length === 0 && !some}
       onClick={() => void start()}
@@ -260,9 +262,9 @@ const completeWords = (projectName: string): OnboardingCardWords => ({
 /** "Got it" goes on to the agent's cards; the tour is an offer, and never opens by itself here. */
 function Complete() {
   const { refresh, busy } = useOnboardingCard();
-  const hold = useSetupHold();
+  const { setHold } = useSetupHold();
   const leave = () => {
-    hold(null);
+    setHold(null);
     refresh();
   };
   return (

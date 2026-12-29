@@ -1,6 +1,14 @@
 "use client";
 
-import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { OnboardingCardControls } from "@/lib/contracts/onboarding-card";
 
 /** Opens the help card from the card that it helps, and closes it back to that card. */
@@ -26,12 +34,24 @@ export function HelpPair({ card, help }: { card: ReactNode; help: ReactNode }) {
     () => ({ openHelp: null, closeHelp: () => setOpen(false) }),
     [],
   );
+  // The button that opened or closed it is hidden now: the focus goes to the card that shows.
+  const root = useRef<HTMLDivElement>(null);
+  const shown = useRef(open);
+  useEffect(() => {
+    if (shown.current === open) return;
+    shown.current = open;
+    root.current
+      ?.querySelector<HTMLElement>(
+        ":scope > :not([hidden]) [data-setup-card], :scope > [data-setup-card]",
+      )
+      ?.focus({ preventScroll: true });
+  }, [open]);
   return (
-    <>
+    <div ref={root}>
       <div hidden={open}>
         <HelpContext.Provider value={forCard}>{card}</HelpContext.Provider>
       </div>
       {open ? <HelpContext.Provider value={forHelp}>{help}</HelpContext.Provider> : null}
-    </>
+    </div>
   );
 }

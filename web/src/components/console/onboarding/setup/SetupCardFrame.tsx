@@ -27,6 +27,7 @@ import {
 } from "@/lib/contracts/onboarding-card";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
 import { useHelp } from "./HelpPair";
+import { useSetupHold } from "./hold";
 
 /** One card of the setup as the page gives it to the browser (`SetupStep`). */
 export type SetupCardView = {
@@ -122,6 +123,7 @@ function SetupCardControls({
   const [skipping, startSkip] = useTransition();
   const [reading, startRead] = useTransition();
   const { openHelp, closeHelp } = useHelp();
+  const { setHold } = useSetupHold();
   const passBy = usePassBy(step);
   const controls = useMemo<OnboardingCardControls>(() => {
     const at = { step, place, total };
@@ -145,6 +147,8 @@ function SetupCardControls({
         new Promise<void>((resolve) => {
           startSkip(async () => {
             if (await put(true)) {
+              // A card that held the page to say what failed: the person goes on without it.
+              setHold(null);
               toast({
                 title: "Skipped for now",
                 action: { label: "Undo", onClick: () => void put(false) },
@@ -169,6 +173,7 @@ function SetupCardControls({
     passBy,
     openHelp,
     closeHelp,
+    setHold,
     skipping,
     reading,
   ]);

@@ -52,6 +52,8 @@ type Made = { ok: true } | { ok: false; error: string };
 
 export type WatchDeps = {
   signals(): Promise<WatchSignal[]>;
+  /** The names of the alerts and the scorers that the project has: a signal is made one time. */
+  existing(): Promise<Record<WatchSignal["kind"], ReadonlySet<string>>>;
   /** Where the alerts post; an error leaves them in the console. */
   destinations(): Promise<{ ids: string[]; problem?: string }>;
   createAlert(draft: AlertDraft): Promise<Made>;
@@ -73,12 +75,17 @@ export type WatchResult =
 export async function startWatching(ids: readonly string[], deps: WatchDeps): Promise<WatchResult> {
   const chosen = (await deps.signals()).filter(({ id }) => ids.includes(id));
   if (chosen.length === 0) return { ok: false, error: "Choose at least one signal." };
+  const existing = await deps.existing();
   const { ids: destinationIds, problem } = chosen.some(({ kind }) => kind === "alert")
     ? await deps.destinations()
     : { ids: [], problem: undefined };
   const made: string[] = [];
   const failed: { id: string; name: string; error: string }[] = [];
   for (const signal of chosen) {
+    if (existing[signal.kind].has(signal.name)) {
+      made.push(signal.id);
+      continue;
+    }
     const result = await (signal.kind === "alert"
       ? deps.createAlert({ ...signal.draft, destinationIds })
       : deps.createScorer(signal.draft)

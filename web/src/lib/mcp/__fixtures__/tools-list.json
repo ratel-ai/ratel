@@ -132,7 +132,7 @@
   {
     "name": "onboarding_status",
     "title": "Read a project's onboarding steps",
-    "description": "The project's onboarding steps in order (name, GitHub, traces, dashboards, alert and scorer, then for later the sample, an import of past runs, Slack, sandbox and evals, as the project has them), each done, running, todo or skipped, and the next one. A step a person must do returns personStep and consoleUrl; a step for you returns its tools or its command. card is the setup card that the person has in front of them on the Overview now, with its place in the count, or null.",
+    "description": "The project's onboarding steps in order (GitHub, traces, dashboards, alert, scorer, then the ones for later), each done, running, todo or skipped, and the next one. A step a person must do returns personStep and consoleUrl; a step for you returns its tools or its command. card: the setup card that the person has in front on the Overview, with its place in the count, or null.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5930,7 +5930,7 @@
   {
     "name": "list_agent_cards",
     "title": "List the Needs you cards",
-    "description": "The project agent's cards for the caller, in the order of the Overview's Needs you: open proposals, then notifications and cards others resolved; severity, then recency. Each has its title, summary, evidence, the proposal's operation call, who resolved it, and the actions that apply. fix: a fix's stage, metric and evals. setup: Ratel's own card, not in count: with progress, the setup step in front on the Overview (index of total), else an offer; a person opens its href.",
+    "description": "The project agent's cards for the caller, in the order of the Overview's Needs you: open proposals, then notifications and cards others resolved; severity, then recency. Each has its text, evidence, the proposal's operation call, who resolved it, and its actions. fix: a fix's stage, metric and evals. setup: Ratel's own card, not in count: a setup step (progress) or an offer; a person opens its href.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5954,7 +5954,7 @@
   {
     "name": "get_agent_card",
     "title": "Read a Needs you card",
-    "description": "One card of the project agent: its content, its state, who resolved it, the result or the failure of an accepted operation, and the caller's own state of it (skipped, acked, deferred until). cardId accepts the full card id or the short id. A card with setup takes skip only: a setup step is skipped for the project, as onboarding_skip_step does; the GitHub offer is dismissed for you in the whole organization.",
+    "description": "One card of the project agent: its content, its state, who resolved it, the result or the failure of an accepted operation, and the caller's own state of it (skipped, acked, deferred until). cardId: the full card id or the short id. A card with setup takes skip only: a step for the project, as onboarding_skip_step does, the GitHub offer for you in the whole organization.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

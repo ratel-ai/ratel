@@ -37,8 +37,10 @@ import {
 import { getSessionContext } from "@/lib/platform/session";
 import { supportSessionActingAs } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
+import { listAlertRules } from "@/lib/views/alerts/store";
 import { loadTemplateFacts, templateCards } from "@/lib/views/dashboards/templates/data";
 import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
+import { listScorers } from "@/lib/views/scorers/store";
 
 // A declaration, not `export type { … }`: the server-action transform keeps a bare re-export as a
 // runtime binding, which fails at module evaluation.
@@ -142,6 +144,14 @@ export async function startWatchingAction(
   const { project } = access.scope;
   const result = await startWatching(Array.isArray(signals) ? signals : [], {
     signals: () => readWatchSignals(project.id),
+    existing: async () => {
+      const [alerts, scorers] = await Promise.all([
+        listAlertRules(project.id),
+        listScorers(project.id),
+      ]);
+      const names = (rows: readonly { name: string }[]) => new Set(rows.map(({ name }) => name));
+      return { alert: names(alerts), scorer: names(scorers) };
+    },
     destinations: async () => {
       const target = await alertTarget(project).catch(() => null);
       if (!target) return { ids: [] };

@@ -146,9 +146,9 @@ test("a skip settles a card, and one signal is enough to watch", async () => {
   assert.equal(scored.front, null);
 });
 
-test("with the traces skipped, the cards that need a run wait for one", async () => {
+test("with the traces skipped, the cards that need a run wait for one: the way to send it stays", async () => {
   const waiting = await project({ skipped: ["github", "traces"] }).read();
-  assert.deepEqual([waiting.front, waiting.over, waiting.total], [null, false, 4]);
+  assert.deepEqual([waiting.front?.id, waiting.over, waiting.total], ["traces", false, 4]);
   const arrived = await project({ facts: { traces: "done" }, skipped: ["github"] }).read();
   assert.equal(arrived.front?.id, "first_run");
 });
@@ -391,4 +391,31 @@ test("an agent reads the edition's steps in their place, and the state that they
     ],
   );
   assert.deepEqual([merged.next, merged.complete], ["our.team", false]);
+});
+
+test("a step that cannot be read does not complete the setup: it comes back", async () => {
+  let down = true;
+  const ours: EditionOnboardingStep = {
+    read: async (facts) => {
+      if (down) throw new Error("no database");
+      return step(() => "todo").read(facts);
+    },
+  };
+  const port = edit(({ before, cards }) => ({ before, cards: [...cards, item("ours")] }), { ours });
+  const p = project({
+    port,
+    hasRun: true,
+    facts: { github: "done", traces: "done", dashboards: "done", alert: "done" },
+  });
+  const first = await p.read();
+  assert.deepEqual([first.front, first.over], [null, false]);
+  down = false;
+  assert.equal((await p.read()).front?.id, "ours");
+});
+
+test("one admin's no to GitHub does not end the setup of the others", async () => {
+  const facts = { traces: "done", dashboards: "done", alert: "done" } as const;
+  const p = project({ hasRun: true, facts, githubDismissed: true });
+  assert.equal((await p.read()).over, true, "for them it is over");
+  assert.ok(!p.skipped.has(SETUP_COMPLETE), "and it is not kept for the project");
 });

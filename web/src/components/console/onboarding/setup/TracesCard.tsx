@@ -35,6 +35,7 @@ import { buildQuickstartSet, type QuickstartLang } from "@/lib/console/onboardin
 import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
 import { setupPrompt } from "@/lib/views/sandboxes/setup-prompt";
 import { justArrived } from "./arrival";
+import { useKept } from "./hold";
 import { SETUP_BODY } from "./parts";
 import {
   QuietButton,
@@ -91,10 +92,10 @@ export function TracesCard({
   importer: ReactNode;
 }) {
   const asked = useSearchParams().get(IMPORT_PARAM) === IMPORT_VALUE;
-  const [importing, setImporting] = useState(asked);
-  const [way, setWay] = useState<Way>("agent");
-  const [lang, setLang] = useState<QuickstartLang>("otel");
-  const [content, setContent] = useState(false);
+  const [importing, setImporting] = useKept("traces.importing", asked);
+  const [way, setWay] = useKept<Way>("traces.way", "agent");
+  const [lang, setLang] = useKept<QuickstartLang>("traces.lang", "otel");
+  const [content, setContent] = useKept("traces.content", false);
   // A key for traces only. A person who pastes the prompt or the command never sees it.
   const connect = useConnectCode(projectId, way !== "manual", false);
   const text = useMemo(() => {

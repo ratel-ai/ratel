@@ -52,10 +52,13 @@ the first card, which is the order of the core.
 
 - Each address of the old flow still works: `/onboarding/<project>?step=<id>` goes to the Overview,
   or to the page of the console that does the step.
-- A project that had runs before this change does not get the setup. The migration 0170 marks it. It keeps
-  the one offer that it had: connect GitHub.
+- A project whose runs Ratel read before this change (`trace_turns_built_through`) does not get the
+  setup. The migration 0170 marks it. It keeps the one offer that it had: connect GitHub. A project
+  that sent SDK events only gets the cards that it still has to do.
 - The setup of a member who is not an admin has no GitHub card. For them the setup can be over
   while an admin still has one card.
 - The test trace of the console does not finish the traces card: only a run of the person's agent
   does.
+- While the project has no run, the traces card stays in front, also for a person who put it off:
+  each later card needs a run.
 - An edition's step runs on each read of the setup, so `plan` and `read` must be fast.

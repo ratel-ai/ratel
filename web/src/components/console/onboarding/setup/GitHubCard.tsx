@@ -259,6 +259,10 @@ function LinkOnly(props: LinkProps) {
   useEffect(() => {
     if (!justInstalled || started.current) return;
     started.current = true;
+    // One time: the address must not link it again after the person unlinks it.
+    const url = new URL(window.location.href);
+    url.searchParams.delete("installed");
+    window.history.replaceState(null, "", url);
     void link();
   }, [justInstalled]);
   return (

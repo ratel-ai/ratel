@@ -52,6 +52,8 @@ export type Setup = {
   hasRun: boolean;
   /** The setup is complete, now or before: its cards never come back. */
   over: boolean;
+  /** This read is the one that found it complete. */
+  completed: boolean;
   /** The project had runs before the setup had cards. */
   established: boolean;
 };
@@ -93,6 +95,7 @@ export const NO_SETUP: Setup = {
   extras: [],
   hasRun: true,
   over: true,
+  completed: false,
   established: false,
 };
 
@@ -118,10 +121,16 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
   const mayLink = (!member || member.role === "admin") && !input.restricted && !dismissed;
   const lent = lend(input, deps, hasRun);
 
+  // A step that gave no answer may still be to do: the setup is not complete without it.
+  let unread = false;
   const read = async (item: OnboardingPlanItem): Promise<SetupStep | null> => {
     const step = deps.port?.steps?.[item.id]
       ? await editionStep(item, deps, lent, marks)
       : coreStep(item.id, facts, marks);
+    if (step === UNREAD) {
+      unread ||= (item.role ?? "step") === "step";
+      return null;
+    }
     return step?.id === "github" && !step.edition && !mayLink ? null : step;
   };
   const [cards, rest] = await Promise.all([
@@ -131,12 +140,18 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
   const waits = new Set(
     hasRun ? [] : counted.flatMap(({ id, needsRun }) => (needsRun ? [id] : [])),
   );
-  const front = cards.find(({ id, state }) => state === "todo" && !waits.has(id)) ?? null;
-  const complete = !over && cards.length > 0 && cards.every(settled);
-  // Complete for this person, but an admin still has GitHub to answer: it is kept only for all.
-  const askAdmin =
-    !mayLink && !dismissed && facts.github === "todo" && !cards.some(({ id }) => id === "github");
-  if (complete && !askAdmin && !input.restricted) {
+  const front =
+    cards.find(({ id, state }) => state === "todo" && !waits.has(id)) ??
+    // Every other card waits for a run: the way to send one stays, also for who put it off.
+    (cards.some(({ id, state }) => state === "todo" && waits.has(id))
+      ? (cards.find(({ id }) => id === "traces") ?? null)
+      : null);
+  const complete = !over && !unread && cards.length > 0 && cards.every(settled);
+  // Complete for this person, but an admin still has GitHub to answer: it is kept only for all. A
+  // "no" to GitHub is of one admin, so it does not answer for the others.
+  const askAdmin = !mayLink && facts.github === "todo" && !cards.some(({ id }) => id === "github");
+  const completed = complete && !askAdmin && !input.restricted;
+  if (completed) {
     await deps
       .complete(project.id)
       .catch(() => deps.report("The end of a setup could not be stored."));
@@ -155,6 +170,7 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
     extras: rest.filter((step) => step.role === "extra" && todo(step)),
     hasRun,
     over: over || complete,
+    completed,
     established: marks.has(SETUP_ESTABLISHED),
   };
 }
@@ -185,7 +201,7 @@ export async function readBefore(
         : NAME,
     ),
   );
-  const steps = present(read);
+  const steps = present(read.map((step) => (step === UNREAD ? null : step)));
   const step = steps.find(({ state }) => state === "todo") ?? NAME;
   return { step, index: steps.indexOf(step) + 1, total: steps.length };
 }
@@ -285,7 +301,7 @@ async function editionStep(
   { port, report }: Pick<SetupDeps, "port" | "report">,
   facts: OnboardingFacts,
   skipped: ReadonlySet<string>,
-): Promise<SetupStep | null> {
+): Promise<SetupStep | null | typeof UNREAD> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const reading = await Promise.race([
@@ -311,11 +327,14 @@ async function editionStep(
     report(
       `The onboarding step ${item.id} is left out: ${error instanceof Error ? error.message : String(error)}`,
     );
-    return null;
+    return UNREAD;
   } finally {
     clearTimeout(timer);
   }
 }
+
+/** The step threw, or gave no answer in time. */
+const UNREAD = "unread";
 
 const HIDDEN: OnboardingStepReading = { state: "hidden" };
 
