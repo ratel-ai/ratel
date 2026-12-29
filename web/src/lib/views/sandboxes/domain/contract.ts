@@ -84,7 +84,7 @@ const toolCallSchema = z
     message: "A tool call has a result or an error.",
   });
 
-/** `run-response.schema.json`: the answer of a run. */
+/** `run-response.schema.json`: the answer of a run. That schema does not name `cachedTokens`. */
 export const runResponseSchema = z
   .object({
     output: z.unknown(),
@@ -92,6 +92,8 @@ export const runResponseSchema = z
     usage: z
       .object({
         inputTokens: z.number().int().min(0).optional(),
+        /** The part of the input that came from the prompt cache. Only the reference agent gives it. */
+        cachedTokens: z.number().int().min(0).optional(),
         outputTokens: z.number().int().min(0).optional(),
         costUsd: z.number().min(0).optional(),
       })

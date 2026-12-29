@@ -17,6 +17,7 @@ import {
 import { conversationOf, hasRequest } from "./conversation";
 import type { AgentTask, ReferenceAgent } from "./port";
 import { agentCallCost, mostOf } from "./price";
+import { cachedPrompt } from "./prompt-cache";
 
 /**
  * The reference agent: a loop that asks the model, calls the tools it names, and gives their
@@ -73,7 +74,7 @@ export function referenceAgent(deps: ReferenceAgentDeps): ReferenceAgent {
       const messages = conversationOf(task.input);
       const tools = [...names].map(([tool, name]) => toolParam(tool, name));
       const toolCalls: NonNullable<RunResponse["toolCalls"]> = [];
-      const usage: Usage = { inputTokens: 0, outputTokens: 0, costUsd: 0 };
+      const usage: Usage = { inputTokens: 0, cachedTokens: 0, outputTokens: 0, costUsd: 0 };
       let room = MAX_KEPT_CHARS;
 
       for (let step = 0; step < MAX_STEPS; step++) {
@@ -163,11 +164,12 @@ async function ask(
   }
   for (let attempt = 1; ; attempt++) {
     try {
-      const message = await model.create(request, signal);
+      const message = await model.create(cachedPrompt(request), signal);
       const used = anthropicUsage(message);
       const usd = agentCallCost(model.name, used) * model.priceFactor;
       await hold.settle(usd);
       usage.inputTokens += used.inputTokens ?? 0;
+      usage.cachedTokens += used.cachedTokens ?? 0;
       usage.outputTokens += used.outputTokens ?? 0;
       usage.costUsd += usd;
       return { ok: true, message };

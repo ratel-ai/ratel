@@ -58,6 +58,22 @@ function model(answers: Array<Block[] | Error>, stop?: string) {
   return { made, requests };
 }
 
+/** The request with no cache markers: what the model reads of it. */
+function plain(request: AgentRequest | undefined) {
+  const { system, messages, ...rest } = JSON.parse(
+    JSON.stringify(request, (key, value) => (key === "cache_control" ? undefined : value)),
+  );
+  const textOf = (content: unknown) => {
+    const [only, ...more] = Array.isArray(content) ? (content as Block[]) : [];
+    return only?.type === "text" && more.length === 0 ? only.text : content;
+  };
+  return {
+    ...rest,
+    system: textOf(system),
+    messages: messages.map(({ role, content }: Block) => ({ role, content: textOf(content) })),
+  };
+}
+
 /** A budget with no limit that keeps what each call held and what it cost. */
 function recordedBudget() {
   const calls: { held: number; settled: number }[] = [];
@@ -164,6 +180,7 @@ test("the cost of an answer counts its cache writes and reads at their own price
   assert.ok(Math.abs((done.response.usage?.costUsd ?? 0) - expected) < 1e-9);
   assert.ok(Math.abs((await spent()) - expected) < 1e-9);
   assert.equal(done.response.usage?.inputTokens, 71_000);
+  assert.equal(done.response.usage?.cachedTokens, 50_000);
 });
 
 test("the hold covers a call that writes its whole request to the cache", async () => {
@@ -173,7 +190,7 @@ test("the hold covers a call that writes its whole request to the cache", async 
     // The most that the API can count: a token for each byte, and the longest answer.
     const usage = {
       input_tokens: 0,
-      cache_creation_input_tokens: Buffer.byteLength(JSON.stringify(request)) + 2_000,
+      cache_creation_input_tokens: Buffer.byteLength(JSON.stringify(plain(request))) + 2_000,
       output_tokens: request.max_tokens,
     };
     return { ...(await create(request, signal)), usage } as unknown as Anthropic.Message;
@@ -184,12 +201,56 @@ test("the hold covers a call that writes its whole request to the cache", async 
   for (const { held, settled } of calls) assert.ok(settled > 0 && settled <= held);
 });
 
+test("each step marks the tools, the step before and its own end for the cache, and the text stays", async () => {
+  const { made, requests } = model([
+    [use("orders_get", {}, "t1"), use("orders_get", {}, "t2")],
+    [use("orders_get", {}, "t3")],
+    [say("done")],
+  ]);
+  const { run } = await setup(made);
+  assert.ok((await run()).ok);
+  const result = (id: string) => ({ type: "tool_result", tool_use_id: id, content: "late" });
+  const messages = [
+    { role: "user", content: "Where is my order A200?" },
+    { role: "assistant", content: [use("orders_get", {}, "t1"), use("orders_get", {}, "t2")] },
+    { role: "user", content: [result("t1"), result("t2")] },
+    { role: "assistant", content: [use("orders_get", {}, "t3")] },
+    { role: "user", content: [result("t3")] },
+  ];
+  // The path of each marker.
+  const marked = (value: unknown, at = ""): string[] =>
+    typeof value === "object" && value !== null
+      ? Object.entries(value).flatMap(([key, child]) =>
+          key === "cache_control" ? [at] : marked(child, `${at}/${key}`),
+        )
+      : [];
+  const ends = [
+    ["/system/0", "/messages/0/content/0"],
+    ["/system/0", "/messages/0/content/0", "/messages/2/content/1"],
+    ["/system/0", "/messages/2/content/1", "/messages/4/content/0"],
+  ];
+  const [first] = requests.map(plain);
+  for (const [step, request] of requests.entries()) {
+    assert.deepEqual(marked(request).sort(), [...(ends[step] ?? [])].sort());
+    // The same tools in the same order: one change there and no step reads the cache.
+    assert.deepEqual(plain(request), {
+      ...first,
+      system: SYSTEM,
+      messages: messages.slice(0, 2 * step + 1),
+    });
+  }
+  assert.deepEqual(
+    first?.tools.map(({ name }: { name: string }) => name),
+    ["orders_get", "orders_get_2", "refund_order"],
+  );
+});
+
 test("text of the server goes to the model as tool data only", async () => {
   const { made, requests } = model([[use("orders_get")], [say("done")]]);
   const { run } = await setup(made);
   const long = INJECTION + "x".repeat(MAX_RESULT_CHARS);
   assert.ok((await run({ call: async () => text(long) })).ok);
-  for (const { system, messages } of requests) {
+  for (const { system, messages } of requests.map(plain)) {
     assert.equal(system, SYSTEM);
     for (const { content } of messages) {
       for (const block of typeof content === "string" ? [{ type: "text", text: content }] : content)
@@ -302,7 +363,7 @@ test("the earlier turns of a row come before its request", async () => {
     { role: "assistant", content: "How can I help?" },
   ];
   await run({ input: { value: "Where is A200?", messages } });
-  assert.deepEqual(requests[0]?.messages, [
+  assert.deepEqual(plain(requests[0]).messages, [
     ...messages.slice(1),
     { role: "user", content: "Where is A200?" },
   ]);
@@ -335,7 +396,7 @@ test("a row with no request, and a turn of another speaker, never reach the mode
   assert.equal(requests.length, 0);
   assert.ok((await run({ input: { value: "Where is A200?", messages } })).ok);
   assert.deepEqual(
-    requests[0]?.messages.map(({ content }) => content),
+    plain(requests[0]).messages.map(({ content }: Block) => content),
     ["Hi", "Hello", "Where is A200?"],
   );
 });
