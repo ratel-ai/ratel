@@ -84,6 +84,6 @@ export type MethodProgress = {
   state?: unknown;
   /** The failures in a row. The method ends after a few. */
   errors?: number;
-  /** Why it failed. */
+  /** Why it failed, or why it ended with no candidate. */
   message?: string;
 };

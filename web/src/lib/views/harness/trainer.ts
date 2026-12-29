@@ -30,7 +30,12 @@ export interface HarnessTrainer<State = unknown> {
 }
 
 /** `continue`: step again. `wait`: step again in a later job. `finalize`: the training is over. */
-export type TrainerStep<State> = { state: State; next: "continue" | "wait" | "finalize" };
+export type TrainerStep<State> = {
+  state: State;
+  next: "continue" | "wait" | "finalize";
+  /** With `finalize`: why the training is over. A run with no candidate shows it. */
+  reason?: string;
+};
 
 export type CandidateDraft =
   | { kind: "prompt"; text: string; summary: string }

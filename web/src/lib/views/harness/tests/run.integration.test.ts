@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { eq } from "drizzle-orm";
 import { getPromptVersion } from "@/lib/catalog/agent-config/queries";
 import { fakeTextModel } from "@/lib/readings/models/fake";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
+import { gepa } from "../methods/gepa";
 import { completeWithinBudget } from "../model";
 import { candidatesOf, getHarnessRun, harnessSpendSince } from "../queries";
 import { ADVANCE_HARNESS_RUN_JOB } from "../queue";
 import { createHarnessRegistration } from "../register";
 import { advanceHarnessRun, type HarnessDeps, MAX_ERRORS } from "../run";
+import { harnessRuns } from "../schema";
 import { startHarnessRun } from "../start";
 import type { CandidateDraft, HarnessTrainer, TrainerEvaluation } from "../trainer";
 import type { HarnessCase } from "../types";
@@ -150,6 +153,77 @@ test("a draft that changes nothing is no candidate, and starts no arm", async ()
   const ended = await getHarnessRun(PROJECT_ID, run.id, t.db);
   assert.equal(ended?.outcomeCode, "no_candidate");
   assert.deepEqual(t.armsOf, []);
+});
+
+/** GEPA on a database: a rewrite passes every case, and the live prompt passes none. */
+async function setupGepa() {
+  const trainer = gepa.trainer?.();
+  assert.ok(trainer);
+  const t = await setup({ gepa: trainer, ace: dummyTrainer("ace", LESSONS, watch()) });
+  t.deps.evaluate = async (_run, cases, { prompt }) => {
+    const passes = prompt !== null;
+    const count = cases.length;
+    return {
+      status: "scored",
+      score: {
+        passed: passes ? count : 0,
+        failed: passes ? 0 : count,
+        invalid: 0,
+        passRate: passes ? 1 : 0,
+        costUsd: null,
+        latencyMs: null,
+        cases: cases.map(({ id }) => ({
+          caseId: id,
+          result: passes ? ("pass" as const) : ("fail" as const),
+          reasons: [],
+          output: null,
+        })),
+      },
+    };
+  };
+  return t;
+}
+
+test("GEPA stores its best prompt as one proposal, with the model inside its caps", async () => {
+  const t = await setupGepa();
+  t.deps.complete = (run, feature, request) =>
+    completeWithinBudget(run, feature, request, {
+      db: t.db,
+      now: () => new Date(),
+      model: () =>
+        fakeTextModel({
+          model: "claude-sonnet-5-5",
+          reply: () => JSON.stringify({ prompt: "Look up the order first." }),
+        }),
+      dailyBudgetUsd: 10,
+    });
+  const run = await t.begun(["gepa"]);
+  assert.deepEqual(await advanceHarnessRun(PROJECT_ID, run.id, t.deps), { status: "completed" });
+  const [candidate, ...others] = await candidatesOf(run.id, t.db);
+  assert.equal(others.length, 0);
+  assert.ok(candidate?.promptVersionId);
+  const version = await getPromptVersion(PROJECT_ID, candidate.promptVersionId, t.db);
+  assert.deepEqual([version?.source, version?.text], ["proposal", "Look up the order first."]);
+});
+
+test("GEPA with no candidate ends the run with its reason", async () => {
+  const t = await setupGepa();
+  const run = await t.begun(["gepa"]);
+  await advanceHarnessRun(PROJECT_ID, run.id, t.deps);
+  const ended = await getHarnessRun(PROJECT_ID, run.id, t.db);
+  assert.equal(ended?.outcomeCode, "no_candidate");
+  assert.match(ended?.outcomeMessage ?? "", /gepa: No model\./);
+});
+
+test("a prompt with no text ends GEPA with a reason, and ACE still runs", async () => {
+  const t = await setupGepa();
+  const run = await t.begun(["gepa", "ace"]);
+  await t.db.update(harnessRuns).set({ baseText: "" }).where(eq(harnessRuns.id, run.id));
+  await advanceHarnessRun(PROJECT_ID, run.id, t.deps);
+  const ended = await getHarnessRun(PROJECT_ID, run.id, t.db);
+  assert.equal(ended?.status, "completed");
+  assert.match(ended?.progress.gepa?.message ?? "", /no stored text/);
+  assert.deepEqual(t.armsOf, [["playbook"]]);
 });
 
 test("a start is refused with the switch off, for a method that is not built, and beside an open run", async () => {

@@ -15,7 +15,8 @@ one candidate for each method, and scores the candidates in arms on the same tes
    because a run works in short jobs and keeps the state between them.
 3. Call a model with `context.complete(feature, request)` and score a variant with
    `context.evaluate(cases, variant)`. When `evaluate` answers `pending`, keep the proposal in the
-   state and return `next: "wait"`.
+   state and return `next: "wait"`. When the training is over, give the `reason` with
+   `next: "finalize"`: a run with no candidate shows it.
 4. Test it with a fake context. `tests/test-support.ts` has a dummy trainer.
 
 ## Adding an evaluator
@@ -30,7 +31,8 @@ that starts no sandbox run answers 0 from `sandboxRuns`, and can answer the scor
 |---|---|
 | `types.ts` | The words that the tables, the pipeline and the methods share: a case, a split, a variant, a score, a playbook |
 | `trainer.ts` | The interface of a method, and what a method gets (`TrainerContext`) |
-| `methods/` | The registry (`index.ts`) and one file for each method: `gepa` (prompt) and `ace` (playbook). `trainer: null` is a method that is not built |
+| `methods/` | The registry (`index.ts`) and one file or folder for each method: `gepa` (prompt) and `ace` (playbook). `trainer: null` is a method that is not built |
+| `methods/gepa/` | The GEPA loop (`trainer.ts`), its pool and its random choices (`pool.ts`), its model call (`reflect.ts`). `GEPA_LIMITS` is what one run may use: 200 scored cases and 5 USD of model calls |
 | `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results` (migration 0170) |
 | `queries.ts` | The reads and writes of a run and its candidates, the claim of one job, the spend that counts in the shared daily budget |
 | `split.ts` | `splitCases` (pure): train, validation and test sets. A session is in one set, the test set is the newest sessions, and the seed picks the validation sessions |
