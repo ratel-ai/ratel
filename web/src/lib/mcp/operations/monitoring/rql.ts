@@ -164,7 +164,8 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
       async execute(ctx, params) {
         const { projectId } = ctx;
         const window = resolveWindow(params, RQL_WINDOW, deps.now());
-        // RQL refuses a window over its maximum: the compiler names the limit and the fix.
+        // No cut: RQL reads a window some minutes over its maximum whole, and refuses a longer one
+        // with the limit and the fix.
         const since = window.clamped && params.since ? new Date(params.since) : window.since;
         const query: SqlQuery = {
           version: QUERY_VERSION,
@@ -188,7 +189,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
             truncated: result.truncated,
           },
           truncated: tracker.value,
-          window: window.toJSON(),
+          window: { since: since.toISOString(), until: window.until.toISOString() },
           hint: result.truncated
             ? `A cap of Ratel cut the result: the rows of a query with no LIMIT, the most rows (${RQL_LIMITS.maxLimit}), or the size of a cell or of the rows. Add a LIMIT under ${RQL_LIMITS.maxLimit}, a GROUP BY or a shorter window.`
             : "A row is an array in the order of columns.",

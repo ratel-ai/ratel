@@ -17,7 +17,8 @@ export interface RqlCompileOptions {
   filter?: RqlPageFilter;
   /**
    * A run of the console (a dashboard, Explore, an alert rule): the window can be up to
-   * `consoleMaxWindowDays`. Without it, up to `maxWindowDays`, as `run_rql` gives an agent.
+   * `consoleMaxWindowDays`. Without it, up to `maxWindowDays` and `agentWindowToleranceMinutes`, as
+   * `run_rql` gives an agent.
    */
   console?: boolean;
   /**
@@ -87,6 +88,7 @@ export async function compileQuery(
       options.now,
       options.window,
       options.console ? RQL_LIMITS.consoleMaxWindowDays : RQL_LIMITS.maxWindowDays,
+      options.console ? 0 : RQL_LIMITS.agentWindowToleranceMinutes,
     );
     const parsed = await parse(text);
     guardDepth(parsed);
