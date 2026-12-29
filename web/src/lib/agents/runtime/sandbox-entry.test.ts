@@ -6,12 +6,14 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { tool } from "ai";
 import { parse } from "yaml";
 import { z } from "zod";
+import { AGENT_MODEL_DEFAULTS } from "@/lib/agents/config";
 import { CASES } from "../../../../sandbox/project-agent/cases";
 import {
   assertPriced,
   claudeModel,
   EFFORTS,
   MODELS,
+  PRODUCTION,
   type RunParams,
   readParams,
 } from "../../../../sandbox/project-agent/models";
@@ -31,7 +33,8 @@ const config = parse(
 };
 
 test("ratel.yaml declares the params, the tool modes and an example that the entry accepts", () => {
-  assert.deepEqual(config.params.model?.options, [...MODELS]);
+  assert.deepEqual(config.params.model?.options, [PRODUCTION, ...MODELS]);
+  assert.equal(config.params.model?.default, PRODUCTION);
   assert.deepEqual(config.params.effort?.options, [...EFFORTS]);
   assert.deepEqual(
     Object.fromEntries(Object.entries(config.tools).map(([name, { mode }]) => [name, mode])),
@@ -42,6 +45,14 @@ test("ratel.yaml declares the params, the tool modes and an example that the ent
     Object.entries(config.params).map(([name, param]) => [name, param.default]),
   );
   assert.deepEqual(readParams({}), readParams(defaults));
+});
+
+test("the model `production` is the strong model of the code, by its real id", () => {
+  const { strong } = AGENT_MODEL_DEFAULTS;
+  assert.equal(readParams({ model: PRODUCTION }).model, strong);
+  assert.equal(readParams({}).model, strong);
+  assert.equal(readParams({ model: "claude-opus-5-6" }).model, "claude-opus-5-6");
+  assert.doesNotThrow(() => assertPriced([strong]));
 });
 
 test("a run with a model that has no price fails, and each model of the params has one", () => {

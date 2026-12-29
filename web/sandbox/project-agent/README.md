@@ -6,8 +6,9 @@ database with synthetic data. Use it to compare models and effort levels before 
 Each run does one case through `agentRunJob` (`src/lib/agents/runtime/job.ts`), the job of
 production. Only these parts are different:
 
-- **The model.** The params `model` and `effort` choose it. `effort: default` sends none, as
-  production does. The triage of a routine keeps the cheap model of production.
+- **The model.** The params `model` and `effort` choose it. `model: production` (the default) is the
+  strong model of `AGENT_MODEL_DEFAULTS` in the code of the image. The output field `model` has its
+  real id. `effort: default` sends none, as production does. The triage of a routine keeps the cheap model of production.
 - **The tools that write.** `propose_action`, `notify_team`, `remember`, `create_requested_routine`
   and `notify_user` are simulated (`writes.ts`): the run records the call, and the database does not
   change. `search_capabilities`, `invoke_tool`, `recall_memory` and the memory recall are real. An
@@ -144,7 +145,7 @@ look different. Read each trial that it fails: it can show a wrong figure that n
 
 Test a new question in the same way, with replays, before you use it.
 
-Run the baseline (`claude-sonnet-5-5`, `default`) two times first, to know the noise, and pin it.
+Run the baseline (`production`, `default`) two times first, to know the noise, and pin it.
 
 ## Layout
 
