@@ -306,7 +306,7 @@ Model overrides; unset, each job uses its own default.
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `AGENTS_RUN_BUDGET_USD` | `agents.runBudgetUsd` | `0.5` | What one agent run may spend on model calls, in USD; the run stops with a message there. |
+| `AGENTS_RUN_BUDGET_USD` | `agents.runBudgetUsd` | `0.5` | What one agent run may spend on model calls, in USD; the run stops with a message before a step that may pass it. When Claude loses the prompt cache early, one step can pass it. |
 | `AGENTS_RUN_MAX_STEPS` | `agents.runMaxSteps` | `16` | Model steps one agent run may take. |
 | `AGENTS_CARD_DAILY_CAP` | `agents.cardDailyCap` | `20` | New cards one project's agent may open per day; a finding that updates a card is free. |
 | `AGENTS_CARD_MIN_SEVERITY` | `agents.cardMinSeverity` | `low` | The lowest severity of a new card; a finding below it opens none. Values: `info`, `low`, `medium`, `high`, `critical`. |

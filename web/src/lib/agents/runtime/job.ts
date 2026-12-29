@@ -271,6 +271,8 @@ export async function agentRunJob(
   }
   // An investigation or sweep is told, in its tool results, to record before its budget ends.
   if (runThread?.createdBy === INVESTIGATION_AUTHOR) {
+    // Its whole budget is held under the organization's daily budget, so it must never pass it.
+    deps.strictBudget = true;
     const toolsetOf = deps.toolset;
     deps.toolset = async (thread) =>
       withInvestigationBudget(await toolsetOf(thread), {
