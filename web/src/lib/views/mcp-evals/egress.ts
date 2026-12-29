@@ -3,24 +3,32 @@ import { type HostPermit, hostStates, isIpv4, refusedHosts } from "./domain/host
 import type { EgressPolicy } from "./server/server-container";
 
 /**
- * The network of one run. A refused host on the profile stops the run before it starts. The
- * addresses of the refused hosts go to the gateway, which refuses another name for one of them:
- * the VM itself may not resolve a host that it cannot call.
+ * The network of one run. A refused host on the profile stops the run before it starts, and so does
+ * a host whose aliases (CNAME) name a refused one. The addresses of the refused hosts go to the
+ * gateway, which refuses another name for one of them: the VM itself may not resolve a host that it
+ * cannot call.
  */
 export type EgressDecision =
   | { ok: true; policy: EgressPolicy }
   | { ok: false; refused: string[]; message: string };
 
-/** The IPv4 addresses of a name: none for a name with no record. A lost answer throws. */
-export type ResolveHost = (host: string) => Promise<string[]>;
+/** DNS, one record type at a time: none for a name with no record. A lost answer throws. */
+export type HostDns = {
+  /** The IPv4 addresses. */
+  addresses(host: string): Promise<string[]>;
+  /** The next name of an alias (CNAME). */
+  aliases(host: string): Promise<string[]>;
+};
 
 const PARALLEL = 20;
+/** The gateway follows as many (`gateway-program.ts`). */
+const MAX_ALIASES = 10;
 
 export async function decideEgress(
   asked: readonly string[],
   production: ReadonlySet<string>,
   permits: readonly HostPermit[],
-  resolve: ResolveHost,
+  dns: HostDns,
 ): Promise<EgressDecision> {
   const refused = hostStates(asked, production, permits)
     .filter(({ state }) => state === "refused")
@@ -39,15 +47,27 @@ export async function decideEgress(
   }
   const addresses = new Set(closed.filter(isIpv4));
   const names = closed.filter((host) => !isIpv4(host) && !host.includes(":"));
+  const chains = new Map<string, AliasChain>();
+  const questions = [
+    // With no closed host, an alias has nothing to name.
+    ...(names.length > 0 ? asked : []).map((host) => async () => {
+      chains.set(host, await aliasChain(host, dns));
+    }),
+    ...names.map((host) => async () => {
+      for (const address of await dns.addresses(host)) addresses.add(address);
+    }),
+  ];
   try {
-    await inParallel(names, async (host) => {
-      for (const address of await resolve(host)) addresses.add(address);
-    });
-  } catch {
-    const message =
-      "Ratel could not read the addresses of the production hosts, so it opens no host. Start the run again.";
-    return { ok: false, refused: [], message };
+    await inParallel(questions, (ask) => ask());
+  } catch (error) {
+    return stopped(
+      error instanceof AliasesNotRead
+        ? `Ratel could not read the aliases of ${error.host}, so it opens no host. Start the run again. If it stops again, take ${error.host} off the eval profile.`
+        : "Ratel could not read the addresses of the production hosts, so it opens no host. Start the run again.",
+    );
   }
+  const problem = aliasProblem(asked, chains, new Set(names));
+  if (problem) return problem;
   return {
     ok: true,
     policy: { allow: [...asked], refused: names, refusedAddresses: [...addresses] },
@@ -55,18 +75,77 @@ export async function decideEgress(
 }
 
 /** DNS of this deployment. */
-export function systemResolve(): ResolveHost {
+export function systemDns(): HostDns {
   const resolver = new Resolver({ timeout: 3_000, tries: 3 });
-  return async (host) => {
+  const answerOf = async (asked: Promise<string[]>) => {
     try {
-      return await resolver.resolve4(host);
+      return await asked;
     } catch (error) {
       const code = (error as { code?: string }).code;
-      // Only these are an answer: the name has no address. After any other failure the caller stops.
+      // Only these are an answer: the name has no record. After any other failure the caller stops.
       if (code === "ENODATA" || code === "ENOTFOUND" || code === "EBADNAME") return [];
       throw error;
     }
   };
+  return {
+    addresses: (host) => answerOf(resolver.resolve4(host)),
+    aliases: (host) => answerOf(resolver.resolveCname(host)),
+  };
+}
+
+/** The names that a host is an alias of, in order. Not `whole`: a circle, or too many of them. */
+type AliasChain = { names: string[]; whole: boolean };
+
+class AliasesNotRead extends Error {
+  constructor(readonly host: string) {
+    super("the aliases of a host were not read");
+    this.name = "AliasesNotRead";
+  }
+}
+
+async function aliasChain(host: string, dns: HostDns): Promise<AliasChain> {
+  const names: string[] = [];
+  for (let name = host; ; ) {
+    const [next] = await dns.aliases(name).catch(() => {
+      throw new AliasesNotRead(host);
+    });
+    if (next === undefined) return { names, whole: true };
+    name = next.toLowerCase().replace(/\.$/, "");
+    if (names.length === MAX_ALIASES || name === host || names.includes(name)) {
+      return { names, whole: false };
+    }
+    names.push(name);
+  }
+}
+
+/** Why the aliases of the asked hosts stop the run, or null. */
+function aliasProblem(
+  asked: readonly string[],
+  chains: ReadonlyMap<string, AliasChain>,
+  closed: ReadonlySet<string>,
+): EgressDecision | null {
+  const found = asked.flatMap((host) => {
+    const production = chains.get(host)?.names.find((name) => closed.has(name));
+    return production ? [{ host, production }] : [];
+  });
+  if (found.length > 0) {
+    const refused = [...new Set(found.map(({ production }) => production))];
+    const pairs = found.map(({ host, production }) => `${host} is an alias of ${production}`);
+    const one = refused.length === 1;
+    return stopped(
+      `${pairs.join(", ")}. The production traces of the server show ${refused.join(", ")}, so Ratel does not open ${one ? "it" : "them"}. Take ${found.map(({ host }) => host).join(", ")} off the eval profile. Or add ${refused.join(", ")} to its hosts, and let a person permit ${one ? "it" : "each one"}.`,
+      refused,
+    );
+  }
+  const endless = asked.find((host) => chains.get(host)?.whole === false);
+  if (endless === undefined) return null;
+  return stopped(
+    `Ratel could not follow the aliases of ${endless}: they are more than ${MAX_ALIASES}, or they go in a circle. Take ${endless} off the eval profile.`,
+  );
+}
+
+function stopped(message: string, refused: string[] = []): EgressDecision {
+  return { ok: false, refused, message };
 }
 
 async function inParallel<T>(items: readonly T[], work: (item: T) => Promise<void>) {

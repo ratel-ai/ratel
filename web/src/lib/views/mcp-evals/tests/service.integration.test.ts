@@ -103,7 +103,10 @@ test("a production host is refused until a person permits that one host, and eac
 
 test("a failed read of the traces or of the DNS opens no host", async () => {
   const broken = async () => Promise.reject(new Error("no"));
-  for (const over of [{ productionHosts: broken }, { resolveHost: broken }]) {
+  for (const over of [
+    { productionHosts: broken },
+    { dns: { addresses: broken, aliases: broken } },
+  ]) {
     const { db, deps, serverId } = await setup(over);
     await addVersion(db, serverId);
     await saveProfile(PROJECT_ID, serverId, PERSON, { hosts: ["open.example.com"] }, deps);
@@ -114,6 +117,17 @@ test("a failed read of the traces or of the DNS opens no host", async () => {
     await saveProfile(PROJECT_ID, serverId, PERSON, { hosts: [] }, deps);
     assert.ok((await planRun(PROJECT_ID, serverId, undefined, deps)).ok);
   }
+});
+
+test("an alias of a production host stops the run until a person permits that host", async () => {
+  const { db, deps, serverId } = await setup();
+  await addVersion(db, serverId);
+  await saveProfile(PROJECT_ID, serverId, PERSON, { hosts: ["alias.example.com"] }, deps);
+  const refused = await planRun(PROJECT_ID, serverId, undefined, deps);
+  assert.ok(!refused.ok);
+  assert.match(refused.message, /alias\.example\.com is an alias of api\.prod\.example/);
+  await permitHost(PROJECT_ID, serverId, "ana", { host: PROD, permit: true }, deps);
+  assert.ok((await planRun(PROJECT_ID, serverId, undefined, deps)).ok);
 });
 
 test("a secret of the project never fills a secret of the profile", async () => {

@@ -41,7 +41,7 @@ import {
   withCodeSettings,
 } from "./domain/settings";
 import { adviceFor, type SetupState, setupOf } from "./domain/setup";
-import { decideEgress, type ResolveHost } from "./egress";
+import { decideEgress, type HostDns } from "./egress";
 import type { ProductionHosts } from "./production-hosts";
 import { agentTask, directCall, readTools, type ServerWork, serverProgram } from "./program";
 import {
@@ -66,7 +66,7 @@ export type McpEvalDeps = ProfileSecretsDeps & {
   /** The versions of the images of servers. */
   versions: Pick<VersionStore, "list" | "get" | "newestReady">;
   productionHosts(projectId: string, serverKey: string | null): Promise<ProductionHosts>;
-  resolveHost: ResolveHost;
+  dns: HostDns;
   /** Whether a person turned on content reading (`trace-consent.ts`). */
   traceConsent(projectId: string): Promise<boolean>;
   hasTraceRows(projectId: string, versionIds: readonly string[]): Promise<boolean>;
@@ -585,8 +585,8 @@ export type RunPlan = {
 
 /**
  * All that must be true before a server starts, read again for each run: the server is still in the
- * code, no production host is open without a permission, and each secret has a value in the
- * profile. A read that fails stops the run.
+ * code, no production host is open without a permission, not by an alias either, and each secret has
+ * a value in the profile. A read that fails stops the run.
  */
 export async function planRun(
   projectId: string,
@@ -634,7 +634,7 @@ export async function planRun(
     }
   }
   const permits = await deps.store.permits(projectId, serverId);
-  const egress = await decideEgress(profile.hosts, production, permits, deps.resolveHost);
+  const egress = await decideEgress(profile.hosts, production, permits, deps.dns);
   if (!egress.ok) return refused("not_ready", egress.message);
   const secrets = await openProfileSecrets(projectId, serverId, profile.secretNames, deps);
   if (!secrets.ok) return refused("not_ready", secrets.message);

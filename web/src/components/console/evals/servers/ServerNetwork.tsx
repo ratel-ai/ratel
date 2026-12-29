@@ -117,7 +117,12 @@ export function ServerNetwork({
       )}
       {canEdit ? (
         <form onSubmit={add} className="flex flex-wrap items-start gap-3" aria-label="Add a host">
-          <Field label="Host" className="w-72" error={error}>
+          <Field
+            label="Host"
+            className="w-full max-w-lg"
+            error={error}
+            description="The server can send its data and its secrets to this host, and a host on a shared network (CDN) can also serve other sites. Add only a host that you trust with this data."
+          >
             {(control) => (
               <Input
                 {...control}
@@ -138,7 +143,7 @@ export function ServerNetwork({
         open={permitting !== null}
         onOpenChange={(open) => (open ? undefined : setPermitting(null))}
         title={`Permit ${permitting ?? "the host"}?`}
-        description="Production uses this host. Each eval of this server can then read and change real data there. Ratel stores your name and the time. The permission is for this host only."
+        description="Production uses this host. Each eval of this server can then read and change real data there, and the server can send its data and its secrets there. A host on a shared network (CDN) can also serve other sites, so permit only a host that you trust with this data. Ratel stores your name and the time. The permission is for this host only."
         confirmLabel="Permit host"
         pending={pending}
         onConfirm={() =>

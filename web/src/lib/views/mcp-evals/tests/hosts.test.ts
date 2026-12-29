@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { hostOf, hostStates } from "../domain/hosts";
-import { decideEgress } from "../egress";
+import { decideEgress, type HostDns } from "../egress";
 
 test("the host of an attribute value, in one form", () => {
   const cases: Array<[string, string | null]> = [
@@ -33,15 +33,18 @@ test("the gateway gets the addresses of each refused host, and of no permitted o
   const production = new Set(["p.example.com", "q.example.com", "10.0.0.5", "2001:db8::1"]);
   const permits = [{ host: "q.example.com", by: "ana", at: new Date(0) }];
   const asked: string[] = [];
-  const resolve = async (host: string) => {
-    asked.push(host);
-    return ["93.184.215.1"];
+  const dns: HostDns = {
+    addresses: async (host) => {
+      asked.push(host);
+      return ["93.184.215.1"];
+    },
+    aliases: async () => [],
   };
   const decision = await decideEgress(
     ["open.example.com", "q.example.com"],
     production,
     permits,
-    resolve,
+    dns,
   );
   assert.ok(decision.ok);
   assert.deepEqual(decision.policy, {
@@ -50,4 +53,120 @@ test("the gateway gets the addresses of each refused host, and of no permitted o
     refusedAddresses: ["10.0.0.5", "93.184.215.1"],
   });
   assert.deepEqual(asked, ["p.example.com"]);
+});
+
+const OPEN = "open.example.com";
+const PRODUCTION = new Set(["p.example.com"]);
+
+/** Decides about {@link OPEN} with these CNAME records. A name with no record has none. */
+function decideWith(
+  records: Record<string, string>,
+  { asked = [OPEN], production = PRODUCTION, permitted = [] as string[] } = {},
+) {
+  const permits = permitted.map((host) => ({ host, by: "ana", at: new Date(0) }));
+  return decideEgress(asked, production, permits, {
+    addresses: async () => [],
+    aliases: async (host) => (records[host] ? [records[host]] : []),
+  });
+}
+
+test("a host with no alias, or with an alias that is no production host, opens", async () => {
+  for (const records of [{}, { [OPEN]: "cdn.example.net" }]) {
+    const decision = await decideWith(records);
+    assert.ok(decision.ok);
+    assert.deepEqual(decision.policy.allow, [OPEN]);
+  }
+});
+
+test("an alias of a production host stops the run, at each step and in each form", async () => {
+  const chains: Array<Record<string, string>> = [
+    { [OPEN]: "p.example.com" },
+    { [OPEN]: "P.Example.COM." },
+    {
+      [OPEN]: "One.example.net.",
+      "one.example.net": "two.example.net",
+      "two.example.net": "p.example.com",
+    },
+    // The production host has an alias of its own, and the chain goes on.
+    { [OPEN]: "p.example.com", "p.example.com": "cdn.example.net" },
+  ];
+  for (const records of chains) {
+    const decision = await decideWith(records);
+    assert.ok(!decision.ok);
+    assert.deepEqual(decision.refused, ["p.example.com"]);
+    assert.match(decision.message, /open\.example\.com is an alias of p\.example\.com/);
+    assert.match(decision.message, /Take open\.example\.com off the eval profile/);
+    assert.match(decision.message, /add p\.example\.com to its hosts, and let a person permit it/);
+  }
+});
+
+test("each alias of a production host is in the message", async () => {
+  const decision = await decideWith(
+    { "a.example.com": "p.example.com", "b.example.com": "q.example.com" },
+    {
+      asked: ["a.example.com", OPEN, "b.example.com"],
+      production: new Set(["p.example.com", "q.example.com"]),
+    },
+  );
+  assert.ok(!decision.ok);
+  assert.deepEqual(decision.refused, ["p.example.com", "q.example.com"]);
+  assert.match(decision.message, /a\.example\.com is an alias of p\.example\.com/);
+  assert.match(decision.message, /b\.example\.com is an alias of q\.example\.com/);
+});
+
+test("an alias of a production host that a person permitted opens", async () => {
+  const production = new Set(["p.example.com", "q.example.com"]);
+  const records = { [OPEN]: "p.example.com" };
+  assert.ok((await decideWith(records, { production, permitted: ["p.example.com"] })).ok);
+  // The permission is for the production host: not for the alias, and not for the next name.
+  assert.ok(!(await decideWith(records, { production, permitted: [OPEN] })).ok);
+  const next = { ...records, "p.example.com": "q.example.com" };
+  assert.ok(!(await decideWith(next, { production, permitted: ["p.example.com"] })).ok);
+});
+
+test("aliases that go in a circle, or that are too many, open no host", async () => {
+  const chain = (steps: number) =>
+    Object.fromEntries(
+      Array.from({ length: steps }, (_, n) => [
+        n === 0 ? OPEN : `h${n}.example.net`,
+        `h${n + 1}.example.net`,
+      ]),
+    );
+  assert.ok((await decideWith(chain(10))).ok);
+  for (const records of [chain(11), { [OPEN]: "a.example.net", "a.example.net": OPEN }]) {
+    const decision = await decideWith(records);
+    assert.ok(!decision.ok);
+    assert.match(decision.message, /could not follow the aliases of open\.example\.com/);
+  }
+});
+
+test("a lost answer about an alias names the host, and opens no host", async () => {
+  const decision = await decideEgress([OPEN], PRODUCTION, [], {
+    addresses: async () => [],
+    aliases: async () => Promise.reject(new Error("ETIMEOUT")),
+  });
+  assert.ok(!decision.ok);
+  assert.match(decision.message, /aliases of open\.example\.com, so it opens no host/);
+});
+
+test("with no permitted host or no production host, there is no DNS question", async () => {
+  const never = async () => assert.fail("no question");
+  const dns: HostDns = { addresses: never, aliases: never };
+  assert.ok((await decideEgress([], PRODUCTION, [], dns)).ok);
+  assert.ok((await decideEgress([OPEN], new Set(), [], dns)).ok);
+});
+
+test("the questions of a run go out together, at most 20 at a time", async () => {
+  let open = 0;
+  let most = 0;
+  const slow = async () => {
+    most = Math.max(most, ++open);
+    await new Promise((resolve) => setImmediate(resolve));
+    open--;
+    return [];
+  };
+  const names = (prefix: string) =>
+    Array.from({ length: 50 }, (_, n) => `${prefix}${n}.example.com`);
+  await decideEgress(names("a"), new Set(names("p")), [], { addresses: slow, aliases: slow });
+  assert.equal(most, 20);
 });
