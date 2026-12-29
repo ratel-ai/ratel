@@ -51,10 +51,13 @@ compare them with the same measure.
    `advance_harness_run` goes as far as it can in two minutes and saves the method's state after each
    step. A drain step queues the job again each minute while the run is open. A step can run again
    after a process stops, so an evaluation is kept by its cases and variant and is paid one time.
-8. **Money has three limits.** Each model call has a cap in the feature table (`maxCallUsd`). All
-   calls count in the organization's one daily model budget (`evalGateSeams.spendSince`). Sandbox
-   runs count in `sandbox_runs_per_day`: a run whose arms do not fit is refused before any sandbox
-   run starts, and a scoring of the training is refused when it would take the runs of the arms.
+8. **Money has four limits.** Each model call has a cap in the feature table (`maxCallUsd`). GEPA
+   and ACE may each use 5 USD for their own model calls in one training. A call starts only when its
+   cap fits in what is left. After the call, only its real cost counts. A call that fails counts as
+   its cap, because the vendor may charge it. All calls count in the organization's one daily model
+   budget (`evalGateSeams.spendSince`). Sandbox runs count in `sandbox_runs_per_day`: a run whose
+   arms do not fit is refused before any sandbox run starts, and a scoring of the training is refused
+   when it would take the runs of the arms.
 9. **New tables only** (migrations 0170 to 0173): `harness_runs`, `harness_candidates`,
    `harness_evaluations` (the scorings that a training asked for) and `harness_arm_results`.
 10. **A stand-in agent for a project that sends only traces.** Ratel's own agent runs the cases on

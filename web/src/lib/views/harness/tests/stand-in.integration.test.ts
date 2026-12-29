@@ -231,7 +231,7 @@ async function setup(over: Setup = {}) {
       },
       limits: { check: async () => assert.fail("a stand-in run needs no sandbox runs") },
       runsToday: async () => 0,
-      complete: async () => ({ ok: false, reason: "no_model", message: "No model." }),
+      complete: async () => ({ ok: false, reason: "no_model", message: "No model.", costUsd: 0 }),
     });
   const start = (ids: HarnessMethodId[], evalName: string | null = "Dates") =>
     startHarnessRun(

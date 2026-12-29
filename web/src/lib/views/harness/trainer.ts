@@ -64,12 +64,14 @@ export type TrainerEvaluation =
   | { status: "scored"; score: VariantScore }
   | { status: "refused"; message: string };
 
+/** `costUsd` is what the call cost, never more than the cap of its feature. 0: no call was made. */
 export type TrainerReply =
-  | { ok: true; text: string }
+  | { ok: true; text: string; costUsd: number }
   | {
       ok: false;
       reason: "no_model" | "over_cap" | "budget" | "refused" | "cut_off";
       message: string;
+      costUsd: number;
     };
 
 /** The baseline's own prompt, with no playbook. */

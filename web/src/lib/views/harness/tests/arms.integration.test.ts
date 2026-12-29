@@ -118,7 +118,7 @@ async function setup({ sandboxesOn = true, consent = true, limit = 5_000 }: Setu
           : { ok: false, limit: name, max: limit, current, message: `The limit is ${limit}.` },
     },
     runsToday: async () => 0,
-    complete: async () => ({ ok: false, reason: "no_model", message: "No model." }),
+    complete: async () => ({ ok: false, reason: "no_model", message: "No model.", costUsd: 0 }),
   });
   const start = async (ids: Array<"gepa" | "ace">, evalName = "Refunds") => {
     const started = await startHarnessRun(

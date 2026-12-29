@@ -52,16 +52,17 @@ export type GepaState = {
   /** The validation cases that count: the ones that have a result with the live prompt. */
   counted: string[];
   evals: number;
-  modelCalls: number;
+  /** What the calls cost. A call that failed counts as its cap: it may be charged. */
+  modelUsd: number;
   modelFailures: number;
 };
 
 type Step = TrainerStep<GepaState>;
 
 export function createGepaTrainer(limits: GepaLimits = GEPA_LIMITS): HarnessTrainer<GepaState> {
-  // Each call costs at most the cap of its feature, so their number holds the cost.
+  // A call costs at most the cap of its feature, so it is made only when the cap still fits.
   const callCap = featureRow(REFLECT_FEATURE).maxCallUsd ?? Number.POSITIVE_INFINITY;
-  const maxModelCalls = Math.floor(limits.modelCapUsd / callCap);
+  const modelBudgetUsed = (state: GepaState) => state.modelUsd + callCap > limits.modelCapUsd;
 
   /** Scores inside the eval budget, and goes on with the score. */
   async function scored(
@@ -88,7 +89,7 @@ export function createGepaTrainer(limits: GepaLimits = GEPA_LIMITS): HarnessTrai
     if (state.pool[bestPrompt(state.pool)]?.passed.length === state.counted.length) {
       return ends(state, "A prompt passes every validation case, so no rewrite can do better.");
     }
-    if (state.modelCalls >= maxModelCalls) {
+    if (modelBudgetUsed(state)) {
       return ends(state, `The model budget of ${limits.modelCapUsd} USD is used.`);
     }
     const batch = Math.min(limits.batchSize, context.train.length);
@@ -114,24 +115,26 @@ export function createGepaTrainer(limits: GepaLimits = GEPA_LIMITS): HarnessTrai
       const one = batch.find(({ id }) => id === score.caseId);
       return one && score.result === "fail" ? [{ case: one, score }] : [];
     });
-    const asked = { ...state, modelCalls: state.modelCalls + 1 };
-    const failed = { ...asked, modelFailures: state.modelFailures + 1 };
-    const gaveUp = failed.modelFailures >= MAX_MODEL_FAILURES;
+    const modelFailures = state.modelFailures + 1;
+    const gaveUp = modelFailures >= MAX_MODEL_FAILURES;
     let reply: TrainerReply;
     try {
       reply = await reflect(parent.text, failures, context.complete);
     } catch (err) {
-      // A call that throws may be charged, so it counts. Only the kind: an error can quote a trace.
+      // A call that throws may be charged, so its cap counts. Only the kind: an error can quote a trace.
       const kind = err instanceof Error ? err.constructor.name : typeof err;
-      return gaveUp || failed.modelCalls >= maxModelCalls
+      const failed = { ...state, modelUsd: state.modelUsd + callCap, modelFailures };
+      return gaveUp || modelBudgetUsed(failed)
         ? ends(failed, `The model call failed (${kind}).`)
         : { state: failed, next: "wait" };
     }
     if (!reply.ok && ["no_model", "over_cap", "budget"].includes(reply.reason)) {
       return ends(state, reply.message);
     }
+    const asked = { ...state, modelUsd: state.modelUsd + reply.costUsd };
     const child = reply.ok ? readPrompt(reply.text) : null;
     if (!child) {
+      const failed = { ...asked, modelFailures };
       const why = reply.ok ? "The answer had no prompt." : reply.message;
       return gaveUp ? ends(failed, why) : iterate(failed, context);
     }
@@ -152,7 +155,7 @@ export function createGepaTrainer(limits: GepaLimits = GEPA_LIMITS): HarnessTrai
         pool: [{ text: baseline.text, parent: null, passed: [] }],
         counted: [],
         evals: 0,
-        modelCalls: 0,
+        modelUsd: 0,
         modelFailures: 0,
       };
     },

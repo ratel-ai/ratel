@@ -99,6 +99,8 @@ type World = {
   result?: (id: string, lessons: string[]) => CaseScore["result"];
   /** The fake model. */
   reply?: (feature: HarnessFeatureId, request: TextRequest, call: number) => unknown;
+  /** What an answer costs. */
+  costUsd?: number;
   evaluation?: (call: number) => TrainerEvaluation | null;
 };
 
@@ -156,7 +158,7 @@ async function trainAce(world: World) {
       saw.calls.push({ feature, request });
       const reply = world.reply?.(feature, request, saw.calls.length);
       if (reply && typeof reply === "object" && "ok" in reply) return reply as TrainerReply;
-      return { ok: true, text: JSON.stringify(reply ?? {}) };
+      return { ok: true, text: JSON.stringify(reply ?? {}), costUsd: world.costUsd ?? 0 };
     },
   };
   const trainer = createAceTrainer();
@@ -294,14 +296,33 @@ test("the training stops at its eval budget, with every playbook scored", async 
 });
 
 test("the training stops at its model cost cap, and at the daily budget", async () => {
-  const run = await trainAce({ train: many("t", 60), validation: many("v", 3), reply: numbered() });
-  assert.equal(run.state.stopped, "model_budget");
-  assert.ok(run.calls.length * 0.15 <= MODEL_BUDGET_USD, String(run.calls.length));
+  const cases = { train: many("t", 60), validation: many("v", 3) };
+  // A call can cost 0.15 USD. A round is five calls, and it starts only when all of it fits.
+  const calls: number[] = [];
+  for (const costUsd of [0.15, 0.06]) {
+    const run = await trainAce({ ...cases, costUsd, reply: numbered() });
+    assert.equal(run.state.stopped, "model_budget");
+    const spent = run.calls.length * costUsd;
+    assert.ok(Math.abs(run.state.modelUsd - spent) < 1e-9, "a call counts as what it cost");
+    assert.ok(spent <= MODEL_BUDGET_USD && spent > MODEL_BUDGET_USD - 5 * 0.15, String(spent));
+    calls.push(run.calls.length);
+  }
+  assert.ok((calls[1] ?? 0) > 2 * (calls[0] ?? 0), "cheap calls leave room for more");
+
+  const learned = numbered();
+  const failedOnce = await trainAce({
+    result: (_id, lessons) => (lessons.length ? "pass" : "fail"),
+    reply: (feature, _request, call) => {
+      if (call === 1) throw new Error("503");
+      return learned(feature);
+    },
+  });
+  assert.equal(failedOnce.state.modelUsd, 0.15, "a call that failed counts as its cap");
 
   const daily = await trainAce({
     result: (_id, lessons) => (lessons.length ? "pass" : "fail"),
     reply: (feature, _request, call) =>
-      call > 5 ? { ok: false, reason: "budget", message: "" } : numbered()(feature),
+      call > 5 ? { ok: false, reason: "budget", message: "", costUsd: 0 } : numbered()(feature),
   });
   assert.equal(daily.state.stopped, "model_budget");
   assert.equal(daily.calls.length, 6);
@@ -337,8 +358,8 @@ test("an answer that cannot be used is skipped, and a vendor that fails ends the
   const odd = await trainAce({
     result: (_id, lessons) => (lessons.length ? "pass" : "fail"),
     reply: (feature, _request, call) => {
-      if (call === 1) return { ok: true, text: "not json" };
-      if (call === 2) return { ok: false, reason: "cut_off", message: "" };
+      if (call === 1) return { ok: true, text: "not json", costUsd: 0 };
+      if (call === 2) return { ok: false, reason: "cut_off", message: "", costUsd: 0 };
       return learned(feature);
     },
   });
@@ -355,7 +376,9 @@ test("an answer that cannot be used is skipped, and a vendor that fails ends the
   await assert.rejects(down, (error: Error) => error.constructor.name === "ModelCallsFailed");
   assert.equal(calls, MAX_MODEL_ERRORS);
   await assert.rejects(
-    trainAce({ reply: () => ({ ok: false, reason: "no_model", message: "No model." }) }),
+    trainAce({
+      reply: () => ({ ok: false, reason: "no_model", message: "No model.", costUsd: 0 }),
+    }),
     /No model/,
   );
 });

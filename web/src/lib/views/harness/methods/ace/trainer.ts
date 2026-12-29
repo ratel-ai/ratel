@@ -74,7 +74,7 @@ export type AceState = {
   /** `gain`: the validation cases that it won against the baseline, less the ones that it lost. */
   best: (Validated & { gain: number; playbook: Playbook }) | null;
   evalCases: number;
-  /** Each call counts as its cap: what a call really cost is not known here, and never more. */
+  /** What the calls cost. A call that failed counts as its cap: it may be charged. */
   modelUsd: number;
   modelErrors: number;
   /** The model answers that could not be used. */
@@ -291,17 +291,20 @@ async function ask(
     if (state.best) return done(state, "model_errors");
     throw new ModelCallsFailed("the model calls of the training fail");
   }
+  // The cap must fit before the call. After it, only what the call cost counts.
   const cap = capOf(feature);
   if (state.modelUsd + cap > MODEL_BUDGET_USD) return stop(state, "model_budget");
-  const paid = { ...state, modelUsd: state.modelUsd + cap };
   let reply: Awaited<ReturnType<TrainerContext["complete"]>>;
   try {
     reply = await context.complete(feature, { effort: "low", ...request });
   } catch {
     // The call may be charged, so it counts. The next job asks again.
-    return { state: { ...paid, modelErrors: state.modelErrors + 1 }, next: "wait" };
+    return {
+      state: { ...state, modelUsd: state.modelUsd + cap, modelErrors: state.modelErrors + 1 },
+      next: "wait",
+    };
   }
-  const answered = { ...paid, modelErrors: 0 };
+  const answered = { ...state, modelUsd: state.modelUsd + reply.costUsd, modelErrors: 0 };
   if (reply.ok) return go(use(answered, reply.text));
   if (reply.reason === "no_model") throw new NoModelForAce(reply.message);
   if (reply.reason === "budget") return stop(state, "model_budget");
