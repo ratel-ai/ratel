@@ -155,6 +155,10 @@ on the version before and on the version after, and writes the result in its com
 request. The eval on Ratel must have no params: then each version uses the model of its own code.
 
 - A draft, a fork and Dependabot get no image.
+- GitHub reads the whole diff of a pull request. After one change of these files, each later commit
+  of the pull request also gets a run.
+- The version before is the base commit when it has an image, and else the newest image of `main`. That
+  image can be older than the base commit, so a result can include other changes of `main`.
 - Ratel waits 30 minutes for the image of a commit, from the time of the push of the commit. A draft
   that you mark ready later gets no result for that commit. Push one more commit then.
 - To run the eval on a draft or for another change, start the workflow by hand on the branch:

@@ -10,16 +10,18 @@
 # gets only a state or counts, never an id.
 name: evals
 
-# `paths`: only the files with the model, the effort or the prompt of the agent, and this file. Each
-# commit that matches costs two runs of the eval at most (about 1 USD each). Tools, cards and data also
-# change the answers, but they change often: start the workflow by hand for them. Keep the two lists equal.
+# `paths`: only the files with the model, the effort or the prompt of the agent, and this file. GitHub
+# reads the whole diff of a pull request: after one change of these files, each later commit of the pull
+# request also gets a run. A run costs about 1 USD, and a pull request needs one more for the version
+# before when it has none. Tools, cards and data also change the answers, but they change often: start the
+# workflow by hand for them. Keep the two lists equal.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - web/src/lib/agents/config.ts
       - web/src/lib/agents/runtime/model.ts
-      - web/src/lib/agents/runtime/prompt.ts
+      - web/src/lib/agents/runtime/prompts/system.ts
       - web/src/lib/agents/memory/domain.ts
       - .github/workflows/evals.yml
   push:
@@ -27,7 +29,7 @@ on:
     paths:
       - web/src/lib/agents/config.ts
       - web/src/lib/agents/runtime/model.ts
-      - web/src/lib/agents/runtime/prompt.ts
+      - web/src/lib/agents/runtime/prompts/system.ts
       - web/src/lib/agents/memory/domain.ts
       - .github/workflows/evals.yml
   workflow_dispatch:
@@ -37,7 +39,8 @@ permissions:
 
 concurrency:
   # A draft has its own group: its run does nothing, and must not cancel the run of the ready event.
-  group: evals-${{ github.event.pull_request.draft && 'draft-' || '' }}${{ github.event.pull_request.number || github.ref }}
+  # Each event too: a run by hand on main must not replace a push that waits.
+  group: evals-${{ github.event.pull_request.draft && 'draft-' || '' }}${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -88,6 +91,11 @@ jobs:
         env:
           RATEL_API_KEY: ${{ secrets.RATEL_API_KEY }}
           RATEL_BASE_URL: https://app.ratel.sh/api/v1
+          # The CLI calls git in the folder of the suite. A pull request can commit the files of a bare
+          # repository there, with a `config` that runs a command. Git then refuses the folder.
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: safe.bareRepository
+          GIT_CONFIG_VALUE_0: explicit
         run: |
           cli="$RUNNER_TEMP/ratel-cli/node_modules/@ratel-ai/cli/dist/cli.js"
           push="$RUNNER_TEMP/push.json"

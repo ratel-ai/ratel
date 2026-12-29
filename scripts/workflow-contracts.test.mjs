@@ -546,6 +546,10 @@ test("evals gives the key to one step, which runs only the pinned CLI on the bui
   assert.equal(evalsWorkflow.match(/secrets\./g).length, 1);
   const steps = job.split(/\n {6}- /).slice(1);
   assert.match(steps.at(-1), /secrets\.RATEL_API_KEY/);
+  // Without it, a pull request that commits `HEAD`, `config` and `objects/` in the folder of the suite makes
+  // git read its `config` there, and `core.fsmonitor` runs a command with the key.
+  assert.match(steps.at(-1), /GIT_CONFIG_KEY_0: safe\.bareRepository\n {10}GIT_CONFIG_VALUE_0: explicit\n/);
+  assert.match(steps.at(-1), /GIT_CONFIG_COUNT: 1\n/);
   assert.match(steps.at(-1), /--image "\$IMAGE"/);
   assert.match(job, /@ratel-ai\/cli@\d+\.\d+\.\d+\n/);
   assert.match(job, /persist-credentials: false/);
@@ -578,15 +582,18 @@ test("evals runs on a ready pull request of this repository only, within the wai
   assert.ok(Number(job.match(/timeout-minutes: (\d+)/)[1]) < 30);
 });
 
-test("a new commit cancels the older evals of its pull request, and main cancels nothing", () => {
+test("a new commit cancels the older evals of its pull request, and nothing else cancels a run", () => {
   const pr = (number, draft = false) =>
     concurrency("evals.yml", { event_name: "pull_request", event: { pull_request: { number, draft } } }, {});
-  assert.equal(pr(7).group, "evals-7");
+  assert.equal(pr(7).group, "evals-pull_request-7");
   assert.equal(pr(7).cancel, true);
   // The run of a draft does nothing: one that starts late must not cancel the run of the ready event.
   assert.notEqual(pr(7, true).group, pr(7).group);
   const main = concurrency("evals.yml", { event_name: "push", ref: "refs/heads/main", event: {} }, {});
   assert.equal(main.cancel, false);
+  // GitHub keeps one waiting run of a group: a run by hand must not replace the push of a commit.
+  const byHand = concurrency("evals.yml", { event_name: "workflow_dispatch", ref: "refs/heads/main", event: {} }, {});
+  assert.notEqual(byHand.group, main.group);
 });
 
 // Evaluates the workflow-level concurrency. The expressions it accepts are also valid JavaScript,

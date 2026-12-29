@@ -7,6 +7,7 @@ import { tool } from "ai";
 import { parse } from "yaml";
 import { z } from "zod";
 import { AGENT_MODEL_DEFAULTS } from "@/lib/agents/config";
+import { selectEvals } from "@/lib/views/repositories/selection/select";
 import { CASES } from "../../../../sandbox/project-agent/cases";
 import {
   assertPriced,
@@ -53,6 +54,34 @@ test("the model `production` is the strong model of the code, by its real id", (
   assert.equal(readParams({}).model, strong);
   assert.equal(readParams({ model: "claude-opus-5-6" }).model, "claude-opus-5-6");
   assert.doesNotThrow(() => assertPriced([strong]));
+});
+
+/**
+ * Ratel's own change rule decides which evals a pull request runs. It maps a changed line that names
+ * a tool to the evals of that tool, and no eval names the tools of this agent. So the prompt has a
+ * path that the rule reads as the system prompt, and each line of it selects the eval.
+ */
+test("each line of a file that starts the eval workflow selects the eval", () => {
+  const root = join(import.meta.dirname, "../../../../..");
+  const workflow = parse(readFileSync(join(root, ".github/workflows/evals.yml"), "utf8")) as {
+    on: { pull_request: { paths: string[] } };
+  };
+  const paths = workflow.on.pull_request.paths.filter((path) => path.startsWith("web/"));
+  assert.ok(paths.length > 0);
+  const evals = [{ id: "e", name: "project-agent", tools: [], rows: [{ id: "r", tools: [] }] }];
+  const missed = paths.flatMap((path) =>
+    readFileSync(join(root, path), "utf8")
+      .split("\n")
+      .filter((line) => {
+        const file = { path, oldPath: path, status: "modified" as const, binary: false };
+        const diff = [{ ...file, added: [`${line} x`], removed: [line] }];
+        return (
+          selectEvals({ diff, tools: Object.keys(TOOL_MODES), evals, traces: [] }).mode === "none"
+        );
+      })
+      .map((line) => `${path}: ${line}`),
+  );
+  assert.deepEqual(missed, []);
 });
 
 test("a run with a model that has no price fails, and each model of the params has one", () => {
