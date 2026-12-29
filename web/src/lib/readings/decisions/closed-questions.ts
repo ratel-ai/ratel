@@ -12,9 +12,9 @@ import {
 } from "@/lib/contracts/closed-questions";
 import type { DecisionFraming, DecisionOption, DecisionResult } from "@/lib/contracts/models";
 import { providersForProject } from "@/lib/platform/provider-routing";
-import { choiceClient } from "./choice";
+import { engineClient } from "./client";
 import { type ResolvedDecisionEngine, resolveDecisionEngine } from "./engine";
-import { DecisionCallError, decisionClient } from "./openai";
+import { DecisionCallError } from "./openai";
 import type { DecisionVendorName } from "./vendors";
 
 /**
@@ -138,26 +138,10 @@ export function decisionClosedQuestions(deps: DecisionQuestionsDeps = {}): Close
     client(options: ClosedQuestionClientOptions = {}) {
       const resolved = engine(config());
       if (!resolved) return null;
-      const feature = options.feature;
-      if (resolved.name === "openai") {
-        const client = decisionClient({
-          apiKey: resolved.apiKey,
-          baseUrl: resolved.baseUrl,
-          ...(resolved.model ? { model: resolved.model } : {}),
-          retryRateLimit: true,
-          ...(feature ? { feature } : {}),
-          ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
-        });
-        return closedQuestionsOver(client.decideChoice, client.model);
-      }
-      const client = choiceClient({
-        vendor: resolved.name,
-        baseUrl: resolved.baseUrl,
-        model: resolved.model ?? "",
-        ...(resolved.apiKey ? { apiKey: resolved.apiKey } : {}),
+      const client = engineClient(resolved, {
         retryRateLimit: true,
-        ...(feature ? { feature } : {}),
-        ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+        feature: options.feature,
+        fetchImpl: deps.fetchImpl,
       });
       return closedQuestionsOver(client.decideChoice, client.model);
     },

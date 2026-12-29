@@ -174,6 +174,9 @@ test("a sandbox eval gives the rows and the result that it gave before targets",
     trials_per_case: 1,
     started_by: "user_1",
     state: "completed",
+    // The outage of the VM provider that a run waits for: this one had none.
+    provider_failures: 0,
+    provider_failed_at: null,
   });
   assert.equal(eval_versions[0].evalId, agent.id);
   assert.equal(Object.values(scorer_snapshots).length, 1);

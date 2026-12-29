@@ -1039,7 +1039,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       domain: "evals",
       title: "Read an eval trial",
       description:
-        "Sandbox evals, not the run_eval fix gate: use this tool to read one trial of an eval run in full. It returns the output, the tool calls, each scorer result with its reason, and the sandbox run id.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to read one trial of an eval run in full. It returns the output, the tool calls, each scorer result with its reason, and the sandbox run id. A scorer result has notSeen when its judge did not see all of the run: it says how much was cut.",
       keywords: ["evals", "trial detail", "scorer reason"],
       scope: "project",
       mutates: false,
@@ -1618,6 +1618,7 @@ function scorerView(scorer: Trial["scorers"][number], readable: boolean) {
     gating: scorer.gating,
     status: scorer.status,
     reason: readable ? scorer.reason : null,
+    ...(scorer.notSeen ? { notSeen: scorer.notSeen } : {}),
     ...(scorer.model ? { model: scorer.model } : {}),
   };
 }

@@ -5,6 +5,7 @@ import {
   type CodeFacts,
   codeSettings,
   defaultProfile,
+  dockerfileRead,
   profileOf,
   withCodeSettings,
 } from "./settings";
@@ -75,6 +76,20 @@ test("a value that the code does not show is a guess, and says so", () => {
   );
   assert.deepEqual([last.buildTarget.value, last.buildTarget.certain], [null, false]);
   assert.match(last.buildTarget.from, /demo/);
+});
+
+test("a Dockerfile that Ratel did not read says so, and never that it has one stage", () => {
+  const unread = facts({ container: null });
+  const { buildTarget, port } = codeSettings(unread);
+  assert.equal(buildTarget.certain, false);
+  assert.equal(buildTarget.from, "Ratel did not read this Dockerfile yet.");
+  assert.match(port.from, /did not read this Dockerfile yet/);
+  assert.equal(dockerfileRead(unread, "web/Dockerfile"), false);
+  assert.equal(dockerfileRead(unread, null), true);
+
+  const one = codeSettings(facts(), { dockerfile: "tools/Dockerfile", buildTarget: null });
+  assert.equal(one.buildTarget.from, "The Dockerfile has one stage.");
+  assert.equal(dockerfileRead(facts(), "tools/Dockerfile"), true);
 });
 
 test("a stdio server has no port and no path to guess", () => {

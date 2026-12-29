@@ -1,8 +1,11 @@
 import { type Config, getConfig } from "@/config";
-import { RATEL_BUDGET_PRICES } from "@/lib/ingest/pricing";
 import { getLogger } from "@/lib/platform/logger";
-import { FALLBACK_PRICE_MODEL, priceOverrides } from "@/lib/readings/models/prices";
-import { OPENAI_DEFAULT_BASE_URL, OPENAI_USD_PER_INPUT_TOKEN } from "./openai";
+import { behindGateway, budgetCostFor, priceOverrides } from "@/lib/readings/models/prices";
+import {
+  OPENAI_DECISIONS_MODEL,
+  OPENAI_DEFAULT_BASE_URL,
+  OPENAI_USD_PER_INPUT_TOKEN,
+} from "./openai";
 import { DECISION_VENDORS, type DecisionVendorName, decisionVendorNamed } from "./vendors";
 
 /**
@@ -106,19 +109,30 @@ export function decisionEngineConfigured(
 }
 
 /**
- * The price per input token, for turning a dollar cap into a token cap: `modelVendor.prices` for a
- * model it names, else the vendor's list price. A model neither prices is charged at the fallback
- * rate, so a dollar cap allows fewer questions, never more.
+ * The price per input token of the model `resolveDecisionEngine` gives this vendor, for turning a
+ * dollar cap into a token cap: `modelVendor.prices` for a model it names, else the vendor's list
+ * price, else what the text features' budgets count for the model (`budgetCostFor`), which is the
+ * fallback rate for a model nothing prices.
  */
 export function usdPerInputToken(name: DecisionEngineName, config: Config = getConfig()): number {
-  if (name === "openai") return OPENAI_USD_PER_INPUT_TOKEN;
   const vendor = DECISION_VENDORS[name];
-  const named = config.decisions.model;
-  const own = priceOverrides(config)[named ?? vendor.model ?? ""];
+  const openai = name === "openai";
+  const listedModel = openai ? OPENAI_DECISIONS_MODEL : vendor.model;
+  const model =
+    ownSettings(name, config).model ??
+    (openai ? config.openai.decisionsModel : undefined) ??
+    listedModel;
+  const listed = openai ? OPENAI_USD_PER_INPUT_TOKEN : vendor.usdPerInputToken;
+  // A gateway's `openai/model` costs what the model behind it does, unless it has its own price.
+  const behind = model ? behindGateway(model) : null;
+  const overrides = priceOverrides(config);
+  const own = overrides[model ?? ""] ?? overrides[behind ?? ""];
   if (own) return own.input / 1_000_000;
   // A vendor's price is its own model's; another model it serves may cost more.
-  const listed = !named || named === vendor.model ? vendor.usdPerInputToken : undefined;
-  return listed ?? RATEL_BUDGET_PRICES[FALLBACK_PRICE_MODEL].input / 1_000_000;
+  if (listed !== undefined && (behind ?? model) === listedModel) return listed;
+  // Below every long-context threshold, and enough tokens to lose nothing to the rounding.
+  const inputTokens = 100_000;
+  return budgetCostFor(model ?? "", { inputTokens, outputTokens: 0 }, config) / inputTokens;
 }
 
 /** `decisions.*` for the vendor the settings name; nothing for another vendor. */

@@ -8,7 +8,14 @@ import { type MessagePart, messageText, type ToolCallPart } from "@/lib/agents/t
 import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { defineOperation } from "@/lib/mcp/registry";
-import { type AgentModel, NOT_RUN_TEXT, type SteerDecision, type StepResult } from "./model";
+import {
+  type AgentModel,
+  NOT_RUN_TEXT,
+  type SteerDecision,
+  type StepResult,
+  type StepUsage,
+} from "./model";
+import { agentCallCostUsd } from "./price";
 import { ACK_TEXT, FAILED_TEXT, type RunDeps, runAgentTurn } from "./run";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -369,6 +376,213 @@ test("a run reserves a call's worst case before it: a grown conversation never t
   assert.ok(summary.costUsd <= 0.1, `spent ${summary.costUsd}`);
   const last = (await store.listMessages(posted.threadId)).at(-1);
   assert.match(messageText(last ?? { parts: [] }), /budget of \$0\.10/);
+});
+
+test("a run reserves a call at the price of a cache write, the dearest input", async () => {
+  const reserved: number[] = [];
+  const { model } = scriptedModel([answer("Done.")]);
+  const { store, deps } = setup(model, {
+    price: agentCallCostUsd,
+    beforeModelCall: async ({ reserveUsd }) => {
+      reserved.push(reserveUsd);
+      return { allowed: true };
+    },
+  });
+  // About 100k tokens at the run's three characters a token.
+  const posted = await post(store, "x".repeat(300_000));
+  assert.ok(posted.runJobId);
+  await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+  // $2.50 per million written tokens; at the $2 of plain input this would be about $0.24.
+  assert.ok((reserved[0] ?? 0) > 100_000 * 2.5e-6 + 4096 * 10e-6, `reserved ${reserved[0]}`);
+});
+
+test("a steer-or-queue decision reserves the whole output cap that it asks for", async () => {
+  const caps: number[] = [];
+  const reserved: number[] = [];
+  const memory = {
+    store: undefined as unknown as ReturnType<typeof createMemoryThreadStore>["store"],
+    threadId: "",
+  };
+  const { model } = scriptedModel([
+    invoke("list_traces", {}, async () => {
+      await post(memory.store, "only the checkout agent", memory.threadId);
+    }),
+    answer("Done."),
+    answer("Done."),
+  ]);
+  const { store, deps } = setup(
+    {
+      ...model,
+      async decide({ maxOutputTokens }) {
+        caps.push(maxOutputTokens);
+        return { decision: "queue", usage: USAGE };
+      },
+    },
+    {
+      budgetUsd: 1_000_000,
+      price: (called, usage) => (called === "claude-haiku-5-5" ? usage.outputTokens : 0),
+      beforeModelCall: async ({ reserveUsd }) => {
+        reserved.push(reserveUsd);
+        return { allowed: true };
+      },
+    },
+  );
+  memory.store = store;
+  const posted = await post(store, "which traces failed today?");
+  memory.threadId = posted.threadId;
+  assert.ok(posted.runJobId);
+  await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+  assert.equal(caps.length, 1);
+  assert.deepEqual(
+    reserved.filter((usd) => usd > 0),
+    caps,
+  );
+});
+
+const STRONG = "claude-sonnet-5-5";
+const MINUTE = 60_000;
+
+/**
+ * A model that bills as Claude does with a prompt cache: a token is three characters (the
+ * densest text that the reserve expects), a step reads
+ * what the step before it left in the cache and writes the rest. Each step adds `grow` characters
+ * and takes `takes` milliseconds; `lose` names the steps (from 1) at which the cache lost it all.
+ * `loose` tokens at the end of each prompt stay out of the cache.
+ */
+function cachingModel(options: {
+  steps: number;
+  grow: number;
+  takes?: number;
+  lose?: number[];
+  loose?: number;
+  output?: number;
+}) {
+  const clock = { now: 0 };
+  const calls: StepUsage[] = [];
+  let held = { tokens: 0, at: 0 };
+  const model: AgentModel = {
+    async step({ system, messages }) {
+      const inputTokens = Math.ceil(JSON.stringify([system, messages]).length / 3);
+      const lost = options.lose?.includes(calls.length + 1) || clock.now - held.at >= 5 * MINUTE;
+      const cachedTokens = lost ? 0 : held.tokens;
+      const loose = options.loose ?? 0;
+      held = { tokens: inputTokens - loose, at: clock.now };
+      const usage = {
+        inputTokens,
+        outputTokens: options.output ?? 200,
+        cachedTokens,
+        cacheWriteTokens: inputTokens - loose - cachedTokens,
+      };
+      calls.push(usage);
+      clock.now += options.takes ?? 1_000;
+      const finished = calls.length === options.steps;
+      return {
+        text: finished ? "Done." : "",
+        toolCalls: [],
+        responseMessages: [{ role: "assistant", content: "x".repeat(options.grow) }],
+        finished,
+        usage,
+      };
+    },
+    async decide() {
+      return { decision: "queue", usage: USAGE };
+    },
+  };
+  return { model, calls, now: () => clock.now };
+}
+
+async function runCaching(
+  options: Parameters<typeof cachingModel>[0],
+  overrides: Partial<RunDeps> = {},
+) {
+  const { model, calls, now } = cachingModel(options);
+  const { store, deps } = setup(model, {
+    budgetUsd: 0.5,
+    maxSteps: 100,
+    price: agentCallCostUsd,
+    now,
+    ...overrides,
+  });
+  const posted = await post(store, "check every trace of the last week");
+  assert.ok(posted.runJobId);
+  const summary = await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+  const last = messageText((await store.listMessages(posted.threadId)).at(-1) ?? { parts: [] });
+  return { summary, calls, last };
+}
+
+test("a long run whose steps read the cache goes on while the next step fits at its real price", async () => {
+  // 100k tokens at the end: about $0.36 in all, with no step near the rest of the budget.
+  const { summary, last } = await runCaching({ steps: 13, grow: 24_000 });
+  assert.equal(last, "Done.");
+  assert.equal(summary.steps, 13);
+  assert.ok(summary.costUsd > 0.3 && summary.costUsd < 0.5, `spent ${summary.costUsd}`);
+});
+
+test("while the cache holds, no run passes its budget, whatever the budget is", async () => {
+  // Each step uses its whole output cap, so nothing of its reserve is left over by chance.
+  const work = { steps: 100, grow: 24_000, loose: 2_000, output: 4096 };
+  for (let cents = 15; cents <= 100; cents += 1) {
+    const budgetUsd = cents / 100;
+    const { summary } = await runCaching(work, { budgetUsd });
+    assert.equal(summary.status, "stopped");
+    assert.ok(summary.costUsd <= budgetUsd, `$${budgetUsd}: spent ${summary.costUsd}`);
+  }
+});
+
+test("a run whose cache can be gone reserves the whole prompt again", async () => {
+  // The same work, but each step takes longer than the cache lives.
+  const { summary, last } = await runCaching({ steps: 13, grow: 24_000, takes: 5 * MINUTE });
+  assert.equal(summary.status, "stopped");
+  assert.ok(summary.costUsd <= 0.5, `spent ${summary.costUsd}`);
+  assert.match(last, /next step could cost more/);
+});
+
+test("a cache lost early takes a run past its budget once, by the write price of what it held", async () => {
+  const whole = await runCaching({ steps: 40, grow: 24_000 });
+  assert.equal(whole.summary.status, "stopped");
+  assert.ok(whole.summary.costUsd <= 0.5, "never past it while the cache holds");
+
+  // The last step that the reserve let through is the one that finds the cache empty.
+  const lose = whole.summary.steps;
+  const { summary, calls, last } = await runCaching({ steps: 40, grow: 24_000, lose: [lose] });
+  assert.equal(summary.steps, lose, "no step after the one that passed the budget");
+  assert.ok(summary.costUsd > 0.5, `spent ${summary.costUsd}`);
+  const held = calls[lose - 2]?.inputTokens ?? 0;
+  // Sonnet 5.5: a write is $2.50 per million tokens and a read $0.10.
+  assert.ok(summary.costUsd - 0.5 <= held * 2.4e-6, `passed by ${summary.costUsd - 0.5}`);
+  assert.ok(summary.costUsd < 2 * 0.5);
+  assert.equal(last, "The run stopped: it reached its budget of $0.50.");
+});
+
+test("a strict budget and the edition's caps keep the worst case, cache or not", async () => {
+  const strict = await runCaching({ steps: 13, grow: 24_000 }, { strictBudget: true });
+  assert.equal(strict.summary.status, "stopped");
+  assert.ok(strict.summary.costUsd <= 0.5);
+
+  const reserved: number[] = [];
+  const { calls } = await runCaching(
+    { steps: 13, grow: 24_000 },
+    {
+      beforeModelCall: async ({ reserveUsd }) => {
+        reserved.push(reserveUsd);
+        return { allowed: true };
+      },
+    },
+  );
+  assert.equal(reserved.length, calls.length);
+  for (const [index, { inputTokens }] of calls.entries()) {
+    const allWritten = { inputTokens, outputTokens: 4096, cachedTokens: 0 };
+    const worst = agentCallCostUsd(STRONG, { ...allWritten, cacheWriteTokens: inputTokens });
+    assert.ok((reserved[index] ?? 0) >= worst, `step ${index + 1}`);
+  }
+});
+
+test("a run that stops before its budget says what it used and why it stops", async () => {
+  const { last } = await runCaching({ steps: 13, grow: 24_000 }, { strictBudget: true });
+  assert.match(
+    last,
+    /^The run stopped: it used \$0\.[1-4]\d of its budget of \$0\.50, and the next step could cost more than the rest\.$/,
+  );
 });
 
 test("a refusal before a model call stops the run with the gate's message", async () => {

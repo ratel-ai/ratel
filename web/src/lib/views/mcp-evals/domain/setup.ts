@@ -42,8 +42,21 @@ export function setupOf(server: Server): SetupState {
   return at(evals.length === 0 ? "eval" : "done");
 }
 
-/** The next action after a failed build, in simple words. */
-export function buildAdvice(log: string): string {
+/**
+ * The next action after a failed build, in simple words. The name of a step is text of the Dockerfile:
+ * leave it out (`nameStep`) where an agent reads the advice as words of Ratel.
+ */
+export function buildAdvice(log: string, { nameStep = true } = {}): string {
+  if (passedLimit(log)) {
+    const slow = /Slowest step: (.+) \([^()]*\)$/m.exec(log)?.[1];
+    const where = slow
+      ? `Most of the time went to ${nameStep ? `the step ${slow}` : "one step, which the reason names"}.`
+      : "The output does not show which step was slow.";
+    return `${where} Make the image faster to build, for example with no type check and no tests in the Dockerfile, or choose a smaller stage in the settings. An operator of the deployment can also give the builds a larger machine.`;
+  }
+  if (/cannot allocate memory|out of memory|exit code:? 137/i.test(log)) {
+    return "The build used all the memory of its machine. Make the step that failed use less memory, or choose a smaller stage in the settings. An operator of the deployment can also give the builds a larger machine.";
+  }
   if (/failed to (?:calculate checksum|compute cache key)/i.test(log)) {
     return "The Dockerfile copies a file that is not in the build context. Change the build context in the settings, then build again.";
   }
@@ -51,6 +64,37 @@ export function buildAdvice(log: string): string {
     return "The Dockerfile has no stage with this name. Choose another stage in the settings, then build again.";
   }
   return "Read the end of the output, change the settings below or the Dockerfile, then build again.";
+}
+
+export function passedLimit(log: string): boolean {
+  return /The build passed its limit of \d+ minutes/.test(log);
+}
+
+/** The output of a failed build, with its reason when the output does not have it. */
+export function buildOutput({ error, newest }: Pick<ServerEvalView["image"], "error" | "newest">) {
+  if (error !== null) return error;
+  const reason = newest?.reason ?? null;
+  const log = newest?.log ?? null;
+  if (log === null || reason === null) return log ?? reason;
+  const end = reason.trimEnd().split("\n").at(-1) ?? "";
+  return log.includes(end) ? log : `${log}\n${reason}`;
+}
+
+/** How long a build runs already, and its limit. */
+export function buildProgress(
+  {
+    waiting,
+    newest,
+    limitMinutes,
+  }: Pick<ServerEvalView["image"], "waiting" | "newest" | "limitMinutes">,
+  now: string,
+): string {
+  // Until the new version is made, the newest one is of the last build.
+  if (waiting || newest?.status !== "preparing" || !newest.startedAt)
+    return `The build waits for its start. Its limit is ${limitMinutes} min.`;
+  const minutes = Math.floor((Date.parse(now) - Date.parse(newest.startedAt)) / 60_000);
+  const elapsed = minutes < 1 ? "less than 1 min" : `${minutes} min`;
+  return `The build runs for ${elapsed}. Its limit is ${limitMinutes} min.`;
 }
 
 /** The next action after a failed start or a failed tool read, in simple words. */

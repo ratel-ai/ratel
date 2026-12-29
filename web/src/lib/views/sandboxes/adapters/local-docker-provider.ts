@@ -37,7 +37,8 @@ import {
  *
  * Limits: the network policy of a start is taken and ignored (inbound and outbound are open: there
  * is no outbound allow-list). There is no VM isolation: a VM is a privileged container, so code in
- * it is root on the host daemon. Every Docker call is an argument array, never a shell line: a
+ * it is root on the host daemon. Each Docker call has a time limit, and one that does not return is
+ * an error that names its step. Every Docker call is an argument array, never a shell line: a
  * command of `exec` goes to `bash -c` in the VM as one argument, exactly as the service takes it. A
  * written file has the mode 600, and no message or log holds a value of a file.
  */
@@ -58,7 +59,7 @@ export type DockerCli = (
 
 export type DockerCallOptions = {
   stdin?: string | Uint8Array | AsyncIterable<Uint8Array>;
-  /** The CLI is killed after this time, and the call answers `timedOut`. */
+  /** The CLI is killed after this time, and the call answers `timedOut`. The provider sets it. */
   timeoutMs?: number;
 };
 
@@ -93,15 +94,26 @@ const DOCKERFILE = [
   "",
 ].join("\n");
 export const LOCAL_VM_IMAGE = `ratel-local-vm:${createHash("sha256").update(DOCKERFILE).digest("hex").slice(0, 12)}`;
-/** Writes stdin to the file named by `$1`, with the mode 600. The path is never in the script. */
-const WRITE_SCRIPT = 'umask 077 && mkdir -p "$(dirname "$1")" && cat > "$1"';
+/**
+ * Writes `$2` bytes of stdin to the file named by `$1`, with the mode 600. The path is never in the
+ * script. It counts the bytes and does not wait for the end of stdin: `docker exec -i` sometimes
+ * loses that end when stdin is empty, and a `cat` then never returns.
+ */
+const WRITE_SCRIPT =
+  'umask 077 && mkdir -p "$(dirname "$1")" && { [ "$2" -eq 0 ] || head -c "$2"; } > "$1"';
 const READY_TIMEOUT_MS = 120_000;
 const READY_POLL_MS = 500;
 /** The kill of a command after its timeout, and the end of the CLI after that. */
 const KILL_AFTER_S = 5;
 const EXEC_SLACK_S = 15;
-const BUILD_TIMEOUT_MS = 15 * 60_000;
-const STEP_TIMEOUT_MS = 10 * 60_000;
+/** The limit of a Docker call that moves no data. */
+const CALL_TIMEOUT_MS = 60_000;
+/** The limit of a call that moves the data of a VM, a snapshot or a large file. */
+const DATA_TIMEOUT_MS = 5 * 60_000;
+/** The build of the VM image. It can download its base image. */
+const BUILD_TIMEOUT_MS = 6 * 60_000;
+/** A file up to this size has the limit of a call that moves no data. */
+const SMALL_FILE_BYTES = 1024 * 1024;
 /** `timeout` ends with 124 when the time is over, and with 137 after its kill. */
 const TIMED_OUT_CODES = new Set([124, 137]);
 const GONE = /No such (container|object)|is not running/;
@@ -113,7 +125,9 @@ export function createLocalDockerProvider(options: LocalDockerProviderOptions): 
   if (!DEPLOYMENT_ID.test(deploymentId)) {
     throw new Error(`The deployment id ${deploymentId} is not a plain label value.`);
   }
-  const docker = options.docker ?? dockerCli;
+  const cli = options.docker ?? dockerCli;
+  const docker: DockerCli = (args, callOptions) =>
+    cli(args, { timeoutMs: CALL_TIMEOUT_MS, ...callOptions });
   const readyTimeoutMs = options.readyTimeoutMs ?? READY_TIMEOUT_MS;
   let helper: Promise<string> | undefined;
   const keyOf = (name: string) => snapshotKeyOf(deploymentId, name);
@@ -148,6 +162,7 @@ export function createLocalDockerProvider(options: LocalDockerProviderOptions): 
               `${DOCKER_DATA}/`,
             ),
             "The snapshot was not copied.",
+            { timeoutMs: DATA_TIMEOUT_MS },
           );
         }
         await must(["start", vmRef], "The VM did not start.");
@@ -164,11 +179,13 @@ export function createLocalDockerProvider(options: LocalDockerProviderOptions): 
     async exec(vmRef, request) {
       checkVmRef(vmRef);
       const timeoutS = Math.max(Math.ceil(request.timeoutS), 1);
+      // With no `-i`, the stdin of the command is empty. See `WRITE_SCRIPT` for an empty `-i`.
+      const stdin = request.stdin || undefined;
       const startedAt = Date.now();
       const ran = await docker(
         [
           "exec",
-          ...(request.stdin === undefined ? [] : ["-i"]),
+          ...(stdin === undefined ? [] : ["-i"]),
           vmRef,
           "timeout",
           "-k",
@@ -178,8 +195,11 @@ export function createLocalDockerProvider(options: LocalDockerProviderOptions): 
           "-c",
           request.command,
         ],
-        { stdin: request.stdin, timeoutMs: (timeoutS + KILL_AFTER_S + EXEC_SLACK_S) * 1000 },
+        { stdin, timeoutMs: (timeoutS + KILL_AFTER_S + EXEC_SLACK_S) * 1000 },
       );
+      if (ran.timedOut) {
+        logger.warn({ vm_ref: vmRef, timeout_s: timeoutS }, "a command of the VM did not return");
+      }
       const late = Date.now() - startedAt >= timeoutS * 1000;
       if (ran.timedOut || (ran.exitCode !== null && TIMED_OUT_CODES.has(ran.exitCode) && late)) {
         return { exitCode: null, stdout: ran.stdout, stderr: ran.stderr, timedOut: true };
@@ -190,17 +210,20 @@ export function createLocalDockerProvider(options: LocalDockerProviderOptions): 
 
     async writeFile(vmRef, request) {
       checkVmRef(vmRef);
-      const { path } = request;
+      const { path, size } = request;
       if (!FILE_PATH.test(path) || path.split("/").some((part) => part === "." || part === "..")) {
         throw new ProviderRefused("A file goes under /tmp or /home/user, with a plain path.", 400);
       }
-      const written = await docker(["exec", "-i", vmRef, "sh", "-c", WRITE_SCRIPT, "sh", path], {
-        stdin: request.body,
-        timeoutMs: STEP_TIMEOUT_MS,
-      });
+      const written = await docker(
+        ["exec", "-i", vmRef, "sh", "-c", WRITE_SCRIPT, "sh", path, String(size)],
+        {
+          stdin: request.body,
+          timeoutMs: size > SMALL_FILE_BYTES ? DATA_TIMEOUT_MS : CALL_TIMEOUT_MS,
+        },
+      );
       if (written.exitCode === 0) return;
       await refuseWhenGone(vmRef, written);
-      throw new ProviderUnavailable("The file was not written.");
+      throw unavailable("The file was not written.", written);
     },
 
     async saveSnapshot(vmRef, name) {
@@ -220,6 +243,7 @@ export function createLocalDockerProvider(options: LocalDockerProviderOptions): 
             snapshotImage(key),
           ],
           "The snapshot was not saved.",
+          { timeoutMs: DATA_TIMEOUT_MS },
         );
         await must(
           [
@@ -238,6 +262,7 @@ export function createLocalDockerProvider(options: LocalDockerProviderOptions): 
             "/to/",
           ),
           "The snapshot was not saved.",
+          { timeoutMs: DATA_TIMEOUT_MS },
         );
       } catch (error) {
         await provider.deleteSnapshot(name).catch(() => undefined);
@@ -252,7 +277,7 @@ export function createLocalDockerProvider(options: LocalDockerProviderOptions): 
 
     async deleteVm(vmRef) {
       if (!VM_REF.test(vmRef)) return;
-      const removed = await docker(["rm", "-f", "-v", vmRef], { timeoutMs: STEP_TIMEOUT_MS });
+      const removed = await docker(["rm", "-f", "-v", vmRef], { timeoutMs: DATA_TIMEOUT_MS });
       if (removed.exitCode !== 0 && !GONE.test(removed.stderr)) {
         throw unavailable("The VM was not deleted.", removed);
       }
@@ -300,6 +325,7 @@ export function createLocalDockerProvider(options: LocalDockerProviderOptions): 
       if (names.length === 0) return [];
       // A VM deleted since the list is left out: inspect still prints the others.
       const inspected = await docker(["container", "inspect", ...names]);
+      if (inspected.timedOut) throw unavailable("The VMs were not listed.", inspected);
       return parseInspect(inspected.stdout).map((vm) => ({
         vmRef: vm.Name.replace(/^\//, ""),
         labels: vm.Config.Labels ?? {},
@@ -334,6 +360,7 @@ export function createLocalDockerProvider(options: LocalDockerProviderOptions): 
     helper ??= (async () => {
       const known = await docker(["image", "inspect", "--format", "{{.Id}}", LOCAL_VM_IMAGE]);
       if (known.exitCode === 0) return LOCAL_VM_IMAGE;
+      if (known.timedOut) throw unavailable("The VM image was not read.", known);
       logger.info({ image: LOCAL_VM_IMAGE }, "building the local VM image");
       await must(
         ["build", "--quiet", "--tag", LOCAL_VM_IMAGE, "-"],
@@ -362,6 +389,7 @@ export function createLocalDockerProvider(options: LocalDockerProviderOptions): 
       `{{index .Config.Labels "${SNAPSHOT_LABEL}"}}`,
       snapshotImage(key),
     ]);
+    if (found.timedOut) throw unavailable("The snapshot was not read.", found);
     if (found.exitCode !== 0 || found.stdout.trim() !== name) {
       throw new ProviderRefused("There is no such snapshot.", 404);
     }
@@ -396,6 +424,9 @@ export function createLocalDockerProvider(options: LocalDockerProviderOptions): 
       "--filter",
       `label=${DEPLOYMENT_LABEL}=${deploymentId}`,
     ]);
+    if (listed.exitCode !== 0) {
+      logger.warn({ timed_out: listed.timedOut }, "expired vms not listed");
+    }
     for (const line of listed.stdout.split("\n")) {
       const [vmRef = "", expiresAt] = line.trim().split(" ");
       if (!VM_REF.test(vmRef) || !(Number(expiresAt) < now)) continue;
@@ -409,7 +440,7 @@ export function createLocalDockerProvider(options: LocalDockerProviderOptions): 
   async function must(
     args: readonly string[],
     message: string,
-    callOptions: DockerCallOptions = { timeoutMs: STEP_TIMEOUT_MS },
+    callOptions?: DockerCallOptions,
   ): Promise<DockerCall> {
     const done = await docker(args, callOptions);
     if (done.exitCode !== 0) throw unavailable(message, done);
@@ -437,12 +468,25 @@ export const dockerCli: DockerCli = (args, options = {}) =>
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     let timedOut = false;
+    const end = (exitCode: number | null) => {
+      clearTimeout(timer);
+      resolve({
+        exitCode,
+        stdout: Buffer.concat(stdout).toString(),
+        stderr: Buffer.concat(stderr).toString(),
+        timedOut,
+      });
+    };
     const timer =
       timeoutMs === undefined
         ? undefined
         : setTimeout(() => {
             timedOut = true;
             child.kill("SIGKILL");
+            // A child of the CLI (a plugin) can keep the output open: "close" may never come.
+            child.stdout?.destroy();
+            child.stderr?.destroy();
+            end(null);
           }, timeoutMs);
     child.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
     child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
@@ -450,15 +494,7 @@ export const dockerCli: DockerCli = (args, options = {}) =>
       clearTimeout(timer);
       reject(new ProviderUnavailable("Docker is not available on this machine.", { cause: error }));
     });
-    child.on("close", (exitCode) => {
-      clearTimeout(timer);
-      resolve({
-        exitCode: timedOut ? null : exitCode,
-        stdout: Buffer.concat(stdout).toString(),
-        stderr: Buffer.concat(stderr).toString(),
-        timedOut,
-      });
-    });
+    child.on("close", end);
     if (child.stdin && stdin !== undefined) {
       // The command can end before it reads all of stdin; its exit code tells.
       child.stdin.on("error", () => undefined);
@@ -517,7 +553,8 @@ function result(ran: DockerCall): ExecResult {
 }
 
 /** The failure of a Docker call. The log keeps the end of its stderr, never its stdin. */
-function unavailable(message: string, call: DockerCall): ProviderUnavailable {
+function unavailable(step: string, call: DockerCall): ProviderUnavailable {
+  const message = call.timedOut ? `${step} Docker did not answer in time.` : step;
   logger.warn({ exit_code: call.exitCode, stderr: call.stderr.slice(-500) }, message);
   return new ProviderUnavailable(message);
 }

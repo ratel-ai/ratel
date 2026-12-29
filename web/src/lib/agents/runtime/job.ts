@@ -45,7 +45,6 @@ import {
 import { agentBudgetGate } from "@/lib/agents/usage/gate";
 import { userAgentRunDeps } from "@/lib/agents/user-agent/wiring";
 import type { JobRecord } from "@/lib/contracts/registry";
-import { ratelBudgetCostFor } from "@/lib/ingest/pricing";
 import { type McpAuthContext, toMcpOrganization } from "@/lib/mcp/auth";
 import { currentAgentRunTraceId } from "@/lib/platform/agent-run";
 import { getDb } from "@/lib/platform/db/client";
@@ -59,6 +58,7 @@ import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widge
 import { SETUP_CATALOG } from "@/lib/views/overview-layout/domain/layout";
 import { approvalWaitDeps, interactiveRunDeps, latestPage, uiWaitDeps } from "./interactive";
 import { aiSdkAgentModel } from "./model";
+import { agentCallCostUsd } from "./price";
 import { projectAgentSystemPrompt } from "./prompt";
 import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
 
@@ -271,6 +271,8 @@ export async function agentRunJob(
   }
   // An investigation or sweep is told, in its tool results, to record before its budget ends.
   if (runThread?.createdBy === INVESTIGATION_AUTHOR) {
+    // Its whole budget is held under the organization's daily budget, so it must never pass it.
+    deps.strictBudget = true;
     const toolsetOf = deps.toolset;
     deps.toolset = async (thread) =>
       withInvestigationBudget(await toolsetOf(thread), {
@@ -297,12 +299,7 @@ function sharedRunDeps(
     models: { cheap: config.cheapModel, strong: config.strongModel },
     budgetUsd,
     maxSteps: getConfig().agents.runMaxSteps,
-    price: (model, usage) =>
-      ratelBudgetCostFor(model, {
-        input_tokens: usage.inputTokens,
-        output_tokens: usage.outputTokens,
-        cached_tokens: usage.cachedTokens,
-      }) ?? 0,
+    price: agentCallCostUsd,
     track: (model, call) =>
       trackModelCall(
         {

@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.23.0](https://github.com/ratel-ai/ratel/compare/v0.22.1...v0.23.0) (2026-12-29)
+
+
+### Features
+
+* **evals:** guided setup of an MCP server from its code ([#920](https://github.com/ratel-ai/ratel/issues/920)) ([4d64817](https://github.com/ratel-ai/ratel/commit/4d64817fddc77b4263b0692e2c1ed4b85ca1f426))
+* **evals:** image of the Ratel MCP server for its evals ([#921](https://github.com/ratel-ai/ratel/issues/921)) ([6bbbc99](https://github.com/ratel-ai/ratel/commit/6bbbc99d1a139276a47c47c4d94605f0bde17dd3))
+* **evals:** one list of agents and MCP servers to test ([#918](https://github.com/ratel-ai/ratel/issues/918)) ([25cbaed](https://github.com/ratel-ai/ratel/commit/25cbaed616d136a60dc470dd87c2374d0591d2f1))
+* **hallucinations:** ground the rules in what the tools returned, and suggest fixes ([#843](https://github.com/ratel-ai/ratel/issues/843)) ([c47f614](https://github.com/ratel-ai/ratel/commit/c47f61425dc2080cf247e1f64bae5e1b2070e60e))
+
+
+### Bug Fixes
+
+* **decisions:** call and log the vendor that serves the organization ([#966](https://github.com/ratel-ai/ratel/issues/966)) ([a63c94f](https://github.com/ratel-ai/ratel/commit/a63c94f88dcbfd2d6d4dfd95ef4a494e5498590b))
+* **evals:** judge sees each tool call and says what it did not see ([#965](https://github.com/ratel-ai/ratel/issues/965)) ([2dd6730](https://github.com/ratel-ai/ratel/commit/2dd67305229fa95e327da749894d3aeaf65dc165))
+* **evals:** keep an eval run alive in a VM outage, and limit its scorings ([#949](https://github.com/ratel-ai/ratel/issues/949)) ([30b548d](https://github.com/ratel-ai/ratel/commit/30b548dca302b2fc80ad5d95ac525bfbf1d0d3ac))
+* **evals:** step open eval runs every few seconds ([#931](https://github.com/ratel-ai/ratel/issues/931)) ([68ba381](https://github.com/ratel-ai/ratel/commit/68ba381311c786b2a023cb0fbbc660965fd025b7))
+* **ingest:** current prices of GPT-5.6 Sol, GPT-5.5 Pro and Gemini 4 Argon ([#928](https://github.com/ratel-ai/ratel/issues/928)) ([63e0d35](https://github.com/ratel-ai/ratel/commit/63e0d3570047d24b1b9ca71d824166d66efdcc7f))
+* **ingest:** price Amazon Bedrock model names ([#962](https://github.com/ratel-ai/ratel/issues/962)) ([c1254b6](https://github.com/ratel-ai/ratel/commit/c1254b62414bc93ba6ad8f4aedc06bb972bfbc7a))
+* **ingest:** price Claude Opus 5.6, Sonnet 5.6 and new OpenAI models ([#926](https://github.com/ratel-ai/ratel/issues/926)) ([5c9f053](https://github.com/ratel-ai/ratel/commit/5c9f05326fe0af7ed60b4d40bc82ffe09d73baed))
+* **ingest:** price each call at the price of its own day ([#929](https://github.com/ratel-ai/ratel/issues/929)) ([1467aaa](https://github.com/ratel-ai/ratel/commit/1467aaa763af40418a27321e50cb0b69c4300dea))
+* **sandboxes:** local Docker file write no longer waits for the end of stdin ([#968](https://github.com/ratel-ai/ratel/issues/968)) ([e0f3565](https://github.com/ratel-ai/ratel/commit/e0f35659662007883bf6946e07876549fb4ac3f1))
+* **telemetry:** do not record Next.js prerender signals as span errors ([#967](https://github.com/ratel-ai/ratel/issues/967)) ([4d18ab7](https://github.com/ratel-ai/ratel/commit/4d18ab7555ebd21a03d2448230332e5d90e1391e))
+
 ## [0.22.1](https://github.com/ratel-ai/ratel/compare/v0.22.0...v0.22.1) (2026-12-28)
 
 

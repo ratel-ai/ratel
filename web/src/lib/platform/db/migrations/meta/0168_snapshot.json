@@ -1,5 +1,5 @@
 {
-  "id": "188c6d14-17b1-4219-a7a4-ec3dae2d3a01",
+  "id": "4d5207b2-21cc-4ece-80aa-28cd72c8b0ea",
   "prevId": "35a01673-0ed1-478c-9da2-cd9330da5f47",
   "version": "7",
   "dialect": "postgresql",
@@ -14319,24 +14319,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "cost_usd": {
-          "name": "cost_usd",
-          "type": "numeric(12, 6)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tokens": {
-          "name": "tokens",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "priced": {
-          "name": "priced",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
         "rule_version": {
           "name": "rule_version",
           "type": "integer",
@@ -14485,12 +14467,6 @@
         },
         "cause_source": {
           "name": "cause_source",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "doubt": {
-          "name": "doubt",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -19150,6 +19126,19 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "provider_failures": {
+          "name": "provider_failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "provider_failed_at": {
+          "name": "provider_failed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -19316,6 +19305,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "scoring_tries": {
+          "name": "scoring_tries",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "result": {
           "name": "result",

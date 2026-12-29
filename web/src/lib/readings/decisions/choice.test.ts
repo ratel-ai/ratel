@@ -5,7 +5,7 @@ import { setModelCallSink } from "@/lib/platform/model-call";
 import { choiceClient } from "./choice";
 import { resolveDecisionEngine, usdPerInputToken } from "./engine";
 import type { CorpusEntry, JudgeCase } from "./judge";
-import { DecisionCallError, OPENAI_USD_PER_INPUT_TOKEN } from "./openai";
+import { DecisionCallError, OPENAI_DECISIONS_MODEL, OPENAI_USD_PER_INPUT_TOKEN } from "./openai";
 import { judgeEngineOver } from "./openai-judge";
 import { judgeFromConfig } from "./resolve";
 
@@ -114,6 +114,19 @@ test("one question: the request, and the answer mapped back to the options' ids"
     },
     inputTokens: 321,
   });
+});
+
+test("a question in the caller's own words goes as it is, with no search query in it", async () => {
+  const { seen, fetchImpl } = server(answer({ t0: 0.1, t1: 0.8, t2: 0.1 }));
+  const asked = await client(fetchImpl).ask({
+    input: "Output of the run: done.",
+    instructions: "Judge the run.",
+    options: OPTIONS,
+  });
+  assert.equal(seen[0].body.state, "Output of the run: done.");
+  assert.equal(seen[0].body.questions.tool.instructions, "Judge the run.");
+  assert.equal(asked.answer?.choice, "list");
+  assert.equal(asked.inputTokens, 321);
 });
 
 test("a server that redirects is not followed: the question and the key stay at the address set", async () => {
@@ -392,8 +405,43 @@ test("a decision model's price: MODEL_PRICES, the vendor's list price, else the 
     ),
     0.03 / 1_000_000,
   );
-  assert.equal(usdPerInputToken("typesafe", cfg({ DECISION_MODEL: "jev-next" })), 5 / 1_000_000);
-  assert.equal(usdPerInputToken("custom", cfg({ DECISION_MODEL: "x" })), 5 / 1_000_000);
+  for (const [vendor, DECISION_MODEL] of [
+    ["typesafe", "jev-next"],
+    ["custom", "x"],
+  ] as const) {
+    const named = cfg({ DECISION_PROVIDER: vendor, DECISION_MODEL });
+    assert.equal(usdPerInputToken(vendor, named), 5 / 1_000_000);
+  }
+});
+
+test("a named OpenAI decision model has its own price, its list price, or the fallback rate", () => {
+  const priced = (env: Record<string, string>) => usdPerInputToken("openai", cfg(env));
+  const MODEL_PRICES = JSON.stringify({ "gpt-big": { input: 8, output: 0 } });
+  for (const name of ["OPENAI_DECISIONS_MODEL", "DECISION_MODEL"]) {
+    assert.equal(priced({ [name]: "gpt-big", MODEL_PRICES }), 8 / 1_000_000, name);
+    assert.equal(priced({ [name]: "gpt-big" }), 5 / 1_000_000, name);
+    // The price the text features' budgets have for it: dearer or cheaper than the fallback.
+    assert.equal(priced({ [name]: "gpt-5.4-pro" }), 30 / 1_000_000, name);
+    assert.equal(priced({ [name]: "gpt-6.2-sol" }), 2 / 1_000_000, name);
+    assert.equal(priced({ [name]: "openai/gpt-6.2-sol" }), 2 / 1_000_000, name);
+    assert.equal(priced({ [name]: OPENAI_DECISIONS_MODEL }), OPENAI_USD_PER_INPUT_TOKEN, name);
+    // A gateway's id is priced as the model behind it.
+    const gateway = (model: string) => priced({ [name]: `openai/${model}`, MODEL_PRICES });
+    assert.equal(gateway(OPENAI_DECISIONS_MODEL), OPENAI_USD_PER_INPUT_TOKEN, name);
+    assert.equal(gateway("gpt-big"), 8 / 1_000_000, name);
+  }
+});
+
+test("a vendor named for an organization has its own model's price, not the deployment's", () => {
+  const config = cfg({
+    DECISION_PROVIDER: "custom",
+    DECISION_BASE_URL: "https://decide.internal",
+    DECISION_MODEL: "own-model",
+    MODEL_PRICES: JSON.stringify({ "own-model": { input: 0, output: 0 } }),
+  });
+  assert.equal(usdPerInputToken("custom", config), 0);
+  assert.equal(usdPerInputToken("levanto", config), 0.1 / 1_000_000);
+  assert.equal(usdPerInputToken("openai", config), OPENAI_USD_PER_INPUT_TOKEN);
 });
 
 const LEVANTO = { DECISION_PROVIDER: "levanto", SAGE_API_KEY: "sage-key" };

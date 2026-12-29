@@ -23,6 +23,7 @@ import type {
 } from "../sandboxes";
 import { serverSandboxName } from "../sandboxes/domain/server-image";
 import type { SandboxVersion, VersionStatus } from "../sandboxes/domain/version";
+import { SOURCE_BUILD_DEADLINE_MS } from "../sandboxes/image-build-job";
 import type { VersionStore } from "../sandboxes/ports/version-store";
 import type { RunProgram } from "../sandboxes/runs";
 import { hasRequest } from "./agent/conversation";
@@ -35,6 +36,7 @@ import {
   type CodeSettings,
   codeSettings,
   defaultProfile,
+  dockerfileRead,
   profileOf,
   withCodeSettings,
 } from "./domain/settings";
@@ -112,6 +114,7 @@ export type ServerEvalView = {
   /** The name in the code, when it is not `name`. */
   codeName: string | null;
   repository: string | null;
+  repositoryId: number;
   entryPoint: string;
   /** Why evals of the server cannot run, with the next step, or null. */
   problem: { reason: string; message: string; next: string } | null;
@@ -120,6 +123,8 @@ export type ServerEvalView = {
   profileSet: boolean;
   /** What the code shows for the Dockerfile and the stage of the profile, and what is a guess. */
   codeSettings: CodeSettings;
+  /** False: Ratel did not read the Dockerfile of the profile yet. Read the code again. */
+  dockerfileRead: boolean;
   /** The Dockerfiles of the repository with their stages, the nearest first. */
   dockerfiles: DockerfileFacts[];
   /** Where the server is on the way to its first eval. */
@@ -148,7 +153,13 @@ export type ServerEvalView = {
       reason: string | null;
       commit: string | null;
       createdAt: string;
+      /** When its build started. Null: it waits. */
+      startedAt: string | null;
+      /** The end of the output of a build that failed. It is text of the Dockerfile: data. */
+      log: string | null;
     } | null;
+    /** A build that runs longer than this stops. */
+    limitMinutes: number;
     /** The version that a run takes. */
     readyVersionId: string | null;
     /** The commit of the image that runs take. */
@@ -268,11 +279,13 @@ export async function getServer(
     serverId,
     ...namesOf(found),
     repository: found.repository?.fullName ?? null,
+    repositoryId: found.server.repositoryId,
     entryPoint: found.server.entryPoint,
     problem: problemOf(found, deps),
     profile,
     profileSet: Boolean(found.evals?.profile),
     codeSettings: codeSettings(server, profile),
+    dockerfileRead: dockerfileRead(server, profile.dockerfile),
     dockerfiles: server.container?.dockerfiles ?? [],
     hosts: hostStates(profile.hosts, production ?? new Set(profile.hosts), permits).map(
       ({ host, state, permit }) => ({
@@ -297,8 +310,11 @@ export async function getServer(
             reason: newest.reason,
             commit: newest.git?.commit ?? null,
             createdAt: newest.createdAt.toISOString(),
+            startedAt: newest.buildStartedAt?.toISOString() ?? null,
+            log: newest.status === "failed" ? endOf(newest.buildLog) : null,
           }
         : null,
+      limitMinutes: SOURCE_BUILD_DEADLINE_MS / 60_000,
       readyVersionId: ready?.id ?? null,
       ready: ready
         ? { commit: ready.git?.commit ?? null, createdAt: ready.createdAt.toISOString() }
@@ -732,8 +748,12 @@ function checkOf(run: SandboxRun | null, checkedAt: Date | null): ServerEvalView
     state: "failed",
     message,
     next: adviceFor(message),
-    log: run.logs?.trim().slice(-LOG_CHARS) || null,
+    log: endOf(run.logs),
   };
+}
+
+function endOf(log: string | null | undefined): string | null {
+  return log?.trim().slice(-LOG_CHARS) || null;
 }
 
 function evalsOfServer(all: readonly EvalDefinition[], serverId: string): ServerEvalView["evals"] {

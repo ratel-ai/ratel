@@ -316,8 +316,8 @@ export async function assertComposition(): Promise<void> {
  * What the open-source edition does for itself at boot, by this process's role (`app.role`,
  * APP_ROLE, `lib/jobs/boot-plan.ts`): apply migrations (on by default for OSS,
  * `database.migrateOnBoot` false opts out; the worker never migrates, the web process does),
- * then run the cron tick in process (`jobs.cron` inprocess, the OSS default) or, as the
- * worker, the job loop. An API-only process starts neither: it only queues. A migration
+ * then run the cron tick in process (`jobs.cron` inprocess, the OSS default) next to the lanes that
+ * cannot wait for it, or, as the worker, the job loop. An API-only process starts neither: it only queues. A migration
  * failure or an external scheduler with no `jobs.cronSecret` exits, like a bad composition:
  * never serve a misconfigured server. Nothing here runs without a `database.url`. In the
  * open-source edition it also starts the model status: the setup in the log, each failed model
@@ -437,6 +437,11 @@ export async function bootBackground(flushTelemetry?: TelemetryShutdown): Promis
       onError: (error) =>
         console.error("[cron] tick failed", error instanceof Error ? error.message : error),
     });
+  }
+  // An all-in-one process has no worker loop: it runs the lanes that cannot wait for the tick.
+  if (plan.role === "all") {
+    const { startAllInOneLanes } = await import("@/lib/jobs/worker-start");
+    startAllInOneLanes();
   }
   const consumer = await startIngestConsumer();
   if (plan.tick === "worker") {
