@@ -1,4 +1,4 @@
-import { type ChSql, ch } from "@/lib/platform/clickhouse/read-sql";
+import { type ChSql, ch, param } from "@/lib/platform/clickhouse/read-sql";
 
 /** The UTC days `from` to `to`, both included, as `YYYY-MM-DD`. */
 export type DayRange = { from: string; to: string };
@@ -19,6 +19,15 @@ export function startedOn(range: DayRange): ChSql {
   return isIndexed(range)
     ? ch`(started_at >= ${startOf(from)} AND started_at < ${startOf(addDays(to, 1))})`
     : ch`(toString(toDate32(started_at)) >= ${from} AND toString(toDate32(started_at)) <= ${to})`;
+}
+
+/** The `spans` that started on one of these days, as {@link startedOn}. */
+export function startedOnOneOf(days: readonly string[]): ChSql {
+  const sorted = [...days].sort();
+  const range = { from: sorted[0] ?? FIRST_DATE, to: sorted.at(-1) ?? FIRST_DATE };
+  if (!isIndexed(range)) return ch`toString(toDate32(started_at)) IN ${sorted}`;
+  if (sorted.length <= 1) return startedOn(range);
+  return ch`(${startedOn(range)} AND toDate(started_at) IN ${param(sorted, "Array(Date)")})`;
 }
 
 /** Whether the primary index of `spans` can find these days. */
