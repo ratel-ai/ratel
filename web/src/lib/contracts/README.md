@@ -234,9 +234,12 @@ edition's model proxy read the same table, so a model never goes to a global or 
 answers closed questions (yes/no, choice) about one piece of content with a probability. The file
 holds the request, answer and usage types, the failure (`ClosedQuestionError`, one class on both
 sides of the boundary), the request sizing (`estimate*`, `packBatches`) and the port:
-`configured()` and `client({ feature, projectId })`. The outcome reading behind Sentiment analysis
-(`readings/trace-signals/outcomes`) asks it; the edition's client records each call through the
-model-call seam. The open-source edition has none: nothing is asked and the reading is rule-only.
+`vendor`, `configured()` and `client({ feature, projectId })`. An engine that names its `vendor` is
+asked only for an organization with that decision vendor (ADR-0034); one that names none serves every
+organization. The outcome reading behind Sentiment analysis (`readings/trace-signals/outcomes`) and
+the session issue checks (`views/health/issue-judge`) ask it; the edition's client records each call
+through the model-call seam. The open-source edition has none: the questions go to the decision vendor
+(`readings/decisions/closed-questions.ts`), and with no vendor configured nothing is asked.
 
 `trace-metering.ts` and `analysis-filter.ts` are optional ports with an open-source default, so
 `composition.traceMetering` and `composition.analysisFilter` are always there. The first decides
