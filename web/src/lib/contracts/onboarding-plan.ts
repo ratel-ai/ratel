@@ -83,6 +83,15 @@ export type OnboardingShippedFix = {
   shippedAt: string;
   /** What it changed, as the Fixes page says it; null while it is not measured. */
   measured: string | null;
+  /** The measured result as figures; null while it is not measured. */
+  result?: {
+    verdict: "working" | "better" | "same" | "worse" | "early";
+    /** The two figures as the Fixes page says them. */
+    before: string | null;
+    since: string | null;
+    /** What the figures count: "times a week", or the measure of the fix's target. */
+    unit: string | null;
+  } | null;
 };
 
 /** What the core lends a step to decide from. */

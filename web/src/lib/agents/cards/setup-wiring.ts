@@ -14,6 +14,7 @@ import {
   type SetupInput,
   skippableSteps,
 } from "@/lib/console/onboarding/plan/setup";
+import { shippedFixResult } from "@/lib/console/onboarding/plan/shipped-fix";
 import type { OnboardingCardWords, OnboardingShippedFix } from "@/lib/contracts/onboarding-plan";
 import type { OrgRole } from "@/lib/contracts/session";
 import { getDb } from "@/lib/platform/db/client";
@@ -23,6 +24,7 @@ import { projects } from "@/lib/platform/projects/schema";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { loadFixes } from "@/lib/views/fixes/load";
+import type { FixMeasured } from "@/lib/views/fixes/session-effect";
 import type { CardEvidenceData } from "@/lib/views/home/card-evidence";
 import { firstOwnTraceId, ownDataArrived } from "@/lib/views/home/first-data";
 import { loadShipments } from "@/lib/views/lineage/shipments";
@@ -216,12 +218,12 @@ async function lastShippedFix(projectId: string): Promise<OnboardingShippedFix |
     id,
     title: last.source?.label ?? last.title,
     shippedAt: last.shippedAt,
-    measured: await measuredResult(projectId, id).catch(() => null),
+    ...shippedFixResult(await measuredFix(projectId, id).catch(() => null)),
   };
 }
 
-/** What a shipped fix changed, in the words of the Fixes page. */
-async function measuredResult(projectId: string, fixId: string): Promise<string | null> {
+/** What a shipped fix changed, as the Fixes page reads it. */
+async function measuredFix(projectId: string, fixId: string): Promise<FixMeasured | null> {
   const [project] = await getDb()
     .select({ organizationId: projects.organizationId })
     .from(projects)
@@ -230,5 +232,5 @@ async function measuredResult(projectId: string, fixId: string): Promise<string 
   if (!organization) return null;
   const { measured = [] } = await loadFixes({ projectId, organization, topics: false });
   const fix = measured.find(({ id, aliases }) => id === fixId || aliases.includes(fixId));
-  return fix && "measured" in fix.detail ? (fix.detail.measured?.sentence ?? null) : null;
+  return fix && "measured" in fix.detail ? (fix.detail.measured ?? null) : null;
 }
