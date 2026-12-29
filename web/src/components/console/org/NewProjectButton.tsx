@@ -2,7 +2,7 @@
 
 import { Button } from "@ratel/design-system/button";
 import { Plus } from "lucide-react";
-import { type FormEvent, useRef } from "react";
+import { type FormEvent, useRef, useTransition } from "react";
 import { useFormStatus } from "react-dom";
 import { useHasConsoleHook } from "@/components/console/use-console-hook";
 import { askForNewProject } from "@/lib/console/new-project";
@@ -22,34 +22,31 @@ export function NewProjectButton({
   input: BeforeCreateProjectInput;
 }) {
   const hooked = useHasConsoleHook("beforeCreateProject");
-  const form = useRef<HTMLFormElement>(null);
-  const step = useRef<"idle" | "asking" | "go">("idle");
+  const asking = useRef(false);
+  const [opening, startOpening] = useTransition();
 
   function onSubmit(event: FormEvent) {
-    if (!hooked || step.current === "go") {
-      step.current = "idle";
-      return;
-    }
+    if (!hooked) return;
     event.preventDefault();
-    if (step.current === "asking") return;
-    step.current = "asking";
-    void askForNewProject({ ...input.organization, projectUse: input }, () => {
-      step.current = "go";
-      form.current?.requestSubmit();
-    }).finally(() => {
-      step.current = "idle";
+    if (asking.current) return;
+    asking.current = true;
+    // The action itself, not a second submit: the browser drops one made inside this event.
+    void askForNewProject({ ...input.organization, projectUse: input }, () =>
+      startOpening(() => action()),
+    ).finally(() => {
+      asking.current = false;
     });
   }
 
   return (
-    <form ref={form} action={action} onSubmit={onSubmit}>
-      <SubmitButton disabled={input.atLimit && !hooked} />
+    <form action={action} onSubmit={onSubmit}>
+      <SubmitButton disabled={input.atLimit && !hooked} opening={opening} />
     </form>
   );
 }
 
-function SubmitButton({ disabled }: { disabled: boolean }) {
-  const { pending } = useFormStatus();
+function SubmitButton({ disabled, opening }: { disabled: boolean; opening: boolean }) {
+  const pending = useFormStatus().pending || opening;
   return (
     <Button type="submit" variant="primary" disabled={disabled} loading={pending}>
       {pending ? null : <Plus aria-hidden />}

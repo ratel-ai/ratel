@@ -22,6 +22,8 @@ export type ConsoleProject = {
 export type ConsoleAccount = {
   /** The user's id: what the browser keeps for one member is marked with it. */
   id: string;
+  /** The id the identity provider gave: the author of the person's messages to the agent. */
+  externalId?: string;
   name: string;
   email: string | null;
   /** The profile photo the session carries (`SessionUser.avatarUrl`); initials without one. */
@@ -113,6 +115,7 @@ export async function loadConsoleScope(
     role: context.role,
     account: {
       id: context.user.id,
+      externalId: context.user.externalId,
       // Upstream's ShellV2: an empty name is no name.
       name: context.user.name || context.user.username || context.user.email || "Account",
       email: context.user.email,

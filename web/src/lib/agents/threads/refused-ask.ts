@@ -13,16 +13,16 @@ export type RefusedAsk = Pick<AgentBudgetReachedInput, "cap" | "resetsAt" | "ask
  */
 export function refusedAsk(
   messages: readonly MessageDto[],
-  viewerId: string | null,
+  authorId: string | null,
 ): RefusedAsk | null {
   const at = messages.findLastIndex((message) => limitOf(message) !== null);
   const refusal = messages[at];
   const limit = refusal && limitOf(refusal);
-  if (!limit || !viewerId) return null;
+  if (!limit || !authorId) return null;
   // A later ask has its own run.
   if (messages.slice(at + 1).some(isAsk)) return null;
   const asked = messages.slice(0, at).findLast(isAsk);
-  if (asked?.author !== "human" || asked.authorId !== viewerId) return null;
+  if (asked?.author !== "human" || asked.authorId !== authorId) return null;
   const ask = asked.parts
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
     .join("\n")

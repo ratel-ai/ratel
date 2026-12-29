@@ -1,5 +1,6 @@
 import {
   type BeforeCreateProjectInput,
+  type ConsoleHookAnswer,
   type ConsoleHookOrganization,
   hasConsoleHook,
   runConsoleHook,
@@ -41,11 +42,12 @@ export async function askForNewProject(
 export async function answerRefusedProject(
   input: BeforeCreateProjectInput,
   now = Date.now(),
-): Promise<void> {
+): Promise<ConsoleHookAnswer> {
   const asked = letThrough;
   letThrough = null;
-  if (asked?.organizationId === input.organization.id && now - asked.at < SAME_ASK_MS) return;
-  await runConsoleHook("beforeCreateProject", input);
+  if (asked?.organizationId === input.organization.id && now - asked.at < SAME_ASK_MS)
+    return "continue";
+  return runConsoleHook("beforeCreateProject", input);
 }
 
 export function newProjectInput(
