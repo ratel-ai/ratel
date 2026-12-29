@@ -120,7 +120,7 @@ export type RunResult = {
     source: "real" | "fixture" | "fake";
     durationMs?: number;
   }>;
-  usage: { durationMs: number; inputTokens?: number; outputTokens?: number; costUsd?: number };
+  usage: { durationMs: number } & NonNullable<RunResponse["usage"]>;
   traceId: string;
   error?: { type: string; message: string };
 };

@@ -1,3 +1,5 @@
+import type { DecisionVendorName } from "@/lib/contracts/provider-routing";
+
 /**
  * Closed questions (yes/no, choice) about one piece of content, each answered
  * with a probability: the contract of a question engine. An edition may supply
@@ -122,11 +124,17 @@ export interface ClosedQuestionClientOptions {
 
 /**
  * The question engine an edition supplies (`CompositionPorts.closedQuestions`),
- * asked ahead of the decision vendor while it is configured. Absent in the
- * open-source edition. The edition's client records each call
- * through the core's model-call seam (`lib/platform/model-call.ts`).
+ * asked in place of the core's engine while it is configured, for the
+ * organizations whose decision vendor is its own. Absent in the open-source
+ * edition. The edition's client records each call through the core's
+ * model-call seam (`lib/platform/model-call.ts`).
  */
 export type ClosedQuestionsPort = {
+  /**
+   * The vendor the engine sends content to. When set, the engine answers only for an organization
+   * with this decision vendor (ADR-0034). Absent, it answers for every organization.
+   */
+  vendor?: DecisionVendorName;
   /** Whether the engine has what it needs to answer (the edition's key). False means no client and no call. */
   configured(): boolean;
   /** A client for these questions, or null when the engine is not configured. */

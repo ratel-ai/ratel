@@ -41,8 +41,9 @@ const TONES: Record<TargetState, "success" | "neutral" | "warning"> = {
 };
 
 /**
- * Step 1: each agent and each MCP server that Ratel found, in two groups. A row opens what comes
- * next. With `choices.repo` it shows that repository only: while Ratel reads it (`since`), the step
+ * Step 1: each MCP server and each agent that Ratel found, in two groups. The servers come first: a
+ * project has few of them, and a long list of agents would hide them. A row opens what comes next.
+ * With `choices.repo` it shows that repository only: while Ratel reads it (`since`), the step
  * waits, and a repository with nothing names the ones that have something.
  */
 export function TargetStep({
@@ -158,15 +159,15 @@ export function TargetStep({
             value={search}
             onValueChange={setSearch}
             placeholder="Search by name or repository"
-            label="Search agents and MCP servers"
+            label="Search MCP servers and agents"
           />
         ) : (
           <span />
         )}
         {addRepository}
       </div>
-      {group("Agents", "agent")}
       {group("MCP servers", "mcp_server")}
+      {group("Agents", "agent")}
       {shown.length === 0 ? (
         <p role="status" className="text-ui text-fg-muted">
           Nothing matches. Change the search, or add the repository of your agent.

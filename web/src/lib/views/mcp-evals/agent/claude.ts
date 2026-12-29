@@ -1,4 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { bedrockCall } from "@/lib/ingest/bedrock-prices";
+import { priceFor } from "@/lib/ingest/pricing";
 import { anthropicBackend } from "@/lib/platform/anthropic-backend";
 import { anthropicUsage, trackModelCall } from "@/lib/platform/model-call";
 import { providersFor } from "@/lib/platform/provider-routing";
@@ -23,7 +25,10 @@ export type AgentToolResult = Anthropic.ToolResultBlockParam;
 
 const FEATURE = "mcp_eval_agent";
 const TIMEOUT_MS = 120_000;
-/** A regional endpoint of a cloud costs up to 10% more than the list price of Claude. */
+/**
+ * A regional endpoint of a cloud costs up to 10% more than the list price of Claude. The price of a
+ * full Bedrock id has that already.
+ */
 const CLOUD_FACTOR = 1.1;
 
 /** The model of the agent for an organization, by its provider routing (ADR-0034). Null: none. */
@@ -38,9 +43,11 @@ export function agentModelOn(
   { client, model, backend }: ClaudeForFeature,
   organizationId?: string,
 ): AgentModel {
+  const listed =
+    (backend ?? anthropicBackend()) === "api" || (bedrockCall(model) && priceFor(model));
   return {
     name: model,
-    priceFactor: (backend ?? anthropicBackend()) === "api" ? 1 : CLOUD_FACTOR,
+    priceFactor: listed ? 1 : CLOUD_FACTOR,
     create: (params, signal) =>
       trackModelCall(
         // No content: the text of the calls is of a customer, and the trial keeps it.
