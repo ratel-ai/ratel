@@ -165,26 +165,59 @@ CMD ["node", "web/server.js"]
 # network. The page of the server in Ratel chooses the stage `evals` by itself. No release
 # publishes it.
 FROM base AS evals-base
-RUN apt-get update && apt-get install -y --no-install-recommends postgresql \
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql libfaketime \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=clickhouse/clickhouse-server:25.8 /usr/bin/clickhouse /usr/bin/clickhouse
 RUN mkdir /data && chown node:node /data
 
+# The build of build-oss with no type check and no source maps, which need the most memory and time.
+# Ratel builds this image in a VM and gives no build argument, so the stage sets both by itself. CI
+# checks the types of the same source.
+FROM source AS build-evals
+ENV RATEL_COMPOSITION=oss
+RUN rm -rf "web/src/app/(ee)"
+RUN SKIP_TYPECHECK=1 SKIP_SOURCE_MAPS=1 pnpm --filter @ratel/platform build
+# As in build-oss: the MCP Apps views and the RQL parser must be in the standalone output.
+RUN ls web/.next/standalone/web/.next/server/assets/views.*.json
+RUN node web/scripts/check-rql-parser.mjs web/.next/standalone/web
+
+# The source is mounted, not copied: it is more than 1 GB with its node_modules.
 FROM evals-base AS evals-seed
-COPY --from=source /app /app
 WORKDIR /app/web
 USER node
-RUN scripts/mcp-eval-image/seed.sh
+# Optional: a fixed time for the data (an ISO time), and the number of turns. See seed.sh.
+ARG EVAL_NOW=
+ARG SEED_TURNS=
+RUN --mount=type=bind,from=source,source=/app,target=/app scripts/mcp-eval-image/seed.sh
 
 FROM evals-base AS evals
 COPY LICENSE NOTICE ./
-COPY --from=build-oss /app/web/.next/standalone ./standalone
+COPY --from=build-evals /app/web/.next/standalone ./standalone
 COPY web/scripts/mcp-eval-image web/scripts/mcp-eval-image
 COPY --from=evals-seed --chown=node:node /data /data
 USER node
 ENV PORT=3000
 EXPOSE 3000
 CMD ["/app/web/scripts/mcp-eval-image/serve.sh"]
+
+# --- evals-agent: the project agent for its evals (web/sandbox/project-agent/) --
+# The databases of `evals`, with the agent in place of the server. Its build sets EVAL_NOW, so each
+# version has the same data. No release publishes it.
+FROM source AS evals-agent-bundle
+RUN node web/sandbox/project-agent/bundle.mjs /app/agent
+
+FROM evals-base AS evals-agent
+COPY LICENSE NOTICE ./
+COPY web/scripts/mcp-eval-image web/scripts/mcp-eval-image
+COPY --from=evals-seed --chown=node:node /data /data
+COPY --from=evals-agent-bundle /app/agent agent
+COPY web/sandbox/project-agent/start.sh agent/start.sh
+WORKDIR /app/agent
+USER node
+ENV NODE_ENV=production PORT=8080
+EXPOSE 8080
+ENTRYPOINT ["./start.sh"]
+CMD []
 
 # One-shot demo data: the source tree with its dev tools, so the runtime targets stay without them.
 FROM source AS demo

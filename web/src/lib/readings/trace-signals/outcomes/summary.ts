@@ -1,6 +1,8 @@
 import {
   FAILURE_FOLLOWED,
   type FailureFollowed,
+  FUSION_CAUSES,
+  type FusionCause,
   OUTCOME_CAUSES,
   type OutcomeCause,
   SESSION_OUTCOMES,
@@ -128,10 +130,19 @@ export function storedOutcomesOf(summary: unknown): StoredOutcomes | null {
       falseCompletions: count(fusion.falseCompletions),
       sessions: countsOf(SESSION_OUTCOMES, fusion.sessions),
       ruleOnlySessions: count(fusion.ruleOnlySessions),
+      ...(unreadCauses(fusion.endingsUnread).length > 0
+        ? { endingsUnread: unreadCauses(fusion.endingsUnread) }
+        : {}),
     },
     ...(questions ? { questions } : {}),
     ...(isQuestionsOff(s.questionsOff) ? { questionsOff: s.questionsOff } : {}),
   };
+}
+
+/** The silent causes a run could not read, as stored: known causes only. */
+function unreadCauses(value: unknown): FusionCause[] {
+  if (!Array.isArray(value)) return [];
+  return FUSION_CAUSES.filter((cause) => value.includes(cause));
 }
 
 const n = (value: number): string => value.toLocaleString("en-US");
@@ -159,7 +170,7 @@ export function outcomeLines(stored: StoredOutcomes): string[] {
     `failed calls ${n(stored.failedCalls)} by cause: ${causes}${unknown}; ${n(stored.errorsUnread)} without a readable message`,
     `failure streaks ${n(stored.streaks)}: ${followed}`,
     `searches no tool fits ${n(stored.unmetSearches)}, catalog listings ${n(stored.catalogListings)}, sessions left with an open request ${n(stored.openRequests)}`,
-    `turn results: ${TURN_RESULTS.map((result) => `${RESULT_WORDS[result]} ${n(stored.fusion.results[result])}`).join(", ")}; said done over an error ${n(stored.fusion.falseCompletions)}`,
+    `turn results: ${TURN_RESULTS.map((result) => `${RESULT_WORDS[result]} ${n(stored.fusion.results[result])}`).join(", ")}; said done over an error ${n(stored.fusion.falseCompletions)}${stored.fusion.endingsUnread?.length ? `; not read: ${stored.fusion.endingsUnread.join(", ")} (no captured replies)` : ""}`,
     `session outcomes: ${SESSION_OUTCOMES.map((outcome) => `${OUTCOME_WORDS[outcome]} ${n(stored.fusion.sessions[outcome])}`).join(", ")} (${n(stored.fusion.ruleOnlySessions)} from the trace alone)`,
     ...questions,
   ];

@@ -1,6 +1,7 @@
 import { PROBLEM_GROUPS, type ProblemGroup } from "@/lib/readings/trace-problems/groups";
 import { PROBLEM_KINDS, type ProblemKind } from "@/lib/readings/trace-problems/types";
 import {
+  agentHealthHref,
   DEFAULT_WINDOW_DAYS,
   parseWindowDays,
   type WindowDays,
@@ -120,6 +121,11 @@ export function problemPeekHref(
 ): string {
   const href = problemsHref(projectId, query);
   return `${href}${href.includes("?") ? "&" : "?"}peek=${encodeURIComponent(peek)}`;
+}
+
+/** Agent health on a window with one issue's Panel open: where the issues are listed with `sessionIssues`. */
+export function healthPeekHref(projectId: string, days: WindowDays, peek: string): string {
+  return `${agentHealthHref(projectId, days)}&peek=${encodeURIComponent(peek)}`;
 }
 
 /**

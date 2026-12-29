@@ -112,6 +112,8 @@ function transformList(list: readonly string[], change: FixChange, window: numbe
 
 /** Whether the change touches anything this run did or saw. */
 export function affects(run: RunRecord, change: FixChange): boolean {
+  // A tool that does not exist yet is offered in every run.
+  if (change.replay?.tools.some((tool) => tool.added)) return true;
   if (change.topK !== null) return searches(run).length > 0;
   const touched = new Set([
     ...Object.keys(change.patches),

@@ -3,6 +3,7 @@ import { PEEK_PARAM } from "@ratel/design-system/peek";
 import { Callout } from "@ratel/design-system/states";
 import type { ComponentType, ReactNode } from "react";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
+import { TaskDetails } from "@/components/console/health/focused/TaskDetails";
 import { RefreshWhileBuilding } from "@/components/console/health/RefreshWhileBuilding";
 import { setupCardModel } from "@/components/console/health/setup-card-model";
 import { HealthStateV2 } from "@/components/console/health/v2/HealthStateV2";
@@ -43,6 +44,7 @@ import {
   type HealthPageModel,
   runWindowLabel,
   type WindowOption,
+  windowPhrase,
 } from "@/lib/readings/trace-signals/view";
 import type { FixesModel } from "@/lib/views/fixes/types";
 import { pageGap, signalsForGap } from "@/lib/views/health/data-gaps-model";
@@ -55,6 +57,10 @@ import { earlyReadingCopy } from "@/lib/views/health/page-state-copy";
 import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import type { OneIssueListModel } from "@/lib/views/health/session-issues/one-list";
 import type { SessionIssuesSummaryModel } from "@/lib/views/health/session-issues/summary-row";
+import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
+import type { TaskIssuesReport } from "@/lib/views/health/task-issues/load";
+import { type ListedRows, reasonIssues } from "@/lib/views/health/task-issues/reason-issues";
+import { rootCauseIssues } from "@/lib/views/health/task-issues/root-cause-issues";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import type { TaskListModel } from "@/lib/views/tasks/model";
 import type { SentimentPageModel } from "@/lib/views/traces/sentiment/page-model";
@@ -112,12 +118,18 @@ export interface SummaryViewProps {
   importIssues?: readonly ImportIssue[] | null;
   /** `sentimentAnalysis`: task completion right above the issues; null hides it (off, or its read failed). */
   taskCompletion?: TaskCompletionCard | null;
+  /** `sentimentAnalysis`: task economics, read on their own so the score never waits; null or absent hides the numbers. */
+  taskEconomics?: Promise<TaskEconomicsReport | null> | null;
   /** `hallucinationDetection`: the hallucination rate beside task completion; null hides it. */
   hallucinationRate?: HallucinationRateCard | null;
   /** `sessionIssues`: the Session issues row under the issues; null or left out (off, or its read failed), there is none. */
   sessionIssues?: SessionIssuesSummaryModel | null;
   /** `sessionIssues`: its own issues and the session issues in one list, in place of both sections; null or left out, the two sections. */
   oneIssueList?: OneIssueListModel | null;
+  /** `sessionIssues` and `sentimentAnalysis`: the issue that failed or slowed down each task, read after the list; null or absent hides it. */
+  taskIssues?: Promise<TaskIssuesReport | null> | null;
+  /** The turn opened in an issue's panel, read on its own; null while none is. */
+  issueTurn?: Promise<PanelTurn | null> | null;
   /** Root cause analysis, opened from task completion; null while closed. */
   rootCauses?: SummaryRootCauses | null;
   /** Null when sharing is not offered (no edition dialog, or its read failed). */
@@ -143,10 +155,13 @@ export interface SummaryViewProps {
 
 export function SummaryView({
   content,
+  listedRows,
   ...props
 }: SummaryViewProps & {
   /** Drawn once there is a reading. */
   content: ReactNode;
+  /** The listed rows that tell a session issue, so Root cause analysis names it as the list does. */
+  listedRows?: () => ListedRows;
 }) {
   const page = (
     <Page>
@@ -163,7 +178,10 @@ export function SummaryView({
   );
   // Task completion opens its root causes in a panel over this page.
   return props.taskCompletion ? (
-    <RootCausesHost key={props.projectId} panel={<SummaryRootCausesPanel {...props} />}>
+    <RootCausesHost
+      key={props.projectId}
+      panel={<SummaryRootCausesPanel {...props} listedRows={listedRows} />}
+    >
       {page}
     </RootCausesHost>
   ) : (
@@ -291,21 +309,32 @@ export function SummaryBody({
 }
 
 /**
- * Root cause analysis, opened from task completion: the panel over the page, for the page's
- * `RootCausesHost`. Null `rootCauses` while it is closed or read.
+ * Task details, opened from task completion: the panel over the page, for the page's
+ * `RootCausesHost`, with the tasks' numbers, days, intents and root causes. Null `rootCauses`
+ * while it is closed or read.
  */
 export function SummaryRootCausesPanel({
   projectId,
   model,
   rootCauses,
+  taskCompletion = null,
+  taskEconomics = null,
+  taskIssues = null,
+  listedRows,
   now,
-}: Pick<SummaryViewProps, "projectId" | "rootCauses" | "now"> & {
+}: Pick<
+  SummaryViewProps,
+  "projectId" | "rootCauses" | "taskCompletion" | "taskEconomics" | "taskIssues" | "now"
+> & {
   model: Pick<HealthPageModel, "windowDays">;
+  /** The listed rows that tell a session issue, so Root cause analysis names it as the list does. */
+  listedRows?: () => ListedRows | Promise<ListedRows>;
 }) {
+  const opened = rootCauses?.model ?? null;
   return (
     <RootCausesPanelOf
       windowDays={model.windowDays}
-      model={rootCauses?.model ?? null}
+      model={opened}
       host={{
         path: `/project/${encodeURIComponent(projectId)}/health`,
         query: `days=${model.windowDays}`,
@@ -313,9 +342,31 @@ export function SummaryRootCausesPanel({
       otherParam={PEEK_PARAM}
       now={(now ?? new Date()).toISOString()}
       turn={rootCauses?.turn ?? null}
+      issues={
+        opened && taskIssues
+          ? taskIssues.then((report) => report && rootCauseIssues(opened.overview.groups, report))
+          : null
+      }
+      reasonIssues={
+        opened && taskIssues
+          ? taskIssues.then(
+              async (report) =>
+                report && reasonIssues(opened.overview.groups, report, await listedRows?.()),
+            )
+          : null
+      }
+      details={{
+        title: TASK_DETAILS_TITLE,
+        lead: taskCompletion ? (
+          <TaskDetails projectId={projectId} card={taskCompletion} economics={taskEconomics} />
+        ) : null,
+      }}
     />
   );
 }
+
+/** The panel "See more details" opens. */
+export const TASK_DETAILS_TITLE = "Details of tasks";
 
 /** Before a reading: the state block where the reading would be. */
 function NotReady({

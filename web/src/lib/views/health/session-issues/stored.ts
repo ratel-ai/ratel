@@ -406,7 +406,7 @@ export async function setSessionIssueArchivedBySubject(
 /** The archived session issues' ids as the page knows them (`kind:subject`), with when each was archived. */
 export async function readArchivedIssueKeys(
   projectId: string,
-  db: BoundReadDb = getDb(),
+  db: Pick<BoundReadDb, "select"> = getDb(),
 ): Promise<Map<string, string>> {
   const rows = await db
     .select({

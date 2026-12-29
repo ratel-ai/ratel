@@ -2,6 +2,7 @@ import { Page, PageBody } from "@ratel/design-system/page-header";
 import { TextPlaceholder } from "@ratel/design-system/states";
 import { type ReactNode, Suspense } from "react";
 import {
+  listedRows,
   ReadingGap,
   ReadingIssues,
   ReadingParts,
@@ -250,13 +251,35 @@ async function HealthBody(at: At) {
 
 async function HealthRootCausesPanel(at: At) {
   const reads = healthReads(at.projectId, at.searchParams);
-  const [reading, rootCauses] = await Promise.all([readingOf(at), reads.rootCauses]);
+  const [reading, rootCauses, taskCompletion] = await Promise.all([
+    readingOf(at),
+    reads.rootCauses,
+    reads.taskCompletion,
+  ]);
   if (!reading) return null;
+  const { base, core } = reading;
   return (
     <SummaryRootCausesPanel
-      projectId={reading.base.project.id}
-      model={reading.core.model}
+      projectId={base.project.id}
+      model={core.model}
       rootCauses={rootCauses}
+      taskCompletion={taskCompletion}
+      taskEconomics={reads.taskEconomics}
+      taskIssues={reads.taskIssues}
+      listedRows={async () => {
+        const [tasks, fixes, oneList] = await Promise.all([
+          reads.tasks,
+          reads.fixes,
+          reads.oneList,
+        ]);
+        return listedRows({
+          projectId: base.project.id,
+          model: core.model,
+          tasks,
+          fixes,
+          oneIssueList: oneIssueList(base, oneList, fixes),
+        });
+      }}
     />
   );
 }
@@ -314,11 +337,12 @@ async function HealthTasksCard(at: At) {
 
 async function HealthIssues({ billingHref, ...at }: At & { billingHref: string | null }) {
   const reads = healthReads(at.projectId, at.searchParams);
-  const [reading, tasks, fixes, oneList] = await Promise.all([
+  const [reading, tasks, fixes, oneList, taskCompletion] = await Promise.all([
     readingOf(at),
     reads.tasks,
     reads.fixes,
     reads.oneList,
+    reads.taskCompletion,
   ]);
   if (!reading) return null;
   const { base, core } = reading;
@@ -329,6 +353,9 @@ async function HealthIssues({ billingHref, ...at }: At & { billingHref: string |
       tasks={tasks}
       fixes={fixes}
       oneIssueList={oneIssueList(base, oneList, fixes)}
+      taskCompletion={taskCompletion}
+      taskIssues={reads.taskIssues}
+      issueTurn={reads.issueTurn}
       billingHref={billingHref}
       lockedPlan={fullAgentHealthPlanName()}
       sessionIssuesRow={

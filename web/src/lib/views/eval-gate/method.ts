@@ -8,7 +8,7 @@ import type { FixChange, SimMethod } from "./types";
  * - `rerank`: the change moves search results. The run's own ask is ranked
  *   again with the search engine, before and after (deterministic, paired).
  * - `replay`: the change moves what the model does (a tool that fails clearly,
- *   a merged tool, a prerequisite, a skill). The run's recorded conversation is
+ *   a merged tool, a prerequisite, a skill, a tool to build). The run's recorded conversation is
  *   replayed by a model with and without the change. Without model replay these
  *   kinds can't be simulated: transforming the recorded calls only checks what
  *   the transform guarantees.
@@ -28,6 +28,8 @@ const REPLAY: ReadonlySet<FixKind> = new Set([
   "parallel",
   "prerequisite",
   "skill",
+  // A tool that does not exist yet, once its definition is drafted (`replay.tools`, `added`).
+  "build",
 ]);
 
 /** The method a kind asks for, before anything about a run or the deployment is known. */
@@ -52,6 +54,8 @@ export const CANT_SIMULATE = {
   ungrounded:
     "Can't be replayed: the run's first tool call uses values its recorded conversation never shows the model",
   noCalls: "Replay failed: the model made no tool calls where the run made some",
+  notRefused: "Replay failed: without the new tool, the agent did not refuse this time",
+  notAnswered: "Replay failed: without the new tool, the agent did not answer this time",
   drifted: "Replay failed: without the fix, the model took another path than the run",
 } as const;
 
@@ -81,6 +85,7 @@ export function replayGap(kind: string, change: FixChange): string | null {
     replay.skill !== null;
   if (has) return null;
   return kind === "merge" ||
+    kind === "build" ||
     kind === "combine" ||
     kind === "fold" ||
     kind === "enrich" ||

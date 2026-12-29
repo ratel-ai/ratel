@@ -9,12 +9,18 @@ import {
   Clock,
   Hash,
   type LucideIcon,
+  MessageSquareCheck,
   Repeat,
+  TrafficCone,
   Upload,
 } from "lucide-react";
+import type { ReactNode } from "react";
+import { testText } from "@/lib/views/fixes/ability-fixes";
+import { frictionText } from "@/lib/views/fixes/friction";
 import { fixSavingsParts, fixSavingsText, type SavingsMeasure } from "@/lib/views/fixes/period";
 import {
   evidenceCells,
+  isTested,
   measuredEffect,
   problemFigure,
   type TestMeasures,
@@ -100,23 +106,42 @@ export function ProblemValue({
 }
 
 /**
- * What a test on past runs measured, bold: the cases a sandbox test fixed and regressed ("3 fixed ·
+ * What a test on past runs says to expect, bold: a tool to build by an icon, with the refused
+ * requests it did in the tooltip; the cases a sandbox test fixed and regressed ("3 fixed ·
  * 0 regressed"), else the savings over the URL's period, else a replay of past searches ("+46 pts
  * found"), else a fix eval's passes before and after ("4 → 7 of 10 passed"). A dash when nothing
- * was measured, never a guess. With `icons` (`sessionIssues`), savings show one icon per measure.
+ * was measured, never a guess. With `icons` (`sessionIssues`), savings show one icon per measure,
+ * and a tested fix of an issue that slowed tasks down adds the friction it takes away.
  */
-export function MeasuredEffectValue({
-  fix,
-  icons = false,
-  className,
-  measures,
-}: {
-  fix: Pick<Fix, "id" | "source" | "detail" | "effect" | "gain">;
+export function MeasuredEffectValue(props: MeasuredEffectProps) {
+  const { fix, icons = false, measures } = props;
+  if (!icons || !fix.friction || !isTested(fix, measures)) return <TestedEffect {...props} />;
+  return (
+    <span className="inline-flex items-center gap-1">
+      <TestedEffect {...props} />
+      <EffectIcon
+        id="friction"
+        icon={TrafficCone}
+        label="Friction"
+        read={frictionText(fix.friction)}
+      >
+        <span>
+          {fix.friction.from} → {fix.friction.to}
+        </span>
+      </EffectIcon>
+    </span>
+  );
+}
+
+interface MeasuredEffectProps {
+  fix: Pick<Fix, "id" | "source" | "detail" | "effect" | "gain" | "friction">;
   icons?: boolean;
   className?: string;
   /** The fixes' sandbox tests and evals (`testMeasures`). */
   measures?: TestMeasures;
-}) {
+}
+
+function TestedEffect({ fix, icons = false, className, measures }: MeasuredEffectProps) {
   const [period] = useSavingsPeriod();
   const measured = measuredEffect(fix, period, measures);
   if (measured?.kind === "cases")
@@ -131,6 +156,21 @@ export function MeasuredEffectValue({
         <span className={measured.regressed > 0 ? "text-danger" : "text-fg"}>
           {measured.regressed} regressed
         </span>
+      </span>
+    );
+  if (measured?.kind === "requests")
+    return (
+      <span className={cn("inline-flex", className)} data-test-requests="">
+        <EffectIcon
+          id="requests"
+          icon={MessageSquareCheck}
+          label="Refused requests"
+          read={testText({ ...measured, broken: 0 })}
+        >
+          <span>
+            {measured.solved} of {measured.refused} done in simulation
+          </span>
+        </EffectIcon>
       </span>
     );
   if (measured?.kind === "eval")
@@ -170,6 +210,43 @@ export function MeasuredEffectValue({
       <span aria-hidden>–</span>
       <span className="sr-only">Not measured</span>
     </span>
+  );
+}
+
+/** One measure as its icon: its figure shows on hover and on focus, and is read out to a screen reader. */
+function EffectIcon({
+  id,
+  icon: Icon,
+  label,
+  read,
+  children,
+}: {
+  id: string;
+  icon: LucideIcon;
+  label: string;
+  /** What a screen reader says. */
+  read: string;
+  /** The figure in the tooltip. */
+  children: ReactNode;
+}) {
+  return (
+    <Tooltip
+      content={
+        <span className="flex items-center gap-2 whitespace-nowrap tabular-nums">
+          <span className="text-fg-muted">{label}</span>
+          {children}
+        </span>
+      }
+    >
+      <span
+        tabIndex={0}
+        className="inline-flex size-6 items-center justify-center rounded-md text-fg-muted outline-none transition-colors duration-120 hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+        data-effect-measure={id}
+      >
+        <Icon aria-hidden strokeWidth={1.5} className="size-4" />
+        <span className="sr-only">{read}</span>
+      </span>
+    </Tooltip>
   );
 }
 
@@ -230,28 +307,19 @@ function EffectIcons({
       data-effect-icons=""
     >
       {parts.parts.map((part) => {
-        const { icon: Icon, label } = MEASURES[part.measure];
+        const { icon, label } = MEASURES[part.measure];
         return (
-          <Tooltip
+          <EffectIcon
             key={part.measure}
-            content={
-              <span className="flex items-center gap-2 whitespace-nowrap">
-                <span className="text-fg-muted">{label}</span>
-                <span className="tabular-nums">
-                  {part.value} {parts.period}
-                </span>
-              </span>
-            }
+            id={part.measure}
+            icon={icon}
+            label={label}
+            read={`${part.text} ${parts.period}`}
           >
-            <span
-              tabIndex={0}
-              className="inline-flex size-6 items-center justify-center rounded-md text-fg-muted outline-none transition-colors duration-120 hover:bg-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
-              data-effect-measure={part.measure}
-            >
-              <Icon aria-hidden strokeWidth={1.5} className="size-4" />
-              <span className="sr-only">{`${part.text} ${parts.period}`}</span>
+            <span>
+              {part.value} {parts.period}
             </span>
-          </Tooltip>
+          </EffectIcon>
         );
       })}
     </span>
@@ -260,27 +328,30 @@ function EffectIcons({
 
 /**
  * The effect in the Panel (`sessionIssues`): each measure's icon with its figure in words, then the
- * period once. Without measures, the effect's own words.
+ * period once, then the friction it takes away. Without measures, the effect's own words.
  */
 export function EffectList({
   effect,
   gain,
+  friction,
   className,
 }: {
   effect: FixEffect | null;
   gain: FixGain | null;
+  friction?: Fix["friction"];
   className?: string;
 }) {
   const [period] = useSavingsPeriod();
   const parts = fixSavingsParts(gain, period);
   // A fix measured some other way (a replay of past searches) keeps its own words.
-  if (!parts) return <EffectValue effect={effect} className={cn("text-ui", className)} />;
+  if (!parts && !friction)
+    return <EffectValue effect={effect} className={cn("text-ui", className)} />;
   return (
     <div
       className={cn("flex flex-wrap items-center gap-x-4 gap-y-1.5 text-ui", className)}
       data-effect-list=""
     >
-      {parts.parts.map((part) => {
+      {parts?.parts.map((part) => {
         const { icon: Icon, label } = MEASURES[part.measure];
         return (
           <span
@@ -293,7 +364,16 @@ export function EffectList({
           </span>
         );
       })}
-      <span className="text-fg-subtle">{parts.period}</span>
+      {parts ? <span className="text-fg-subtle">{parts.period}</span> : null}
+      {friction ? (
+        <span
+          className="inline-flex items-center gap-1.5 text-fg tabular-nums"
+          data-effect-measure="friction"
+        >
+          <TrafficCone aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-fg-muted" />
+          Friction {friction.from} → {friction.to}
+        </span>
+      ) : null}
     </div>
   );
 }

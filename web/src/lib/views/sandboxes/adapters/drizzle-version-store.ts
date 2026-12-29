@@ -200,6 +200,7 @@ export function toVersion(
     imageRef: row.imageRef,
     smoke: row.smoke,
     buildLog: row.buildLog,
+    buildStartedAt: row.buildStartedAt,
     createdAt: row.createdAt,
   };
 }

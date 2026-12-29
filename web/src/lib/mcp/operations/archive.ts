@@ -83,7 +83,7 @@ export function issueRefOf(issueId: string): IssueRef {
   };
 }
 
-/** A fix id as list_fixes gives it, archived or open: `session:`, `craft:` or `rewrite:` and its id. */
+/** A fix id as list_fixes gives it, archived or open: `session:`, `craft:`, `rewrite:` or `ability:` and its id. */
 export function fixRefOf(fixId: string, open: FixesModel | null): FixRef {
   const [prefix, id = ""] = [
     fixId.slice(0, fixId.indexOf(":")),
@@ -104,7 +104,8 @@ export function fixRefOf(fixId: string, open: FixesModel | null): FixRef {
       : [id];
     return { kind: "session_fix", issueIds: [...new Set(ids)] };
   }
-  throw invalidParams("Only a session:, craft: or rewrite: fix can be archived.");
+  if (prefix === "ability") return { kind: "ability_fix", subjectKey: id };
+  throw invalidParams("Only a session:, craft:, rewrite: or ability: fix can be archived.");
 }
 
 export function archiveOperations(deps: ArchiveOperationDeps = defaultArchiveDeps): McpOperation[] {
@@ -158,7 +159,7 @@ export function archiveOperations(deps: ArchiveOperationDeps = defaultArchiveDep
       domain: "writes",
       title: "Archive or put back a fix",
       description:
-        "Changes something: archive a fix (archived: true) so it leaves the Fixes list and is kept, or put an archived one back (archived: false). Takes a fix id from list_fixes: session:, craft: or rewrite:. A drafted change or a rewrite a newer reading replaced cannot be put back. list_fixes with includeArchived lists the archived ones.",
+        "Changes something: archive a fix (archived: true) so it leaves the Fixes list and is kept, or put an archived one back (archived: false). Takes a fix id from list_fixes: session:, craft:, rewrite: or ability:. A drafted change or a rewrite a newer reading replaced cannot be put back. list_fixes with includeArchived lists the archived ones.",
       keywords: ["archive fix", "put back fix", "dismiss fix", "restore fix", "no benefit"],
       scope: "project",
       mutates: true,
@@ -169,7 +170,7 @@ export function archiveOperations(deps: ArchiveOperationDeps = defaultArchiveDep
           .min(3)
           .max(200)
           .describe(
-            "A fix id from list_fixes (open or archived): session:<id>, craft:<id> or rewrite:<id>.",
+            "A fix id from list_fixes (open or archived): session:<id>, craft:<id>, rewrite:<id> or ability:<id>.",
           ),
         archived: z.boolean().describe("true archives the fix; false puts it back."),
       }),

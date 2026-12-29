@@ -16,12 +16,17 @@ export type FirstEvalSetup =
 
 /**
  * What the evals step can offer (the "New eval" dialog's rules, cut to one choice each): an eval
- * needs a sandbox with a ready version and a scorer a trial can run with no settings to fill.
+ * needs a sandbox with a ready version and a scorer a trial can run with no settings to fill. Its
+ * rows come from traces, which have no expected answer, so no scorer that needs one is offered.
  */
 export function firstEvalSetup(ctx: FormContext): FirstEvalSetup {
   if (ctx.sandboxes.length === 0) return { kind: "no_sandbox" };
   const runnable = ctx.library.filter(
-    (entry) => entry.source !== "eval" && entry.usable && entry.settings.length === 0,
+    (entry) =>
+      entry.source !== "eval" &&
+      entry.usable &&
+      entry.settings.length === 0 &&
+      !entry.needsExpected,
   );
   const scorers = [
     ...runnable.filter(({ source }) => source === "project"),

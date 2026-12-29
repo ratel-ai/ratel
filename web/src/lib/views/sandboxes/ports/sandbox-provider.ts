@@ -41,6 +41,8 @@ export const VM_START_TIMEOUT_MS = 12 * 60_000;
 export type StartVmRequest = {
   projectId: string;
   purpose: "prepare" | "smoke" | "run";
+  /** True for a VM that builds an image from its source: it can need a larger machine than a run. */
+  buildsSource?: boolean;
   /** The snapshot to start from. With none, the VM starts from the base image. */
   fromSnapshot?: string;
   /** The service deletes the VM after this time, if Ratel does not. */

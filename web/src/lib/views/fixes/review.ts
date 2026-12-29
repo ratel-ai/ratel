@@ -1,6 +1,7 @@
 import type { TaskColorSlot } from "@ratel/design-system/task-colors";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
 import type { FixTestResult } from "@/lib/views/fix-tests/domain/result";
+import { isAbilityFix, provenTest } from "@/lib/views/fixes/ability-fixes";
 import type { FixFilters } from "@/lib/views/fixes/href";
 import { FIX_KIND_LABELS, FIX_KINDS, type FixKind } from "@/lib/views/fixes/kinds";
 import { fixSavingsText, type SavingsPeriod } from "@/lib/views/fixes/period";
@@ -25,7 +26,8 @@ export interface ProblemFigure {
 }
 
 /**
- * What a test measured: the cases a sandbox test fixed and regressed, else the savings over the
+ * What a test measured: for a tool to build, the refused requests it did;
+ * the cases a sandbox test fixed and regressed, else the savings over the
  * period, else a replay of past searches, else the pass count of a fix eval before and after.
  */
 export type MeasuredEffect =
@@ -36,7 +38,9 @@ export type MeasuredEffect =
 /** What a sandbox test or a fix eval measured on one fix, case by case or as pass counts. */
 export type TestMeasure =
   | { kind: "cases"; fixed: number; regressed: number; compared: number }
-  | { kind: "eval"; verdict: string; before: number; after: number; total: number };
+  | { kind: "eval"; verdict: string; before: number; after: number; total: number }
+  /** A tool to build: of the requests the agent refused, how many it did with the tool; its good runs stayed good. */
+  | { kind: "requests"; solved: number; refused: number; good: number };
 
 /** The test measures of the fixes, by fix id (`testMeasures`). */
 export type TestMeasures = ReadonlyMap<string, TestMeasure>;
@@ -53,7 +57,7 @@ const NO_MEASURES: TestMeasures = new Map();
  * The verdicts of an eval that measured nothing: too few runs, a change it cannot simulate, or a
  * replay too far from the recorded path for its numbers to mean anything.
  */
-const UNMEASURED = new Set(["too-few", "unsupported", "unreliable"]);
+export const UNMEASURED: ReadonlySet<string> = new Set(["too-few", "unsupported", "unreliable"]);
 
 /** One pin under a row's title; a click filters the list by it. */
 export interface RowPin {
@@ -102,6 +106,15 @@ export function testMeasures(input: {
   const out = new Map<string, TestMeasure>();
   for (const [fixId, badge] of Object.entries(input.evals)) {
     if (badge?.state !== "done" || UNMEASURED.has(badge.verdict)) continue;
+    // A tool to build is tested only when it did refused requests and broke no good run.
+    if (isAbilityFix(fixId)) {
+      const test = provenTest(badge.verdict, badge.newTool);
+      if (test) {
+        const { solved, refused, good } = test;
+        out.set(fixId, { kind: "requests", solved, refused, good });
+      }
+      continue;
+    }
     out.set(fixId, {
       kind: "eval",
       verdict: badge.verdict,

@@ -30,6 +30,7 @@ import {
   unknownToolsToProbe,
 } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
 import type { StoredWorkflows } from "@/lib/readings/trace-signals/signals/workflow-stored";
+import { parseWindowDays } from "@/lib/readings/trace-signals/view";
 import { loadWorkflowLabels } from "@/lib/readings/trace-signals/workflows/label-queries";
 import {
   type WorkflowLabels,
@@ -48,10 +49,14 @@ import {
 } from "@/lib/views/health/session-issues/stored";
 import { claimModel } from "@/lib/views/health/signals/claims-model";
 import { parseRunSummary, toSignalRecord } from "@/lib/views/health/signals/page-view";
+import { readTaskIssues, taskIssuesEnabled } from "@/lib/views/health/task-issues/read";
 import { loadPromptEditFixes } from "@/lib/views/prompt-edits/fixes";
+import type { AbilityFixes } from "./ability-fixes";
+import { loadAbilityFixes } from "./ability-load";
 import { buildFixes, type IssueInput, type TaskInput, type TopicInput } from "./build";
 import type { CatalogTool } from "./code-free";
 import { NO_PRICE } from "./crafter-types";
+import { needsFriction, withFriction } from "./friction";
 import { provenFixesEnabled, sessionFixesEnabled } from "./gate";
 import { FIX_KINDS } from "./kinds";
 import { type DraftFixInput, fixSeams, type RewriteRead } from "./seams";
@@ -163,6 +168,12 @@ export async function loadFixes(input: {
   now?: Date;
   /** False skips the topic read, for callers that only need fixes and their issues (the Overview). */
   topics?: boolean;
+  /**
+   * Also list a tool to build for what people ask and the agent cannot do. It reads the window's
+   * tasks and replies, so only who lists or opens fixes asks for it. The names come from captured
+   * text: a reader who may not read it gets none.
+   */
+  abilities?: { mayRead: boolean };
   /**
    * True reads the hallucinations' fixes too (`hallucinationDetection`): for what lists fixes or
    * opens one. Off by default: they resolve no stored issue, and reading them opens the
@@ -297,6 +308,24 @@ export async function loadFixes(input: {
       )
     : null;
 
+  // Behind `sessionIssues` and `sentimentAnalysis`, as the issues they fix.
+  const { abilities: asked } = input;
+  const abilities =
+    asked?.mayRead && (await taskIssuesEnabled(organization))
+      ? await read<AbilityFixes | null>(
+          "fixes_missing_abilities",
+          null,
+          (db) =>
+            loadAbilityFixes(
+              projectId,
+              getAgentHealthLimits(organization).agentHealthWindowDays,
+              now,
+              db,
+            ),
+          supplementary,
+        )
+      : undefined;
+
   // Not in a bound transaction: the errors behind them come from ClickHouse, and no connection waits for it.
   const hallucinationWindow = parseHallucinationsWindow(
     undefined,
@@ -330,6 +359,7 @@ export async function loadFixes(input: {
   if (rewritesOn && rewrites === null) failed.push("rewrite");
   if (gaps === null) failed.push("intent");
   if (sessionIssues === null) failed.push("session");
+  if (abilities === null) failed.push("ability");
   if (hallucinations === null) failed.push("hallucination");
 
   const shown = getAgentHealthLimits(organization).agentHealthSignalsShown;
@@ -392,7 +422,7 @@ export async function loadFixes(input: {
         )
       : new Set<string>();
 
-  const model = buildFixes({
+  const built = buildFixes({
     projectId,
     names,
     rewrites: rewritesOn ? (rewrites?.rewrites ?? []) : null,
@@ -417,6 +447,7 @@ export async function loadFixes(input: {
     failed,
     sessionIssues,
     ...(agentFixes ? { agentFixes } : {}),
+    abilities,
     hallucinations: hallucinations && { ...hallucinations, windowDays: hallucinationWindow },
     sessionApplied:
       sessionApplied?.map((applied) => ({
@@ -432,6 +463,36 @@ export async function loadFixes(input: {
       ...((await healthOneIssueListEnabled(organization)) ? { onAgentHealth: true } : {}),
     },
   });
+
+  const listed: FixesModel = abilities?.archived.length
+    ? { ...built, archivedAbilities: abilities.archived }
+    : built;
+  // Which tasks an issue slowed down: read only for who lists or opens fixes, and only when one
+  // resolves a session issue. Not in a bound transaction, as the events are in ClickHouse.
+  const model =
+    asked && needsFriction(listed)
+      ? withFriction(
+          listed,
+          await loadOrFallback({
+            operation: "fixes_friction",
+            distinctId,
+            fallback: null,
+            load: () =>
+              within(supplementary, () =>
+                readTaskIssues({
+                  projectId,
+                  organization,
+                  windowDays: parseWindowDays(
+                    undefined,
+                    getAgentHealthLimits(organization).agentHealthWindowDays,
+                  ),
+                  mayRead: asked.mayRead,
+                  now,
+                }),
+              ),
+          }),
+        )
+      : listed;
 
   // RTL-2303: the proposed prompt edits, behind `fixRequests`. Not read, the rest are still listed.
   const promptEditsOn = await (

@@ -114,7 +114,9 @@ const defaultDeps: MarkFixShippedDeps = {
   loadProjectFixes: async (projectId, fixId) => {
     const organization = await getOrganizationByProjectId(projectId);
     const hallucinations = fixId === undefined || isHallucinationFix(fixId);
-    return organization ? loadFixes({ projectId, organization, hallucinations }) : null;
+    return organization
+      ? loadFixes({ projectId, organization, abilities: { mayRead: true }, hallucinations })
+      : null;
   },
   revalidate: revalidatePath,
   ...defaultRecordFixShipmentDeps,

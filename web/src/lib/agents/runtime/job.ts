@@ -58,7 +58,7 @@ import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widge
 import { SETUP_CATALOG } from "@/lib/views/overview-layout/domain/layout";
 import { approvalWaitDeps, interactiveRunDeps, latestPage, uiWaitDeps } from "./interactive";
 import { aiSdkAgentModel } from "./model";
-import { agentCallCostUsd } from "./price";
+import { agentCallPricer } from "./price";
 import { projectAgentSystemPrompt } from "./prompt";
 import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
 
@@ -84,6 +84,8 @@ export const NO_MODEL_TEXT =
 export async function agentRunJob(
   job: JobRecord,
   store: ThreadStore = createDrizzleThreadStore(getDb()),
+  /** The last change of a project agent's deps: the evals give another model and simulated writes. */
+  adapt: (deps: RunDeps) => RunDeps = (deps) => deps,
 ): Promise<RunSummary> {
   // The Claude backend of the project's organization (ADR-0034).
   const config = agentModelConfig(undefined, (await providersForProject(job.projectId)).claude);
@@ -281,7 +283,7 @@ export async function agentRunJob(
         maxSteps: shared.maxSteps,
       });
   }
-  return runAgentTurn(job, deps);
+  return runAgentTurn(job, adapt(deps));
 }
 
 /** What every run shares: the store, the model, the budget, the metering and the hooks. */
@@ -299,7 +301,7 @@ function sharedRunDeps(
     models: { cheap: config.cheapModel, strong: config.strongModel },
     budgetUsd,
     maxSteps: getConfig().agents.runMaxSteps,
-    price: agentCallCostUsd,
+    price: agentCallPricer(config),
     track: (model, call) =>
       trackModelCall(
         {

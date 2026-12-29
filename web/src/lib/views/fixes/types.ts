@@ -2,10 +2,13 @@ import type { TaskColorSlot } from "@ratel/design-system/task-colors";
 import type { EffectChip } from "@/lib/synthesis/tool-crafter/suggestion-model";
 import type { CraftKind } from "@/lib/synthesis/tool-crafter/types";
 import type { EvidenceFact } from "@/lib/synthesis/tool-crafter/view";
+import type { NewToolTally } from "@/lib/views/eval-gate/types";
+import type { ArchivedFix } from "@/lib/views/fixes/archived";
 import type { FixGroup } from "@/lib/views/fixes/groups";
 import type { FixKind } from "@/lib/views/fixes/kinds";
 import type { FixMeasured } from "@/lib/views/fixes/session-effect";
 import type { SessionSuggestion } from "@/lib/views/fixes/session-suggestions";
+import type { FrictionMove, IssueGain } from "@/lib/views/health/task-issues/gain";
 import type { SuggestionRow } from "@/lib/views/quality/suggestions";
 
 /**
@@ -21,9 +24,10 @@ import type { SuggestionRow } from "@/lib/views/quality/suggestions";
  * Which engine the fix came from. Never shown; it decides the actions that
  * exist. `intent`: an intent's own numbers (a skill for an intent no skill
  * covers, `skill-gaps.ts`). `session`: a stored session issue that names a
- * change (`session-issues.ts`, behind `sessionIssues`). `hallucination`: a cause
- * the traces prove behind hallucinations (`hallucination-fixes.ts`, behind
- * `hallucinationDetection`).
+ * change (`session-issues.ts`, behind `sessionIssues`). `ability`: something people ask for that
+ * the agent has no tool for (`ability-fixes.ts`, behind `sessionIssues` and `sentimentAnalysis`).
+ * `hallucination`: a cause the traces prove behind hallucinations (`hallucination-fixes.ts`,
+ * behind `hallucinationDetection`).
  */
 export type FixSource =
   | "rewrite"
@@ -31,6 +35,7 @@ export type FixSource =
   | "issue"
   | "intent"
   | "session"
+  | "ability"
   | "prompt"
   | "hallucination";
 
@@ -364,7 +369,7 @@ export type FixDetail =
   | PromptEditDetail;
 
 export interface Fix {
-  /** `rewrite:<proposal id>`, `craft:<proposal id>`, `issue:<issue id>`, `intent:<intent id>`, `session:<stored session issue id>` or `hallucination:<its cause>`. */
+  /** `rewrite:<proposal id>`, `craft:<proposal id>`, `issue:<issue id>`, `intent:<intent id>`, `session:<stored session issue id>`, `ability:<hash>` or `hallucination:<its cause>`. */
   id: string;
   source: FixSource;
   sourceId: string;
@@ -390,6 +395,12 @@ export interface Fix {
   intent?: FixTopicRef;
   effect: FixEffect | null;
   gain: FixGain | null;
+  /** A tool to build: what a test on past runs proved. Absent when none did. */
+  toolTest?: NewToolTally;
+  /** Set when its issue slowed tasks down: the share of tasks completed after friction, now and with the issue gone (`friction.ts`). */
+  friction?: FrictionMove;
+  /** A tool to build that a draft found covered, listed again: its next draft asks again. */
+  recheck?: true;
   evidence: FixEvidence | null;
   issues: FixIssueRef[];
   actions: FixActions;
@@ -444,6 +455,8 @@ export interface FixesModel {
    */
   measured?: Fix[];
   stats: FixStats;
+  /** The archived tools to build: their names are read with the open ones, not stored. */
+  archivedAbilities?: readonly ArchivedFix[];
   /** Sources that could not be read; the rest still renders. */
   failed: FixSource[];
   /** Whether description rewrites can appear at all (Quality is on and on the plan). */
