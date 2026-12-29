@@ -288,29 +288,16 @@ async function advance(
   }
 
   const head = await deps.commits.find(projectId, key.repositoryId, key.headSha);
-  const known = head !== null && (head.diff !== null || head.diffTruncated);
   const targets = await deps.evals.targets(projectId);
-  // A commit can have images for more than one sandbox: a version with no eval never hides another.
-  const versions = head ? await versionsOfHead(key, deps) : [];
-  const after =
-    versions.find(({ sandbox }) => targets.some((one) => runsOn(one, sandbox))) ??
-    versions[0] ??
-    null;
-  // The tools the head version declares count too, so a changed tool no eval uses is named.
-  const versionTools = after?.status === "ready" ? after.tools : null;
-  const sandbox = after?.sandbox ?? null;
-  const selection =
-    check.selection &&
-    (check.selection.from !== "unknown" || !known) &&
-    (versionTools === null || check.selection.withVersion) &&
-    (sandbox === null || check.selection.sandbox === sandbox)
-      ? check.selection
-      : await select(targets, key, link, head, { tools: versionTools, sandbox }, deps);
-  const noEvals = sandbox !== null && !targets.some((one) => runsOn(one, sandbox));
-  // Until this image is ready, an image for a sandbox with evals can still come.
-  const otherCanCome = noEvals && after !== null && COMING.includes(after.status);
-  if (selection.mode === "none" && !otherCanCome)
-    return end(deps, check, "skipped", selection.reason, selection);
+  const { after, selection } = await chooseVersion(check, link, head, targets, deps);
+  if (selection.mode === "none") {
+    // Until this image is ready, an image for another sandbox with evals can still come.
+    const otherCanCome =
+      after !== null &&
+      COMING.includes(after.status) &&
+      targets.some((one) => !runsOn(one, after.sandbox));
+    if (!otherCanCome) return end(deps, check, "skipped", selection.reason, selection);
+  }
 
   const source = deps.sourceBuild
     ? await deps.sourceBuild(projectId, key.repositoryId, key.headSha)
@@ -396,6 +383,48 @@ async function end(
     ...extra,
   });
   return { checkId: check.id, state, reason };
+}
+
+/**
+ * The version after, with the evals that run on it. A commit can have images for more than one
+ * sandbox: the newest one with evals that the change touches, so no other image hides it.
+ */
+async function chooseVersion(
+  check: Check,
+  link: CheckLink,
+  head: CommitFacts | null,
+  targets: readonly EvalTarget[],
+  deps: BeforeAfterDeps,
+): Promise<{ after: VersionFacts | null; selection: CheckSelection }> {
+  const known = head !== null && (head.diff !== null || head.diffTruncated);
+  const versions = head ? await versionsOfHead(check, deps) : [];
+  const newestOfEach = versions.filter(
+    (one, index) => versions.findIndex(({ sandbox }) => sandbox === one.sandbox) === index,
+  );
+  const withEvals = newestOfEach.filter(({ sandbox }) =>
+    targets.some((one) => runsOn(one, sandbox)),
+  );
+  const candidates = withEvals.length > 0 ? withEvals : [versions[0] ?? null];
+  const read = async (after: VersionFacts | null) => {
+    // The tools the head version declares count too, so a changed tool no eval uses is named.
+    const tools = after?.status === "ready" ? after.tools : null;
+    const sandbox = after?.sandbox ?? null;
+    const selection =
+      check.selection &&
+      (check.selection.from !== "unknown" || !known) &&
+      (tools === null || check.selection.withVersion) &&
+      (sandbox === null || check.selection.sandbox === sandbox)
+        ? check.selection
+        : await select(targets, check, link, head, { tools, sandbox }, deps);
+    return { after, selection };
+  };
+  const first = await read(candidates[0]);
+  if (first.selection.mode !== "none") return first;
+  for (const other of candidates.slice(1)) {
+    const next = await read(other);
+    if (next.selection.mode !== "none") return next;
+  }
+  return first;
 }
 
 /**
@@ -507,9 +536,6 @@ function patchLines(patch: string | undefined, sign: "+" | "-"): string[] {
 
 /** The states of a version whose image is not ready yet. */
 const COMING = ["uploading", "uploaded", "preparing"];
-/** The states of a version, the one that says most about the wait first. */
-const FURTHEST = ["ready", "preparing", "uploaded", "uploading"];
-
 /** An eval with no sandbox runs on each one. */
 const runsOn = (target: EvalTarget, sandbox: string) =>
   !target.sandbox || target.sandbox === sandbox;
@@ -524,17 +550,17 @@ async function versionsOfHead(
   return versions.filter((one) => one !== null);
 }
 
-/** The version of the head commit that is the furthest, for the drain step: a ready one first. */
-export async function furthestVersion(
-  check: Pick<CheckKey, "projectId" | "repositoryId" | "headSha">,
+/**
+ * The version of the head commit that a waiting check needs, for the drain step: the newest one of
+ * the sandbox that the check chose, else the newest one.
+ */
+export async function versionToWaitFor(
+  check: Pick<Check, "projectId" | "repositoryId" | "headSha" | "selection">,
   deps: Pick<BeforeAfterDeps, "commits" | "versions">,
 ): Promise<VersionFacts | null> {
   const versions = await versionsOfHead(check, deps);
-  for (const status of FURTHEST) {
-    const found = versions.find((one) => one.status === status);
-    if (found) return found;
-  }
-  return versions[0] ?? null;
+  const chosen = versions.find(({ sandbox }) => sandbox === check.selection?.sandbox);
+  return chosen ?? versions[0] ?? null;
 }
 
 /**

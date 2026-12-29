@@ -20,7 +20,7 @@ import { FakeGitHubApp } from "../github/fake";
 import { recordPush } from "../push";
 import { receiveWebhook } from "../receive";
 import * as store from "../store";
-import { type BeforeAfterDeps, furthestVersion, runBeforeAfter } from "./check";
+import { type BeforeAfterDeps, runBeforeAfter, versionToWaitFor } from "./check";
 import { advanceChecks } from "./drain";
 import { compareRun, evalRuns, evalTargets } from "./evals";
 import { diffOf } from "./fakes";
@@ -145,7 +145,7 @@ function drain(now = new Date()) {
   return advanceChecks({
     checks: checkStore(db),
     runs: runs(),
-    headVersion: (check) => furthestVersion(check, deps()),
+    headVersion: (check) => versionToWaitFor(check, deps()),
     queue: (check) => queueBeforeAfter(check, db, { replace: false }),
     post,
     now: () => now,

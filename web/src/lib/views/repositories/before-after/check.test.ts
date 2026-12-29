@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FakeGitHubApp } from "../github/fake";
-import { IMAGE_WAIT_MS, RUN_START_GRACE_MS, runBeforeAfter } from "./check";
+import { IMAGE_WAIT_MS, RUN_START_GRACE_MS, runBeforeAfter, versionToWaitFor } from "./check";
 import { ARRIVED_WAIT_MS, advanceChecks } from "./drain";
 import { diffOf, type FakeWorld, fakeDeps } from "./fakes";
 
@@ -413,6 +413,57 @@ test("a commit with images of two sandboxes runs for the one with evals, in each
     assert.equal(deps.checks.all[0].state, "running", order.join());
     assert.equal(deps.checks.all[0].afterVersionId, "v-head");
   }
+});
+
+test("a commit with images of two sandboxes with evals runs for the one that the change touches", async () => {
+  const billing = { ...evalOn("other", "billing"), tools: ["issue_invoice"], rows: [] };
+  // Without `refund_order` in its options, the classifier reads the file as not the agent's.
+  const classify = async () => async () => ({ kind: "outside" as const, confidence: 1 });
+  const head = { diff: diffOf("tools/refund_order.py"), diffTruncated: false };
+  const w = twoSandboxes([evalOn("own", "support"), billing]);
+  const versionOf = (status: string) => ({
+    id: "v-billing",
+    sandbox: "billing",
+    status,
+    tools: [],
+  });
+
+  // The image of billing comes first: the check waits, as the one of support can still come.
+  w.versions.set("v-billing", versionOf("uploading"));
+  w.commits.set(HEAD, { ...head, sandboxVersionId: "v-billing" });
+  const deps = fakeDeps(w, { classify });
+  await runBeforeAfter(PROJECT, payload(), deps);
+  assert.equal(deps.checks.all[0].state, "waiting_image");
+
+  // Both are ready, and billing is the newest.
+  w.versions.set("v-billing", versionOf("ready"));
+  w.commits.set(HEAD, {
+    ...head,
+    sandboxVersionId: "v-billing",
+    versionIds: ["v-billing", "v-head"],
+  });
+  await runBeforeAfter(PROJECT, payload(), deps);
+  assert.equal(deps.checks.all[0].state, "running");
+  assert.equal(deps.checks.all[0].afterVersionId, "v-head");
+
+  // Only billing has an image: the change touches none of its evals.
+  w.commits.set(HEAD, { ...head, sandboxVersionId: "v-billing" });
+  const alone = fakeDeps(w, { classify });
+  await runBeforeAfter(PROJECT, payload(), alone);
+  assert.equal(alone.checks.all[0].state, "skipped");
+});
+
+test("the drain step follows the sandbox that the check chose, not another one of the commit", async () => {
+  const w = twoSandboxes([evalOn("own", "support")]);
+  const head = w.commits.get(HEAD);
+  assert.ok(head);
+  w.versions.set("v-head", { id: "v-head", sandbox: "support", status: "uploading", tools: [] });
+  w.commits.set(HEAD, { ...head, versionIds: ["v-billing", "v-head"] });
+  const deps = fakeDeps(w);
+  await runBeforeAfter(PROJECT, payload(), deps);
+  const [check] = deps.checks.all;
+  assert.equal((await versionToWaitFor(check, deps))?.id, "v-head");
+  assert.equal((await versionToWaitFor({ ...check, selection: null }, deps))?.id, "v-billing");
 });
 
 test("a selection made before the sandbox is known is made again for that sandbox", async () => {
