@@ -211,7 +211,8 @@ export function NeedsYouCards({
   if (cards.length === 0) {
     return (
       <div
-        className="flex min-h-0 flex-1 flex-col outline-none"
+        // No ring: only the code moves the focus here, after the last card leaves.
+        className="flex min-h-0 flex-1 flex-col outline-none!"
         data-widget-empty="needs_you"
         tabIndex={-1}
         {...{ [HEADING]: "" }}

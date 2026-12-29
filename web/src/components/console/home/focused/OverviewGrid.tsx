@@ -140,7 +140,7 @@ export function OverviewGrid({
   if (!lead) return grid;
   return (
     <>
-      <div className="mb-4" data-grid-card={lead.id} data-grid-lead="">
+      <div data-grid-card={lead.id} data-grid-lead="">
         {drawCard(lead)}
       </div>
       {rest.length > 0 ? grid : null}

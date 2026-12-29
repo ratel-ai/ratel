@@ -1,5 +1,5 @@
 import { Skeleton } from "@ratel/design-system/states";
-import { type ReactNode, Suspense } from "react";
+import { type ReactElement, type ReactNode, Suspense } from "react";
 import {
   loadOverviewDashboardWidgets,
   loadOverviewHistory,
@@ -26,7 +26,11 @@ import {
   widgetBody,
 } from "@/components/console/home/focused/widget-bodies";
 import { NoModelCallsNotice } from "@/components/console/home/NoModelCallsNotice";
-import { OverviewStatusSkeleton, WidgetSkeleton } from "@/components/console/home/OverviewSkeleton";
+import {
+  OverviewSkeleton,
+  OverviewStatusSkeleton,
+  WidgetSkeleton,
+} from "@/components/console/home/OverviewSkeleton";
 import { setupNodes } from "@/components/console/onboarding/setup/SetupNodes";
 import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
 import { cardDtos } from "@/lib/agents/cards/dto";
@@ -65,6 +69,7 @@ import {
   WIDGET_READS,
 } from "@/lib/views/home/overview-page-reads";
 import {
+  leadBlock,
   OVERVIEW_WIDGETS,
   type OverviewItemId,
   type OverviewLayout,
@@ -83,7 +88,7 @@ type LoadOrganization = LimitOrganization;
  * (`OverviewLayoutHost`, with `OverviewHeaderStatus`); here only the layout is read before the
  * widgets' frames go out. Each section (the agent panel, each widget, the context Panel) then
  * calls its own reads and streams in behind its own Suspense boundary as soon as they are back: a
- * slow widget holds back only its own card. The reads are cached per request
+ * slow widget holds back only its own card, and the agent panel the widgets under it. The reads are cached per request
  * (`overview-page-reads`), so one that several sections call runs once.
  */
 export async function FocusedOverviewPage({
@@ -115,18 +120,17 @@ export async function FocusedOverviewPage({
       .filter(hasOwnRead),
     { context: contextOpen },
   );
-  // No skeleton: the panel streams in after the widgets, with no placeholder.
-  const agentPanel = (
-    <Suspense fallback={null}>
-      <AgentPanelSection
-        agent={agentRead}
-        projectId={project.id}
-        organizationId={organization.id}
-      />
-    </Suspense>
-  );
-  // With the agent's block in the layout, the agent's panel is a cell of the grid.
+  const agentPanel = readAgentPanel({
+    agent: agentRead,
+    projectId: project.id,
+    organizationId: organization.id,
+  });
+  agentPanel.catch(() => {});
+  // With the agent's block in the layout, the agent's panel is a cell of the grid. On top of the
+  // grid, or above it, the panel is as tall as its content: the widgets wait for it, so that they
+  // do not move when it comes. In any other cell it has the cell's height, and comes on its own.
   const inGrid = agentInGrid(layout);
+  const leads = leadBlock(visibleWidgets(layout)).lead !== null;
   return (
     <OverviewSections
       project={project}
@@ -147,8 +151,22 @@ export async function FocusedOverviewPage({
       agentPanel={inGrid ? undefined : agentPanel}
       body={
         // The person's widgets in their frames, each a skeleton until its own data lands.
-        <Suspense fallback={<OverviewGrid bodies={LOADING} items={{}} />}>
-          <BodySection {...at} layout={layout} {...(inGrid ? { agentBlock: agentPanel } : {})} />
+        <Suspense
+          fallback={leads ? <OverviewSkeleton /> : <OverviewGrid bodies={LOADING} items={{}} />}
+        >
+          <BodySection
+            {...at}
+            layout={layout}
+            {...(inGrid
+              ? {
+                  agentBlock: leads ? (
+                    agentPanel
+                  ) : (
+                    <Suspense fallback={null}>{agentPanel}</Suspense>
+                  ),
+                }
+              : {})}
+          />
         </Suspense>
       }
       contextPanel={
@@ -231,7 +249,8 @@ async function StatusSection({ projectId, window, now }: At & { now: Date }) {
   return <OverviewStatus data={await getOverviewBase(projectId, window)} now={now} />;
 }
 
-async function AgentPanelSection({
+/** The agent's panel, drawn once all that it says is read. */
+async function readAgentPanel({
   agent,
   projectId,
   organizationId,
@@ -239,7 +258,7 @@ async function AgentPanelSection({
   agent: AgentRead;
   projectId: string;
   organizationId: string;
-}) {
+}): Promise<ReactElement | null> {
   const [loaded, ui] = await agent;
   if (!loaded) return null;
   const Upsell = ui?.AgentLimitUpsell;
@@ -287,11 +306,12 @@ async function BodySection({
   agentBlock,
 }: At & {
   layout: OverviewLayout;
-  /** The agent's panel, for the grid's agent cell. */
-  agentBlock?: ReactNode;
+  /** The agent's panel, for the grid's agent cell: the grid waits for one that is still read. */
+  agentBlock?: ReactNode | Promise<ReactElement | null>;
 }) {
   const base = await getOverviewBase(projectId, window);
-  const [noModelCalls, dashboards] = await Promise.all([
+  const [agent, noModelCalls, dashboards] = await Promise.all([
+    agentBlock,
     // Spans in, but no model call among them: say why cost, tokens and intents stay empty.
     spansCarryNoModelCall(projectId, base.tracesSeen),
     getOverviewDashboards(projectId, window),
@@ -321,7 +341,7 @@ async function BodySection({
       bodies={{ ...widgets, ...itemBodies(items) }}
       items={itemFrames(items)}
       notice={noModelCalls ? <NoModelCallsNotice /> : null}
-      {...(agentBlock !== undefined ? { agentBlock } : {})}
+      {...(agentBlock !== undefined ? { agentBlock: agent } : {})}
     />
   );
 }

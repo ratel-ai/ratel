@@ -1,11 +1,12 @@
 import type { ModelCallGate } from "@/lib/agents/runtime/run";
 import type { AgentBudgetAnswer, AgentBudgetRequest } from "@/lib/contracts/entitlements";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
+import { resetDay } from "./meter";
 
 /**
  * The run's question before each model call (ADR-0016): the edition's agent budget. A refusal
- * becomes the message the thread shows; it names the cap that is full and when it resets, in words
- * and as data (`limit`).
+ * becomes the message the thread shows; it says why in words, and names the cap that is full and
+ * when it resets as data (`limit`).
  */
 export function agentBudgetGate(
   check: (request: AgentBudgetRequest) => Promise<AgentBudgetAnswer> = checkAgentBudget,
@@ -23,12 +24,11 @@ export function agentBudgetGate(
   };
 }
 
-/** A refusal in words: which cap, what to do, and when it resets. */
+/**
+ * A refusal for a reader with no page, such as an agent over MCP: the edition's words, which say why
+ * and what to do, and the day of the reset. The console says it in one line (`budgetUsedLine`).
+ */
 export function limitMessage(answer: Extract<AgentBudgetAnswer, { allowed: false }>): string {
-  const reset = answer.resetsAt ? ` It resets ${new Date(answer.resetsAt).toUTCString()}.` : "";
-  const who =
-    answer.cap === "user"
-      ? "You reached your agent budget across your organizations. Upgrade any one of them to continue."
-      : "This organization reached its agent budget. Upgrade its plan to continue.";
-  return `The agent stopped: ${answer.message} ${who}${reset}`.replace(/\s+/g, " ").trim();
+  const reset = answer.resetsAt ? ` It resets on ${resetDay(answer.resetsAt)}.` : "";
+  return `The agent stopped: ${answer.message}${reset}`.replace(/\s+/g, " ").trim();
 }

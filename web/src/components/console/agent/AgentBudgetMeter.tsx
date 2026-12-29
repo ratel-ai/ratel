@@ -48,7 +48,8 @@ export function AgentBudgetMeter({ meter, upsell }: { meter: BudgetMeter; upsell
           {meter.status}
         </span>
       </div>
-      {upsell ? <div className="mt-2.5 [&_p]:text-xs">{upsell}</div> : null}
+      {/* A note that the person closed draws nothing: its place goes with it. */}
+      <div className="mt-2.5 empty:hidden [&_p]:text-xs">{upsell}</div>
     </section>
   );
 }

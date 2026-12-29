@@ -1,4 +1,4 @@
-import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
+import type { AgentBudgetAnswer, AgentBudgetCap } from "@/lib/contracts/entitlements";
 
 /** What the Overview's budget meter shows: null while the agent has budget and no warning. */
 export type BudgetMeter = {
@@ -24,6 +24,18 @@ export function budgetMeter(limit: AgentBudgetAnswer): BudgetMeter | null {
     tone: limit.allowed ? "warning" : "danger",
     resets: resetsAt ? `Resets ${resetDay(resetsAt)}` : null,
   };
+}
+
+/** A used budget in one line of the console, from the data of the refusal. */
+export function budgetUsedLine({
+  cap,
+  resetsAt,
+}: {
+  cap: AgentBudgetCap;
+  resetsAt: string | null;
+}): string {
+  const used = cap === "user" ? "Your agent budget is used." : "The agent’s budget is used.";
+  return resetsAt ? `${used} It resets on ${resetDay(resetsAt)}.` : used;
 }
 
 /** The day a budget resets, the same on the server and in the browser: "Wed 16 Dec". */

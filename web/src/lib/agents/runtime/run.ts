@@ -158,6 +158,8 @@ export type RunDeps = {
       status: "idle" | "failed" | "stopped";
       answer: string | null;
       error?: string;
+      /** The budget that is used, when that stopped the run. */
+      limit?: RunStop["limit"];
       /** The triage ended the run, with no strong model call: the answer is its reason. */
       triaged?: boolean;
     },
@@ -376,6 +378,7 @@ class Run {
   private async finished(outcome: {
     status: "idle" | "failed" | "stopped";
     error?: string;
+    limit?: RunStop["limit"];
     triaged?: boolean;
   }) {
     try {
@@ -585,7 +588,7 @@ class Run {
       runJobId: this.runJobId,
     });
     await this.deps.store.finishRun(this.thread.id, this.runJobId, { status, error: message });
-    await this.finished({ status, error: message });
+    await this.finished({ status, error: message, ...(limit ? { limit } : {}) });
     return this.summary(status);
   }
 

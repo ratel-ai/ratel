@@ -6,6 +6,7 @@ import { createElement, type ReactNode, Suspense, use } from "react";
 import {
   FocusedOverviewView,
   OverviewFrame,
+  OverviewSections,
 } from "@/components/console/home/focused/FocusedOverviewView";
 import { OverviewGrid } from "@/components/console/home/focused/OverviewGrid";
 import type { LayoutActions } from "@/components/console/home/focused/OverviewLayout";
@@ -62,6 +63,26 @@ test("the Overview's header and widget frames render before any section's data",
   assert.match(text, /CONTEXT SKELETON/);
 });
 
+test("the widgets under the agent's panel come with it: they never move when it shows", () => {
+  const sections = (agentPanel: ReactNode) =>
+    visibleText(
+      render(
+        createElement(OverviewSections, {
+          project: PROJECT,
+          initial: { layout: DEFAULT_LAYOUT, revision: "0.0", undo: null },
+          layoutActions: null,
+          telemetry: true,
+          agentPanel,
+          body: "WIDGETS",
+        }),
+      ),
+    );
+  assert.match(sections("PANEL"), /PANEL\s*WIDGETS/);
+  const waiting = sections(new Promise<never>(() => {}));
+  assert.doesNotMatch(waiting, /WIDGETS/);
+  assert.match(waiting, /Loading page/);
+});
+
 test("the Overview page reads only the layout before its frame; the sections await the rest", () => {
   const page = readFileSync(
     join(import.meta.dirname, "../../../components/console/home/focused/FocusedOverviewPage.tsx"),
@@ -70,14 +91,11 @@ test("the Overview page reads only the layout before its frame; the sections awa
   const start = page.indexOf("export async function FocusedOverviewPage");
   const body = page.slice(start, page.indexOf("return (", start));
   assert.deepEqual(body.match(/\bawait\b[^;]*/g), ["await layoutRead"]);
-  for (const name of [
-    "StatusSection",
-    "AgentPanelSection",
-    "BodySection",
-    "ContextSection",
-    "WidgetSection",
-  ])
+  for (const name of ["StatusSection", "BodySection", "ContextSection", "WidgetSection"])
     assert.match(page, new RegExp(`<Suspense[^>]*fallback=[\\s\\S]{0,200}?<${name}\\b`), name);
+  // On top of the grid the agent's panel has no boundary of its own: the grid awaits it.
+  assert.match(page, /agentBlock: leads \? \(\s*agentPanel\s*\) : \(/);
+  assert.match(page, /const \[agent, [^\]]*\] = await Promise\.all\(\[\s*agentBlock,/);
   // Each widget calls its own reads, never the whole Overview's.
   assert.doesNotMatch(page, /loadFocusedOverview/);
 });
