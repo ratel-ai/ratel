@@ -29,3 +29,45 @@ export function isSelfTelemetryProject(projectId: string | null | undefined): bo
   const ownProject = selfTelemetryProjectId();
   return Boolean(ownProject) && projectId === ownProject;
 }
+
+/** Whose text a span may hold: every organization and every project that its call names. */
+export type SpanSubject = {
+  organizationIds: readonly string[];
+  projectIds: readonly string[];
+};
+
+/** One place that names an organization and a project: a call's meta, a log context. */
+export type SubjectIds = {
+  organizationId?: string | null;
+  projectId?: string | null;
+};
+
+/**
+ * On the global symbol registry, because the call sites and the exporter run in two module
+ * instances of one process (Next bundles the instrumentation apart from the routes).
+ */
+const SUBJECT = Symbol.for("ratel.self-telemetry.subject");
+const NOBODY: SpanSubject = { organizationIds: [], projectIds: [] };
+
+/**
+ * Say whose text a self-telemetry span may hold. The text guard of the exports
+ * (`lib/platform/otel/text-guard.ts`) reads it; it is not an attribute, so it is never exported.
+ * Every id given counts: where a call and its log context name two organizations, both must be
+ * allowed to export text. In an edition with a rule, a span without a subject exports no text.
+ */
+export function setSpanSubject(span: object, ...sources: readonly SubjectIds[]): void {
+  const subject: SpanSubject = {
+    organizationIds: idsOf(sources.map((source) => source.organizationId)),
+    projectIds: idsOf(sources.map((source) => source.projectId)),
+  };
+  (span as { [SUBJECT]?: SpanSubject })[SUBJECT] = subject;
+}
+
+/** The subject of a span; nobody when none was set. */
+export function spanSubject(span: object): SpanSubject {
+  return (span as { [SUBJECT]?: SpanSubject })[SUBJECT] ?? NOBODY;
+}
+
+function idsOf(values: readonly (string | null | undefined)[]): string[] {
+  return [...new Set(values.filter((value): value is string => Boolean(value)))];
+}

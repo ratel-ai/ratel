@@ -10,6 +10,7 @@ import { z } from "zod";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { buildRegistry, type McpOperation } from "@/lib/mcp/registry";
+import { currentLogContext } from "@/lib/platform/logger";
 
 const exporter = new InMemorySpanExporter();
 trace.setGlobalTracerProvider(
@@ -63,4 +64,29 @@ test("one dispatched tool call returns its result and makes one execute_tool spa
   );
   assert.equal(spans[0].attributes["ratel.cloud.project_id"], auth.projectId);
   assert.equal(spans[0].attributes["ratel.cloud.organization_id"], "org-1");
+});
+
+test("an operation runs in the log context of its project, for an OAuth caller too", async () => {
+  let seen: ReturnType<typeof currentLogContext> = {};
+  const reading = {
+    ...operation,
+    async execute() {
+      seen = currentLogContext();
+      return { data: null };
+    },
+  } as McpOperation;
+  const member = { organizationId: "org-2", role: "admin", organization: { id: "org-2" } };
+  const result = await dispatchOperation(
+    "demo_op",
+    { projectId: auth.projectId },
+    {
+      registry: buildRegistry([reading]),
+      auth: { kind: "oauth", userId: "u", memberships: [member] } as unknown as McpAuthContext,
+      projectOwner: async () => ({ organizationId: "org-2" }) as never,
+      onHold: async () => false,
+    },
+  );
+  assert.equal(result.ok, true);
+  assert.equal(seen.project_id, auth.projectId);
+  assert.equal(seen.org_id, "org-2");
 });

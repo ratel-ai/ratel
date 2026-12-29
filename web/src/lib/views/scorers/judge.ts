@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { type Config, getConfig } from "@/config";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { withProjectLogContext } from "@/lib/platform/project-log-context";
 import { providersForProject } from "@/lib/platform/provider-routing";
 import { engineClient } from "@/lib/readings/decisions/client";
 import { resolveDecisionEngine, usdPerInputToken } from "@/lib/readings/decisions/engine";
@@ -127,7 +128,9 @@ export async function judgeTraces(
             : null;
         if (!reservation) return { status: "skipped", reason: "budget_spent" };
         try {
-          const { answer, inputTokens } = await engine.ask(question);
+          const { answer, inputTokens } = await withProjectLogContext(projectId, () =>
+            engine.ask(question),
+          );
           meter.settle(reservation, engine.model, { inputTokens, outputTokens: 0 });
           return answer ? outcomeOf(config, answer) : { status: "skipped", reason: "no_answer" };
         } catch (err) {

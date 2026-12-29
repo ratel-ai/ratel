@@ -15,6 +15,7 @@ import {
   listApiKeysForProject,
   listProjectsForOrganization,
   listProjectsForOrganizations,
+  organizationsOfProjects,
   type ProjectLookupDb,
   type ProjectSettingsDb,
   parseProjectUuid,
@@ -58,6 +59,21 @@ test("project lookup rejects malformed ids before querying PostgreSQL", async ()
   assert.equal(
     (await getProjectById(PROJECT_ID, db as unknown as ProjectLookupDb))?.slug,
     "support",
+  );
+});
+
+test("the owners of several projects are one read; an unknown or malformed id has none", async () => {
+  const { db } = await seed();
+  const owners = await organizationsOfProjects(
+    [PROJECT_ID, OTHER_PROJECT_ID, "55555555-5555-4555-8555-555555555555", "_"],
+    db as unknown as ProjectLookupDb,
+  );
+  assert.deepEqual(
+    [...owners].sort(),
+    [
+      [PROJECT_ID, ORGANIZATION_ID],
+      [OTHER_PROJECT_ID, ORGANIZATION_ID],
+    ].sort(),
   );
 });
 

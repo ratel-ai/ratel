@@ -17,7 +17,7 @@ import { traceMcpToolCall } from "@/lib/mcp/telemetry/trace-tool-call";
 import { apiKeyPolicy } from "@/lib/platform/api-keys/policy";
 import { mcpOperationScope } from "@/lib/platform/api-keys/routes";
 import { missingScopeMessage } from "@/lib/platform/api-keys/scopes";
-import { getLogger } from "@/lib/platform/logger";
+import { currentLogContext, getLogger, runWithLogContext } from "@/lib/platform/logger";
 import { organizationOnHold, projectOnHold } from "@/lib/platform/org-hold/state";
 
 export interface DispatchSuccess {
@@ -241,8 +241,17 @@ export async function dispatchOperation(
       auth: deps.auth,
       ...scope,
     };
+    // Each log line and model call of the operation names its project: an OAuth caller's request
+    // does not, because it can reach many.
     const result: OperationResult = await traceMcpToolCall(call, () =>
-      operation.execute(ctx, parsed.data),
+      runWithLogContext(
+        {
+          ...currentLogContext(),
+          ...(scope.projectId ? { project_id: scope.projectId } : {}),
+          ...(scope.organizationId ? { org_id: scope.organizationId } : {}),
+        },
+        () => operation.execute(ctx, parsed.data),
+      ),
     );
 
     return finish({

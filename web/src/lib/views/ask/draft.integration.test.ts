@@ -8,6 +8,7 @@ import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support"
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { currentLogContext } from "@/lib/platform/logger";
 import { describeRqlSchema, RQL_VERSION } from "@/lib/synthesis/rql/compile";
 import { createDashboard, getDashboards } from "@/lib/views/dashboards/store";
 import type { Widget } from "@/lib/views/dashboards/types";
@@ -76,14 +77,20 @@ beforeEach(async () => {
 });
 
 /** A model that answers from a script, and keeps each request. */
-function fakeModel(...answers: (object | Error)[]): AskModel & { requests: AskRequest[] } {
+function fakeModel(...answers: (object | Error)[]): AskModel & {
+  requests: AskRequest[];
+  projects: (string | undefined)[];
+} {
   const requests: AskRequest[] = [];
+  const projects: (string | undefined)[] = [];
   return {
     model: ASK_MODEL,
     standIn: false,
     requests,
+    projects,
     async complete(request) {
       requests.push(request);
+      projects.push(currentLogContext().project_id);
       const answer = answers.shift();
       if (!answer) throw new Error("no more answers");
       if (answer instanceof Error) throw answer;
@@ -164,6 +171,8 @@ test("the repair round's fixed widget joins the draft", async () => {
     [GOOD.title, FIXED.title],
   );
   assert.deepEqual(result.refused, []);
+  // Each call names the project, so its spend line and its span know whose text they hold.
+  assert.deepEqual(model.projects, [PROJECT, PROJECT]);
 });
 
 test("a draft with no refused widget stores its one call and no repair round", async () => {

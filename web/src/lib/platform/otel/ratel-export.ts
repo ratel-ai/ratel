@@ -1,7 +1,14 @@
 import type { Context } from "@opentelemetry/api";
-import type { ReadableSpan, Span, SpanProcessor } from "@opentelemetry/sdk-trace-base";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+import {
+  BatchSpanProcessor,
+  type ReadableSpan,
+  type Span,
+  type SpanProcessor,
+} from "@opentelemetry/sdk-trace-base";
 import { type Config, getConfig } from "@/config";
 import { MODEL_CALL_TRACER } from "@/lib/contracts/self-telemetry";
+import { TextGuardExporter } from "@/lib/platform/otel/text-guard";
 
 /**
  * Ratel as a customer of itself: the model calls Ratel pays for (labelling, intent names, the
@@ -18,9 +25,14 @@ import { MODEL_CALL_TRACER } from "@/lib/contracts/self-telemetry";
  * a project key; the `REPLACE_ME` seed counts as unset) and `selfTelemetry.endpoint`
  * (RATEL_SELF_TELEMETRY_ENDPOINT) are set. It rides on the self-telemetry provider. The tracer
  * name is a contract, shared with the edition.
+ *
+ * Both exports (this one and lib/mcp/telemetry/export.ts) send through `selfTelemetryProcessors`,
+ * which puts the text guard (`text-guard.ts`) in front of the exporter.
  */
 
 export { MODEL_CALL_TRACER };
+
+const EXPORT_TIMEOUT_MS = 5_000;
 
 export type RatelExportConfig = {
   url: string;
@@ -34,6 +46,15 @@ export function resolveRatelExportConfig(
   const { apiKey: key, endpoint: url } = config.selfTelemetry;
   if (!key || !url) return null;
   return { url, headers: { Authorization: `Bearer ${key}` } };
+}
+
+/** The span processors of one self-telemetry export, for the spans `accept` keeps: none without a key. */
+export function selfTelemetryProcessors(
+  config: RatelExportConfig | null,
+  accept: (span: ScopedSpan) => boolean,
+  makeInner: (config: RatelExportConfig) => SpanProcessor = guardedBatchExport,
+): SpanProcessor[] {
+  return config ? [new FilteredSpanProcessor(makeInner(config), accept)] : [];
 }
 
 /** Whether a request origin is the export URL's, so the exporter's own requests are not traced. */
@@ -76,4 +97,10 @@ export class FilteredSpanProcessor implements SpanProcessor {
   shutdown(): Promise<void> {
     return this.inner.shutdown();
   }
+}
+
+function guardedBatchExport(config: RatelExportConfig): SpanProcessor {
+  return new BatchSpanProcessor(new TextGuardExporter(new OTLPTraceExporter(config)), {
+    exportTimeoutMillis: EXPORT_TIMEOUT_MS,
+  });
 }
