@@ -589,7 +589,7 @@ test("a ready build of a commit Ratel never recorded records it on the default b
     },
   ]);
   assert.equal(
-    await commitFacts(t.db).newestReadyOnBranch(PROJECT_ID, 4242, "trunk"),
+    await commitFacts(t.db).newestReadyOnBranch(PROJECT_ID, 4242, "trunk", CONFIG.name),
     row.sandbox_version_id,
   );
 });

@@ -86,6 +86,11 @@ export function checkDrainDeps(): DrainDeps {
 async function versionFacts(projectId: string, versionId: string): Promise<VersionFacts | null> {
   const version = await getSandboxVersion(projectId, versionId);
   return version
-    ? { id: version.id, status: version.status, tools: version.tools.map((t) => t.name) }
+    ? {
+        id: version.id,
+        sandbox: version.name,
+        status: version.status,
+        tools: version.tools.map((t) => t.name),
+      }
     : null;
 }

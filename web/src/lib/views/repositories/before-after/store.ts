@@ -1,22 +1,38 @@
-import { and, asc, desc, eq, gt, inArray, lt, ne, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  lt,
+  lte,
+  ne,
+  notExists,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { REPOSITORY_BEFORE_AFTER_JOB } from "@/lib/jobs/kinds";
 import { enqueueJob } from "@/lib/jobs/queries";
 import { jobs } from "@/lib/jobs/schema";
 import { getDb } from "@/lib/platform/db/client";
-import { sandboxVersions } from "@/lib/views/sandboxes/schema";
+import { sandboxes, sandboxVersions } from "@/lib/views/sandboxes/schema";
 import { agentScopeFolder } from "../code-agents/adapters/scope";
 import { codeAgents } from "../code-agents/schema";
 import { repositoryCommits } from "../schema";
 import type { AgentFacts } from "./agents";
-import type {
-  BeforeAfterDeps,
-  BeforeAfterPayload,
-  Check,
-  CheckPatch,
-  CheckRun,
-  CheckSelection,
-  CheckState,
-  CheckStore,
+import {
+  type BeforeAfterDeps,
+  type BeforeAfterPayload,
+  type Check,
+  type CheckPatch,
+  type CheckRun,
+  type CheckSelection,
+  type CheckState,
+  type CheckStore,
+  IMAGE_WAIT_MS,
 } from "./check";
 import { type PullRequestCheckRow, pullRequestChecks } from "./schema";
 
@@ -93,19 +109,49 @@ export function checkStore(db: Db = getDb()): CheckStore {
         );
       return "current";
     },
-    async waitingFor(projectId, repositoryId, sha) {
+    async renewWait({ projectId, repositoryId, sha }, waitUntil) {
+      const newer = alias(pullRequestChecks, "newer");
+      const newerOfPr = db
+        .select({ id: newer.id })
+        .from(newer)
+        .where(
+          and(
+            eq(newer.projectId, pullRequestChecks.projectId),
+            eq(newer.repositoryId, pullRequestChecks.repositoryId),
+            eq(newer.pullRequest, pullRequestChecks.pullRequest),
+            gt(newer.createdAt, pullRequestChecks.createdAt),
+          ),
+        );
       const rows = await db
-        .select()
-        .from(pullRequestChecks)
+        .update(pullRequestChecks)
+        .set({ state: "waiting_image", waitUntil, updatedAt: new Date() })
         .where(
           and(
             eq(pullRequestChecks.projectId, projectId),
             eq(pullRequestChecks.repositoryId, repositoryId),
             eq(pullRequestChecks.headSha, sha),
-            eq(pullRequestChecks.state, "waiting_image"),
+            or(
+              eq(pullRequestChecks.state, "waiting_image"),
+              and(eq(pullRequestChecks.state, "timed_out"), notExists(newerOfPr)),
+            ),
           ),
-        );
+        )
+        .returning();
       return rows.map(toCheck);
+    },
+    async timeOut(id, now, reason) {
+      const rows = await db
+        .update(pullRequestChecks)
+        .set({ state: "timed_out", reason, waitUntil: null, updatedAt: new Date() })
+        .where(
+          and(
+            eq(pullRequestChecks.id, id),
+            eq(pullRequestChecks.state, "waiting_image"),
+            lte(pullRequestChecks.waitUntil, now),
+          ),
+        )
+        .returning({ id: pullRequestChecks.id });
+      return rows.length > 0;
     },
     async active(limit) {
       const rows = await db
@@ -145,6 +191,35 @@ export function checkStore(db: Db = getDb()): CheckStore {
 
 /** The commits of linked repositories, as the before/after reads them. */
 export function commitFacts(db: Db = getDb()): BeforeAfterDeps["commits"] {
+  /**
+   * The newest ready version of the sandbox for a commit that `where` keeps. The commit's row names
+   * only its last version, so with two sandboxes the version's own commit counts too.
+   */
+  const newestReady = async (sandbox: string, where: SQL | undefined): Promise<string | null> => {
+    const [row] = await db
+      .select({ id: sandboxVersions.id })
+      .from(repositoryCommits)
+      .innerJoin(
+        sandboxVersions,
+        or(
+          eq(sandboxVersions.id, repositoryCommits.sandboxVersionId),
+          and(
+            eq(sandboxVersions.projectId, repositoryCommits.projectId),
+            eq(sandboxVersions.gitCommit, repositoryCommits.sha),
+            eq(sandboxVersions.gitDirty, false),
+          ),
+        ),
+      )
+      .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
+      .where(and(where, eq(sandboxes.name, sandbox), eq(sandboxVersions.status, "ready")))
+      .orderBy(
+        desc(repositoryCommits.receivedAt),
+        desc(repositoryCommits.id),
+        desc(sandboxVersions.createdAt),
+      )
+      .limit(1);
+    return row?.id ?? null;
+  };
   return {
     async find(projectId, repositoryId, sha) {
       const [row] = await db
@@ -163,22 +238,25 @@ export function commitFacts(db: Db = getDb()): BeforeAfterDeps["commits"] {
         );
       return row ?? null;
     },
-    async newestReadyOnBranch(projectId, repositoryId, branch) {
-      const [row] = await db
-        .select({ id: sandboxVersions.id })
-        .from(repositoryCommits)
-        .innerJoin(sandboxVersions, eq(sandboxVersions.id, repositoryCommits.sandboxVersionId))
-        .where(
-          and(
-            eq(repositoryCommits.projectId, projectId),
-            eq(repositoryCommits.repositoryId, repositoryId),
-            eq(repositoryCommits.branch, branch),
-            eq(sandboxVersions.status, "ready"),
-          ),
-        )
-        .orderBy(desc(repositoryCommits.receivedAt), desc(repositoryCommits.id))
-        .limit(1);
-      return row?.id ?? null;
+    readyVersionAt(projectId, repositoryId, sha, sandbox) {
+      return newestReady(
+        sandbox,
+        and(
+          eq(repositoryCommits.projectId, projectId),
+          eq(repositoryCommits.repositoryId, repositoryId),
+          eq(repositoryCommits.sha, sha),
+        ),
+      );
+    },
+    newestReadyOnBranch(projectId, repositoryId, branch, sandbox) {
+      return newestReady(
+        sandbox,
+        and(
+          eq(repositoryCommits.projectId, projectId),
+          eq(repositoryCommits.repositoryId, repositoryId),
+          eq(repositoryCommits.branch, branch),
+        ),
+      );
     },
   };
 }
@@ -210,12 +288,15 @@ export async function queueBeforeAfter(
   return enqueueJob({ projectId, kind: REPOSITORY_BEFORE_AFTER_JOB, payload }, db);
 }
 
-/** Queues the checks that wait for the image of a commit that `ratel push --ci` just pushed. */
+/**
+ * Queues the checks that need the image of a commit that `ratel push --ci` just pushed, with a new
+ * wait: the ones that wait, and a `timed_out` one that is still the newest of its pull request.
+ */
 export async function resumeWaitingChecks(
   input: { projectId: string; repositoryId: number; sha: string },
   db: Db = getDb(),
 ): Promise<number> {
-  const waiting = await checkStore(db).waitingFor(input.projectId, input.repositoryId, input.sha);
+  const waiting = await checkStore(db).renewWait(input, new Date(Date.now() + IMAGE_WAIT_MS));
   for (const check of waiting) await queueBeforeAfter(check, db, { replace: false });
   return waiting.length;
 }

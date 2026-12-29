@@ -203,8 +203,8 @@ test("skipped, timed out and failed say why", () => {
     [
       ...TOP,
       "",
-      "⌛ No image of `aaaaaaa` arrived in 30 minutes, so Ratel ran nothing.",
-      "Make your CI run `ratel push --ci` on each commit: [set it up](https://app.ratel.sh/project/p1/settings/repositories).",
+      "⌛ No image of `aaaaaaa` arrived in 30 minutes. This is normal when your CI sends images only for some files. The evals start when the image arrives.",
+      "If your CI never runs `ratel push --ci`, [set it up](https://app.ratel.sh/project/p1/settings/repositories).",
       "",
       FOOTER,
     ].join("\n"),

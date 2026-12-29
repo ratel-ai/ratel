@@ -1,7 +1,7 @@
 import type { CaseStatus, CompareRefusal, Comparison } from "@/lib/views/evals/domain/compare";
 import { runHref } from "@/lib/views/evals/paths";
 import type { AgentChange } from "./agents";
-import { type Check, type CheckRun, short } from "./check";
+import { type Check, type CheckRun, noBuildReason, noImageReason, short } from "./check";
 
 /**
  * The PR comment of a check, as Markdown: one per pull request, rewritten at each state (RTL-413).
@@ -98,6 +98,8 @@ function relative(path: string, folder: string): string {
   return prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path;
 }
 
+const capital = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+
 const plural = (n: number, word: string) => (n === 1 ? word : `${word}s`);
 
 /** A merge ships nothing: Ratel compares versions once a release or a deploy runs the code. */
@@ -106,6 +108,7 @@ function nextLine(check: Check, links: CommentLinks): string {
 }
 
 function body(check: Check, comparisons: Comparisons, links: CommentLinks): string[] {
+  const commit = `\`${short(check.headSha)}\``;
   switch (check.state) {
     case "waiting_image":
       if (check.sourceBuildId) {
@@ -131,12 +134,12 @@ function body(check: Check, comparisons: Comparisons, links: CommentLinks): stri
     case "timed_out":
       if (check.sourceBuildId) {
         return [
-          `⌛ The build on Ratel of \`${short(check.headSha)}\` did not get ready in time, so Ratel ran nothing. [Read the build](${buildUrl(check, links)}).`,
+          `⌛ ${capital(noBuildReason(commit))}. [Read the build](${buildUrl(check, links)}).`,
         ];
       }
       return [
-        `⌛ No image of \`${short(check.headSha)}\` arrived in 30 minutes, so Ratel ran nothing.`,
-        `Make your CI run \`ratel push --ci\` on each commit: [set it up](${settingsUrl(check, links)}).`,
+        `⌛ ${capital(noImageReason(commit))}.`,
+        `If your CI never runs \`ratel push --ci\`, [set it up](${settingsUrl(check, links)}).`,
       ];
     case "failed":
       if (check.sourceBuildId) {

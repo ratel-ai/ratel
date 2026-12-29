@@ -5060,7 +5060,7 @@
   {
     "name": "pull_request_check_list",
     "title": "List pull request checks",
-    "description": "Use this tool to see the before/after checks of a project's pull requests. Each check is one head commit of a pull request: its state (waiting_image, running, done, skipped, timed_out, failed) and why, the evals the change touches with the reason of each, the tools no eval tests, and per eval the run before and after the change with the path of their comparison page. The newest first.",
+    "description": "Use this tool to see the before/after checks of a project's pull requests. Each check is one head commit of a pull request: its state (waiting_image, running, done, skipped, timed_out, failed) and why, the evals of its sandbox that the change touches with the reason of each, the tools no eval tests, and per eval the run before and after the change with the path of their comparison page. A timed_out check starts again when the image of its commit arrives. The newest first.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
