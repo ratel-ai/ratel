@@ -1,3 +1,4 @@
+import { stoppedAtLimit } from "@/lib/readings/trace-signals/signals/cut-off";
 import type { WindowFindings } from "./detect-window";
 import { sumUsd } from "./timeline";
 import type { ModelCall, ProblemInstance, ProblemMetric, SessionTimeline, ToolCall } from "./types";
@@ -23,20 +24,10 @@ import type { ModelCall, ProblemInstance, ProblemMetric, SessionTimeline, ToolCa
 const round = (value: number, places = 4): number =>
   Math.round(value * 10 ** places) / 10 ** places;
 
-/** Finish reasons that say the model reached its output limit (OpenAI and OTel `length`, Anthropic and Bedrock `max_tokens`, Gemini `MAX_TOKENS`). */
-const LIMIT_REASONS: ReadonlySet<string> = new Set([
-  "length",
-  "max_tokens",
-  "max_output_tokens",
-  "model_length",
-]);
-
 const hasReason = (call: ModelCall) => (call.finishReason?.trim() ?? "") !== "";
 
-/** Whether the call stopped at its output limit. */
-export function stoppedAtLimit(call: Pick<ModelCall, "finishReason">): boolean {
-  return LIMIT_REASONS.has(call.finishReason?.trim().toLowerCase() ?? "");
-}
+/** Whether the call stopped at its output limit: the one rule task completion's `answer_cut` reads too. */
+export { stoppedAtLimit };
 
 /** The single subject of each kind: one issue a project. */
 export const TRUNCATED_SUBJECT = "answers";
@@ -83,7 +74,11 @@ function modelInstance(
 }
 
 /** Model calls cut at their output limit, one occurrence a session. */
-export function detectTruncatedAnswers(timelines: readonly SessionTimeline[]): WindowFindings {
+export function detectTruncatedAnswers(
+  timelines: readonly SessionTimeline[],
+  /** Runs whose ending another issue tells: their cut calls are not listed a second time. */
+  told: ReadonlySet<string> = new Set(),
+): WindowFindings {
   const none: WindowFindings = { instances: [], facts: new Map() };
   const reported = timelines.flatMap((timeline) => timeline.modelCalls.filter(hasReason));
   if (reported.length === 0) return none;
@@ -92,7 +87,9 @@ export function detectTruncatedAnswers(timelines: readonly SessionTimeline[]): W
   let continued = 0;
   for (const timeline of timelines) {
     const ordered = [...timeline.modelCalls].sort((a, b) => a.at - b.at);
-    const truncated = ordered.filter(stoppedAtLimit);
+    const truncated = ordered.filter(
+      (call) => stoppedAtLimit(call) && !told.has(call.traceId ?? ""),
+    );
     if (truncated.length === 0) continue;
     cut.push(...truncated);
     // Whether the agent went on with another model call in the same run after a cut answer.

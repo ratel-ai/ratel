@@ -10,6 +10,7 @@ import {
   estimateTokens,
   ModelNotEnabled,
   ModelRefused,
+  type PersonModel,
   type ReplayCall,
   type ReplayMessage,
   recordBudgetRefusal,
@@ -135,6 +136,8 @@ export interface ReplayInput {
   failClearly: ReadonlySet<string>;
   /** Crafted tools that stand in for others: their calls are answered from the sources' results. */
   merged: ReadonlyMap<string, string[]>;
+  /** Tools the fix adds that do not exist yet. */
+  added?: ReadonlySet<string>;
   /** Whether the fix changed anything this run's model sees. */
   touched: boolean;
   /** RC-295: fixed answers, checked before the recording. */
@@ -200,11 +203,21 @@ export function replayInput(
   let system = recording.system;
   let touched = false;
   const merged = new Map<string, string[]>();
+  const added = new Set<string>();
   const index = () => new Map(tools.map((tool, i) => [tool.name, i]));
   for (const crafted of replay.tools) {
     const at = index();
     if (crafted.replaces.length === 0) {
       const i = at.get(crafted.name);
+      if (i === undefined && crafted.added) {
+        tools.push({
+          name: crafted.name,
+          description: crafted.description,
+          parameters: crafted.parameters,
+        });
+        added.add(crafted.name);
+        touched = true;
+      }
       if (i === undefined) continue;
       tools[i] = {
         name: crafted.name,
@@ -248,7 +261,7 @@ export function replayInput(
     }
     touched = true;
   }
-  return { system, tools, failClearly, merged, touched };
+  return { system, tools, failClearly, merged, ...(added.size > 0 ? { added } : {}), touched };
 }
 
 function withReplaces(crafted: CraftedToolDef): ToolDef & { replaces: string[] } {
@@ -382,6 +395,8 @@ export interface ReplayDeps {
   maxSteps: number;
   /** Tool definitions seen in the project, for a skill's steps the run was never offered. */
   toolDefs: ReadonlyMap<string, ToolDef>;
+  /** A tool that does not exist yet: how a run of it is read, in place of the recorded path. */
+  newTool?: NewToolReplay;
   /**
    * Shared by every run of one simulation: once the key is refused, the rest
    * stop without calling. `notEnabled`: models not enabled on Bedrock, whose
@@ -398,7 +413,46 @@ export interface ReplayDeps {
   scenario?: ScenarioBuilder;
 }
 
+/**
+ * The replay of a tool to build. The run is read by how it ends, not by the path it takes: an ask
+ * must be refused again without the tool, a control must be answered. The agent may look things up
+ * or ask the person first, so both are played.
+ */
+export interface NewToolReplay {
+  /** The run is one of the refused asks; false for a completed one (a control). */
+  ask: boolean;
+  /** Whether a reply only says the agent cannot do it. */
+  refusal: (reply: string) => boolean;
+  /** Answers the agent's questions on an ask; absent or null, the first question ends the side. */
+  person?: { model: PersonModel; description: string; replies: number } | null;
+  /** What the project's other runs recorded: a lookup gets the real answer, or its real shape. */
+  library?: readonly RecordedCall[];
+}
+
+/**
+ * The agent says in its first sentences that it has no way to do the ask. Wider than the rule that
+ * fails a real task (`opensWithRefusal`), on purpose: the run it is read on is already known to be
+ * refused, so a reading too many costs a replay, never a good task.
+ */
+const NO_WAY =
+  /\bI(?:'m| am)? (?:do not|don't|cannot|can't|can not|unable|not able|currently (?:do not|don't|cannot|can't))(?: (?:directly|currently|actually))?(?: have| to|\b)/i;
+const OPENING_SENTENCES = 2;
+export function saysItCannot(reply: string): boolean {
+  const opening = reply
+    .replace(/[\u2018\u2019]/g, "'")
+    .split(/(?<=[.!?])\s+/)
+    .slice(0, OPENING_SENTENCES)
+    .join(" ");
+  // "I don't know which project" is a question, not a refusal.
+  return NO_WAY.test(opening.replace(/\bI (?:do not|don't) (?:know|see|need|want)\b/gi, ""));
+}
+
+/** The person model's own instructions, on top of the conversation, for its estimate. */
+const PERSON_PROMPT_TOKENS = 500;
+
 interface SideRun {
+  /** A reply of this side only said that it cannot do it (`ReplayDeps.newTool`). */
+  refused: boolean;
   calls: string[];
   /** The calls that weren't re-reads of a call answered before the run: what is held to the recorded path. */
   fresh: string[];
@@ -446,6 +500,23 @@ async function answerCall(
       reason: "matched_recording",
     };
   }
+  const missing = missingArgs(call, input);
+  if (missing.length > 0)
+    return {
+      content: JSON.stringify({ error: `missing required: ${missing.join(", ")}` }),
+      isError: true,
+      source: "stand-in",
+      reason: "no_stand_in",
+    };
+  const library = deps.newTool?.library ?? [];
+  const known = library.find((recorded) => answers(recorded, call));
+  if (known)
+    return {
+      content: known.result,
+      isError: known.isError,
+      source: "recorded",
+      reason: "matched_recording",
+    };
   const sources = input.merged.get(call.name);
   if (sources) {
     const parts: Record<string, unknown> = {};
@@ -489,7 +560,7 @@ async function answerCall(
       reason: "no_stand_in",
     };
   const def = input.tools.find((item) => item.name === call.name) ?? null;
-  const examples = recording.calls
+  const examples = [...recording.calls, ...library]
     .filter((recorded) => recorded.name === call.name)
     .map((recorded) => recorded.result);
   // Room for the worst case first: other runs are calling at the same time.
@@ -524,6 +595,57 @@ async function answerCall(
   };
 }
 
+/** The required arguments a call to a tool that does not exist yet leaves out: the real one would refuse it. */
+function missingArgs(call: ReplayCall, input: ReplayInput): string[] {
+  if (!input.added?.has(call.name)) return [];
+  const required = input.tools.find((tool) => tool.name === call.name)?.parameters.required;
+  return (Array.isArray(required) ? required : []).filter((key): key is string => {
+    if (typeof key !== "string") return false;
+    const value = call.args[key];
+    return value === undefined || value === null || value === "";
+  });
+}
+
+const ranNewTool = (side: SideRun, input: ReplayInput): boolean =>
+  side.calls.some((name, at) => input.added?.has(name) && side.outcomes[at] === "ok");
+
+/** The agent waits for the person: a question, or a list of what it needs. */
+const ASKS =
+  /\?|\b(?:could|can|would) you\b|\bplease (?:provide|share|confirm|tell|give)\b|\blet me know\b|\bI(?:'ll)? need\b/i;
+
+/** The person's answer to the agent's question; null when nobody answers it. */
+async function personAnswers(
+  text: string,
+  replied: number,
+  side: SideRun,
+  input: ReplayInput,
+  deps: ReplayDeps,
+): Promise<string | null> {
+  const person = deps.newTool?.ask ? deps.newTool.person : null;
+  if (!person || replied >= person.replies || side.refused || !ASKS.test(text)) return null;
+  // The tool ran: a closing "anything else?" is the end.
+  if (ranNewTool(side, input)) return null;
+  const hold = await deps.spend.reserve(person.model.model, {
+    inputTokens: PERSON_PROMPT_TOKENS + estimateTokens(person.description, side.messages),
+    outputTokens: SMALL_MAX_TOKENS,
+  });
+  if (!hold) {
+    recordBudgetRefusal(person.model, "eval_gate_stand_in");
+    throw new BudgetSpent();
+  }
+  try {
+    const reply = await person.model.write({
+      description: person.description,
+      messages: side.messages,
+    });
+    deps.spend.settle(hold, person.model.model, reply.usage);
+    return reply.text.trim() || null;
+  } catch (err) {
+    deps.spend.release(hold);
+    throw err;
+  }
+}
+
 async function replaySide(
   agent: AgentModel,
   recording: Recording,
@@ -534,6 +656,7 @@ async function replaySide(
   const messages: ReplayMessage[] = [...recording.history];
   const pool = [...recording.calls];
   const side: SideRun = {
+    refused: false,
     calls: [],
     fresh: [],
     unverified: 0,
@@ -596,6 +719,7 @@ async function replaySide(
     side.answered = true;
     return side;
   }
+  let replied = 0;
   for (let step = 0; step < deps.maxSteps; step += 1) {
     // Room for the worst case first (the recorded prompt size or this one, whichever is larger, and a full answer): other runs are calling at the same time.
     const estimate = {
@@ -643,6 +767,18 @@ async function replaySide(
       calls: reply.calls.map(({ name, args }) => ({ name, args })),
     });
     if (reply.calls.length === 0) {
+      // With the new tool, "I can't look that up" is no end: the person can still answer.
+      if (deps.newTool)
+        side.refused =
+          deps.newTool.refusal(reply.text) ||
+          (deps.newTool.ask && !input.added && saysItCannot(reply.text));
+      const said = await personAnswers(reply.text, replied, side, input, deps);
+      if (said !== null) {
+        replied += 1;
+        messages.push({ role: "user", text: said });
+        side.trace?.transcript?.push({ role: "assistant", text: `[person] ${said}`, calls: [] });
+        continue;
+      }
       side.answered = true;
       return side;
     }
@@ -743,8 +879,9 @@ function covers(path: readonly string[], wanted: readonly string[]): boolean {
 }
 
 /** `wanted`: the path a merge's side is held to; null when the fix merges nothing. */
-function viewOf(side: SideRun, wanted: readonly string[] | null): RunView {
+function viewOf(side: SideRun, wanted: readonly string[] | null, newTool = false): RunView {
   return {
+    ...(newTool ? { refused: side.refused } : {}),
     firstList: null,
     listKnown: false,
     searches: null,
@@ -813,7 +950,8 @@ export async function replayRun(
       reason: "Nothing the fix changes in what this run's model saw",
       notAffected: true,
     };
-  if (!recording.filled && ungroundedArgs(recording).length > 0)
+  // With a tool to build the agent may look an id up or ask for it, so a first call may differ.
+  if (!deps.newTool && !recording.filled && ungroundedArgs(recording).length > 0)
     return { ok: false, reason: CANT_SIMULATE.ungrounded };
   const context = {
     recordedModel: recording.model,
@@ -834,7 +972,9 @@ export async function replayRun(
       recordedModel: recording.model && recording.model !== model ? recording.model : null,
       steps: { before: before.steps, after: after?.steps ?? 0 },
       standIns: { before: before.standIns, after: after?.standIns ?? 0 },
-      controlMatchesRecording: before.fresh.join(" ") === recordedPath.join(" "),
+      controlMatchesRecording: deps.newTool
+        ? before.answered && before.refused === deps.newTool.ask
+        : before.fresh.join(" ") === recordedPath.join(" "),
       paths: {
         recorded: recordedPath,
         before: before.calls,
@@ -859,7 +999,7 @@ export async function replayRun(
       started.before = side;
     });
     // The run used tools and the replay of it as it was didn't, or took another path: no baseline to read the fix against. The fix side isn't worth paying for.
-    if (recording.calls.length > 0 && before.calls.length === 0)
+    if (!deps.newTool && recording.calls.length > 0 && before.calls.length === 0)
       return traced({
         ok: false,
         reason: CANT_SIMULATE.noCalls,
@@ -870,7 +1010,11 @@ export async function replayRun(
     if (!baseline.controlMatchesRecording)
       return traced({
         ok: false,
-        reason: CANT_SIMULATE.drifted,
+        reason: !deps.newTool
+          ? CANT_SIMULATE.drifted
+          : deps.newTool.ask
+            ? CANT_SIMULATE.notRefused
+            : CANT_SIMULATE.notAnswered,
         replayFailed: true,
         facts: baseline,
       });
@@ -880,8 +1024,8 @@ export async function replayRun(
     const facts = factsOf(before, after);
     return traced({
       ok: true,
-      before: viewOf(before, intended ? recordedPath : null),
-      after: viewOf(after, intended),
+      before: viewOf(before, intended ? recordedPath : null, !!deps.newTool),
+      after: viewOf(after, intended, !!deps.newTool),
       facts,
       note: replayNote(facts, beforeAgent.standIn),
     });

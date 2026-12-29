@@ -9,8 +9,14 @@
  * readings). Stored on every row; raise it when a rule changes what it would
  * write: the next reading rewrites its window and drops older rows elsewhere
  * (`run-queries.ts`), so no page shows an older meaning.
+ *   4  the silent causes (`endings/`): a turn whose spans end OK can fail
+ *   5  a "not found"
+ *      for a record an earlier call gave is a `tool_fault`; an apology for a
+ *      failed call does not correct the turn before it
+ *   6  a run's close is read by when its calls end: an answer there beats a missing sign, a run
+ *      that does not say how it ended is not failed, and neither is one the session went on from
  */
-export const OUTCOME_RULE_VERSION = 3;
+export const OUTCOME_RULE_VERSION = 6;
 
 /** Why a call failed, sorted from its error message (`error-cause.ts`). */
 export const OUTCOME_CAUSES = [
@@ -112,14 +118,47 @@ export const MODEL_CAUSES = [
 export type ModelCause = (typeof MODEL_CAUSES)[number];
 
 /**
- * Causes the fusion reads from the trace alone (`fusion.ts`): `no_answer`, the
- * run ended without an answer (its last model call cut off,
- * `runEndedWithoutAnswer` in `signals/cut-off.ts`), read with
- * `sessionIssues` on.
+ * Silent failures: causes the fusion reads from the trace alone (`fusion.ts`),
+ * with `sessionIssues` on. The spans end OK, and the person got no whole
+ * answer or the work did not happen. Each has one reader in `endings/`, and a
+ * turn carries at most one (`FusionTurnFacts.ending`):
+ *   no_answer               the run ended without an answer: its last model call was cut off
+ *   answer_cut              the run's last model call stopped at its output limit: the answer is cut
+ *   hidden_error            a call reported OK and its result holds an error
+ *   tool_pending            the run stopped with a tool call asked for and never run
+ *   claimed_without_action  the answer says an action was done, and no call did it
+ *   looped_out              the run ended at a step cap, going round the same calls
+ *   time_limit_cut          the run was stopped by a time limit before it answered
+ *   empty_answer            the run ended on a final answer with no text
+ *   could_not_do            the answer opens by saying the agent cannot do it, and gives nothing else.
+ *                           A doubt only: nothing checks yet whether that is true
+ *   abandoned               the task ended on the agent's question, which the person never answered
  */
-export const FUSION_CAUSES = ["no_answer"] as const;
+export const FUSION_CAUSES = [
+  "no_answer",
+  "answer_cut",
+  "hidden_error",
+  "tool_pending",
+  "claimed_without_action",
+  "looped_out",
+  "time_limit_cut",
+  "empty_answer",
+  "could_not_do",
+  "abandoned",
+] as const;
 
 export type FusionCause = (typeof FUSION_CAUSES)[number];
+
+/**
+ * Why a turn may have failed or may have answered rightly
+ * (`trace_turn_outcomes.doubt`). It fails no turn: a task that ends on one is
+ * `unknown`. Stored, so a later reading of the session that starts after the
+ * turn still knows. A silent cause whose sign was there without the proof, or:
+ *   failed_call  a call failed among calls that worked, and the agent still answered
+ *   no_data      the answer only says something was not found, seen or reached
+ *   limited      the answer says a rule, a condition or a missing detail stops the agent
+ */
+export type TurnDoubt = FusionCause | "failed_call" | "no_data" | "limited";
 
 /** Every value `trace_turn_outcomes.cause` holds. */
 export type TurnCause = OutcomeCause | ModelCause | FusionCause;
@@ -221,6 +260,8 @@ export type TaskResult = (typeof TASK_RESULTS)[number];
  *   did_part        only part of the goal was done
  *   goal_missed     the calls worked, and the model says they did not achieve the goal
  *   unsatisfied     the person was not satisfied, with no other reason
+ *   <silent cause>  the task's last turn failed silently: one reason per
+ *                   `FUSION_CAUSES` value, of the same name (`tasks.ts`)
  */
 export const TASK_REASONS = [
   "escalated",
@@ -233,8 +274,12 @@ export const TASK_REASONS = [
   "did_part",
   "goal_missed",
   "unsatisfied",
-  "no_answer",
+  ...FUSION_CAUSES,
 ] as const;
+
+/** Whether a stored value is a silent cause (`FUSION_CAUSES`). */
+export const isFusionCause = (value: string | null | undefined): value is FusionCause =>
+  (FUSION_CAUSES as readonly string[]).includes(value ?? "");
 
 export type TaskReason = (typeof TASK_REASONS)[number];
 
@@ -250,8 +295,18 @@ export const FRICTION_REASONS = ["corrected", "repeated", "recovered_call"] as c
 
 export type FrictionReason = (typeof FRICTION_REASONS)[number];
 
-/** The version of the task rules (segmentation and fusion): stored on every task row. */
-export const TASK_RULE_VERSION = 4;
+/**
+ * The version of the task rules (segmentation and fusion): stored on every task row.
+ *   5  a task's reason can be a silent cause (`FUSION_CAUSES`)
+ *   6  a task stores its cost, tokens and whether every call was priced
+ *   7  a retry, a repeat, an objection and a pause stay in the task before them
+ *      (`follow-ups.ts`), and a session that ends on searches alone, or on a
+ *      reply that only says something was not found, is `unknown`
+ *   8  a task that ends on a run that does not say how it ended, or that the session went on
+ *      from at once, is `unknown`; so is one that ends on a claim no call matches, on a hidden
+ *      error, or on a question asked after the work (`OUTCOME_RULE_VERSION` 6)
+ */
+export const TASK_RULE_VERSION = 8;
 
 /**
  * What the agent's next reply shows about the message it answers, where the

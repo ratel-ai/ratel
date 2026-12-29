@@ -198,6 +198,7 @@ async function TurnBody(turn: TurnAddress) {
       conversation={view.conversation}
       hallucinations={view.hallucinations}
       afterSearch={view.afterSearch}
+      taskOutcome={view.taskOutcome}
     />
   );
 }

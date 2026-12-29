@@ -32,6 +32,13 @@ session before the segmenter groups them, and the build loads the turns of the p
 session (`loadRunTraceTurns`). A turn moves when ingest finds the session later
 (`ingest/otlp/run-sessions.ts`). Turns built before this rule are not rebuilt.
 
+An agent can send the Ratel SDK's events and OpenTelemetry for the same run. The SDK's calls make the
+run's turn, so the run makes none of its own: the build asks ClickHouse which runs have SDK calls
+(`findSdkRunTraces`) by the trace id on the calls, or, for a call with no trace id, by its session and
+its time inside the run. When the calls arrive after the run, its turn is deleted. A run with no tool
+call has only its `agent_run` row and keeps its own turn. Ingest therefore keeps `agent_run` rows in
+the SDK's facts era. Rows that ingest dropped before this rule are not restored.
+
 **Seams the trace-signals reading fills.** `build-job.ts` exports `ledgerSeams`: `enqueueReading`
 (the signal run a request asked for), `onBacklogDrained` (the first-reading enqueue once
 the ledger has enough closed turns) and `onBacklogProgress` (a first reading from the last

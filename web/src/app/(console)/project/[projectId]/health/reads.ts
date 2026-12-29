@@ -1,3 +1,4 @@
+import { PEEK_PARAM } from "@ratel/design-system/peek";
 import { cache } from "react";
 import type {
   SummaryImports,
@@ -5,6 +6,7 @@ import type {
   SummaryShare,
 } from "@/components/console/health/v2/SummaryView";
 import { loadPanelTurn } from "@/components/console/turn-panel/load";
+import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { type ProjectScope, requireProjectScope } from "@/lib/console/scope/project-scope";
@@ -39,10 +41,6 @@ import {
   loadHallucinationRateCard,
 } from "@/lib/views/health/hallucinations/rate-card";
 import { turnsPerIssue } from "@/lib/views/health/issue-examples";
-import {
-  sessionIssueAgentEnabled,
-  sessionIssueReadsEnabled,
-} from "@/lib/views/health/issue-judge/gate";
 import { loadHealthPageModel, pendingHealthModel } from "@/lib/views/health/page-model";
 import type { HealthPageState } from "@/lib/views/health/page-state";
 import { loadHealthPageState } from "@/lib/views/health/page-state-load";
@@ -52,7 +50,6 @@ import {
 } from "@/lib/views/health/root-causes/completion-card";
 import {
   healthOneIssueListEnabled,
-  issueArchiveEnabled,
   sessionIssueCoverageEnabled,
   sessionIssuesEnabled,
   sessionIssueWaitsEnabled,
@@ -67,6 +64,10 @@ import {
   type SessionIssuesSummaryModel,
 } from "@/lib/views/health/session-issues/summary-row";
 import { shareLinkOnPlan } from "@/lib/views/health/share-window";
+import { loadTaskEconomics } from "@/lib/views/health/task-economics/load";
+import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
+import { loadTaskIssues, type TaskIssuesReport } from "@/lib/views/health/task-issues/load";
+import { issueListOptions } from "@/lib/views/health/task-issues/read";
 import { loadPickerSources } from "@/lib/views/sources/load";
 import { parseSourceParam, SOURCE_PARAM } from "@/lib/views/sources/param";
 import type { ProjectSources } from "@/lib/views/sources/queries";
@@ -132,6 +133,12 @@ export interface HealthReads {
   oneList: Promise<OneIssueListModel | null>;
   sessionIssues: Promise<SessionIssuesSummaryModel | null>;
   rootCauses: Promise<SummaryRootCauses | null>;
+  /** Task economics for Task details, read only while the address opens the panel. */
+  taskEconomics: Promise<TaskEconomicsReport | null>;
+  /** The issue that failed or slowed down each task, from the list's own read. */
+  taskIssues: Promise<TaskIssuesReport | null>;
+  /** The turn opened from one of an issue's tasks. */
+  issueTurn: Promise<PanelTurn | null>;
 }
 
 /** The project's reads for this address, started at once; the same promises for every section. */
@@ -147,6 +154,7 @@ export const healthReads = cache(
     const hallucinations = on((read) => hallucinationDetectionEnabled(read.organization));
     // Behind `sessionIssues`: its own issues and the session issues in one list, in place of its
     // two sections. Off, nothing is read; a failed read shows the two sections.
+    const listedAt = new Date();
     const oneList = on((read) =>
       loadOrFallback<OneIssueListModel | null>({
         operation: "agent_health_one_issue_list",
@@ -160,11 +168,8 @@ export const healthReads = cache(
                 projectId: read.project.id,
                 organization: read.organization,
                 windowDays: read.windowDays,
-                skipWaits: await sessionIssueWaitsEnabled(read.organization),
-                coverage: await sessionIssueCoverageEnabled(read.organization),
-                archive: await issueArchiveEnabled(read.organization),
-                reads: await sessionIssueReadsEnabled(read.organization),
-                agentWork: await sessionIssueAgentEnabled(read.organization),
+                ...(await issueListOptions(read.organization)),
+                now: listedAt,
               })
             : null,
       }),
@@ -266,6 +271,56 @@ export const healthReads = cache(
       ),
       // Root cause analysis, opened over this page from task completion: read only then.
       rootCauses: on((read) => readRootCauses(read)),
+      // Behind `sentimentAnalysis`. A failed read hides the numbers, the charts and the intents.
+      taskEconomics: on((read) =>
+        loadOrFallback<TaskEconomicsReport | null>({
+          operation: "agent_health_task_economics",
+          distinctId: read.distinctId,
+          fallback: null,
+          load: async () =>
+            read.rootCauseQuery && (await sentimentAnalysisEnabled(read.organization))
+              ? timed("health.task_economics", () =>
+                  loadTaskEconomics(read.project.id, read.windowDays),
+                )
+              : null,
+        }),
+      ),
+      // Behind `sessionIssues` and `sentimentAnalysis`. The sections that draw it never wait for
+      // it: the issues and the links to them join when it lands, and a failed read hides them.
+      taskIssues: on((read) =>
+        loadOrFallback<TaskIssuesReport | null>({
+          operation: "agent_health_task_issues",
+          distinctId: read.distinctId,
+          fallback: null,
+          load: async () => {
+            if (!(await sentimentAnalysisEnabled(read.organization))) return null;
+            const list = await oneList;
+            return oneListShown(list)
+              ? timed("health.task_issues", () =>
+                  loadTaskIssues({
+                    projectId: read.project.id,
+                    windowDays: read.windowDays,
+                    page: list.page,
+                    mayRead: true,
+                    withExamples: true,
+                    now: listedAt,
+                  }),
+                )
+              : null;
+          },
+        }),
+      ),
+      // Under Root cause analysis the turn is that panel's.
+      issueTurn: on(async (read) =>
+        read.rootCauseQuery || !read.search[PEEK_PARAM]
+          ? null
+          : loadPanelTurn({
+              projectId: read.project.id,
+              organization: read.organization,
+              search: read.search,
+              operation: "agent_health_issue_turn",
+            }),
+      ),
     };
     // Each read is awaited by a section; none may reject unseen before its section runs.
     for (const read of Object.values(reads)) (read as Promise<unknown>).catch(() => {});

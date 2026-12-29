@@ -208,7 +208,7 @@ const lastStepOf = (steps: readonly StepDraft[], tool: string): StepDraft | null
   )?.step ?? null;
 
 /** The index of the content call a step is, by the same count; null when it has none. */
-function callOfStep(
+export function callOfStep(
   steps: readonly StepDraft[],
   content: TurnContent,
   ordinal: number,

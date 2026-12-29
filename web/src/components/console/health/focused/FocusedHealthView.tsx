@@ -1,7 +1,9 @@
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { FocusedGap } from "@/components/console/health/focused/FocusedGap";
 import { FocusedScore } from "@/components/console/health/focused/FocusedScore";
 import { IssueCategories } from "@/components/console/health/focused/IssueCategories";
+import { StreamedIssues } from "@/components/console/health/focused/StreamedIssues";
+import type { ListedTaskIssues } from "@/components/console/health/focused/TaskIssuePanel";
 import { SessionIssuesSummary } from "@/components/console/health/v2/SessionIssuesSummary";
 import { StepReadingSection } from "@/components/console/health/v2/StepReadingSection";
 import {
@@ -13,9 +15,13 @@ import {
   TrailingCallouts,
 } from "@/components/console/health/v2/SummaryView";
 import { TaskStrip } from "@/components/console/health/v2/TaskStrip";
+import { abilityFixLinks } from "@/lib/views/fixes/ability-fixes";
 import { groupedIssues } from "@/lib/views/health/grouped-issues";
 import { issueCategories } from "@/lib/views/health/issue-categories";
 import { archivedCount } from "@/lib/views/health/session-issues/one-list";
+import { issueHomes } from "@/lib/views/health/task-issues/place";
+import type { ListedRows } from "@/lib/views/health/task-issues/reason-issues";
+import { type IssueHomes, taskIssuesView } from "@/lib/views/health/task-issues/view";
 import { stepReading } from "@/lib/views/run-steps/step-reading";
 
 /**
@@ -28,7 +34,31 @@ import { stepReading } from "@/lib/views/run-steps/step-reading";
  * Suspense with the read it waits on, so a slow read holds back only its part.
  */
 export function FocusedHealthView(props: SummaryViewProps) {
-  return <SummaryView {...props} content={<FocusedReading {...props} />} />;
+  return (
+    <SummaryView
+      {...props}
+      content={<FocusedReading {...props} />}
+      listedRows={() => listedRows(props)}
+    />
+  );
+}
+
+/** By session issue: the row of the list that tells it. */
+export function listedRows(
+  props: Pick<SummaryViewProps, "projectId" | "model" | "tasks" | "fixes" | "oneIssueList">,
+): ListedRows {
+  if (!props.oneIssueList) return {};
+  const { rows, score } = readyReading(props);
+  const { categories } = groupedIssues(rows, score, props.oneIssueList);
+  const byKey = new Map(categories.flatMap((one) => one.rows).map((row) => [row.key, row]));
+  return Object.fromEntries(
+    Object.entries(issueHomes(categories, props.oneIssueList.health?.matched)).flatMap(
+      ([id, home]) => {
+        const row = byKey.get(home.row);
+        return row ? [[id, { peek: row.peek, title: row.title }]] : [];
+      },
+    ),
+  );
 }
 
 function FocusedReading(props: SummaryViewProps) {
@@ -174,7 +204,17 @@ export function ReadingIssues({
   ...props
 }: Pick<
   SummaryViewProps,
-  "projectId" | "model" | "tasks" | "fixes" | "oneIssueList" | "billingHref" | "lockedPlan" | "now"
+  | "projectId"
+  | "model"
+  | "tasks"
+  | "fixes"
+  | "oneIssueList"
+  | "taskCompletion"
+  | "taskIssues"
+  | "issueTurn"
+  | "billingHref"
+  | "lockedPlan"
+  | "now"
 > & { sessionIssuesRow: ReactNode }) {
   const { projectId, model, billingHref, lockedPlan = null } = props;
   const { gap, runLabel, rows, score, line } = readyReading(props);
@@ -197,45 +237,64 @@ export function ReadingIssues({
         : listed === 0
           ? `No open issues. ${archived.toLocaleString("en-US")} archived.`
           : `${counted} ${archived.toLocaleString("en-US")} archived.`;
-    return (
-      <IssueCategories
-        projectId={projectId}
-        categories={grouped.categories}
-        sentence={grouped.sentence}
-        lead={grouped.lead}
-        fixFirst={grouped.fixFirst}
-        withFix={grouped.withFix}
-        notes={grouped.notes}
-        tracesFirst
-        closeOnOutsideClick
-        complete={model.lockedCount === 0 && gap === null}
-        line={groupedLine}
-        windowLabel={runLabel}
-        examplesAllowed={model.evidenceTurnsPerSignal > 0}
-        lockedCount={model.lockedCount}
-        upgradeHref={billingHref}
-        lockedPlan={lockedPlan}
-        dismissed={model.dismissed ?? []}
-        calculating={score && model.earlyReading ? { progress } : null}
-        archive={
-          props.oneIssueList.archived
-            ? {
-                archived: props.oneIssueList.archived,
-                now: (props.now ?? new Date()).toISOString(),
-                count: archived,
-              }
-            : null
-        }
-        byModels={
-          props.oneIssueList.page.reads || props.oneIssueList.page.found
-            ? {
-                reads: props.oneIssueList.page.reads ?? [],
-                found: props.oneIssueList.page.found ?? [],
-                days: props.oneIssueList.page.query.days,
-              }
-            : null
-        }
+    const listProps: ComponentProps<typeof IssueCategories> = {
+      projectId,
+      // Task completion above tells how tasks end: the score's own rate beside it is another number.
+      categories: props.taskCompletion
+        ? grouped.categories.map((one) => ({
+            ...one,
+            rates: one.rates.filter(({ pillar }) => pillar !== "tasks"),
+          }))
+        : grouped.categories,
+      sentence: grouped.sentence,
+      lead: grouped.lead,
+      fixFirst: grouped.fixFirst,
+      withFix: grouped.withFix,
+      notes: grouped.notes,
+      tracesFirst: true,
+      closeOnOutsideClick: true,
+      complete: model.lockedCount === 0 && gap === null,
+      line: groupedLine,
+      windowLabel: runLabel,
+      examplesAllowed: model.evidenceTurnsPerSignal > 0,
+      lockedCount: model.lockedCount,
+      upgradeHref: billingHref,
+      lockedPlan: lockedPlan,
+      dismissed: model.dismissed ?? [],
+      calculating: score && model.earlyReading ? { progress } : null,
+      archive: props.oneIssueList.archived
+        ? {
+            archived: props.oneIssueList.archived,
+            now: (props.now ?? new Date()).toISOString(),
+            count: archived,
+          }
+        : null,
+      byModels:
+        props.oneIssueList.page.reads || props.oneIssueList.page.found
+          ? {
+              reads: props.oneIssueList.page.reads ?? [],
+              found: props.oneIssueList.page.found ?? [],
+              days: props.oneIssueList.page.query.days,
+            }
+          : null,
+    };
+    const { page, health, fixLinks } = props.oneIssueList;
+    // Behind `sessionIssues` and `sentimentAnalysis`: the issues behind failed tasks join the
+    // list when they are matched; the list never waits for them.
+    return props.taskIssues ? (
+      <StreamedIssues
+        {...listProps}
+        tasks={listedTaskIssues({
+          report: props.taskIssues,
+          turn: props.issueTurn ?? null,
+          homes: issueHomes(grouped.categories, health?.matched),
+          fixLinks: fixLinks ?? {},
+          tokensMeasured: page.sent.tokensMeasured,
+          now: (props.now ?? new Date()).toISOString(),
+        })}
       />
+    ) : (
+      <IssueCategories {...listProps} />
     );
   }
   return (
@@ -258,4 +317,27 @@ export function ReadingIssues({
       {sessionIssuesRow}
     </>
   );
+}
+
+/** The matched tasks as the list takes them, with the turn the address opens; null when they could not be read. */
+async function listedTaskIssues({
+  report,
+  turn,
+  homes,
+  fixLinks,
+  ...rest
+}: Omit<ListedTaskIssues, "view" | "turn"> & {
+  report: NonNullable<SummaryViewProps["taskIssues"]>;
+  turn: NonNullable<SummaryViewProps["issueTurn"]> | null;
+  homes: IssueHomes;
+}): Promise<ListedTaskIssues | null> {
+  const [read, opened] = await Promise.all([report, turn]);
+  if (!read) return null;
+  const links = { ...fixLinks, ...abilityFixLinks(read.projectId, read.abilities.rows) };
+  return {
+    view: taskIssuesView(read, homes, links),
+    turn: opened,
+    fixLinks: links,
+    ...rest,
+  };
 }

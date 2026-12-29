@@ -8,6 +8,7 @@ import { type ReactNode, useId } from "react";
 import { FixSource } from "@/components/console/lineage/FixSource";
 import { formatStamp } from "@/lib/console/settings/format";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
+import { testText } from "@/lib/views/fixes/ability-fixes";
 import { type FixMeasured, type FixVerdict, weekly } from "@/lib/views/fixes/session-effect";
 import type { SessionSuggestion } from "@/lib/views/fixes/session-suggestions";
 import { type FixShipped, shippedLabel } from "@/lib/views/fixes/shipped";
@@ -386,8 +387,19 @@ function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
           ) : null}
         </div>
       </div>
+      {measured ? null : <ToolTest fix={fix} />}
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </section>
+  );
+}
+
+/** What a test on past runs proved of a tool to build. */
+function ToolTest({ fix }: { fix: Fix }) {
+  if (!fix.toolTest) return null;
+  return (
+    <p className="border-t border-line pt-3 text-xs text-fg-subtle" data-tool-test="">
+      Tested on past runs with simulated answers. {testText(fix.toolTest)}
+    </p>
   );
 }
 
@@ -453,16 +465,18 @@ function ProvenHero({
               {today.display} {today.caption}
             </p>
             <p className="text-xs text-fg-subtle">Today, before the fix</p>
+            {fix.friction ? <EffectList effect={null} gain={null} friction={fix.friction} /> : null}
           </>
         ) : (
           <>
-            <EffectList effect={fix.effect} gain={fix.gain} />
+            <EffectList effect={fix.effect} gain={fix.gain} friction={fix.friction} />
             {fix.source === "hallucination" && fix.effect?.detail ? (
               <p className="text-xs text-fg-subtle tabular-nums">{fix.effect.detail}</p>
             ) : null}
           </>
         )}
       </div>
+      {measured ? null : <ToolTest fix={fix} />}
       <div className="flex flex-wrap items-center gap-2">{actions}</div>
     </section>
   );

@@ -19,21 +19,38 @@ test("a reply that concedes, apologises or admits says the person corrected the 
   }
 });
 
-test("a handoff says the person asked for a human; a welcome says they were satisfied; a retry that they asked again", () => {
-  assert.equal(
-    replyReactionByRule(
-      "I've passed this conversation to our billing team. They will email you within a day.",
-    ),
-    "asks_human",
-  );
-  assert.equal(
-    replyReactionByRule("You can reach our support team at support@example.com."),
-    "asks_human",
-  );
-  assert.equal(replyReactionByRule("Talebinizi müşteri temsilcisine aktardım."), "asks_human");
+test("an apology in a turn whose own call failed is about that call; a concession still is not", () => {
+  const apology = "I'm sorry, the booking service didn't respond, so I can't confirm the table.";
+  assert.equal(replyReactionByRule(apology), "corrects");
+  assert.equal(replyReactionByRule(apology, { failedCall: true }), null);
+  for (const reply of [
+    "Sorry about that, it came through this time.",
+    "I apologize, the search timed out.",
+    "Perdón, el servicio no responde.",
+  ])
+    assert.equal(replyReactionByRule(reply, { failedCall: true }), null, reply);
+  for (const reply of [
+    "You're right, that was the wrong table. The booking service is down, sorry.",
+    "I made a mistake in the first quote, and the price service just failed.",
+    "My mistake, I read the wrong date.",
+  ])
+    assert.equal(replyReactionByRule(reply, { failedCall: true }), "corrects", reply);
+});
+
+test("a welcome says the person was satisfied", () => {
   assert.equal(replyReactionByRule("You're welcome."), "satisfied");
   assert.equal(replyReactionByRule("Glad that's sorted."), "satisfied");
-  assert.equal(replyReactionByRule("Let me try that again with the full list."), "repeats");
+});
+
+test("a handoff or a retry in a reply says nothing of the person", () => {
+  for (const reply of [
+    "I handed the build to a second agent. It reports back when the tests pass.",
+    "The new table lists 10 agents and what each one escalates.",
+    "You can reach our support team at support@example.com.",
+    "Let me try that again with the full list.",
+    "If the store is down, the batch is kept and trying again is safe.",
+  ])
+    assert.equal(replyReactionByRule(reply), null, reply);
 });
 
 test("a reply that says nothing about the message it answers reads as nothing", () => {

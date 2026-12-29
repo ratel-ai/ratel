@@ -486,3 +486,31 @@ test("dismiss_fix refuses kinds the console cannot dismiss, and a fix already di
     "not_found",
   );
 });
+
+test("a tool to build is named from people's words: without the right to read content it has no eval set here", async () => {
+  const fixId = "ability:abc123";
+  const over = (mayRead?: boolean): Partial<FixEvalSetDeps> => ({
+    mayRead: mayRead === undefined ? undefined : async () => mayRead,
+    loadFixContext: async (projectId) => ({ projectId, fix: { ...fix, id: fixId } }),
+    getEvalSet: async () => set,
+    topUpEvalSet: async () => 1,
+  });
+  for (const may of [false, undefined]) {
+    assert.equal(error(await run("get_fix_eval_set", { fixId }, [], over(may))).error, "not_found");
+    for (const action of ["create", "top_up", "remove_case"])
+      assert.equal(
+        error(
+          await run(
+            "change_fix_eval_set",
+            { fixId, action, ...(action === "remove_case" ? { caseId: CASE } : {}) },
+            [],
+            over(may),
+          ),
+        ).error,
+        "not_found",
+      );
+  }
+  data(await run("get_fix_eval_set", { fixId }, [], over(true)));
+  // Every other fix answers as before.
+  data(await run("get_fix_eval_set", { fixId: FIX }, [], { mayRead: async () => false }));
+});

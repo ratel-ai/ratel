@@ -339,6 +339,23 @@
   }
 }
 
+/* The row a link elsewhere on the page points at: it blinks three times in the color of the
+ * primary button, after the page has scrolled to it, then rests as the open row. Reduced motion: it only rests. */
+@keyframes row-blink {
+  0%, 100% {
+    background-color: transparent;
+  }
+  50% {
+    background-color: color-mix(in oklab, var(--ds-accent) 34%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .row-blink > td {
+    animation: row-blink 0.6s ease-in-out 0.4s 3;
+  }
+}
+
 /* A table inside a card, a panel or a dialog: the surface around it is the frame already. */
 :is(.bg-raised, .bg-overlay, [data-slot="panel"], [role="dialog"]) [data-slot="data-table"] {
   border-width: 0;

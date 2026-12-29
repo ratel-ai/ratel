@@ -2,7 +2,8 @@ import { z } from "zod";
 import type { TurnSourceFilter } from "@/lib/ledger/types";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
-import { loadProjectFixes } from "@/lib/mcp/operations/loop/read";
+import { defaultContentAccessDeps, mayReadContent } from "@/lib/mcp/operations/content-access";
+import { loadProjectFixes, type MayRead, requireReadableFix } from "@/lib/mcp/operations/loop/read";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, limitParam, TruncationTracker } from "@/lib/mcp/serialize";
@@ -257,6 +258,7 @@ export interface TaskOperationDeps {
   ) => Promise<TestProposal>;
   changeTaskSimulation: typeof changeTaskSimulation;
   loadFixContext: (projectId: string, fixId: string) => Promise<FixContext | null>;
+  mayRead?: MayRead;
   trackServerEvent: typeof trackServerEvent;
 }
 
@@ -276,6 +278,7 @@ export const defaultTaskDeps: TaskOperationDeps = {
   draftTestFromRun: (projectId, taskId, turnId) => draftTestFromRun(projectId, taskId, turnId),
   changeTaskSimulation,
   loadFixContext,
+  mayRead: (ctx) => mayReadContent(ctx, defaultContentAccessDeps),
   trackServerEvent,
 };
 
@@ -671,6 +674,7 @@ export function loopTaskWriteOperations(deps: TaskOperationDeps = defaultTaskDep
       }),
       async execute(ctx, params) {
         const input = simulationInput(ctx, params);
+        await requireReadableFix(deps, ctx, params.fixId);
         const actor = mcpActor(ctx.auth, ctx.projectId);
         const result = await deps.changeTaskSimulation(input, {
           ...mcpSessionDeps(ctx, actor),
