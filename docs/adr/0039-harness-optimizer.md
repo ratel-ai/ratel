@@ -38,7 +38,8 @@ compare them with the same measure.
    whose newest run read the prompt, on the frozen cases with the text pinned as a prompt version. A
    text that is not a candidate is an unpublished version only while its scoring is open. A trial
    whose agent did not read the pinned version is invalid: it says nothing about the variant.
-   A project without sandboxes, without the consent to read text or without such an eval is refused.
+   A project with no such eval, or without sandboxes, gets the stand-in agent (decision 10). A
+   project without the consent to read text is refused.
 6. **A method never sees the test cases.** The pipeline gives it the train and validation cases, and
    refuses an evaluation of another case.
    The split is by session and by time: all turns of a session are in one set, and the test set is
@@ -54,8 +55,25 @@ compare them with the same measure.
    calls count in the organization's one daily model budget (`evalGateSeams.spendSince`). Sandbox
    runs count in `sandbox_runs_per_day`: a run whose arms do not fit is refused before any sandbox
    run starts, and a scoring of the training is refused when it would take the runs of the arms.
-9. **New tables only** (migration 0170): `harness_runs`, `harness_candidates`,
+9. **New tables only** (migrations 0170 and 0171): `harness_runs`, `harness_candidates`,
    `harness_evaluations` (the scorings that a training asked for) and `harness_arm_results`.
+10. **A stand-in agent for a project that sends only traces.** Ratel's own agent runs the cases on
+    the replay loop of the eval gate (`eval-gate/replay.ts`), with the conversation, the system
+    prompt, the tools and the model of the trace. A candidate replaces the text of the Catalog prompt
+    in the recorded system prompt, and keeps the variable values and the text around it. When that
+    text is not there, the candidate takes the place of the whole prompt, and the result says so.
+    Nothing calls the project's agent or its tools: the recording answers a tool call that it has,
+    and a model makes up the other answers.
+    - Both evaluators score with `scoreRecord` (`views/evals`). A named eval gives its scorers. With
+      no eval, one judge asks if the answer follows the instructions.
+    - Each result keeps the models, the share of made-up tool answers and the fidelity: how often the
+      baseline took the recorded path. Under the eval gate's limit (`MIN_REPLAY_FIDELITY`, half of
+      the cases), the run ends as `unreliable` and names no winner.
+    - With no recorded system prompt, a method that rewrites the prompt does not run. The baseline
+      and the playbook run, and the run says why. A project whose traces have no messages, or have
+      tool calls and no tool definitions, is refused.
+    - The model calls count in the daily model budget, at most 1 USD for each case. With the budget
+      used, the run waits and goes on when there is room.
 
 ## Consequences
 

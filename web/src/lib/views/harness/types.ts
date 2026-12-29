@@ -6,8 +6,11 @@ import type { CaseContent } from "@/lib/views/evals/domain/case";
 export type HarnessMethodId = "gepa" | "ace";
 export type CandidateKind = "prompt" | "playbook";
 export type ArmName = "baseline" | "prompt" | "playbook" | "both";
-/** What scores a variant: today the project's own agent in a sandbox. */
-export type EvaluatorKind = "sandbox";
+/**
+ * What scores a variant. `sandbox`: the project's own agent. `stand-in`: Ratel's agent, with the
+ * prompt, the tools and the model of the traces.
+ */
+export type EvaluatorKind = "sandbox" | "stand-in";
 
 /** One lesson, and how often it helped or harmed a run that had it. */
 export type PlaybookItem = { id: string; text: string; helpful: number; harmful: number };
@@ -68,14 +71,54 @@ export type VariantScore = {
   costUsd: number | null;
   latencyMs: number | null;
   cases: CaseScore[];
+  /** Set when the stand-in agent made the score. */
+  standIn?: StandInFacts;
+};
+
+/** How far a score of the stand-in agent can be trusted. */
+export type StandInFacts = {
+  /** The models that ran the cases. */
+  models: string[];
+  /** The models of the traces that Ratel could not run, so another one took their place. */
+  replacedModels: string[];
+  /**
+   * How often the baseline took the recorded path. A batch of the training has it only for the
+   * baseline; each arm of a run has it.
+   */
+  fidelity: { matched: number; total: number } | null;
+  /** The share of the tool answers that a model made up, because no recording had them. Null: no tool ran. */
+  madeUpShare: number | null;
+  /** False: the traces have no system prompt, so the agent ran without its real one. */
+  promptRecorded: boolean;
+  notes: string[];
+};
+
+/** One case that the stand-in agent ran. */
+export type StandInCase = {
+  score: CaseScore;
+  costUsd: number | null;
+  latencyMs: number | null;
+  /** Null when the case could not run. */
+  replay: {
+    model: string;
+    replacedModel: string | null;
+    tookRecordedPath: boolean;
+    toolAnswers: number;
+    madeUpAnswers: number;
+    /** The recorded prompt does not have the text of the Catalog prompt: the candidate took its whole place. */
+    replacedWholePrompt: boolean;
+  } | null;
 };
 
 /** What an evaluator started, so a later job reads it. */
-export type EvaluationRef = {
+export type EvaluationRef = SandboxRef | StandInRef;
+export type SandboxRef = {
   experimentId: string;
   /** The prompt version that its agent reads. */
   promptVersionId: string;
 };
+/** The cases that the stand-in agent ran until now. A later job runs the rest. */
+export type StandInRef = { standIn: StandInCase[] };
 
 export type MethodProgress = {
   phase: "training" | "done" | "failed";

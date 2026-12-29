@@ -3,7 +3,13 @@ import { test } from "node:test";
 import type { CloudEvent, CloudMessage } from "@/lib/ingest/cloud-schema";
 import type { ModelCall } from "./calls";
 import { type AgentModel, type ReplayMessage, SpendMeter, standInModels } from "./models";
-import { type ReplayDeps, replayAsRecorded, type ToolMock } from "./replay";
+import {
+  type ReplayDeps,
+  readRecording,
+  replayAsRecorded,
+  replayInput,
+  type ToolMock,
+} from "./replay";
 import type { RunRecord, ToolDef } from "./types";
 
 /* - fixtures ------------------------------------------------------------------ */
@@ -272,5 +278,24 @@ test("RC-296: `after` follows the recorded ask, and `conversation` returns what 
   assert.deepEqual(
     turn2.messages!.map((message) => message.role),
     ["assistant", "tool", "assistant"],
+  );
+});
+
+/* - ADR-0039: another system prompt ------------------------------------------- */
+
+test("a prompt variant replaces the system prompt, adds a section, or both; the tools stay", () => {
+  const { run, calls } = seatRun();
+  const recording = readRecording(run, calls);
+  assert.ok(recording);
+  const systemWith = (text: string | null, append: string | null, from = recording) =>
+    replayInput(from, null, new Map(), { text, append }).system;
+  assert.equal(systemWith(null, null), "You are a travel agent.");
+  assert.equal(systemWith("New.", null), "New.");
+  assert.equal(systemWith(null, "## Playbook"), "You are a travel agent.\n\n## Playbook");
+  assert.equal(systemWith("New.", "## Playbook"), "New.\n\n## Playbook");
+  assert.equal(systemWith(null, "## Playbook", { ...recording, system: undefined }), "## Playbook");
+  assert.deepEqual(
+    replayInput(recording, null, new Map(), { text: "New.", append: null }).tools,
+    recording.tools,
   );
 });

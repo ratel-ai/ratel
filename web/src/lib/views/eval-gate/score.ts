@@ -48,6 +48,11 @@ export const MIN_RUNS_FOR_VERDICT = 3;
  */
 export const MIN_REPLAY_FIDELITY = 0.5;
 
+/** Whether the replays without a change took the recorded path often enough to trust the rest. */
+export function isFaithful({ matched, total }: { matched: number; total: number }): boolean {
+  return total > 0 && matched / total >= MIN_REPLAY_FIDELITY;
+}
+
 const SCORER_CHECK_KIND = {
   expected_tool: "right_tool",
   judge_criteria: "criteria",
@@ -432,11 +437,7 @@ export function summarize(
   const methods = methodTally(results);
   let verdict: Verdict;
   if (unsupported) verdict = "unsupported";
-  else if (
-    methods.fidelity &&
-    methods.fidelity.matched / methods.fidelity.total < MIN_REPLAY_FIDELITY
-  )
-    verdict = "unreliable";
+  else if (methods.fidelity && !isFaithful(methods.fidelity)) verdict = "unreliable";
   else if (simulated.length === 0 && methods.none > 0) verdict = "unsupported";
   else if (simulated.length < MIN_RUNS_FOR_VERDICT || !interval) verdict = "too-few";
   else if (interval.low > 0) verdict = "better";

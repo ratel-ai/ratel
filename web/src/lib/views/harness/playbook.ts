@@ -33,7 +33,13 @@ Lessons from earlier runs. Follow each lesson that applies to the task.`;
  */
 export function variantText(baseText: string, { prompt, playbook }: HarnessVariant): string {
   const text = prompt?.text ?? baseText;
-  if (!playbook || playbook.items.length === 0) return text;
+  const section = playbookSection(playbook);
+  return section ? `${text.trimEnd()}\n\n${section}` : text;
+}
+
+/** The section of the playbook in a system prompt. Null: there is no lesson. */
+export function playbookSection(playbook: Playbook | null): string | null {
+  if (!playbook || playbook.items.length === 0) return null;
   const lessons = playbook.items.map((item) => `- ${item.text.trim().replace(/\s*\n\s*/g, " ")}`);
-  return `${text.trimEnd()}\n\n${HEADING}\n\n${lessons.join("\n")}\n`;
+  return `${HEADING}\n\n${lessons.join("\n")}\n`;
 }

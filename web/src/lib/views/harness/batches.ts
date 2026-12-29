@@ -55,7 +55,10 @@ export async function scoreBatch(
   const name = `Harness training ${key.slice(0, 12)}: ${run.promptName}`;
   const result = await evaluator.evaluate({ name, cases, variant, ref: row.ref });
   const change =
-    result.status === "pending" ? { ref: result.ref } : { ...result, finishedAt: new Date() };
+    result.status === "pending"
+      ? { ref: result.ref }
+      : // The score has the cases, so the ref of the stand-in agent does not stay.
+        { ...result, ...("ref" in result ? { ref: null } : {}), finishedAt: new Date() };
   const [saved] = await db
     .update(harnessEvaluations)
     .set(change)

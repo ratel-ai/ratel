@@ -37,10 +37,16 @@ export type HarnessDeps = {
   now: () => Date;
   methods: Readonly<Record<HarnessMethodId, HarnessMethod>>;
   /** The evaluator, the frozen cases and their split, or why the run cannot start. */
-  prepare(
-    run: HarnessRunRow,
-  ): Promise<
-    | { ok: true; change: Pick<NewHarnessRunRow, "evaluator" | "evalId" | "datasetId" | "split"> }
+  prepare(run: HarnessRunRow): Promise<
+    | {
+        ok: true;
+        change: Partial<
+          Pick<
+            NewHarnessRunRow,
+            "evaluator" | "evalId" | "datasetId" | "split" | "methods" | "notes" | "promptRecorded"
+          >
+        >;
+      }
     | HarnessRefusal
   >;
   loadCases(run: HarnessRunRow): Promise<HarnessCases>;
@@ -55,12 +61,12 @@ export type HarnessDeps = {
     feature: HarnessFeatureId,
     request: TextRequest,
   ): Promise<TrainerReply>;
-  /** Starts the arms, and reads the ones that ended. */
+  /** Starts the arms, and reads the ones that ended. `unreliable`: why no arm can be the winner. */
   scoreArms(
     run: HarnessRunRow,
     candidates: readonly HarnessCandidateRow[],
     cases: readonly HarnessCase[],
-  ): Promise<{ ok: true; done: boolean } | HarnessRefusal>;
+  ): Promise<{ ok: true; done: boolean; unreliable?: string } | HarnessRefusal>;
 };
 
 /** A job takes no more steps after this: the jobs of every project wait for it. */
@@ -235,7 +241,9 @@ async function score(run: HarnessRunRow, deps: HarnessDeps): Promise<HarnessRunR
   const { test } = await deps.loadCases(run);
   const arms = await deps.scoreArms(run, await candidatesOf(run.id, deps.db), test);
   if (!arms.ok) return end(run, "refused", arms.code, arms.message, deps);
-  return arms.done ? end(run, "completed", null, null, deps) : run;
+  if (!arms.done) return run;
+  const { unreliable } = arms;
+  return end(run, "completed", unreliable ? "unreliable" : null, unreliable ?? null, deps);
 }
 
 async function end(
