@@ -9,7 +9,7 @@ An organization holds projects, and each project is one agent's view. The projec
 | Group | Page | What it shows |
 |---|---|---|
 | | **Overview** | The project at a glance: activity over the last 30 days, and what needs attention. |
-| | **Improvements** | **Need you** is the one list of changes that would make your agent find and finish more. **Shipped** shows what went live, and the fix each change came from. |
+| | **Improvements** | **Need you** is the one list of changes that would make your agent find and finish more. **Shipped** shows what went live, and the fix each change came from. **Harness** (`FF_HARNESS=1`) learns a better prompt and a playbook of lessons from the traces, and scores them against the agent you have. |
 | | **Agent Health** | What your agent gets wrong: the issues, and a report that prints. |
 | Investigate | **Traces** | Every run step by step, with spans, operations and logs, a session replayed as a chat, and two traces side by side. |
 | | **Systems** | **All Systems** lists each agent, workflow and MCP server the spans name. **Agents** and **Workflows** split the systems: a workflow is a system whose runs start at an `invoke_workflow` span. **MCP Servers** shows each MCP server. |

@@ -37,6 +37,8 @@ import * as rankingGraphPage from "@/app/(console)/project/[projectId]/improveme
 import * as rankingPage from "@/app/(console)/project/[projectId]/improvement/adaptive-ranking/page";
 import * as fixEvalPage from "@/app/(console)/project/[projectId]/improvement/fixes/[fixId]/eval/page";
 import * as fixesPage from "@/app/(console)/project/[projectId]/improvement/fixes/page";
+import * as harnessRunPage from "@/app/(console)/project/[projectId]/improvement/harness/[runId]/page";
+import * as harnessPage from "@/app/(console)/project/[projectId]/improvement/harness/page";
 import * as improvementPage from "@/app/(console)/project/[projectId]/improvement/page";
 import * as flowsPage from "@/app/(console)/project/[projectId]/intents/flows/page";
 import * as mapPage from "@/app/(console)/project/[projectId]/intents/map/page";
@@ -90,6 +92,10 @@ import { FixEvalSkeleton } from "@/components/console/eval-gate/EvalGateSkeleton
 import { ExploreSkeleton } from "@/components/console/explore/ExploreSkeleton";
 import { FixesSkeleton } from "@/components/console/fixes/FixesSkeleton";
 import { HallucinationsSkeleton } from "@/components/console/hallucinations/HallucinationsSkeleton";
+import {
+  HarnessListSkeleton,
+  HarnessRunSkeleton,
+} from "@/components/console/harness/HarnessSkeletons";
 import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
 import { OverviewSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { IncidentSkeleton } from "@/components/console/incidents/IncidentSkeleton";
@@ -172,6 +178,8 @@ const HEADER_PAGES: readonly [string, Page, (props: never) => ReactNode, object?
   ["Quality, Descriptions", qualityDescriptionsPage, QualitySkeleton],
   ["Improvements (to Fixes)", improvementPage, FixesSkeleton],
   ["Fixes", fixesPage, FixesSkeleton],
+  ["Harness", harnessPage, HarnessListSkeleton],
+  ["Harness run", harnessRunPage, HarnessRunSkeleton],
   ["Fix eval gate", fixEvalPage, FixEvalSkeleton],
   ["Adaptive ranking", rankingPage, RankingSkeleton],
   ["Intent graph", rankingGraphPage, RankingSkeleton],

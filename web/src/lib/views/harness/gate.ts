@@ -2,6 +2,7 @@ import {
   type FeatureFlagDeps,
   featureEnabled,
   featureOffForAll,
+  organizationIdsWithFeature,
 } from "@/lib/platform/experimental-features";
 
 /**
@@ -19,4 +20,12 @@ export function harnessEnabledForProject(
 /** Whether the switch is off for every project: a route or a drain step can stop first. */
 export function harnessOffForAll(deps: Partial<FeatureFlagDeps> = {}): boolean {
   return featureOffForAll("harness", deps);
+}
+
+/** The organizations whose rail shows Harness. A failed decision hides it. */
+export function harnessOrganizationIds(
+  organizations: ReadonlyArray<{ id: string }>,
+  deps: Partial<FeatureFlagDeps> = {},
+): Promise<string[]> {
+  return organizationIdsWithFeature("harness", organizations, deps);
 }
