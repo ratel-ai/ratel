@@ -20,7 +20,9 @@ export function SetupProgress({ progress }: { progress: NonNullable<NeedsYouSetu
                 ? "bg-brand-cream"
                 : state === "todo"
                   ? "bg-mark-track"
-                  : "bg-success",
+                  : state === "skipped"
+                    ? "bg-fg-faint"
+                    : "bg-success",
             )}
           />
         ))}

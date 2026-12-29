@@ -101,6 +101,7 @@ export function NeedsYouCards({
   onAct,
   onDismiss,
   onReply,
+  onSetup,
   linkedId,
   dismissErrors,
   title,
@@ -127,6 +128,8 @@ export function NeedsYouCards({
   onDismiss?: (card: NeedsYouCard, action: CardDismissAction) => void;
   /** Reply: link the page's agent text box to the card. */
   onReply?: (card: NeedsYouCard) => void;
+  /** The link of Ratel's own card was used. */
+  onSetup?: () => void;
   /** The card the agent's text box answers now. */
   linkedId?: string | null;
   /** Why a card's dismiss did not go through, by card id. */
@@ -513,6 +516,7 @@ export function NeedsYouCards({
       }
       linked={linkedId === card.id}
       onReply={onReply}
+      onSetup={onSetup}
       dismissError={dismissErrors?.[card.id]}
       revision={revisionFor?.(card)}
       ghost={ghost}
@@ -616,6 +620,7 @@ export function NeedsYouCards({
                 }
                 linked={linkedId === open.id}
                 onReply={onReply}
+                onSetup={onSetup}
                 dismissError={dismissErrors?.[open.id]}
                 revision={revisionFor?.(open)}
               />
@@ -653,6 +658,7 @@ export function NeedsYouCards({
                     onAct={onAct}
                     onDismiss={onDismiss}
                     onReply={onReply}
+                    onSetup={onSetup}
                     dismissError={dismissErrors?.[card.id]}
                     revision={revisionFor?.(card)}
                   />

@@ -24,6 +24,7 @@ export function firstRunWords({ run, steps, moreSteps }: FirstRun): OnboardingCa
     const cause = steps.slice(1).findLast(({ failed }) => failed);
     return {
       ...words,
+      pose: "tangled",
       title: `Your first run failed after ${took}`,
       text: `${cause ? `${cause.name} returned an error. ` : ""}I can add a dashboard that shows failures as more runs arrive.`,
     };

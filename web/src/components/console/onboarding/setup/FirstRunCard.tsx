@@ -120,7 +120,7 @@ function AddDashboard({ projectId, card }: { projectId: string; card: SetupCardV
       return;
     }
     toast({
-      title: `${made.name} is ready`,
+      title: `The ${made.name} dashboard is ready`,
       description: "It fills in as more runs arrive.",
       tone: "success",
       action: {
@@ -144,14 +144,16 @@ function AddDashboard({ projectId, card }: { projectId: string; card: SetupCardV
 
 /** Night until the card is in place, when the run arrived while this tab listened; else sunrise. */
 function useSunrise(projectId: string): SetupCardView["mood"] {
-  const [mood, setMood] = useState<SetupCardView["mood"]>("sunrise");
+  const [night, setNight] = useState(() => justArrived.has(projectId));
   useEffect(() => {
-    if (!justArrived.take(projectId)) return;
-    setMood("night");
-    const timer = window.setTimeout(() => setMood("sunrise"), SUNRISE_MS);
+    if (!night) return;
+    const timer = window.setTimeout(() => {
+      justArrived.clear(projectId);
+      setNight(false);
+    }, SUNRISE_MS);
     return () => window.clearTimeout(timer);
-  }, [projectId]);
-  return mood;
+  }, [night, projectId]);
+  return night ? "night" : "sunrise";
 }
 
 /** Reads the page again while the run is still open: its root, and its time, come last. */

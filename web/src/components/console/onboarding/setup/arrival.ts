@@ -8,8 +8,9 @@ export const justArrived = {
   mark(projectId: string): void {
     arrived.add(projectId);
   },
-  /** True one time. */
-  take(projectId: string): boolean {
-    return arrived.delete(projectId);
+  has: (projectId: string): boolean => arrived.has(projectId),
+  /** The sunrise was shown. */
+  clear(projectId: string): void {
+    arrived.delete(projectId);
   },
 };

@@ -515,6 +515,13 @@ test("the pill says the one thing that matters most now, in this order", () => {
     "Read: Weekly recap",
   );
   assert.equal(pillText({ ...idle, cards: 2 }), "2 cards wait");
+  const setup = { title: "Connect GitHub", index: 1, total: 4 };
+  assert.equal(
+    pillText({ ...idle, setup }),
+    "Setup 1 of 4 · Connect GitHub",
+    "not all is good yet",
+  );
+  assert.equal(pillText({ ...idle, setup, cards: 2 }), "2 cards wait");
   // Idle, it says so, and takes turns between a few ways of saying it.
   assert.equal(pillText(idle), IDLE_LINES[0]);
   assert.equal(pillText({ ...idle, idle: 1 }), IDLE_LINES[1]);

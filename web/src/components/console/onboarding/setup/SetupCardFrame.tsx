@@ -79,6 +79,7 @@ export function SetupCardFrame({
         data-setup-card={card.step}
         data-setup-held={held ? "" : undefined}
         tabIndex={-1}
+        foldable={false}
         art={
           <BadgerStrip pose={words.pose ?? undefined} mood={card.mood}>
             <div className="flex h-14 items-center gap-2 px-5 @min-[440px]/split:px-7">

@@ -134,6 +134,8 @@ export function TracesCard({
       }
       evidence={
         <SplitCardEvidence
+          // On a phone the ways go under the title: beside it they leave no room for its words.
+          className="[&>header]:h-auto [&>header]:min-h-7 [&>header]:flex-wrap [&_h4]:basis-36"
           icon={importing ? <Download strokeWidth={1.5} /> : <Cable strokeWidth={1.5} />}
           title={importing ? "Import past runs" : "Connect your agent"}
           fact={

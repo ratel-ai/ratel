@@ -6,14 +6,15 @@ import type { ReactNode } from "react";
 
 /** What the evidence of the setup cards is built from. */
 
-/** The height of a setup card's evidence, and of its skeleton: a card keeps its size as it loads. */
-export const SETUP_BODY = "min-h-72";
+/** The height of a setup card's evidence, and of its skeleton: a card keeps its size as it loads. In one
+ * column the body takes the room it needs. */
+export const SETUP_BODY = "@min-[870px]/split:min-h-72";
 
 export function SetupSkeleton() {
   return (
     <div role="status" aria-busy="true" className={cn("flex flex-col", SETUP_BODY)}>
       <span className="sr-only">Loading</span>
-      <Skeleton className="w-full flex-1" />
+      <Skeleton className="min-h-40 w-full flex-1" />
     </div>
   );
 }

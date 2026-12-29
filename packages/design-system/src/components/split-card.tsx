@@ -41,6 +41,8 @@ export type SplitCardProps = Omit<ComponentProps<"article">, "children"> & {
   compact?: boolean;
   /** One column: a small picture of the evidence, which a button opens in place. */
   preview?: ReactNode;
+  /** One column: tall evidence may wait behind a button. Off when it is the task itself, such as a form. */
+  foldable?: boolean;
   /** One column: whether tall evidence is expected, so the first draw is closed already. */
   tall?: boolean;
   /** The card is behind another one now: its opened evidence closes. */
@@ -56,6 +58,7 @@ export function SplitCard({
   evidence,
   compact = false,
   preview,
+  foldable = true,
   tall = false,
   away = false,
   onEvidenceOpenChange,
@@ -68,9 +71,10 @@ export function SplitCard({
   const content = useRef<HTMLDivElement>(null);
   const previewed = preview !== undefined && preview !== null;
   // What grows in view was asked for (such as more details in it): it stays open.
-  const { isTall, measured } = useTall(content, tall, () => {
+  const { isTall: over, measured } = useTall(content, tall, () => {
     if (!previewed) setOpened(true);
   });
+  const isTall = foldable && over;
   // Two columns always show it: the classes that close it stop at that width.
   const closed = !opened && (previewed || isTall);
   const change = (open: boolean) => {

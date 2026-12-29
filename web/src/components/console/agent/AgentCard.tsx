@@ -122,6 +122,7 @@ export function AgentCard({
   onAct,
   onDismiss,
   onReply,
+  onSetup,
   linked = false,
   dismissError,
   linkedLabel = "Replying",
@@ -141,6 +142,8 @@ export function AgentCard({
   onDismiss?: (card: NeedsYouCard, action: CardDismissAction) => void;
   /** Link the page's agent text box to this card. Absent: a link to the card's thread. */
   onReply?: (card: NeedsYouCard) => void;
+  /** The link of Ratel's own card was used: the floating agent closes, also on the page it goes to. */
+  onSetup?: () => void;
   /** The agent's text box answers this card now. */
   linked?: boolean;
   /** Why the card is back: its dismiss did not go through. */
@@ -449,6 +452,7 @@ export function AgentCard({
           ) : null}
           <Link
             href={card.setup.href}
+            onClick={onSetup}
             className={cn(
               buttonVariants({ size: "sm", variant: "primary" }),
               "ml-auto rounded-full",

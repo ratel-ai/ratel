@@ -98,6 +98,7 @@ export function WelcomeCard({
       <SplitCard
         aria-labelledby={title}
         className="card-enter"
+        foldable={false}
         art={
           <BadgerStrip pose={words.pose ?? undefined} className="h-40">
             <div className="flex h-14 items-center gap-2 px-5 @min-[440px]/split:px-7">
