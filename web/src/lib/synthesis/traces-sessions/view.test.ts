@@ -120,3 +120,9 @@ test("sessions outside the window are not 'No sessions yet': the window is empty
     "filters still say so first",
   );
 });
+
+test("a session older than the history is an empty window, and no session at all still gets its guidance", () => {
+  const read = { filter: "all" as const, filtered: false, hasEvents: true, hasSpans: true };
+  assert.equal(sessionsEmptyKind({ ...read, olderHidden: true }), "outside-window");
+  assert.equal(sessionsEmptyKind({ ...read, olderHidden: false }), "no-sessions");
+});

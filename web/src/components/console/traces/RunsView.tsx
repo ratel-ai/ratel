@@ -271,6 +271,7 @@ export function RunsView(props: RunsViewProps) {
             projectId={projectId}
             hasApiKey={props.hasApiKey}
             latestAt={props.latestRunAt}
+            atHistoryStart={timeWindow.history?.limited}
             onClearFilters={() =>
               go((current) => {
                 const cleared = withoutFilters("runs", current);

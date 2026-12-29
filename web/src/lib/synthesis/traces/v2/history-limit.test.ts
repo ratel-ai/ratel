@@ -64,7 +64,7 @@ test("a range that ends inside the history keeps its end", () => {
   const { range, window } = limited({ range: "custom", from: "2026-12-01", to: "2026-12-20" });
   assert.equal(range.since.toISOString(), START);
   assert.equal(range.until.toISOString(), "2026-12-21T00:00:00.000Z");
-  assert.equal(historyLine(window), "Showing only the last 14 days.");
+  assert.equal(historyLine(window), "History goes back 14 days.");
 });
 
 test("a range that ends before the history becomes the whole history", () => {
@@ -80,6 +80,12 @@ test("a picked range is older history only when it starts before the limit", () 
     rangeBeforeHistory("?range=30d", 14, NOW)?.since.toISOString(),
     "2026-11-30T00:00:00.000Z",
   );
+});
+
+test("a history longer than the longest window still gives a window that the pages read", () => {
+  const { range } = limited({ range: "custom", from: "2024-01-01", to: "2024-01-02" }, 400);
+  assert.equal(range.until.toISOString(), NOW.toISOString());
+  assert.equal(range.since.getTime(), NOW.getTime() - 372 * DAY);
 });
 
 test("the other parameters of the address stay", () => {

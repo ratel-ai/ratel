@@ -12,7 +12,7 @@ export interface TracesSessionsRouteDeps {
   findProject: (
     projectId: string,
     userId: string,
-  ) => Promise<{ projectId: string; organizationId: string; historyDays?: HistoryDays } | null>;
+  ) => Promise<{ projectId: string; organizationId: string; historyDays: HistoryDays } | null>;
   setLogContext: (fields: Record<string, unknown>) => void;
 }
 
@@ -32,6 +32,6 @@ export async function tracesSessionsResponse<T>(
   deps.setLogContext({ project_id: scope.projectId, organization_id: scope.organizationId });
   return Response.json({
     ok: true,
-    data: await read(scope.projectId, scope.organizationId, scope.historyDays ?? null),
+    data: await read(scope.projectId, scope.organizationId, scope.historyDays),
   });
 }

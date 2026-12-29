@@ -41,7 +41,8 @@ The open-source edition installs no hook and sets no limit, so nothing changes t
 - An edition that lets a person go on at a limit gets the refusal of the server, with the reason
   that the console shows today.
 - With a hook, "New project" is on at the limit, because the hook is what answers the click.
-- A hook that answers after one second is late: the console went on. A hook that opens a dialog
+- An `on...` hook can take its time: nothing waits for it.
+- A `before...` hook that answers after one second is late: the console went on. A hook that opens a dialog
   must answer `"handled"` at once, and not wait for the person.
 - `traceHistoryDays` limits the Traces tabs only. The page of one trace opens at each age, because
   alerts, incidents and fixes link to it. Dashboards, Explore, the API, MCP and RQL read the full

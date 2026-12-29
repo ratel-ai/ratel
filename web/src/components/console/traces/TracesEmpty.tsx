@@ -33,6 +33,7 @@ export function TracesEmpty({
   projectId,
   hasApiKey = false,
   latestAt,
+  atHistoryStart = false,
   onClearFilters,
   onWiden,
 }: {
@@ -43,6 +44,8 @@ export function TracesEmpty({
   hasApiKey?: boolean;
   /** The newest retained record, for "nothing in this window". */
   latestAt?: string | null;
+  /** The window already goes back to the start of the organization's history. */
+  atHistoryStart?: boolean;
   onClearFilters?: () => void;
   /** Widen the window, when a wider preset exists. */
   onWiden?: { label: string; run: () => void };
@@ -116,7 +119,9 @@ export function TracesEmpty({
           description={
             latestAt
               ? `The latest one ${LATEST_VERB[unit]} ${formatTimestamp(latestAt)}.`
-              : "Try a wider window."
+              : atHistoryStart
+                ? undefined
+                : "Try a wider window."
           }
           action={
             onWiden ? (

@@ -217,6 +217,7 @@ export function SessionListView(props: SessionListViewProps) {
             projectId={projectId}
             hasApiKey={props.hasApiKey}
             latestAt={props.latestAt}
+            atHistoryStart={props.timeWindow.history?.limited}
             onWiden={
               props.widerPreset
                 ? {

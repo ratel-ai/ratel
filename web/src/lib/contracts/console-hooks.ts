@@ -84,8 +84,8 @@ export function installConsoleHooks(hooks: ConsoleHooks): () => void {
 }
 
 /**
- * Run a hook and give its answer. It never rejects. An error, and a missing answer, go to the
- * edition's client error report.
+ * Run a hook and give its answer; an `on...` hook gives `"continue"` at once. It never rejects. An
+ * error, and a missing answer, go to the edition's client error report.
  */
 export async function runConsoleHook<Name extends ConsoleHookName>(
   name: Name,
@@ -97,8 +97,14 @@ export async function runConsoleHook<Name extends ConsoleHookName>(
   if (!hook) return "continue";
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    const given = hook(input);
+    if (name.startsWith("on")) {
+      // It has no answer, so it can take its time: only its error matters.
+      void Promise.resolve(given).catch((error) => report(error, name));
+      return "continue";
+    }
     const answer = await Promise.race([
-      hook(input),
+      given,
       new Promise((_, reject) => {
         timer = setTimeout(
           () => reject(new Error(`The console hook ${name} gave no answer in time.`)),

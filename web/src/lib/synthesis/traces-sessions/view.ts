@@ -71,13 +71,13 @@ export function sessionsEmptyKind({
   hasSpans: boolean;
   /** The project's latest session activity, in any window; null without sessions. */
   latestSessionAt?: string | null;
-  /** `latestSessionAt` leaves out what is older than the history that can be opened. */
+  /** The project has a session, older than the history that can be opened. */
   olderHidden?: boolean;
 }): SessionsEmptyKind {
   if (filtered) return "filtered";
   if (filter === "failed") return "no-failed";
-  if (latestSessionAt) return "outside-window";
-  if (hasSpans) return olderHidden ? "outside-window" : "no-sessions";
+  if (latestSessionAt || olderHidden) return "outside-window";
+  if (hasSpans) return "no-sessions";
   return hasEvents ? "events-only" : "no-telemetry";
 }
 

@@ -24,9 +24,9 @@ import {
   traceFilterFromSearch,
 } from "@/lib/synthesis/traces/v2/filters";
 import {
-  limitTimeWindow,
   limitTraceParams,
   withHistory,
+  withinHistory,
 } from "@/lib/synthesis/traces/v2/history-limit";
 import {
   loadSessionListPage,
@@ -50,8 +50,6 @@ type SessionsSearchParams = { [SESSIONS_FILTER_PARAM]?: string | readonly string
   Record<string, string | readonly string[] | undefined>
 >;
 
-const EPOCH = new Date(0);
-
 /**
  * The Sessions header's right side, from the address alone (no read): the tab's window for the
  * time range picker, and the same sessions' turns in Explore.
@@ -62,20 +60,23 @@ export function sessionsHeader(
   now: Date,
   history: TraceHistory | null,
 ) {
-  const { params, limited } = limitTraceParams(searchParams, history?.days ?? null, now);
+  const { params, timeWindow } = sessionsTab(searchParams, now, history);
   return {
-    timeWindow: withHistory(
-      traceTimeWindow(params, resolveTraceRange(params, now), now),
-      history,
-      limited,
-      now,
-    ),
+    timeWindow,
     exploreHref: exploreTracesHref(
       projectId,
       searchFromParams(params),
       resolveWidgetRange(params, now),
     ),
   };
+}
+
+/** The tab's address within the organization's history, for the header and the body alike. */
+function sessionsTab(searchParams: SessionsSearchParams, now: Date, history: TraceHistory | null) {
+  const { params, limited } = limitTraceParams(searchParams, history?.days ?? null, now);
+  const range = resolveTraceRange(params, now);
+  const timeWindow = withHistory(traceTimeWindow(params, range, now), history, limited, now);
+  return { params, range, timeWindow };
 }
 
 /**
@@ -97,10 +98,9 @@ export async function SessionListPage({
 
   const now = requestNow();
   const history = traceHistoryOf(organization);
-  const { params: searchParams, limited } = limitTraceParams(asked, history?.days ?? null, now);
-  const filter = parseSessionsFilter(searchParams[SESSIONS_FILTER_PARAM]);
   // RTL-25: the tab's one window, the same interval for the list, the facets and the summary.
-  const range = resolveTraceRange(searchParams, now);
+  const { params: searchParams, range, timeWindow } = sessionsTab(asked, now, history);
+  const filter = parseSessionsFilter(searchParams[SESSIONS_FILTER_PARAM]);
   // RC-506: the property filters, matched on the per-trace rollup.
   const search = searchFromParams(searchParams);
   // RC-790: the Agent and MCP server filters. Always on here: the core has no
@@ -171,30 +171,20 @@ export async function SessionListPage({
             operation: "traces_session_list_latest",
             distinctId,
             fallback: null,
-            load: () =>
-              loadSessionListPage(project.id, {
-                filter,
-                now,
-                limit: 1,
-                // The latest one in the history that can be opened.
-                ...(history
-                  ? {
-                      since: limitTimeWindow({ since: EPOCH, until: now }, history.days, now).since,
-                      until: now,
-                    }
-                  : {}),
-              }),
+            load: () => loadSessionListPage(project.id, { filter, now, limit: 1 }),
           }),
         ])
       : [{ hasEvents: false, hasSpans: false }, null];
-    latestSessionAt = latest?.items[0]?.lastActivityAt ?? null;
+    const latestAt = latest?.items[0]?.lastActivityAt ?? null;
+    latestSessionAt = withinHistory(latestAt, history?.days ?? null, now);
     empty = sessionsEmptyKind({
       filter,
       filtered,
       hasEvents: diagnostics.hasEvents,
       hasSpans: diagnostics.hasSpans,
       latestSessionAt,
-      olderHidden: history !== null,
+      // Only that there is an older one, never when.
+      olderHidden: latestAt !== null && latestSessionAt === null,
     });
   }
   const wider = presetCovering(
@@ -208,7 +198,7 @@ export async function SessionListPage({
   return (
     <SessionListView
       projectId={project.id}
-      timeWindow={withHistory(traceTimeWindow(searchParams, range, now), history, limited, now)}
+      timeWindow={timeWindow}
       latestAt={latestSessionAt}
       widerPreset={
         wider

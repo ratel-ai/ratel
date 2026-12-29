@@ -164,6 +164,7 @@ export function SpansView(props: SpansViewProps) {
             projectId={projectId}
             hasApiKey={props.hasApiKey}
             latestAt={props.latestAt}
+            atHistoryStart={timeWindow.history?.limited}
             onClearFilters={() => go((current) => withoutFilters("spans", current))}
             onWiden={
               props.widerPreset

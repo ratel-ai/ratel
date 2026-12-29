@@ -77,6 +77,15 @@ export function runsHeader(
   now: Date,
   history: TraceHistory | null,
 ) {
+  const { params, search, timeWindow } = runsTab(searchParams, now, history);
+  return {
+    timeWindow,
+    exploreHref: exploreTracesHref(projectId, search, resolveWidgetRange(params, now)),
+  };
+}
+
+/** The tab's address within the organization's history, for the header and the body alike. */
+function runsTab(searchParams: TraceListSearchParams, now: Date, history: TraceHistory | null) {
   const { params, limited } = limitTraceParams(
     { ...searchParams, peek: undefined },
     history?.days ?? null,
@@ -84,10 +93,8 @@ export function runsHeader(
   );
   const search = searchFromParams(params);
   const view = resolveTraceListView(paramsOf(withoutRollupFilters(search, FILTER_OPTIONS)), now);
-  return {
-    timeWindow: withHistory(traceTimeWindow(params, view.range, now), history, limited, now),
-    exploreHref: exploreTracesHref(projectId, search, resolveWidgetRange(params, now)),
-  };
+  const timeWindow = withHistory(traceTimeWindow(params, view.range, now), history, limited, now);
+  return { params, search, view, timeWindow };
 }
 
 /**
@@ -109,16 +116,10 @@ export async function RunsPageV2({
 
   const now = requestNow();
   const history = traceHistoryOf(organization);
-  const { params, limited } = limitTraceParams(
-    { ...searchParams, peek: undefined },
-    history?.days ?? null,
-    now,
-  );
-  const search = searchFromParams(params);
+  const { search, view, timeWindow } = runsTab(searchParams, now, history);
   // RC-506: Turns filters on the per-trace rollup. Its parameters never reach
   // the span-scan options.
   const filterOptions = FILTER_OPTIONS;
-  const view = resolveTraceListView(paramsOf(withoutRollupFilters(search, filterOptions)), now);
   view.queryOptions = {
     ...view.queryOptions,
     // RAT-2231: Before or After a picked release reads the project's releases.
@@ -247,7 +248,7 @@ export async function RunsPageV2({
       projectId={project.id}
       profile={profile}
       now={now.toISOString()}
-      timeWindow={withHistory(traceTimeWindow(params, view.range, now), history, limited, now)}
+      timeWindow={timeWindow}
       rows={rows}
       stats={aggregate ? runStats(aggregate) : null}
       volume={
