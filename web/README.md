@@ -323,8 +323,8 @@ The data has a fixed time: `EVAL_NOW` of the stage `evals-seed`, 2026-12-29T10:1
 build keeps the time at the end of the seed in `/data/now`, and each container starts at that time. So
 "the last 30 days" has the same answer on each day and after each build. The settings need no variable
 for this. `EVAL_NOW` in the environment of the container sets another start time. When you change the
-default, also change the expected answers that have dates. The target `evals-agent` has the same data
-with its own time (`sandbox/project-agent/README.md`).
+default, also change the expected answers that have dates. The build of the target `evals-agent`
+gives its own time and number of turns (`sandbox/project-agent/README.md`).
 
 ## API keys and scopes
 
