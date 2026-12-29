@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,6 +9,7 @@ import { scriptsForOwner } from "./ci-filters.mjs";
 const ciWorkflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
 const nightlyWorkflow = readFileSync(new URL("../.github/workflows/nightly.yml", import.meta.url), "utf8");
 const imageWorkflow = readFileSync(new URL("../.github/workflows/image.yml", import.meta.url), "utf8");
+const evalsWorkflow = readFileSync(new URL("../.github/workflows/evals.yml", import.meta.url), "utf8");
 const dockerfile = readFileSync(new URL("../web/Dockerfile", import.meta.url), "utf8");
 const composeFiles = ["docker-compose.yml", "docker-compose.build.yml"].map((file) =>
   readFileSync(new URL(`../${file}`, import.meta.url), "utf8"),
@@ -520,6 +521,69 @@ test("pr-title runs no pull-request code and needs no permission", () => {
   assert.doesNotMatch(prTitleScript(), /\$\{\{/);
   assert.match(prTitleWorkflow, /types: \[opened, edited, synchronize, reopened, ready_for_review\]/);
   assert.match(jobBody(prTitleWorkflow, "pr-title"), /name: pr-title\n/);
+});
+
+// Each commit that matches costs money, and the version before comes from the push to main: with other
+// paths there, a pull request would compare with an old version.
+test("evals starts for the same existing files on a pull request and on main", () => {
+  const lists = [...evalsWorkflow.matchAll(/^ {4}paths:\n((?: {6}- .*\n)+)/gm)].map((m) =>
+    m[1].split("\n").filter(Boolean).map((line) => line.replace(/^ {6}- /, "")),
+  );
+  assert.equal(lists.length, 2);
+  assert.deepEqual(lists[0], lists[1]);
+  for (const file of lists[0]) {
+    assert.ok(existsSync(new URL(`../${file}`, import.meta.url)), `${file} does not exist`);
+  }
+  assert.ok(lists[0].includes("web/src/lib/agents/config.ts"));
+});
+
+// Pull request code must not reach the key: the image is built in a step before, the CLI is installed
+// outside the checkout, and the log of a public repository gets no id.
+test("evals gives the key to one step, which runs only the pinned CLI on the built image", () => {
+  const job = jobBody(evalsWorkflow, "project-agent").replace(/^ *#.*\n/gm, "");
+  assert.match(evalsWorkflow, /\npermissions:\n {2}contents: read\n\n/);
+  assert.doesNotMatch(evalsWorkflow, /pull_request_target|: write/);
+  assert.equal(evalsWorkflow.match(/secrets\./g).length, 1);
+  const steps = job.split(/\n {6}- /).slice(1);
+  assert.match(steps.at(-1), /secrets\.RATEL_API_KEY/);
+  assert.match(steps.at(-1), /--image "\$IMAGE"/);
+  assert.match(job, /@ratel-ai\/cli@\d+\.\d+\.\d+\n/);
+  assert.match(job, /persist-credentials: false/);
+  assert.doesNotMatch(job, /pnpm|npx|npm run|\$GITHUB_WORKSPACE/);
+  for (const [, script] of job.matchAll(/run: \|\n((?: {10}.*\n|\n)+)/g)) assert.doesNotMatch(script, /\$\{\{/);
+});
+
+test("evals builds the image of the suite's own build script", () => {
+  const script = JSON.parse(readFileSync(new URL("../web/package.json", import.meta.url), "utf8")).scripts[
+    "sandbox:project-agent:build"
+  ];
+  const args = (text) => [...text.matchAll(/--(?:target|build-arg) \S+/g)].map((m) => m[0]);
+  const build = args(runBlock(jobBody(evalsWorkflow, "project-agent"), "Build the image"));
+  assert.ok(build.length > 0);
+  assert.deepEqual(build, args(script));
+});
+
+test("evals runs on a ready pull request of this repository only, within the wait of the check", () => {
+  const job = jobBody(evalsWorkflow, "project-agent");
+  const condition = job.match(/\n {4}if: >-\n((?: {6}.*\n)+)/)[1];
+  const runs = (event_name, pull_request) =>
+    new Function("github", `return ${condition}`)({ event_name, repository: "o/r", event: { pull_request } });
+  const pr = (over) => ({ draft: false, head: { repo: { full_name: "o/r" } }, user: { login: "ann" }, ...over });
+  assert.equal(runs("pull_request", pr({})), true);
+  assert.equal(runs("pull_request", pr({ draft: true })), false);
+  assert.equal(runs("pull_request", pr({ head: { repo: { full_name: "fork/r" } } })), false);
+  assert.equal(runs("pull_request", pr({ user: { login: "dependabot[bot]" } })), false);
+  assert.equal(runs("push"), true);
+  assert.equal(runs("workflow_dispatch"), true);
+  assert.ok(Number(job.match(/timeout-minutes: (\d+)/)[1]) < 30);
+});
+
+test("a new commit cancels the older evals of its pull request, and main cancels nothing", () => {
+  const pr = (number) => concurrency("evals.yml", { event_name: "pull_request", event: { pull_request: { number } } }, {});
+  assert.equal(pr(7).group, "evals-7");
+  assert.equal(pr(7).cancel, true);
+  const main = concurrency("evals.yml", { event_name: "push", ref: "refs/heads/main", event: {} }, {});
+  assert.equal(main.cancel, false);
 });
 
 // Evaluates the workflow-level concurrency. The expressions it accepts are also valid JavaScript,

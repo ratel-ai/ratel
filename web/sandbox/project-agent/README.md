@@ -147,6 +147,20 @@ Test a new question in the same way, with replays, before you use it.
 
 Run the baseline (`production`, `default`) two times first, to know the noise, and pin it.
 
+## The eval of a pull request
+
+`.github/workflows/evals.yml` pushes an image of each commit that changes the model, the effort or
+the prompt of the agent. The `paths` of the workflow say which files count. Ratel then runs the eval
+on the version before and on the version after, and writes the result in its comment on the pull
+request. The eval on Ratel must have no params: then each version uses the model of its own code.
+
+- A draft, a fork and Dependabot get no image.
+- Ratel waits 30 minutes for the image of a commit, from the time of the push of the commit. A draft
+  that you mark ready later gets no result for that commit. Push one more commit then.
+- To run the eval on a draft or for another change, start the workflow by hand on the branch:
+  `gh workflow run evals.yml --ref <branch>`. The counts are in the summary of the job. Ratel writes
+  no comment for it.
+
 ## Layout
 
 ```
