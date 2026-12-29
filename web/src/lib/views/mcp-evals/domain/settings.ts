@@ -30,6 +30,7 @@ export type CodeSettings = {
 /** The stage that a repository makes for its evals: Ratel builds it when it is there. */
 export const EVALS_STAGE = "evals";
 const DEFAULT_PATH = "/mcp";
+const NOT_READ = "Ratel did not read this Dockerfile yet.";
 /** The settings that follow a change of the Dockerfile or its stage. */
 const FOLLOWING = ["buildTarget", "buildContext", "port"] as const;
 
@@ -61,7 +62,9 @@ export function codeSettings(
           ? `The stage ${target} of the Dockerfile.`
           : stages.length > 1
             ? `A guess: Docker builds the last stage${last?.name ? `, ${last.name}` : ""}.`
-            : "The Dockerfile has one stage.",
+            : file
+              ? "The Dockerfile has one stage."
+              : NOT_READ,
     },
     buildContext: {
       value: file?.context.path ?? null,
@@ -73,7 +76,12 @@ export function codeSettings(
     port: {
       value: port ?? DEFAULT_SERVER_PORT,
       certain: port !== null,
-      from: port !== null ? `Read from ${path}.` : "A guess: Ratel read no port in the Dockerfile.",
+      from:
+        port !== null
+          ? `Read from ${path}.`
+          : file
+            ? "A guess: Ratel read no port in the Dockerfile."
+            : `A guess. ${NOT_READ}`,
     },
     path: {
       value: endpoint?.path ?? DEFAULT_PATH,
@@ -83,6 +91,16 @@ export function codeSettings(
         : "A guess: the usual path of an MCP server.",
     },
   };
+}
+
+/** False: the last detection did not read the Dockerfile of the profile, so its stages are not known. */
+export function dockerfileRead(
+  { container }: Pick<CodeFacts, "container">,
+  dockerfile: string | null,
+): boolean {
+  return (
+    dockerfile === null || Boolean(container?.dockerfiles.some(({ path }) => path === dockerfile))
+  );
 }
 
 /** The profile of a server that nobody has set, from what its code shows. */

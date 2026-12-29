@@ -47,6 +47,8 @@ export type SandboxVersion = {
   imageRef: string | null;
   smoke: SmokeResult | null;
   buildLog: string | null;
+  /** When its build started. Null: it waits for its build. */
+  buildStartedAt?: Date | null;
   createdAt: Date;
 };
 

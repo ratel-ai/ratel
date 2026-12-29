@@ -137,7 +137,8 @@ walks you through it.
   - **Build on Ratel** (default): Ratel downloads the commit through the App and builds the
     Dockerfile on your sandbox provider. A push to the default branch, and a pull request from the
     same repository, that change the agent's folder start a build. A build has no build secrets and
-    stops after 20 minutes.
+    stops after 20 minutes. Then its log keeps the output so far, and its reason names the slowest
+    step.
   - **Build in your CI:** your GitHub Actions run `ratel push --ci` on each commit. Ratel sets the
     Actions secret `RATEL_API_KEY` and opens a pull request from `ratel/setup` with the workflow.
     Use it when the build needs private dependencies or build secrets.
