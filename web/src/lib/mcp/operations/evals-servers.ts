@@ -229,6 +229,13 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
           .boolean()
           .optional()
           .describe("True lets tools that can write run. A signed-in person decides it."),
+        agentDate: z
+          .string()
+          .nullable()
+          .optional()
+          .describe(
+            "The date that the reference agent gets as today, as YYYY-MM-DD. Set it when the test data of the server is from a fixed time. Null: the current UTC date. Direct calls do not use it.",
+          ),
       }),
       async execute(ctx, { projectId: _, serverId, ...input }) {
         await requireOn(deps, ctx.projectId);

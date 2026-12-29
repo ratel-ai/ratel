@@ -15,8 +15,11 @@ import { createDrizzleSandboxIndex } from "../../sandboxes/adapters/drizzle-sand
 import { createDrizzleVersionStore } from "../../sandboxes/adapters/drizzle-version-store";
 import { sandboxSecrets, sandboxVersions } from "../../sandboxes/schema";
 import { sessionReplaySettings } from "../../session-replay/schema";
+import type { AgentTask } from "../agent/port";
+import { profileSchema } from "../domain/profile";
 import { mcpServerPort } from "../eval-port";
-import { mcpEvalHostPermits } from "../schema";
+import { mcpEvalHostPermits, mcpEvalServers } from "../schema";
+import type { ServerClient } from "../server/client";
 import {
   buildServer,
   checkServer,
@@ -27,6 +30,7 @@ import {
   saveProfile,
   serverEvalSchema,
   setSecret,
+  workOf,
 } from "../service";
 import {
   addServer,
@@ -413,6 +417,57 @@ test("a change by a key ends a person's word that the data is disposable", async
   assert.equal(await save(key, { port: 9000 }), true);
   assert.equal(await save(PERSON, { env: { DB_HOST: "local" } }), true);
   assert.equal(await save(key, { env: { DB_HOST: "staging" } }), false);
+});
+
+test("the date of the agent is a real day, and a profile from before it has none", async () => {
+  const { db, deps, serverId } = await setup();
+  await addVersion(db, serverId);
+  const save = (agentDate: unknown) =>
+    saveProfile(PROJECT_ID, serverId, PERSON, { agentDate }, deps);
+  const planned = async () => {
+    const plan = await planRun(PROJECT_ID, serverId, undefined, deps);
+    assert.ok(plan.ok);
+    return plan.profile;
+  };
+  assert.ok((await save("2026-12-29")).ok);
+  assert.equal((await planned()).agentDate, "2026-12-29");
+  for (const wrong of [
+    "2026-02-29",
+    "2026-13-01",
+    "2026-1-2",
+    "2026-12-29T10:15:00Z",
+    "",
+    20261229,
+  ]) {
+    const refused = await save(wrong);
+    assert.ok(!refused.ok && refused.reason === "invalid", String(wrong));
+    assert.match(refused.message, /^agentDate: .*YYYY-MM-DD/);
+  }
+  assert.equal((await planned()).agentDate, "2026-12-29");
+  assert.ok((await save(null)).ok);
+
+  const { agentDate: _, ...before } = await planned();
+  await db.update(mcpEvalServers).set({ profile: before as never });
+  assert.deepEqual(await planned(), { ...before, agentDate: null });
+});
+
+test("an agent task gets the date of the profile", async () => {
+  const { deps } = await setup();
+  const dates: unknown[] = [];
+  const agent = {
+    ...deps.agent,
+    run: async ({ date }: AgentTask) => {
+      dates.push(date);
+      return { ok: true as const, response: { output: "done" } };
+    },
+  };
+  const client = { tools: async () => [] } as unknown as ServerClient;
+  for (const agentDate of ["2026-12-29", null]) {
+    const profile = profileSchema.parse({ transport: "http", agentDate });
+    const work = workOf("mcp_task", "Where is A200?", profile, SUBJECT, { agent });
+    assert.ok((await work(client, new AbortController().signal)).ok);
+  }
+  assert.deepEqual(dates, ["2026-12-29", null]);
 });
 
 test("a failed build shows its reason, the end of its output and its limit", async () => {

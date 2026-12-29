@@ -109,6 +109,22 @@ test("over MCP only a signed-in person permits a production host or says that da
   assert.deepEqual([stored?.host, stored?.by], [PROD, "ana"]);
 });
 
+test("a key sets the date of the agent and reads it back", async () => {
+  const { call } = await harness();
+  const read = async () => {
+    const found = await call("evals_server_get", {}, KEY_AUTH);
+    assert.ok(found.ok);
+    return (found.data as { profile: { agentDate: string | null } }).profile.agentDate;
+  };
+  assert.equal(await read(), null);
+  for (const agentDate of ["2026-12-29", null]) {
+    assert.ok((await call("evals_server_set_profile", { agentDate }, KEY_AUTH)).ok);
+    assert.equal(await read(), agentDate);
+  }
+  const refused = await call("evals_server_set_profile", { agentDate: "2026-02-30" }, KEY_AUTH);
+  assert.ok(!refused.ok && refused.error === "invalid_params");
+});
+
 test("the output of a failed build reaches a key only with content reading, and its text is no advice", async () => {
   const { call, db, serverId } = await harness("member", false);
   const versionId = await addVersion(db, serverId);

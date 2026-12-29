@@ -328,6 +328,21 @@ function ProfileForm({
               "Runs in the container before the first call, to add test data.",
             )}
             <Field
+              label="Date for the agent (optional)"
+              description="Set it when the test data is from a fixed time: agent tasks get it as today. Empty: the current UTC date."
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  type="date"
+                  max="9999-12-31"
+                  value={draft.agentDate}
+                  disabled={!canEdit}
+                  onChange={(event) => set({ agentDate: event.target.value })}
+                />
+              )}
+            </Field>
+            <Field
               label="Command (optional)"
               description="One argument on each line. Empty: the command of the image."
             >

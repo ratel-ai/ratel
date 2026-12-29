@@ -23,6 +23,8 @@ export type ProfileDraft = {
   /** Empty: no token. */
   tokenSecret: string;
   disposableData: boolean;
+  /** `YYYY-MM-DD`. Empty: the current date. */
+  agentDate: string;
 };
 
 /** A row that a person took from a trace names its turn. */
@@ -49,6 +51,7 @@ export function profileDraftOf(profile: EvalProfile): ProfileDraft {
       .join("\n"),
     tokenSecret: profile.tokenSecret ?? "",
     disposableData: profile.disposableData,
+    agentDate: profile.agentDate ?? "",
   };
 }
 
@@ -119,6 +122,7 @@ export function profileOfDraft(
       env,
       tokenSecret: draft.tokenSecret || null,
       disposableData: draft.disposableData,
+      agentDate: draft.agentDate || null,
     },
   };
 }
