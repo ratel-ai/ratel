@@ -1,5 +1,5 @@
 import { getLogger } from "@/lib/platform/logger";
-import { budgetCostFor } from "@/lib/readings/models/prices";
+import { anthropicUsage } from "@/lib/platform/model-call";
 import type { RunResponse } from "../../sandboxes/domain/contract";
 import { toolCallOf } from "../domain/direct-call";
 import type { WorkResult } from "../program";
@@ -16,6 +16,7 @@ import {
 } from "./claude";
 import { conversationOf, hasRequest } from "./conversation";
 import type { AgentTask, ReferenceAgent } from "./port";
+import { agentCallCost, mostOf } from "./price";
 
 /**
  * The reference agent: a loop that asks the model, calls the tools it names, and gives their
@@ -149,8 +150,8 @@ async function ask(
     return stopped("too_large", message);
   }
   // A token has at least one byte of text.
-  const tokens = { inputTokens: bytes + ENVELOPE_TOKENS, outputTokens: request.max_tokens };
-  const worst = budgetCostFor(model.name, tokens) * model.priceFactor;
+  const most = mostOf(bytes + ENVELOPE_TOKENS, request.max_tokens);
+  const worst = agentCallCost(model.name, most) * model.priceFactor;
   signal.throwIfAborted();
   const hold = await budget.hold(subject, worst);
   if (!hold) {
@@ -163,15 +164,11 @@ async function ask(
   for (let attempt = 1; ; attempt++) {
     try {
       const message = await model.create(request, signal);
-      const used = {
-        inputTokens: message.usage.input_tokens + (message.usage.cache_creation_input_tokens ?? 0),
-        outputTokens: message.usage.output_tokens,
-        cachedTokens: message.usage.cache_read_input_tokens ?? 0,
-      };
-      const usd = budgetCostFor(model.name, used) * model.priceFactor;
+      const used = anthropicUsage(message);
+      const usd = agentCallCost(model.name, used) * model.priceFactor;
       await hold.settle(usd);
-      usage.inputTokens += used.inputTokens + used.cachedTokens;
-      usage.outputTokens += used.outputTokens;
+      usage.inputTokens += used.inputTokens ?? 0;
+      usage.outputTokens += used.outputTokens ?? 0;
       usage.costUsd += usd;
       return { ok: true, message };
     } catch (error) {

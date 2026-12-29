@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { createDrizzleDailySpend } from "../../repositories/budget/daily-spend";
 import { repositoryDailySpend } from "../../repositories/budget/schema";
 import { createSandboxDb } from "../../sandboxes/tests/support";
-import { agentBudget } from "../agent/budget";
+import { type AgentBudget, agentBudget } from "../agent/budget";
 import type { AgentModel, AgentRequest } from "../agent/claude";
 import type { AgentTask } from "../agent/port";
 import { MAX_RESULT_CHARS, MAX_STEPS, referenceAgent, SYSTEM } from "../agent/reference-agent";
@@ -58,15 +58,39 @@ function model(answers: Array<Block[] | Error>, stop?: string) {
   return { made, requests };
 }
 
-async function setup(made: AgentModel | null, limitUsd: number | null = null) {
+/** A budget with no limit that keeps what each call held and what it cost. */
+function recordedBudget() {
+  const calls: { held: number; settled: number }[] = [];
+  const budget: AgentBudget = {
+    limitUsd: async () => Number.POSITIVE_INFINITY,
+    hold: async (_, held) => {
+      const call = { held, settled: 0 };
+      calls.push(call);
+      return {
+        settle: async (usd) => {
+          call.settled = usd;
+        },
+      };
+    },
+  };
+  return { budget, calls };
+}
+
+async function setup(
+  made: AgentModel | null,
+  limitUsd: number | null = null,
+  budget?: AgentBudget,
+) {
   const { db } = await createSandboxDb();
   const agent = referenceAgent({
     modelFor: async () => made,
-    budget: agentBudget({
-      limits: { dailyBudgetUsd: async () => limitUsd },
-      spend: createDrizzleDailySpend(db, "mcp_eval_agent"),
-      now: () => NOW,
-    }),
+    budget:
+      budget ??
+      agentBudget({
+        limits: { dailyBudgetUsd: async () => limitUsd },
+        spend: createDrizzleDailySpend(db, "mcp_eval_agent"),
+        now: () => NOW,
+      }),
     sleep: async () => undefined,
   });
   const called: string[] = [];
@@ -118,6 +142,46 @@ test("the agent calls the tools of the server and answers, with its calls and it
     thinking,
     use("orders_get", { id: "A200" }),
   ]);
+});
+
+test("the cost of an answer counts its cache writes and reads at their own price", async () => {
+  const { made } = model([[say("ok")]]);
+  const create = made.create;
+  made.create = async (request, signal) => {
+    const usage = {
+      input_tokens: 1_000,
+      output_tokens: 100,
+      cache_creation_input_tokens: 20_000,
+      cache_read_input_tokens: 50_000,
+    };
+    return { ...(await create(request, signal)), usage } as unknown as Anthropic.Message;
+  };
+  const { run, spent } = await setup(made);
+  const done = await run();
+  assert.ok(done.ok);
+  // Sonnet 5.5, for each million: 2 USD fresh, 2.50 written, 0.10 read, 10 output.
+  const expected = 0.002 + 0.05 + 0.005 + 0.001;
+  assert.ok(Math.abs((done.response.usage?.costUsd ?? 0) - expected) < 1e-9);
+  assert.ok(Math.abs((await spent()) - expected) < 1e-9);
+  assert.equal(done.response.usage?.inputTokens, 71_000);
+});
+
+test("the hold covers a call that writes its whole request to the cache", async () => {
+  const { made } = model([[use("orders_get")], [say("ok")]]);
+  const create = made.create;
+  made.create = async (request, signal) => {
+    // The most that the API can count: a token for each byte, and the longest answer.
+    const usage = {
+      input_tokens: 0,
+      cache_creation_input_tokens: Buffer.byteLength(JSON.stringify(request)) + 2_000,
+      output_tokens: request.max_tokens,
+    };
+    return { ...(await create(request, signal)), usage } as unknown as Anthropic.Message;
+  };
+  const { budget, calls } = recordedBudget();
+  assert.ok((await (await setup(made, null, budget)).run()).ok);
+  assert.equal(calls.length, 2);
+  for (const { held, settled } of calls) assert.ok(settled > 0 && settled <= held);
 });
 
 test("text of the server goes to the model as tool data only", async () => {
@@ -176,7 +240,7 @@ test("parallel runs cannot pass the daily limit, and a refused call never reache
         content: [say("ok")],
         stop_reason: "end_turn",
         // The most that the call can use: the hold must cover it.
-        usage: { input_tokens: 2_500, output_tokens: 8_000 },
+        usage: { input_tokens: 0, cache_creation_input_tokens: 2_500, output_tokens: 8_000 },
       } as unknown as Anthropic.Message;
     },
   };
