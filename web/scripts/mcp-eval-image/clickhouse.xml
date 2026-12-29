@@ -1,5 +1,6 @@
 <!-- ClickHouse of the image `evals`: one user on the loopback. The caches and the thread pools are small:
-     the container of an eval has 2 GB and at most 512 processes and threads. -->
+     the container of an eval has 2 GB and at most 512 processes and threads. `databases.sh` sets the memory
+     limit (the server ignores it on its command line). -->
 <clickhouse>
   <logger><level>warning</level><console>1</console></logger>
   <listen_host>127.0.0.1</listen_host>
@@ -10,7 +11,7 @@
   <user_files_path>/data/clickhouse/user_files/</user_files_path>
   <format_schema_path>/data/clickhouse/format_schemas/</format_schema_path>
   <mark_cache_size>67108864</mark_cache_size>
-  <max_server_memory_usage>1200000000</max_server_memory_usage>
+  <max_server_memory_usage from_env="CLICKHOUSE_MEMORY_LIMIT"/>
   <max_concurrent_queries>50</max_concurrent_queries>
   <background_pool_size>4</background_pool_size>
   <background_schedule_pool_size>16</background_schedule_pool_size>
