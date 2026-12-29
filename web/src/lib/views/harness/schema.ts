@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   doublePrecision,
   index,
@@ -21,6 +22,7 @@ import type {
   HarnessMethodId,
   MethodProgress,
   Playbook,
+  StandInFacts,
   StoredSplit,
   VariantScore,
 } from "./types";
@@ -69,6 +71,10 @@ export const harnessRuns = pgTable(
     evalId: uuid("eval_id"),
     /** The eval dataset with the frozen cases; null when the project keeps no text to freeze. */
     datasetId: uuid("dataset_id"),
+    /** False: the traces have no system prompt, so no prompt was trained or scored. Null: not read. */
+    promptRecorded: boolean("prompt_recorded"),
+    /** What a reader of the results must know: why a stand-in agent ran, or a method did not. */
+    notes: text("notes").array().notNull().default([]),
     /** An earlier run whose split this one uses. */
     splitFrom: uuid("split_from"),
     split: jsonb("split").$type<StoredSplit>(),
@@ -203,6 +209,8 @@ export const harnessArmResults = pgTable(
     /** The mean of the trials that reported it. */
     costUsd: doublePrecision("cost_usd"),
     latencyMs: doublePrecision("latency_ms"),
+    /** The model, the fidelity and the made-up answers of the stand-in agent; null for a sandbox. */
+    standIn: jsonb("stand_in").$type<StandInFacts>(),
   },
   (t) => [
     uniqueIndex("harness_arm_results_run_arm_idx").on(t.runId, t.arm),

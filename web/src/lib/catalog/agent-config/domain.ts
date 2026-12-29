@@ -17,7 +17,7 @@ export type AgentConfigStatus = (typeof AGENT_CONFIG_STATUSES)[number];
 /* — Variables —————————————————————————————————————————————————————————————— */
 
 /** `{{name}}` with optional spaces inside the braces; a name is a letter or `_`, then word characters. */
-const VARIABLE = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
+export const VARIABLE = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 
 /** Each variable a prompt's text uses, once, in the order it first appears. */
 export function promptVariables(text: string): string[] {

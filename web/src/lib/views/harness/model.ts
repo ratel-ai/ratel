@@ -44,12 +44,12 @@ export async function completeWithinBudget(
   if (worst > cap) {
     return refused("over_cap", `The call could cost more than its cap of ${cap} USD.`);
   }
-  if (!(await hold(run, worst, deps))) {
+  if (!(await holdModelSpend(run, worst, deps))) {
     return refused("budget", `The daily model budget of ${deps.dailyBudgetUsd} USD is used.`);
   }
   // A call that throws may be charged, so what it held stays.
   const reply = await model.complete({ ...request, maxRetries: 0 });
-  await spend(run.id, budgetCostFor(model.model, reply.usage) - worst, deps);
+  await addModelSpend(run.id, budgetCostFor(model.model, reply.usage) - worst, deps);
   if (reply.stop === "refused") return refused("refused", "The model refused the request.");
   if (reply.stop === "cut_off") {
     return refused("cut_off", "The answer was longer than the output limit.");
@@ -57,10 +57,13 @@ export async function completeWithinBudget(
   return { ok: true, text: reply.text };
 }
 
-async function hold(
+export type ModelSpendDeps = Pick<HarnessModelDeps, "db" | "now" | "dailyBudgetUsd">;
+
+/** Holds money in the daily budget of the organization. False: it does not fit. */
+export async function holdModelSpend(
   run: Pick<HarnessRunRow, "id" | "projectId">,
   usd: number,
-  deps: HarnessModelDeps,
+  deps: ModelSpendDeps,
 ): Promise<boolean> {
   return deps.db.transaction(async (transaction) => {
     const tx = transaction as unknown as HarnessDb;
@@ -68,12 +71,13 @@ async function hold(
     const since = new Date(deps.now().getTime() - DAY_MS);
     const spent = await organizationModelSpendSince(run.projectId, since, tx);
     if (spent + usd > deps.dailyBudgetUsd) return false;
-    await spend(run.id, usd, { ...deps, db: tx });
+    await addModelSpend(run.id, usd, { ...deps, db: tx });
     return true;
   });
 }
 
-async function spend(
+/** Adds to what the run used. Below 0, it gives back what a hold did not use. */
+export async function addModelSpend(
   runId: string,
   usd: number,
   { db, now }: Pick<HarnessModelDeps, "db" | "now">,

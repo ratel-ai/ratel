@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { getPromptVersion } from "@/lib/catalog/agent-config/queries";
+import { isFaithful } from "@/lib/views/eval-gate/score";
 import { checkSandboxBudget, type SandboxBudget } from "./budget";
 import type { HarnessEvaluator } from "./evaluator";
 import { armResultsOf, dropScoringVersions, type HarnessDb } from "./queries";
@@ -36,7 +37,7 @@ export async function scoreArms(
   candidates: readonly HarnessCandidateRow[],
   cases: readonly HarnessCase[],
   deps: ArmsDeps,
-): Promise<{ ok: true; done: boolean } | HarnessRefusal> {
+): Promise<{ ok: true; done: boolean; unreliable?: string } | HarnessRefusal> {
   const { db, evaluator } = deps;
   let rows = await armResultsOf(run.id, db);
   if (rows.length === 0) {
@@ -53,9 +54,36 @@ export async function scoreArms(
     );
   }
   if (results.some(({ status }) => status === "pending")) return { ok: true, done: false };
-  if (results.some(({ status }) => status === "completed")) return { ok: true, done: true };
+  if (results.some(({ status }) => status === "completed")) {
+    if (evaluator.kind !== "stand-in") return { ok: true, done: true };
+    const unreliable = await shareFidelity(results, db);
+    return { ok: true, done: true, ...(unreliable ? { unreliable } : {}) };
+  }
   const message = results.find((row) => row.message)?.message ?? "No arm could be scored.";
   return { ok: false, code: "no_result", message };
+}
+
+/**
+ * Puts the fidelity of the baseline on each arm, because it says how far all their scores can be
+ * trusted. Returns why they cannot be, by the rule of the eval gate (`MIN_REPLAY_FIDELITY`).
+ */
+async function shareFidelity(
+  results: readonly HarnessArmResultRow[],
+  db: HarnessDb,
+): Promise<string | null> {
+  const fidelity = results.find(({ arm }) => arm === "baseline")?.standIn?.fidelity ?? null;
+  for (const { id, standIn } of results) {
+    if (!standIn) continue;
+    await db
+      .update(harnessArmResults)
+      .set({ standIn: { ...standIn, fidelity } })
+      .where(eq(harnessArmResults.id, id));
+  }
+  if (fidelity && isFaithful(fidelity)) return null;
+  const why = fidelity?.total
+    ? `With the prompt as it is, the stand-in agent did what the traces show in only ${fidelity.matched} of ${fidelity.total} cases`
+    : "The stand-in agent could not run the cases with the prompt as it is";
+  return `${why}, so the scores are not reliable and the run names no winner.`;
 }
 
 /** All rows in one statement, so a job that repeats finds each arm or none. */
@@ -100,7 +128,12 @@ async function advanceArm(
   if (result.status === "pending") change = { ref: result.ref };
   else if (result.status === "completed") {
     const { cases: _, ...numbers } = result.score;
-    change = { ...numbers, status: "completed", finishedAt: new Date() };
+    change = {
+      ...numbers,
+      ...(result.ref ? { ref: result.ref } : {}),
+      status: "completed",
+      finishedAt: new Date(),
+    };
   } else change = { ...result, finishedAt: new Date() };
   const [saved] = await db
     .update(harnessArmResults)

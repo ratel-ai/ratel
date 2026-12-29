@@ -180,28 +180,43 @@ export interface ReplayExtras {
    * calls ends the turn.
    */
   opening?: readonly ReplayTranscriptStep[];
+  /** ADR-0039: the system prompt that a harness candidate changes. */
+  prompt?: PromptVariant;
+  /** ADR-0039: return the replay's `ReplayFacts` (the model, the path, the stand-ins). */
+  facts?: boolean;
+}
+
+/** ADR-0039: another system prompt for the agent. Null: that part stays as recorded. */
+export interface PromptVariant {
+  /** The whole system prompt, in place of the recorded one. */
+  text: string | null;
+  /** A section after the prompt: a playbook. */
+  append: string | null;
+}
+
+function systemOf(recorded: string | undefined, prompt: PromptVariant | null): string | undefined {
+  const text = prompt?.text ?? recorded;
+  if (!prompt?.append) return text;
+  return text?.trim() ? `${text.trimEnd()}\n\n${prompt.append}` : prompt.append;
 }
 
 const FAILS_CLEARLY = " When it fails, it says why and whether trying again can help.";
 
-/** The model's input with the fix applied; `change` null gives the control (the recording as it was). */
+/**
+ * The model's input with the fix applied; `change` null gives the control (the recording as it was).
+ * `prompt` changes the system prompt first.
+ */
 export function replayInput(
   recording: Recording,
   change: FixChange | null,
   toolDefs: ReadonlyMap<string, ToolDef>,
+  prompt: PromptVariant | null = null,
 ): ReplayInput {
   const tools: (ToolDef & { replaces?: string[] })[] = recording.tools.map((tool) => ({ ...tool }));
   const replay = change?.replay;
-  if (!replay)
-    return {
-      system: recording.system,
-      tools,
-      failClearly: new Set(),
-      merged: new Map(),
-      touched: false,
-    };
-  let system = recording.system;
-  let touched = false;
+  let system = systemOf(recording.system, prompt);
+  let touched = system !== recording.system;
+  if (!replay) return { system, tools, failClearly: new Set(), merged: new Map(), touched };
   const merged = new Map<string, string[]>();
   const added = new Set<string>();
   const index = () => new Map(tools.map((tool, i) => [tool.name, i]));
@@ -1046,7 +1061,15 @@ export async function replayRun(
 
 export type RecordedReplayOutcome =
   /** `messages`: what the replay added to the conversation, with `ReplayExtras.conversation` only. */
-  | { ok: true; view: RunView; note: string | null; trace?: SideTrace; messages?: ReplayMessage[] }
+  | {
+      ok: true;
+      view: RunView;
+      note: string | null;
+      trace?: SideTrace;
+      messages?: ReplayMessage[];
+      /** With `ReplayExtras.facts` only. */
+      facts?: ReplayFacts;
+    }
   | { ok: false; reason: string; trace?: SideTrace };
 
 /**
@@ -1087,7 +1110,7 @@ export async function replayAsRecorded(
     deps.trace && side?.trace ? { ...outcome, trace: side.trace } : outcome;
   try {
     const input = {
-      ...replayInput(recording, change, deps.toolDefs),
+      ...replayInput(recording, change, deps.toolDefs, extras.prompt),
       ...(extras.mocks?.length ? { mocks: extras.mocks } : {}),
       ...(extras.opening?.length ? { opening: extras.opening } : {}),
     };
@@ -1113,6 +1136,7 @@ export async function replayAsRecorded(
       view: viewOf(done, null),
       note: replayNote(facts, agent.standIn),
       ...added,
+      ...(extras.facts ? { facts } : {}),
     });
   } catch (err) {
     if (err instanceof BudgetSpent)

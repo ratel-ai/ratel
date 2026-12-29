@@ -1,7 +1,15 @@
-import { currentVersion } from "@/lib/views/evals/domain/eval";
+import {
+  currentVersion,
+  type EvalDefinition,
+  type EvalScorer,
+  runProblem,
+} from "@/lib/views/evals/domain/eval";
+import { buildPredefined, type PredefinedKey } from "@/lib/views/evals/domain/predefined-scorers";
 import { isMcpTarget } from "@/lib/views/evals/domain/target";
 import type { ExperimentDeps } from "@/lib/views/evals/experiments";
+import { resolveScorers } from "@/lib/views/evals/scorer-library";
 import { coveringEval, type FixTestDeps } from "@/lib/views/fix-tests/start";
+import { createStandInEvaluator, type StandInPorts } from "./evaluators/stand-in";
 import type { HarnessDb } from "./queries";
 import type { HarnessRefusal } from "./run";
 import { createSandboxEvaluator } from "./sandbox-evaluator";
@@ -11,6 +19,7 @@ import type {
   EvaluatorKind,
   HarnessCase,
   HarnessVariant,
+  StoredSplit,
   VariantScore,
 } from "./types";
 
@@ -22,6 +31,13 @@ export interface HarnessEvaluator {
   readonly kind: EvaluatorKind;
   /** The sandbox runs that a scoring of this many cases starts. 0: it starts none. */
   sandboxRuns(cases: number): number;
+  /**
+   * Reads the cases before the training, when the evaluator depends on what the traces have.
+   * `promptRecorded` false: no arm with a prompt candidate can run.
+   */
+  inspect?(
+    split: StoredSplit,
+  ): Promise<{ ok: true; promptRecorded: boolean; notes: string[] } | HarnessRefusal>;
   /**
    * Starts the scoring, or reads it when `ref` names one that started. `name` is unique in the run:
    * a start that repeats after a process stopped finds the first one.
@@ -36,26 +52,39 @@ export interface HarnessEvaluator {
 
 export type Evaluation =
   | { status: "pending"; ref: EvaluationRef }
-  | { status: "completed"; score: VariantScore }
+  | { status: "completed"; score: VariantScore; ref?: EvaluationRef }
   | { status: "refused" | "failed"; message: string };
 
 export type EvaluatorDeps = {
   db: HarnessDb;
   experiments: ExperimentDeps;
   configReads: FixTestDeps["configReads"];
+  standIn: StandInPorts;
+  now: () => Date;
 };
 
-/** The one place that decides what scores the runs of a project. */
+/** Scores the stand-in agent when no eval names the scorers: the traces have no expected answer. */
+const DEFAULT_SCORERS: readonly EvalScorer[] = [
+  {
+    id: "follows_instructions",
+    name: "Answer follows the instructions",
+    gating: true,
+    definition: definitionOf("follows_instructions"),
+  },
+];
+
+/**
+ * The one place that decides what scores the runs of a project: its own agent in a sandbox, else
+ * the stand-in agent on the traces. A named eval that has no sandbox still gives its scorers.
+ */
 export async function chooseEvaluator(
-  run: Pick<HarnessRunRow, "projectId" | "promptName" | "askedEval">,
-  deps: Pick<EvaluatorDeps, "experiments" | "configReads">,
-): Promise<{ ok: true; evaluator: EvaluatorKind; evalId: string } | HarnessRefusal> {
+  run: Pick<HarnessRunRow, "projectId" | "organizationId" | "promptName" | "askedEval">,
+  deps: Omit<EvaluatorDeps, "db" | "now">,
+): Promise<
+  { ok: true; evaluator: EvaluatorKind; evalId: string | null; notes: string[] } | HarnessRefusal
+> {
   const { projectId, promptName, askedEval } = run;
   const { evals, sandboxes, traces } = deps.experiments;
-  if (!(await sandboxes.enabled(projectId))) {
-    const message = "Sandboxes are not on for this project, so its agent cannot run the cases.";
-    return { ok: false, code: "no_evaluator", message };
-  }
   if (!(await traces.readContent(projectId))) {
     const message =
       "The cases are captured text. Turn on content reading in the settings of the project.";
@@ -65,14 +94,36 @@ export async function chooseEvaluator(
   const definitions = (await evals.list(projectId)).filter(
     (one) => !isMcpTarget(currentVersion(one).target),
   );
-  const chosen = askedEval
+  const asked = askedEval
     ? definitions.find(({ id, name }) => name === askedEval || id === askedEval)
-    : await coveringEval(projectId, promptName, definitions, deps);
-  if (chosen) return { ok: true, evaluator: "sandbox", evalId: chosen.id };
-  const message = askedEval
-    ? `There is no sandbox eval named "${askedEval}".`
-    : `No sandbox eval is known to use the prompt ${promptName}. Run an eval whose agent reads it with the Ratel SDK, or name the eval.`;
-  return { ok: false, code: "no_eval", message };
+    : null;
+  if (asked === undefined) {
+    const message = `There is no sandbox eval named "${askedEval}".`;
+    return { ok: false, code: "no_eval", message };
+  }
+  const sandboxesOn = await sandboxes.enabled(projectId);
+  if (sandboxesOn) {
+    const chosen = asked ?? (await coveringEval(projectId, promptName, definitions, deps));
+    if (chosen) return { ok: true, evaluator: "sandbox", evalId: chosen.id, notes: [] };
+  }
+  if (!(await deps.standIn.models(projectId)).agent) {
+    const message =
+      "The project has no agent that Ratel can run, and no model is configured for a stand-in agent.";
+    return { ok: false, code: "no_model", message };
+  }
+  const scorers = await standInScorers(projectId, asked, deps);
+  if (!scorers.ok) return scorers;
+  const judged = scorers.scorers.some((one) => one.gating && one.definition.kind === "judge");
+  if (judged && !(await deps.experiments.judge.judge.judgeFor(run))) {
+    const message =
+      "No judge is configured, so nothing can score the answers of the stand-in agent. Configure a decision engine, or name an eval that has only checks.";
+    return { ok: false, code: "no_judge", message };
+  }
+  const why = sandboxesOn
+    ? `no sandbox eval is known to use the prompt ${promptName}. To score with your own agent, run an eval whose agent reads it with the Ratel SDK, or name the eval`
+    : "sandboxes are not on for this project";
+  const note = `A stand-in agent of Ratel ran the cases, because ${why}.`;
+  return { ok: true, evaluator: "stand-in", evalId: asked?.id ?? null, notes: [note] };
 }
 
 /** The evaluator that the run chose at its start. */
@@ -80,10 +131,38 @@ export async function evaluatorOf(
   run: HarnessRunRow,
   deps: EvaluatorDeps,
 ): Promise<{ ok: true; evaluator: HarnessEvaluator } | HarnessRefusal> {
-  if (run.evaluator !== "sandbox") throw new Error("the harness run has no evaluator");
-  const definition = (await deps.experiments.evals.list(run.projectId)).find(
-    ({ id }) => id === run.evalId,
-  );
-  if (!definition) return { ok: false, code: "no_eval", message: "The eval of the run is gone." };
-  return { ok: true, evaluator: createSandboxEvaluator(run, definition, deps) };
+  if (!run.evaluator) throw new Error("the harness run has no evaluator");
+  const definition = run.evalId
+    ? (await deps.experiments.evals.list(run.projectId)).find(({ id }) => id === run.evalId)
+    : null;
+  if (definition === undefined || (run.evaluator === "sandbox" && !definition)) {
+    return { ok: false, code: "no_eval", message: "The eval of the run is gone." };
+  }
+  if (run.evaluator === "sandbox" && definition) {
+    return { ok: true, evaluator: createSandboxEvaluator(run, definition, deps) };
+  }
+  const scorers = await standInScorers(run.projectId, definition, deps);
+  if (!scorers.ok) return scorers;
+  const { db, now, standIn, experiments } = deps;
+  const ports = { ...standIn, db, now, judge: experiments.judge };
+  return { ok: true, evaluator: createStandInEvaluator(run, scorers.scorers, ports) };
+}
+
+async function standInScorers(
+  projectId: string,
+  definition: EvalDefinition | null,
+  { experiments }: Pick<EvaluatorDeps, "experiments">,
+): Promise<{ ok: true; scorers: readonly EvalScorer[] } | HarnessRefusal> {
+  if (!definition) return { ok: true, scorers: DEFAULT_SCORERS };
+  const version = currentVersion(definition);
+  const problem = runProblem(version);
+  if (problem) return { ok: false, code: "no_scorer", message: problem };
+  const resolved = await resolveScorers(projectId, version.scorers, experiments.library);
+  return resolved.ok ? resolved : { ok: false, code: "no_scorer", message: resolved.message };
+}
+
+function definitionOf(key: PredefinedKey): EvalScorer["definition"] {
+  const built = buildPredefined(key, {});
+  if (!built.ok) throw new Error(built.message);
+  return built.definition;
 }

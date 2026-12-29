@@ -25,15 +25,16 @@ import {
   unscored,
 } from "./domain/experiment";
 import { MAX_PROVIDER_FAILURES, nextTryAt, withFailure } from "./domain/outage";
-import { type JudgeOutcome, scoreTrial, type TrialRecord } from "./domain/score";
+import type { TrialRecord } from "./domain/score";
 import { isMcpTarget, type McpTarget, SANDBOX_TARGET } from "./domain/target";
-import { type JudgeDeps, judgeTrial } from "./judge";
+import type { JudgeDeps } from "./judge";
 import type { CaseStore } from "./ports/case-store";
 import type { DatasetStore } from "./ports/dataset-store";
 import type { EvalStore } from "./ports/eval-store";
 import type { ExperimentStore } from "./ports/experiment-store";
 import type { ScorerLibrary } from "./ports/scorer-library";
 import type { TraceSource } from "./ports/trace-source";
+import { scoreRecord } from "./score-record";
 
 /** The public interface of the sandboxes module, as an experiment uses it. */
 export type SandboxPort = {
@@ -370,29 +371,11 @@ export async function scoreRun(
     return unscored("fail", error, base);
   }
   const scorers = experiment.scorerSnapshots[trial.caseVersionId] ?? [];
-  const judged = new Map<string, JudgeOutcome>();
-  // At the same time: a trial has a few judges, and each one can wait for its model.
-  const judges = scorers.map(async ({ id, definition }) => {
-    if (definition.kind !== "judge") return;
-    const outcome = await judgeTrial(
-      experiment,
-      {
-        question: definition.config.prompt,
-        input: version.input,
-        earlierTurns: version.earlierTurns,
-        expectedOutput: version.expectedOutput,
-        // The answer to a task can quote text of the server. As JSON it is one line, so it cannot
-        // look like another part of what the judge reads.
-        output:
-          experiment.target.kind === "mcp_task" ? JSON.stringify(record.output) : record.output,
-        toolCalls: record.toolCalls,
-      },
-      deps.judge,
-    );
-    judged.set(id, outcome);
+  const score = await scoreRecord(experiment, record, version, scorers, deps.judge, {
+    // The answer to a task can quote text of the server. As JSON it is one line, so it cannot
+    // look like another part of what the judge reads.
+    outputAsJson: experiment.target.kind === "mcp_task",
   });
-  await Promise.all(judges);
-  const score = scoreTrial(record, scorers, judged);
   return { ...base, result: score.result, reason: score.invalidReason, scorers: score.scorers };
 }
 

@@ -105,6 +105,9 @@ type RunChange = Partial<
     | "evalId"
     | "datasetId"
     | "split"
+    | "methods"
+    | "notes"
+    | "promptRecorded"
     | "progress"
     | "finishedAt"
   >
@@ -236,7 +239,7 @@ export async function dropScoringVersions(
       ).flat();
   const kept = [
     ...candidates.flatMap(({ promptVersionId }) => promptVersionId ?? []),
-    ...open.flatMap(({ ref }) => ref?.promptVersionId ?? []),
+    ...open.flatMap(({ ref }) => (ref && "promptVersionId" in ref ? ref.promptVersionId : [])),
   ];
   await db.delete(promptVersions).where(and(madeBy(run), notInArray(promptVersions.id, kept)));
 }

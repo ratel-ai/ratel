@@ -22,7 +22,8 @@ one candidate for each method, and scores the candidates in arms on the same tes
 
 Implement `HarnessEvaluator` in its own file, add its name to `EvaluatorKind` (`types.ts`), and add
 it to `chooseEvaluator` and `evaluatorOf`. The training and the arms use it with no other change. One
-that starts no sandbox run answers 0 from `sandboxRuns`, and can answer the score at once.
+that starts no sandbox run answers 0 from `sandboxRuns`, and can answer the score at once. One that
+depends on what the traces have says so in `inspect`, before the training.
 
 ## Files
 
@@ -31,13 +32,17 @@ that starts no sandbox run answers 0 from `sandboxRuns`, and can answer the scor
 | `types.ts` | The words that the tables, the pipeline and the methods share: a case, a split, a variant, a score, a playbook |
 | `trainer.ts` | The interface of a method, and what a method gets (`TrainerContext`) |
 | `methods/` | The registry (`index.ts`) and one file for each method: `gepa` (prompt) and `ace` (playbook). `trainer: null` is a method that is not built |
-| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results` (migration 0170) |
+| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results` (migrations 0170 and 0171) |
 | `queries.ts` | The reads and writes of a run and its candidates, the claim of one job, the spend that counts in the shared daily budget |
 | `split.ts` | `splitCases` (pure): train, validation and test sets. A session is in one set, the test set is the newest sessions, and the seed picks the validation sessions |
 | `cases.ts` | The newest closed turns as cases, without the runs of a sandbox: frozen in an eval dataset when the project allows it, else without text. A run can use the split of an earlier run |
 | `playbook.ts` | What a playbook may hold, and `variantText`: the prompt with the playbook as one fixed section |
 | `evaluator.ts` | `HarnessEvaluator`: what scores a variant on cases. `chooseEvaluator` is the one place that decides it for a project |
 | `sandbox-evaluator.ts` | The project's own agent as the evaluator: one eval run on the frozen cases, with the variant's text pinned |
+| `evaluators/stand-in.ts` | Ratel's own agent as the evaluator, for a project with traces only: it runs each case on the replay loop of the eval gate, some in each job, and says how far the score can be trusted |
+| `evaluators/recordings.ts` | The recorded runs and their model calls, which the stand-in agent runs again |
+| `recorded-prompt.ts` | `withCandidate` (pure): a prompt candidate in the system prompt that a trace recorded |
+| `variant-score.ts` | The score of a variant from its cases, the same for each evaluator |
 | `batches.ts` | The scorings that a method asks for while it trains: each one is kept, and leaves enough sandbox runs for the arms |
 | `arms.ts` | The arms: which ones a run has, their budget, their start and their results |
 | `budget.ts` | The daily limit of sandbox runs, asked before a start |

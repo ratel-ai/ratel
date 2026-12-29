@@ -25,6 +25,7 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
       const chosen = await chooseEvaluator(run, parts);
       if (!chosen.ok) return chosen;
       const { evaluator, evalId } = chosen;
+      const notes = [...chosen.notes];
       const found = await evaluatorOf({ ...run, evaluator, evalId }, parts);
       if (!found.ok) return found;
       const cases = await prepareCases(run, { db, datasets, traces: parts.experiments.traces });
@@ -34,11 +35,27 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
         const message = "The cases have no captured text, so the agent cannot run them.";
         return { ok: false, code: "no_content_access", message };
       }
+      const inspected = await found.evaluator.inspect?.(split);
+      if (inspected && !inspected.ok) return inspected;
+      if (inspected) notes.push(...inspected.notes);
+      const promptRecorded = inspected?.promptRecorded ?? null;
+      const ran = run.methods.filter(
+        (id) => promptRecorded !== false || methods[id].kind !== "prompt",
+      );
+      if (promptRecorded === false) {
+        const why = "The traces have no system prompt, so there is no prompt to improve";
+        if (ran.length === 0) return { ok: false, code: "no_system_prompt", message: `${why}.` };
+        const left = run.methods.filter((id) => !ran.includes(id)).map((id) => methods[id].name);
+        if (left.length > 0) notes.push(`${why}: ${left.join(", ")} did not run.`);
+      }
       // The training starts sandbox runs too: a run whose arms do not fit starts none.
       const needed = armsOf(kindsOf(run)).length * found.evaluator.sandboxRuns(split.test.length);
       const budget = await checkSandboxBudget(run, "The arms of the run need", needed, parts);
       if (!budget.ok) return budget;
-      return { ok: true, change: { evaluator, evalId, datasetId, split } };
+      return {
+        ok: true,
+        change: { evaluator, evalId, datasetId, split, methods: ran, promptRecorded, notes },
+      };
     },
     loadCases: (run) => loadHarnessCases(run, { datasets }),
     async evaluate(run, cases, variant) {

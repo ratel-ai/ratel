@@ -104,6 +104,13 @@ async function setup({ sandboxesOn = true, consent = true, limit = 5_000 }: Setu
           { pins: {}, reads: [], warning: fallback.has(id) ? "The agent used its code." : null },
         ]),
       ),
+    standIn: {
+      models: async () => ({ agent: null, tool: null, judge: null, standIn: false }),
+      recordings: async () => new Map(),
+      prices: async () => ({ overrides: {} }),
+      dailyBudgetUsd: 10,
+      maxSteps: 8,
+    },
     limits: {
       check: async (_subject, name, { current, amount = 1 }) =>
         current + amount <= limit
@@ -272,7 +279,7 @@ test("the training leaves the runs of the arms: its scoring is refused, and the 
 
 test("a project that cannot run its agent on the cases is refused with the reason", async () => {
   const cases: Array<[Setup, string, string]> = [
-    [{ sandboxesOn: false }, "Refunds", "no_evaluator"],
+    [{ sandboxesOn: false }, "Refunds", "no_model"],
     [{ consent: false }, "Refunds", "no_content_access"],
     [{}, "Other", "no_eval"],
   ];
