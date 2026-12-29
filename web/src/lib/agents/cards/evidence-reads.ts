@@ -64,6 +64,7 @@ export const cardEvidenceReads: CardEvidenceReads = {
         durationMs: row.durationMs,
         costUsd: row.unpricedCalls ? null : row.costUsd,
         failed: row.status === "failed",
+        errors: row.errorCount,
         incomplete: row.status === "incomplete",
       }),
     );

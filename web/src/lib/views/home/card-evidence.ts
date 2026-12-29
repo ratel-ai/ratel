@@ -100,6 +100,8 @@ export type EvidenceRun = {
   /** Null when a model call of the run has no price. */
   costUsd: number | null;
   failed: boolean;
+  /** The steps that failed, also in a run that ended well. */
+  errors: number;
   /** Still open, or its root never arrived. */
   incomplete: boolean;
 };

@@ -195,10 +195,10 @@ function RunBody({ data }: { data: Data<"run"> }) {
   const share = slowest && run.durationMs > 0 ? slowest.durationMs / run.durationMs : 0;
   return (
     <div className={cn("flex flex-col justify-center gap-4", EVIDENCE_HEIGHT)}>
-      <div className="flex items-end gap-4">
+      <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
         <p className="numeral text-fg">{formatDuration(run.durationMs)}</p>
         {slowest && share > 0 && share <= 1 ? (
-          <p className="min-w-0 truncate pb-1 text-ui text-fg-muted">
+          <p className="min-w-0 truncate pb-1 text-ui text-fg-muted @max-[440px]/split:order-last @max-[440px]/split:basis-full">
             <span className="font-medium text-fg">{slowest.name}</span> took{" "}
             {Math.round(share * 100)}% of it
           </p>
@@ -247,7 +247,7 @@ function RunsBody({ projectId, runs }: { projectId: string; runs: readonly Evide
               <span className="w-14 shrink-0 text-right text-xs text-fg-muted tabular-nums">
                 {formatDuration(run.durationMs)}
               </span>
-              <span className="w-16 shrink-0 text-right text-xs text-fg-subtle tabular-nums">
+              <span className="w-16 shrink-0 text-right text-xs text-fg-subtle tabular-nums @max-[440px]/split:hidden">
                 {run.costUsd === null ? "Unpriced" : formatMoney(run.costUsd)}
               </span>
             </Link>
@@ -305,7 +305,13 @@ function RunState({ run, className }: { run: EvidenceRun; className?: string }) 
     ? [<CircleAlert key="icon" aria-hidden />, "Failed", "text-danger"]
     : run.incomplete
       ? [null, "Not ended", "text-fg-subtle"]
-      : [<Check key="icon" aria-hidden />, "Completed", "text-fg-subtle"];
+      : run.errors > 0
+        ? [
+            <CircleAlert key="icon" aria-hidden />,
+            `${run.errors} ${run.errors === 1 ? "error" : "errors"}`,
+            "text-warning",
+          ]
+        : [<Check key="icon" aria-hidden />, "Completed", "text-fg-subtle"];
   return (
     <span
       className={cn("flex shrink-0 items-center gap-1 text-xs [&_svg]:size-3.5", tone, className)}

@@ -35,7 +35,7 @@ const CELL: Record<FixCardCellState, { className: string; label: string }> = {
   invalid: { className: "border border-dashed border-fg/30", label: "no valid result" },
 };
 
-export function FixCardFace({ fix, wide }: { fix: FixCardVisual; wide: boolean }) {
+export function FixCardFace({ fix }: { fix: FixCardVisual }) {
   const columns = [fix.live, fix.eval].filter(Boolean).length;
   return (
     <div className="flex flex-col gap-2.5" data-fix-card-face={fix.stage.code}>
@@ -44,9 +44,7 @@ export function FixCardFace({ fix, wide }: { fix: FixCardVisual; wide: boolean }
           className={cn(
             "grid gap-4",
             columns === 2 &&
-              (wide
-                ? "@min-[440px]/split:grid-cols-[2fr_3fr] @min-[440px]/split:gap-0 @min-[440px]/split:divide-x @min-[440px]/split:divide-line"
-                : "grid-cols-[2fr_3fr] gap-0 divide-x divide-line"),
+              "@min-[440px]/split:grid-cols-[2fr_3fr] @min-[440px]/split:gap-0 @min-[440px]/split:divide-x @min-[440px]/split:divide-line",
           )}
         >
           {fix.live ? <LiveColumn live={fix.live} padded={columns === 2} /> : null}
@@ -79,7 +77,7 @@ function LiveColumn({ live, padded }: { live: FixLiveMetric; padded: boolean }) 
   return (
     <section
       aria-label={`${live.caption}: ${live.label}`}
-      className={cn("flex min-w-0 flex-col gap-1", padded && "pr-5")}
+      className={cn("flex min-w-0 flex-col gap-1", padded && "@min-[440px]/split:pr-5")}
       data-fix-card-live
     >
       <p className="truncate text-xs text-fg-muted" title={live.label}>
@@ -111,7 +109,7 @@ function EvalColumn({ result, padded }: { result: FixEvalResult; padded: boolean
   return (
     <section
       aria-label={`${result.caption}: ${result.before} to ${result.after} of ${result.total} passed`}
-      className={cn("flex min-w-0 flex-col gap-1", padded && "pl-5")}
+      className={cn("flex min-w-0 flex-col gap-1", padded && "@min-[440px]/split:pl-5")}
       data-fix-card-eval
     >
       <p className="truncate text-xs text-fg-muted" title={result.caption}>

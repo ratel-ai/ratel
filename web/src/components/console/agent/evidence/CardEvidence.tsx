@@ -246,7 +246,7 @@ function Body({
         ) : read?.state === "reading" ? (
           <Skeleton className={cn("w-full", CHANGE_HEIGHT)} />
         ) : null}
-        {card.fix ? <FixCardFace fix={card.fix} wide /> : null}
+        {card.fix ? <FixCardFace fix={card.fix} /> : null}
         {card.fix ? null : <FactsLine plan={plan} />}
       </div>
     );

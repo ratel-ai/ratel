@@ -29,7 +29,7 @@ export function PileHeader({
   children?: ReactNode;
 }) {
   return (
-    <header className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1">
+    <header className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 max-sm:gap-x-3">
       <h2
         {...heading}
         className={cn(
@@ -59,7 +59,7 @@ export function AskAgentButton({ onClick }: { onClick: () => void }) {
       onClick={onClick}
     >
       <MessageSquare aria-hidden strokeWidth={1.5} />
-      Ask the agent
+      <span className="max-sm:sr-only">Ask the agent</span>
       <Kbd className={cn("max-sm:hidden", !modKey && "invisible")}>{modKey ?? "⌘"}E</Kbd>
     </Button>
   );

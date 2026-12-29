@@ -353,7 +353,7 @@ export function AgentCard({
         <fieldset
           key="defer"
           // One row: the presets, or the field for a time of one's own in their place.
-          className={`${barIn}flex w-full min-w-0 items-center justify-end gap-1.5`}
+          className={`${barIn}flex w-full min-w-0 flex-wrap items-center justify-end gap-1.5 py-3`}
           aria-label="Not now, until"
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
