@@ -1,10 +1,11 @@
-import { and, desc, eq, gte, like, notLike, sql } from "drizzle-orm";
+import { and, desc, eq, gte, like, not, notLike, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
 import { buildOriginOf, type VersionOrigin } from "../domain/origin";
 import { SERVER_NAMES } from "../domain/server-image";
 import type { SandboxVersion, VersionStatus } from "../domain/version";
 import type { VersionStore } from "../ports/version-store";
 import { sandboxes, sandboxVersions } from "../schema";
+import { ONLY_BY_ID } from "./only-by-id";
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinctOn" | "update" | "transaction">;
 
@@ -21,6 +22,14 @@ const BUILD_ORIGIN = sql<VersionOrigin | null>`(
   where b.sandbox_version_id = ${sandboxVersions.id} and b.project_id = ${sandboxVersions.projectId}
   order by b.created_at desc
   limit 1)`;
+
+/** What each read of a version selects. */
+const READ = {
+  version: sandboxVersions,
+  name: sandboxes.name,
+  buildOrigin: BUILD_ORIGIN,
+  onlyById: ONLY_BY_ID,
+};
 
 /**
  * The versions of the sandboxes of a project. With `of: "mcp_servers"`, the versions of the images
@@ -87,18 +96,18 @@ export function createDrizzleVersionStore(
 
     async get(projectId, versionId) {
       const [row] = await db
-        .select({ version: sandboxVersions, name: sandboxes.name, buildOrigin: BUILD_ORIGIN })
+        .select(READ)
         .from(sandboxVersions)
         .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
         .where(
           and(eq(sandboxVersions.projectId, projectId), eq(sandboxVersions.id, versionId), owned),
         );
-      return row ? toVersion(row.version, row.name, row.buildOrigin) : null;
+      return row ? readVersion(row) : null;
     },
 
     async list(projectId, limit, options = {}) {
       const rows = await db
-        .select({ version: sandboxVersions, name: sandboxes.name, buildOrigin: BUILD_ORIGIN })
+        .select(READ)
         .from(sandboxVersions)
         .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
         .where(
@@ -110,14 +119,10 @@ export function createDrizzleVersionStore(
         )
         .orderBy(desc(sandboxVersions.createdAt))
         .limit(limit);
-      const found = rows.map((row) => toVersion(row.version, row.name, row.buildOrigin));
+      const found = rows.map(readVersion);
       if (!options.newestReadyOfEach || rows.length < limit) return found;
       const ready = await db
-        .selectDistinctOn([sandboxVersions.sandboxId], {
-          version: sandboxVersions,
-          name: sandboxes.name,
-          buildOrigin: BUILD_ORIGIN,
-        })
+        .selectDistinctOn([sandboxVersions.sandboxId], READ)
         .from(sandboxVersions)
         .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
         .where(
@@ -128,10 +133,10 @@ export function createDrizzleVersionStore(
             eq(sandboxVersions.status, "ready"),
           ),
         )
-        .orderBy(sandboxVersions.sandboxId, desc(sandboxVersions.createdAt));
+        .orderBy(sandboxVersions.sandboxId, ONLY_BY_ID, desc(sandboxVersions.createdAt));
       const known = new Set(found.map(({ id }) => id));
       const older = ready
-        .map((row) => toVersion(row.version, row.name, row.buildOrigin))
+        .map(readVersion)
         .filter(({ id }) => !known.has(id))
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
       return [...found, ...older];
@@ -139,7 +144,7 @@ export function createDrizzleVersionStore(
 
     async newestReady(projectId, name) {
       const [row] = await db
-        .select({ version: sandboxVersions, name: sandboxes.name, buildOrigin: BUILD_ORIGIN })
+        .select(READ)
         .from(sandboxVersions)
         .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
         .where(
@@ -148,11 +153,12 @@ export function createDrizzleVersionStore(
             eq(sandboxes.name, name),
             owned,
             eq(sandboxVersions.status, "ready"),
+            not(ONLY_BY_ID),
           ),
         )
         .orderBy(desc(sandboxVersions.createdAt))
         .limit(1);
-      return row ? toVersion(row.version, row.name, row.buildOrigin) : null;
+      return row ? readVersion(row) : null;
     },
 
     async markUploaded(projectId, versionId) {
@@ -170,6 +176,15 @@ export function createDrizzleVersionStore(
       return rows.length > 0;
     },
   };
+}
+
+function readVersion(row: {
+  version: typeof sandboxVersions.$inferSelect;
+  name: string;
+  buildOrigin: VersionOrigin | null;
+  onlyById: boolean;
+}): SandboxVersion {
+  return { ...toVersion(row.version, row.name, row.buildOrigin), onlyById: row.onlyById };
 }
 
 export function toVersion(

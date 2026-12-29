@@ -83,6 +83,8 @@ export type VersionRow = {
   dirty: boolean;
   /** The branch and pull request its push or build recorded. Null when none did. */
   origin: VersionOrigin | null;
+  /** A run by name never takes it: a version of a pull request or of another branch. */
+  onlyById: boolean;
   createdAt: string;
   buildLog: string | null;
   smoke: SmokeResult | null;
@@ -159,7 +161,8 @@ export async function loadSandboxDetail(
   },
 ): Promise<SandboxDetailModel | null> {
   const [versions, runs, atProject, atSandbox] = await Promise.all([
-    deps.versions.list(projectId, VERSIONS, { sandboxName: name }),
+    // With the version that a run by name takes: many pull requests can push it out of the newest.
+    deps.versions.list(projectId, VERSIONS, { sandboxName: name, newestReadyOfEach: true }),
     // The runs that a person tried. The runs of eval trials are on their eval.
     deps.runs.list(projectId, RUNS, { excludeEvalTrials: true, sandboxName: name }),
     deps.secrets.list(projectId, null),
@@ -204,6 +207,7 @@ function versionRow(version: SandboxVersion): VersionRow {
     commit: version.git?.commit ?? null,
     dirty: version.git?.dirty ?? false,
     origin: version.origin ?? null,
+    onlyById: version.onlyById ?? false,
     createdAt: version.createdAt.toISOString(),
     buildLog: version.buildLog,
     smoke: version.smoke,

@@ -686,6 +686,61 @@ test("sandbox_run: a name with no ready version says to run ratel push and links
   assert.equal(result.consoleUrl, `https://console.test/project/${PROJECT}/sandboxes`);
 });
 
+test("sandbox_list and sandbox_run: a version of a pull request is marked, and never runs by name", async () => {
+  const pullRequest = version({
+    id: "55555555-5555-4555-8555-555555555555",
+    origin: { branch: "fix/refund", pullRequest: 12, pullRequestTitle: null },
+    onlyById: true,
+  });
+  type Listed = {
+    sandboxes: Array<{
+      newestReadyVersionId: string | null;
+      versionId: string;
+      versions: Array<{ onlyById: boolean; origin: { pullRequest: number } | null }>;
+    }>;
+  };
+  const listed = ok<Listed>(
+    await call("sandbox_list", {}, { listVersions: async () => [pullRequest, version()] }),
+  );
+  const [sandbox] = listed.data.sandboxes;
+  assert.equal(sandbox?.newestReadyVersionId, VERSION);
+  assert.equal(sandbox?.versionId, VERSION);
+  assert.deepEqual(
+    sandbox?.versions.map((one) => [one.onlyById, one.origin?.pullRequest ?? null]),
+    [
+      [true, 12],
+      [false, null],
+    ],
+  );
+  // More versions of pull requests than the tool reads: it asks for the one that runs by name.
+  const many = ok<Listed>(
+    await call("sandbox_list", {}, { listVersions: async () => Array(101).fill(pullRequest) }),
+  );
+  assert.equal(many.data.sandboxes[0]?.newestReadyVersionId, VERSION);
+
+  const started: string[] = [];
+  const refused = failure(
+    await call(
+      "sandbox_run",
+      { name: "support-agent", input: {} },
+      {
+        listVersions: async () => [pullRequest],
+        newestReady: async () => null,
+        startRun: async (versionId) => {
+          started.push(versionId);
+          return { ok: true, run: run() };
+        },
+      },
+    ),
+  );
+  assert.deepEqual([refused.error, refused.reason], ["conflict", "only_by_id"]);
+  assert.match(
+    String(refused.message),
+    /55555555-5555-4555-8555-555555555555 \(pull request #12\)/,
+  );
+  assert.deepEqual(started, []);
+});
+
 test("sandbox_run: a named version that is not ready is no person's step: a push makes another version", async () => {
   const result = failure(
     await call(

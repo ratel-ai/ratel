@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { REASON_TEXT } from "../builder/domain/state";
-import { type Check, runBeforeAfter, SOURCE_BUILD_WAIT_MS, type SourceBuildFacts } from "./check";
+import {
+  type Check,
+  runBeforeAfter,
+  SOURCE_BUILD_WAIT_MS,
+  type SourceBuildFacts,
+  versionToWaitFor,
+} from "./check";
 import { renderComment } from "./comment";
 import { diffOf, type FakeWorld, fakeDeps } from "./fakes";
 
@@ -95,6 +101,31 @@ test("a failed source build fails the check with its reason and a link to the bu
     comment,
     /\[Read the build\]\(https:\/\/app\.ratel\.sh\/project\/p1\/sandbox-builds\/build-9\)/,
   );
+});
+
+test("the check waits for the build of each touched agent, also when one image is ready", async () => {
+  const w = world("ready");
+  let build = { id: "build-2", state: "building", reason: null };
+  const deps = fakeDeps(w, { sourceBuild: async () => ({ mode: "ratel_build", build }) as never });
+  const first = await runBeforeAfter(PROJECT, payload, deps);
+  assert.ok("checkId" in first);
+  assert.equal(first.state, "waiting_image");
+  assert.equal(deps.runs.started.length, 0);
+  // The drain step does not queue it each minute: the end of the build does.
+  assert.equal(await versionToWaitFor(deps.checks.all[0], deps), null);
+  build = { ...build, state: "ready" };
+  assert.equal((await versionToWaitFor(deps.checks.all[0], deps))?.id, "v-head");
+  await runBeforeAfter(PROJECT, payload, deps);
+  assert.equal(deps.checks.all[0].state, "running");
+});
+
+test("a build that still runs keeps a check whose first image has no touched eval", async () => {
+  const w = world("ready");
+  w.evals = [{ ...w.evals[0], sandbox: "billing" }];
+  const facts_ = { mode: "ratel_build", build: { id: "b", state: "queued", reason: null } };
+  const deps = fakeDeps(w, { sourceBuild: async () => facts_ as never });
+  await runBeforeAfter(PROJECT, payload, deps);
+  assert.equal(deps.checks.all[0].state, "waiting_image");
 });
 
 test("a head commit that started no source build skips the check", async () => {

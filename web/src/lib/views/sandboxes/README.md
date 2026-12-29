@@ -88,3 +88,13 @@ of each version. A list shows the short
 version id too, and a chip or a reply shows it when another version has the same name
 (`repeatedVersionIds`): two pushes of one dirty HEAD, or two CI runs of one pull request.
 
+**A run by name** (a sandbox and no version id) never takes code that is not merged (RTL-847). One
+rule, `domain/by-name.ts` (`newestByName`), and `VersionStore.newestReady` choose the version for
+each reader: the newest ready one that is not `onlyById`. The store sets `onlyById`
+(`adapters/only-by-id.ts`) from the origin above: a pull request, or a branch that is not the default
+branch of the linked repository that has the commit (`project_repositories`,
+`repository_commits`). With no such link the branch excludes nothing, and a version with no origin
+runs by name. When only `onlyById` versions are ready, a run by name is refused with their ids
+(`onlyByIdRefusal`). The snapshot sweep always keeps the version that a run by name takes. The
+console marks an `onlyById` version (`OnlyByIdBadge`) and the MCP tools give the field.
+

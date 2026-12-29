@@ -11,6 +11,7 @@ import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { VersionRow } from "@/lib/views/sandboxes/page-model";
 import { sandboxHref } from "@/lib/views/sandboxes/paths";
 import { olderOfOriginIds } from "@/lib/views/sandboxes/version-label";
+import { OnlyByIdBadge } from "./OnlyByIdBadge";
 import { VERSION_STATUS } from "./sandbox-status";
 import { VersionName } from "./VersionName";
 
@@ -29,7 +30,10 @@ export function SandboxVersions({
 }) {
   const older = olderOfOriginIds(versions);
   return (
-    <Section title="Versions" description="A version never changes. A push makes a new one.">
+    <Section
+      title="Versions"
+      description="A version never changes. A push makes a new one. A run by name takes no version of a pull request or of another branch."
+    >
       {versions.length === 0 ? (
         <EmptyState
           icon={Box}
@@ -104,6 +108,7 @@ function VersionItem({
             ) : (
               <span className="font-mono text-ui text-fg">No commit</span>
             )}
+            <OnlyByIdBadge version={version} />
             {version.dirty ? (
               <span className="shrink-0 text-xs text-warning">uncommitted changes</span>
             ) : null}

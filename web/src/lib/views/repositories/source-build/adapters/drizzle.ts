@@ -12,7 +12,7 @@ import { codeAgents } from "../../code-agents/schema";
 import { projectRepositories } from "../../schema";
 import type { SourceBuildDeps } from "../build";
 
-type Db = Pick<ReturnType<typeof getDb>, "select">;
+type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinctOn">;
 
 /** The reads of a source build on Postgres. */
 export function sourceBuildReads(
@@ -116,9 +116,13 @@ export function ratelBuildAgents(db: Db) {
       );
 }
 
+/** The states of a source build that ended. */
+const ENDED = ["ready", "failed"];
+
 /**
  * How the image of a commit comes (`BeforeAfterDeps.sourceBuild`): `ci` when no agent of the
- * repository is `Build on Ratel`, else the newest source build of one of them at the commit.
+ * repository is `Build on Ratel`, else the source build at the commit that decides: a change can
+ * touch more than one agent, so one that still runs comes first, then a failed one.
  */
 export function sourceBuildFacts(db: Db) {
   const agents = ratelBuildAgents(db);
@@ -129,8 +133,13 @@ export function sourceBuildFacts(db: Db) {
   ): Promise<SourceBuildFacts> => {
     const ids = (await agents(projectId, repositoryId)).map((agent) => agent.id);
     if (ids.length === 0) return { mode: "ci" };
-    const [row] = await db
-      .select({ id: sandboxBuilds.id, state: sandboxBuilds.state, reason: sandboxBuilds.reason })
+    // The newest build of each agent: a build can start again after a failure.
+    const rows = await db
+      .selectDistinctOn([sandboxBuilds.codeAgentId], {
+        id: sandboxBuilds.id,
+        state: sandboxBuilds.state,
+        reason: sandboxBuilds.reason,
+      })
       .from(sandboxBuilds)
       .where(
         and(
@@ -139,9 +148,12 @@ export function sourceBuildFacts(db: Db) {
           eq(sandboxBuilds.kind, "source"),
         ),
       )
-      .orderBy(desc(sandboxBuilds.createdAt))
-      .limit(1);
-    return { mode: "ratel_build", build: row ?? null };
+      .orderBy(sandboxBuilds.codeAgentId, desc(sandboxBuilds.createdAt));
+    const build =
+      rows.find(({ state }) => !ENDED.includes(state)) ??
+      rows.find(({ state }) => state === "failed") ??
+      rows[0];
+    return { mode: "ratel_build", build: build ?? null };
   };
 }
 

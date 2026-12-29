@@ -19,7 +19,7 @@ import { createDrizzleBuildStore } from "../builder/adapters/drizzle";
 import { createDrizzleCodeAgentStore } from "../code-agents/adapters/drizzle-store";
 import { FakeGitHubApp } from "../github/fake";
 import { recordPushedCommit } from "../store";
-import { sourceBuildReads } from "./adapters/drizzle";
+import { sourceBuildFacts, sourceBuildReads } from "./adapters/drizzle";
 import {
   MAX_SOURCE_LOG_CHARS,
   runSourceBuild,
@@ -373,4 +373,36 @@ test("with no ratel.yaml the build uses the rules of ratel push: the agent's fol
     context: "agents/support",
   });
   assert.deepEqual(version?.config.input, { example: {} });
+});
+
+test("the build that decides is one that still runs, of any agent, then a failed one", async () => {
+  const facts = async () => {
+    const read = await sourceBuildFacts(t.db)(PROJECT_ID, REPOSITORY, SHA);
+    return read.mode === "ratel_build" ? (read.build?.state ?? null) : read.mode;
+  };
+  await t.client.query(
+    `insert into code_agents (project_id, repository_id, folder, language, name, entry_point,
+       framework, detected_at_sha, status)
+     values ($1, $2, 'agents/billing', 'typescript', 'Billing', 'a.ts', 'none', $3, 'detected')`,
+    [PROJECT_ID, REPOSITORY, SHA],
+  );
+  await t.client.query(
+    "update code_agents set sandbox_path = 'image', image_source = 'ratel_build'",
+  );
+  assert.equal(await facts(), null);
+  const { rows } = await t.client.query("select id from code_agents order by folder");
+  let minute = 0;
+  const build = (agent: number, state: string) =>
+    t.client.query(
+      `insert into sandbox_builds (project_id, code_agent_id, commit_sha, trigger, kind, state, created_at)
+       values ($1, $2, $3, 'pull_request', 'source', $4, now() + $5 * interval '1 minute')`,
+      [PROJECT_ID, rows[agent]?.id, SHA, state, minute++],
+    );
+  await build(0, "building");
+  await build(1, "ready");
+  assert.equal(await facts(), "building");
+  await t.client.query("update sandbox_builds set state = 'failed' where state = 'building'");
+  assert.equal(await facts(), "failed");
+  await build(0, "ready");
+  assert.equal(await facts(), "ready", "only the newest build of an agent counts");
 });
