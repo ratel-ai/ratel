@@ -147,8 +147,6 @@ const READ_AGENT_TEXT: ReadonlySet<string> = new Set([
   SESSION_ISSUES_OPERATION,
   "list_incidents",
   "get_incident",
-  "list_shipments",
-  "get_lineage",
   "show",
 ]);
 
@@ -200,7 +198,8 @@ export function assembleOperations(
     ...developerOperations(),
     ...toolCallOperations(),
     ...joinsOperations(),
-    ...shipOperations(),
+    // `get_session` too: its What-if lists the open fixes by their titles.
+    ...ofAgents(shipOperations()),
     // The simulated sandbox builds (`sandbox_build_*`) make sandboxes, so they come with `evals`.
     ...repositoryOperations().filter(
       (operation) => options.evals || !operation.id.startsWith(SANDBOX_BUILD_PREFIX),
