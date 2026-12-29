@@ -22,8 +22,8 @@ test("each call is read once, whatever the size of a batch and the year of its c
         [PROJECT, startedAt, traceId === "t0" ? null : traceId, spanId],
       );
     const every = calls.map((row) => row.spanId).sort();
-    // 30 is all the calls of a range of three days: it is full, and asks for a second batch.
-    for (const size of [1, 3, 8, 30, 1_000]) {
+    // 31 is all the calls of a range of three days: it is full, and asks for a second batch.
+    for (const size of [1, 3, 8, 31, 1_000]) {
       const spans: string[] = [];
       for await (const batch of spanCalls(clickHouse(), PROJECT, ch`cost_usd IS NULL`, size))
         spans.push(...batch.map((row) => row.spanId));
