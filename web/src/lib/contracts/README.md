@@ -307,8 +307,77 @@ their headers are slots of their own: `OrganizationsPageActions`, `MembersPageAc
 `BASE_URL`); the root layout reads it per request, after `connection()`. `RootProvider` renders
 inside the root layout's request boundary, after `connection()`, so it may read the environment and
 the request. `OnboardingArt` replaces the first-run screen's backdrop; without it the core's soft light stays.
-Its `Emblem` is optional and the core no longer draws it. `accountNote` is a line under the name and email at
+Its `Emblem` is optional and the core no longer draws it. `OnboardingCards` and `OnboardingWelcomeFields` are
+the components of the onboarding plan (below). `accountNote` is a line under the name and email at
 the top of the account menu (Cloud's "Local session (auth bypassed)").
+
+### The onboarding plan
+
+`onboardingPlan` (`onboarding-plan.ts`, ADR-0040) lets an edition change the onboarding. `plan(core)`
+takes the plan of the core and returns the one to use, `steps` gives the state and the words of the
+edition's steps, `checkWelcome` can refuse the welcome card, and `projectCreated` keeps what its
+fields hold. The components act through `useOnboardingCard` (`onboarding-card.ts`): `skip`,
+`refresh`, `openHelp`, `closeHelp`, `acted`, `busy`. The contract changes by addition only.
+
+A card in the count, after the first run:
+
+```ts
+export const onboardingPlan: OnboardingPlanPort = {
+  plan: (core) => ({
+    ...core,
+    cards: core.cards.flatMap((item) =>
+      item.id === "first_run"
+        ? [item, { id: "acme.team", places: ["cards"], needsRun: true }]
+        : [item],
+    ),
+  }),
+  steps: {
+    "acme.team": {
+      read: async ({ organization, project }) => ({
+        state: (await hasTeam(organization.id)) ? "done" : "todo",
+        card: {
+          topic: ["Setup", "Team"],
+          title: "Invite your team",
+          text: "They get the same cards as you.",
+          pose: "waving",
+          primary: { label: "Invite", href: `/org/${organization.slug}/team` },
+        },
+      }),
+    },
+  },
+};
+```
+
+`hidden` takes a step out of the count. With more than a link to do, the step gives `Evidence` (a
+`SplitCardEvidence`) and `Actions` (the row of buttons) in `ui.OnboardingCards["acme.team"]`, and a
+`Provider` when both share state.
+
+A help card is an item with `role: "help"` and `helps: "traces"`; its words have `link`, the text of
+the link on the traces card. It always has "Back to setup" in its corner:
+
+```ts
+{ id: "acme.help", places: ["cards"], role: "help", helps: "traces" }
+// its card: { topic: ["Setup", "Help"], title: "Want a hand?", text: "…", quiet: "No thanks", link: "Get help" }
+```
+
+A card that is not in the count is an item with `role: "extra"`. It comes last in the pile while its
+step reads `todo`, also after the setup is over. The facts say when:
+
+```ts
+{ id: "acme.next", places: ["cards"], role: "extra" }
+// its read: async ({ lastShippedFix }) => {
+//   const fix = await lastShippedFix(); // { title, shippedAt, measured, result }
+//   return fix ? { state: "todo", card: { … } } : { state: "hidden" };
+// }
+```
+
+A field on the welcome card is a named input in `ui.OnboardingWelcomeFields`:
+
+```tsx
+OnboardingWelcomeFields: () => <Input name="role" aria-label="You are" />
+// checkWelcome: async ({ values }) => values.role ? { ok: true } : { ok: false, error: "Say who you are." }
+// projectCreated: async ({ project, values }) => keep(project.id, values.role)
+```
 
 `TelemetryPort` has two optional members for the edition's analytics. `reportRequestError` takes an
 uncaught server-side request error with its request (path, method, headers) and route; the headers

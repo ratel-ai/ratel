@@ -44,6 +44,7 @@ history holds the earlier records and how they changed.
 | [0037](0037-tasks-and-issues-share-one-connection.md) | Each failed or slowed-down task has at most one main issue, so shares add up to 100%; the gain of a fix is a ceiling ("up to") over the union of the tasks; a missing ability is an issue; computed when read, one report for the console and MCP |
 | [0038](0038-task-economics.md) | Traffic, successful tasks (friction counts), success rate and the cost per successful task (spend of all priced tasks, failed ones included, ÷ priced successes; null, never $0) live in one pure function and one loader, behind `sentimentAnalysis` |
 | [0039](0039-console-hooks.md) | Console hooks: an edition can answer named moments of the console in the browser (a new project, older history, a used agent budget); a hook only fails open, and the server keeps its own check |
+| [0040](0040-onboarding-is-a-plan-of-steps.md) | The onboarding is a plan of steps, one welcome card and then setup cards on the Overview, that an edition can reorder, replace and extend; one reading of the setup for the page, the floating agent and MCP; the names of the steps stay |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here
