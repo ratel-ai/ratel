@@ -465,10 +465,11 @@ function ProvenHero({
               {today.display} {today.caption}
             </p>
             <p className="text-xs text-fg-subtle">Today, before the fix</p>
+            {fix.friction ? <EffectList effect={null} gain={null} friction={fix.friction} /> : null}
           </>
         ) : (
           <>
-            <EffectList effect={fix.effect} gain={fix.gain} />
+            <EffectList effect={fix.effect} gain={fix.gain} friction={fix.friction} />
             {fix.source === "hallucination" && fix.effect?.detail ? (
               <p className="text-xs text-fg-subtle tabular-nums">{fix.effect.detail}</p>
             ) : null}

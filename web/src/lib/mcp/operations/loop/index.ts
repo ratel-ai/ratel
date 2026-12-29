@@ -345,6 +345,8 @@ function fixRow(
       : null,
     // A tool to build: what its test on past runs proved.
     ...(fix.toolTest ? { testedOnPastRuns: testText(fix.toolTest) } : {}),
+    // The share of tasks completed after friction, now and with the issue gone.
+    ...(fix.friction ? { friction: fix.friction } : {}),
     evidence: fix.evidence
       ? { strength: fix.evidence.strength, detail: fix.evidence.detail }
       : null,

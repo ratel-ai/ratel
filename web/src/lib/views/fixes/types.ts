@@ -8,7 +8,7 @@ import type { FixGroup } from "@/lib/views/fixes/groups";
 import type { FixKind } from "@/lib/views/fixes/kinds";
 import type { FixMeasured } from "@/lib/views/fixes/session-effect";
 import type { SessionSuggestion } from "@/lib/views/fixes/session-suggestions";
-import type { IssueGain } from "@/lib/views/health/task-issues/gain";
+import type { FrictionMove, IssueGain } from "@/lib/views/health/task-issues/gain";
 import type { SuggestionRow } from "@/lib/views/quality/suggestions";
 
 /**
@@ -397,6 +397,8 @@ export interface Fix {
   gain: FixGain | null;
   /** A tool to build: what a test on past runs proved. Absent when none did. */
   toolTest?: NewToolTally;
+  /** Set when its issue slowed tasks down: the share of tasks completed after friction, now and with the issue gone (`friction.ts`). */
+  friction?: FrictionMove;
   /** A tool to build that a draft found covered, listed again: its next draft asks again. */
   recheck?: true;
   evidence: FixEvidence | null;

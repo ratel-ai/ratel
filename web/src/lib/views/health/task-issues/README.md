@@ -14,7 +14,7 @@ nothing, and does not change the health score.
 | `cause-issues.ts` | the issue each silent cause shares its rule with; null for a cause that has none |
 | `load.ts` | `loadTaskIssues`: the window's tasks matched to a list the caller already read with `whereabouts` |
 | `read.ts` | `readTaskIssues`: the same for a caller with no list (MCP), and `issueListOptions`, the options Agent health reads its list with |
-| `gain.ts` | `issueGain`: what fixing a set of issues gains at most, and `measuredTasks`: what a shipped fix changed. The definitions are `fixEstimate` in `task-economics/model.ts` |
+| `gain.ts` | `issueGain`: what fixing a set of issues gains at most, `issueFriction`: the share of tasks completed after friction it takes away, which the fix shows on Fixes (`views/fixes/friction.ts`), and `measuredTasks`: what a shipped fix changed. The definitions are `fixEstimate` in `task-economics/model.ts` |
 | `fix-first.ts` | `fixFirst`: the fewest issues behind 80% of the failed tasks, and the message about them |
 | `place.ts` | `issueHomes` (the listed row that already tells an issue) and `placeTaskIssues` (the other issues, in the group they belong to) |
 | `examples.ts` | the newest tasks of each issue, for its panel |

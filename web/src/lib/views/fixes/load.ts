@@ -30,6 +30,7 @@ import {
   unknownToolsToProbe,
 } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
 import type { StoredWorkflows } from "@/lib/readings/trace-signals/signals/workflow-stored";
+import { parseWindowDays } from "@/lib/readings/trace-signals/view";
 import { loadWorkflowLabels } from "@/lib/readings/trace-signals/workflows/label-queries";
 import {
   type WorkflowLabels,
@@ -48,13 +49,14 @@ import {
 } from "@/lib/views/health/session-issues/stored";
 import { claimModel } from "@/lib/views/health/signals/claims-model";
 import { parseRunSummary, toSignalRecord } from "@/lib/views/health/signals/page-view";
-import { taskIssuesEnabled } from "@/lib/views/health/task-issues/read";
+import { readTaskIssues, taskIssuesEnabled } from "@/lib/views/health/task-issues/read";
 import { loadPromptEditFixes } from "@/lib/views/prompt-edits/fixes";
 import type { AbilityFixes } from "./ability-fixes";
 import { loadAbilityFixes } from "./ability-load";
 import { buildFixes, type IssueInput, type TaskInput, type TopicInput } from "./build";
 import type { CatalogTool } from "./code-free";
 import { NO_PRICE } from "./crafter-types";
+import { needsFriction, withFriction } from "./friction";
 import { provenFixesEnabled, sessionFixesEnabled } from "./gate";
 import { FIX_KINDS } from "./kinds";
 import { type DraftFixInput, fixSeams, type RewriteRead } from "./seams";
@@ -462,9 +464,35 @@ export async function loadFixes(input: {
     },
   });
 
-  const model: FixesModel = abilities?.archived.length
+  const listed: FixesModel = abilities?.archived.length
     ? { ...built, archivedAbilities: abilities.archived }
     : built;
+  // Which tasks an issue slowed down: read only for who lists or opens fixes, and only when one
+  // resolves a session issue. Not in a bound transaction, as the events are in ClickHouse.
+  const model =
+    asked && needsFriction(listed)
+      ? withFriction(
+          listed,
+          await loadOrFallback({
+            operation: "fixes_friction",
+            distinctId,
+            fallback: null,
+            load: () =>
+              within(supplementary, () =>
+                readTaskIssues({
+                  projectId,
+                  organization,
+                  windowDays: parseWindowDays(
+                    undefined,
+                    getAgentHealthLimits(organization).agentHealthWindowDays,
+                  ),
+                  mayRead: asked.mayRead,
+                  now,
+                }),
+              ),
+          }),
+        )
+      : listed;
 
   // RTL-2303: the proposed prompt edits, behind `fixRequests`. Not read, the rest are still listed.
   const promptEditsOn = await (

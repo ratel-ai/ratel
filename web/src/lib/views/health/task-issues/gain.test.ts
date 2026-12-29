@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { gainText, issueGain, measuredTasks, measuredText } from "./gain";
+import { gainText, issueFriction, issueGain, measuredTasks, measuredText } from "./gain";
 import type { TaskIssue } from "./model";
 
 /** What fixing issues can gain, recomputed here from the tasks. */
@@ -52,6 +52,21 @@ test("one issue: its failed tasks complete, and each hurt task costs the usual t
     gainText(gain),
     "Task completion up to 94% (from 84%), cost per successful task up to 11.5% lower ($0.0248 to $0.0219).",
   );
+});
+
+test("friction: the share of tasks slowed down, now and with the issue gone; null when it slowed none", () => {
+  const list = [
+    ...tasks(90, "completed", null, 0.02),
+    ...tasks(6, FRICTION, "a", 0.05),
+    ...tasks(2, FRICTION, null, 0.05),
+    ...tasks(2, "not_completed", "b", 0.01),
+    ...tasks(50, "unknown", null, null),
+  ];
+  const of = (...ids: string[]) => issueFriction(list, matchedOf(list), new Set(ids));
+  assert.deepEqual(of("a"), { from: "8%", to: "2%" });
+  assert.equal(of("b"), null, "it only failed tasks");
+  assert.equal(of("seen"), null, "only seen in them");
+  assert.equal(issueFriction([], new Map(), new Set(["a"])), null);
 });
 
 test("several issues are one set of tasks, and an issue only seen in a task gains nothing", () => {

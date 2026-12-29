@@ -69,6 +69,28 @@ export function issueGain(
   return completion || cost ? { completion, cost, coverage: now.coverage } : null;
 }
 
+/** The share of tasks completed only after friction, as text: "7.9%" to "6.5%". */
+export interface FrictionMove {
+  from: string;
+  to: string;
+}
+
+/**
+ * How far fixing these issues can bring friction down, at most. Null when they slowed no task
+ * down, or when the two shares read the same.
+ */
+export function issueFriction(
+  tasks: readonly GainTask[],
+  matched: Matched,
+  issueIds: ReadonlySet<string>,
+): FrictionMove | null {
+  const { now, after } = estimateOf(tasks, matched, issueIds);
+  if (now.traffic === 0) return null;
+  const from = rateText(now.friction / now.traffic);
+  const to = rateText(after.friction / after.traffic);
+  return from === to ? null : { from, to };
+}
+
 /** An issue's failed tasks before its fix was marked applied, and since. */
 export interface MeasuredTasks {
   /** ISO time the fix was applied. */

@@ -19,7 +19,7 @@ import { findFix, fixStats } from "@/lib/views/fixes/select";
 import { measureFix } from "@/lib/views/fixes/session-effect";
 import { shippedByFix, shippedFor } from "@/lib/views/fixes/shipped";
 import { fixesInput, measuredDrafts, NOW } from "@/lib/views/fixes/test-fixtures";
-import type { FixesModel } from "@/lib/views/fixes/types";
+import type { Fix, FixesModel } from "@/lib/views/fixes/types";
 
 const ROUTER = {
   back() {},
@@ -731,6 +731,43 @@ test("proven fixes: no copy in the rows, and the archive box with the row's acti
   );
   assert.match(off, />Copy prompt</);
   assert.doesNotMatch(off, /Open a fix for the instructions/);
+});
+
+test("a tested fix of an issue that slowed tasks down shows its friction as an icon; an untested one does not", () => {
+  const friction = { from: "7.9%", to: "6.5%" };
+  const fix = { ...findFix(model.open, "craft:c-merge")!, id: "session:abc", friction };
+  const badge = {
+    state: "done" as const,
+    verdict: "better" as const,
+    before: { passed: 4, total: 10, passRate: 0.4, score: null },
+    after: { passed: 7, total: 10, passRate: 0.7, score: null },
+    runs: 10,
+    finishedAt: null,
+    stale: false,
+  };
+  const list = (item: Fix, evals: Record<string, typeof badge>, provenOnly = true) =>
+    render(
+      createElement(FixesBody, {
+        projectId: "p1",
+        model: { ...model, open: [item], ...(provenOnly ? { provenOnly: true as const } : {}) },
+        now: NOW.toISOString(),
+        evalBadges: evals,
+      }),
+    );
+  const html = table(list(fix, { [fix.id]: badge }), "tested");
+  assert.match(html, /data-effect-measure="friction"[\s\S]*lucide-traffic-cone/);
+  assert.match(html, /class="sr-only">Friction from 7\.9% to 6\.5% of tasks</);
+  // The figure waits in the tooltip, as every other effect.
+  assert.doesNotMatch(html.replace(/<span class="sr-only">[^<]*<\/span>/g, ""), /7\.9%/);
+  const plain = { ...fix, friction: undefined };
+  assert.doesNotMatch(list(plain, { [fix.id]: badge }), /traffic-cone/);
+  assert.doesNotMatch(
+    list(fix, { [fix.id]: badge }, false),
+    /traffic-cone/,
+    "behind sessionIssues",
+  );
+  const untested = { ...fix, gain: null, effect: null };
+  assert.doesNotMatch(table(list(untested, {}), "untested"), /traffic-cone/);
 });
 
 test("a tested tool to build shows the refused requests it did, and no gain in tasks", () => {
