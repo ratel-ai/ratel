@@ -260,6 +260,7 @@ async function prepare(current: Build): Promise<string> {
   const { version, deps, log } = current;
   const vm = await startCountedVm(current, {
     purpose: "prepare",
+    buildsSource: version.source === "ratel_build",
     // Inbound is open: a large file goes through an upload URL, and that URL does not work on a
     // VM with inbound closed. Outbound is open: the upload URL goes through a tunnel that the
     // `allow` and `deny` modes block.
@@ -408,7 +409,10 @@ async function smokeCheck(
  */
 async function startCountedVm(
   { version, provider, deps, deadlineMs }: Build,
-  request: Pick<StartVmRequest, "purpose" | "fromSnapshot" | "network" | "keepSnapshots">,
+  request: Pick<
+    StartVmRequest,
+    "purpose" | "buildsSource" | "fromSnapshot" | "network" | "keepSnapshots"
+  >,
 ): Promise<VmSession & { end: () => Promise<void> }> {
   const { projectId } = version;
   const { purpose } = request;

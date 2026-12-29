@@ -234,6 +234,11 @@ test("a source build makes a ready version from the commit through docker build,
   assert.ok(t.vms.snapshots.size > 0, "the prepare VM became the snapshot");
   const purposes = t.vms.starts.map((start) => start.purpose);
   assert.deepEqual(purposes, ["prepare", "smoke"]);
+  // Only the VM that runs `docker build` can need the size of a build.
+  assert.deepEqual(
+    t.vms.starts.map((start) => start.buildsSource ?? false),
+    [true, false],
+  );
 
   const { rows } = await t.client.query(
     "select source, sandbox_version_id, branch from repository_commits where sha = $1",
