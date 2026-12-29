@@ -10,6 +10,7 @@ import { useRefreshWhile } from "@/components/console/evals/use-refresh-while";
 import { fmtCost } from "@/lib/platform/format";
 import { formatPercent, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
 import type {
+  GainView,
   LiveRate,
   LiveRow,
   LiveView,
@@ -68,6 +69,7 @@ export function HarnessRunView({
               <ArmCard key={arm.arm} arm={arm} />
             ))}
           </div>
+          {model.gain ? <Gain gain={model.gain} /> : null}
         </Section>
       ) : null}
       {model.live ? <Live live={model.live} /> : null}
@@ -165,6 +167,61 @@ function StandIn({ standIn }: { standIn: StandInView }) {
         <p key={warning}>{warning}</p>
       ))}
     </Callout>
+  );
+}
+
+/** A change of the pass rate, in points: "+13", "-2", "0". */
+function points(change: number): string {
+  const rounded = Math.round(change * 100);
+  return rounded > 0 ? `+${rounded}` : `${rounded || 0}`;
+}
+
+type GainRow = Extract<GainView, { state: "shares" }>["rows"][number];
+
+const GAIN_COLUMNS: readonly Column<GainRow>[] = [
+  { id: "name", header: "Candidate", cell: ({ name }) => <span className="text-fg">{name}</span> },
+  {
+    id: "share",
+    header: "Share of the gain",
+    align: "right",
+    cell: ({ share }) => <span className="tabular-nums">{points(share)} points</span>,
+  },
+  {
+    id: "interval",
+    header: "95% interval",
+    align: "right",
+    cell: ({ low, high }) => (
+      <span className="tabular-nums">
+        {points(low)} to {points(high)}
+      </span>
+    ),
+  },
+];
+
+/** What each candidate brings, and what the playbook adds to the new prompt. */
+function Gain({ gain }: { gain: GainView }) {
+  return (
+    <div className="flex flex-col gap-2" data-gain={gain.state}>
+      <h3 className="text-sm font-medium text-fg">What each candidate adds</h3>
+      {gain.state === "none" ? (
+        <p className="text-ui text-fg-muted">{gain.reason}</p>
+      ) : (
+        <>
+          {gain.onTop ? <p className="text-ui text-fg">{gain.onTop}</p> : null}
+          <DataTable
+            caption="Share of the gain of each candidate"
+            columns={GAIN_COLUMNS}
+            rows={gain.rows}
+            rowKey={({ kind }) => kind}
+          />
+          <p className="text-xs text-fg-subtle">
+            A share is the mean of what a candidate adds alone and what it adds to the other one.
+            The two shares add up to the gain of Both over the baseline, on the{" "}
+            {gain.cases === 1 ? "1 case" : `${gain.cases} cases`} with a result in all four arms.
+          </p>
+        </>
+      )}
+    </div>
   );
 }
 
