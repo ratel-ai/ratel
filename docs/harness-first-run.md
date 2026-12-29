@@ -79,6 +79,7 @@ The stand-in scored the same candidates on the same 30 test cases, two times.
 | Playbook | 68% | 73% | 82% | 82% |
 | Both | 77% | 75% | 86% | 84% |
 
+- By the mean score, the prompt arm is first with both agents: 79% with the real agent and 78% with the stand-in. The order of the candidates is not proven: the interval between the prompt arm and each other candidate includes 0 (see "Score of each arm"). Thus the two agents agree on the first arm of this test, but this does not show that the prompt is the best candidate.
 - The stand-in agrees with the real agent as often as the real agent agrees with itself. In this test its score can be trusted.
 - For run 1 it gave 15 and 19 of 30, against 14 and 20 with the real agent.
 - This is an easy case for it. The traces had the system prompt, the messages and the tool definitions, and the model was the same. A model made up 45% to 58% of the tool answers, and the rules do not check facts. A rule about a right amount or date could give another result.
