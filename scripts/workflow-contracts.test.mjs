@@ -260,7 +260,7 @@ test("the quick start signs in as the headless admin", () => {
   assert.doesNotMatch(step, /set -x/);
   const signIn = step.indexOf("ratel_session");
   assert.notEqual(signIn, -1, "the step signs in");
-  assert.ok(signIn < step.indexOf("What does your agent do?"), "it signs in before it reads the console");
+  assert.ok(signIn < step.indexOf("Name your project"), "it signs in before it reads the console");
   assert.ok(step.indexOf("--cookie \"$jar\" http://127.0.0.1:3000/") > signIn);
 });
 
