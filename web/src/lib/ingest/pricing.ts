@@ -1,3 +1,5 @@
+import { bedrockCall, bedrockPrice } from "./bedrock-prices";
+
 /**
  * Model → token price table. The agent event no longer carries `cost_usd`, so
  * the ingest endpoint computes it from `usage` (see `costFor`). Rates are USD per
@@ -617,7 +619,8 @@ export function priceFor(
  * {@link priceFor}, with the key that priced the model and where it came from.
  * The id as sent goes first. Then, when it differs, its normalized form: no
  * `vendor/` prefix (gateways such as OpenRouter send `anthropic/claude-…`) and
- * lower case (RP-1794).
+ * lower case (RP-1794). Then the model that an Amazon Bedrock name holds: its built-in price is the
+ * one of the scope of the call (`bedrock-prices.ts`), and a project's own price is used as it is.
  * A built-in price is the one of the day `at`: pass the time of the call for each stored call.
  * Absent or unreadable, it is today. A project's own price has no date.
  */
@@ -631,7 +634,18 @@ export function resolvePrice(
   const resolved =
     resolveAsSent(model, book) ??
     (normalized && normalized !== model ? resolveAsSent(normalized, book) : null);
-  if (resolved?.source !== "built-in") return resolved;
+  if (resolved) return onItsDay(resolved, at);
+  const bedrock = bedrockCall(model);
+  const behind = bedrock && resolveAsSent(bedrock.model, book);
+  if (!behind) return null;
+  const priced = onItsDay(behind, at);
+  if (priced.source !== "built-in") return priced;
+  return { ...priced, price: bedrockPrice(priced.key, priced.price, bedrock.scope) };
+}
+
+/** A built-in price as it was on the day `at`; a project's own price has no date. */
+function onItsDay(resolved: ResolvedPrice, at?: Date): ResolvedPrice {
+  if (resolved.source !== "built-in") return resolved;
   return { ...resolved, price: priceOn(resolved.price, at) };
 }
 
@@ -668,11 +682,6 @@ function resolveAsSent(model: string, book?: PriceBook | null): ResolvedPrice | 
     }
   }
   return best;
-}
-
-/** Whether `model` is `key` or `key` with a date after it: the ids one price key prices. */
-export function extendsByDate(model: string, key: string): boolean {
-  return model === key || (model.startsWith(key) && DATE_SUFFIX.test(model.slice(key.length)));
 }
 
 /** Token usage relevant to cost — a subset of the event's `usage`. */

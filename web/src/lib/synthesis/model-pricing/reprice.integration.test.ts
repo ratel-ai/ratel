@@ -256,6 +256,63 @@ test("re-pricing a saved model restates only the rows its key prices, dated ids 
   }
 });
 
+test("a saved price restates the calls that name the model another way, and its reset restores them", async () => {
+  const { client, db } = await setup();
+  try {
+    const usage = { input: 1_000_000, output: 0 };
+    const profile = "eu.anthropic.claude-haiku-4-5-20251001-v1:0";
+    const bedrock = await span(client, PROJECT, profile, usage, "1.100000");
+    const gateway = await span(client, PROJECT, "anthropic/claude-haiku-4-5", usage, "1.000000");
+    const other = await span(client, PROJECT, "eu.anthropic.claude-sonnet-5-5", usage, "2.200000");
+    const costs = () => Promise.all([bedrock, gateway, other].map((id) => spanCost(client, id)));
+
+    // The price of the model prices every way to name it.
+    let version = await saveModelPrice(
+      PROJECT,
+      "claude-haiku-4-5",
+      { input: 7, output: 0 },
+      "u",
+      db,
+    );
+    await repriceProjectModel(PROJECT, "claude-haiku-4-5", version, db);
+    assert.deepEqual(await costs(), ["7.000000", "7.000000", "2.200000"]);
+    await deleteModelPrice(PROJECT, "claude-haiku-4-5", db);
+    await repriceProjectModel(PROJECT, "claude-haiku-4-5", null, db);
+    assert.deepEqual(await costs(), ["1.100000", "1.000000", "2.200000"]);
+
+    // The price of a Bedrock name prices that name only.
+    version = await saveModelPrice(PROJECT, profile, { input: 9, output: 0 }, "u", db);
+    await repriceProjectModel(PROJECT, profile, version, db);
+    assert.deepEqual(await costs(), ["9.000000", "1.000000", "2.200000"]);
+    await deleteModelPrice(PROJECT, profile, db);
+    await repriceProjectModel(PROJECT, profile, null, db);
+    assert.deepEqual(await costs(), ["1.100000", "1.000000", "2.200000"]);
+  } finally {
+    await client.close();
+  }
+});
+
+test("a saved price restates the calls that name the model by its alias", async () => {
+  const { client, db } = await setup();
+  try {
+    const usage = { input: 1_000_000, output: 0 };
+    const alias = await span(client, PROJECT, "opus", usage, "4.000000");
+    const aliasEvent = await event(client, PROJECT, "opus", 1_000_000, 0);
+    const version = await saveModelPrice(
+      PROJECT,
+      "claude-opus-5-6",
+      { input: 7, output: 0 },
+      "u",
+      db,
+    );
+    await repriceProjectModel(PROJECT, "claude-opus-5-6", version, db);
+    assert.equal(await spanCost(client, alias), "7.000000");
+    assert.deepEqual(await eventCosts(client, aliasEvent), ["7.000000", "7.000000"]);
+  } finally {
+    await client.close();
+  }
+});
+
 test("a re-price for an older save stops and leaves the rows to the newest save", async () => {
   const { client, db } = await setup();
   try {
