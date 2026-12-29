@@ -9,7 +9,13 @@ import type { ReactNode } from "react";
 import { useRefreshWhile } from "@/components/console/evals/use-refresh-while";
 import { fmtCost } from "@/lib/platform/format";
 import { formatPercent, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
-import type { RunPageModel, StandInView } from "@/lib/views/harness/page-model";
+import type {
+  LiveRate,
+  LiveRow,
+  LiveView,
+  RunPageModel,
+  StandInView,
+} from "@/lib/views/harness/page-model";
 import type { PlaybookItem } from "@/lib/views/harness/types";
 import { ArmCard } from "./ArmCard";
 import { ShipCandidate } from "./ShipCandidate";
@@ -60,6 +66,7 @@ export function HarnessRunView({
           </div>
         </Section>
       ) : null}
+      {model.live ? <Live live={model.live} /> : null}
       {learned ? (
         <Section title="What it learned">
           <Callout tone="warning" title="A person must read this text before it goes live">
@@ -148,6 +155,50 @@ function StandIn({ standIn }: { standIn: StandInView }) {
         <p key={warning}>{warning}</p>
       ))}
     </Callout>
+  );
+}
+
+function rateCell({ rate, runs }: LiveRate) {
+  return (
+    <span className="tabular-nums">
+      {rate === null ? "Not known" : formatPercent(rate)}
+      {runs === null ? null : (
+        <span className="text-fg-subtle"> of {runs === 1 ? "1 run" : `${runs} runs`}</span>
+      )}
+    </span>
+  );
+}
+
+const LIVE_COLUMNS: readonly Column<LiveRow>[] = [
+  { id: "name", header: "Pass rate", cell: ({ name }) => <span className="text-fg">{name}</span> },
+  { id: "before", header: "Before", align: "right", cell: ({ before }) => rateCell(before) },
+  { id: "after", header: "After", align: "right", cell: ({ after }) => rateCell(after) },
+];
+
+/** What the candidate does after its ship, beside what the eval predicted. */
+function Live({ live }: { live: LiveView }) {
+  return (
+    <Section
+      title="On live traffic"
+      description="Your own scorers, on the runs from the 7 days before and the 7 days after the ship."
+    >
+      <p className="text-ui" data-live={live.tone}>
+        <StatusDot tone={live.tone} label={live.message} />
+      </p>
+      {live.shippedAt ? (
+        <p className="text-ui text-fg-muted">
+          {live.what}, live since {formatTimestamp(live.shippedAt)}
+        </p>
+      ) : null}
+      {live.rows.length > 0 ? (
+        <DataTable
+          caption="Predicted and measured pass rate"
+          columns={LIVE_COLUMNS}
+          rows={live.rows}
+          rowKey={({ id }) => id}
+        />
+      ) : null}
+    </Section>
   );
 }
 

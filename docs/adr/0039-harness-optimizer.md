@@ -108,6 +108,14 @@ compare them with the same measure.
     - A sandbox run with a pinned prompt gets no playbook: the pinned text is all that it tests.
     - The switch of one project does not take back an approved playbook. With Harness off for the
       whole deployment, the field is not served.
+15. **A shipped candidate is measured on live traffic** (`track.ts`), on each read, with no job and no
+    model call. The project's pass-or-fail scorers with results on both sides count, in the 7 days
+    before and the 7 days after the ship. A run passes when each scorer that scored it passed.
+    - A prompt counts only the runs that name its version: by the SDK, or by the text that ingest
+      matched (ADR-0030). A playbook counts all runs from the ship time. Sandbox runs never count.
+    - With both candidates of a run live, they are one change against the arm `both`.
+    - The result comes after 20 scored runs or 7 days. It is `better` or `worse` only when the 95%
+      interval of the difference (Newcombe) does not hold 0. Else it is `not_enough_data`.
 
 ## Consequences
 

@@ -39,6 +39,13 @@ import {
   shipStatesOf,
 } from "@/lib/views/harness/ship";
 import { type StartHarnessDeps, startHarnessRun } from "@/lib/views/harness/start";
+import {
+  type LiveTrack,
+  liveTrackDeps,
+  loadLiveTrack,
+  type Sides,
+  type TrackDeps,
+} from "@/lib/views/harness/track";
 import type { ArmName, HarnessMethodId } from "@/lib/views/harness/types";
 import { liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
 
@@ -53,6 +60,7 @@ export type HarnessOperationDeps = {
   enabled: (projectId: string) => Promise<boolean>;
   start: () => StartHarnessDeps;
   ship: () => ShipDeps;
+  track: () => TrackDeps;
   organizationIdOf: (projectId: string) => Promise<string | null>;
   contentOptIn: (projectId: string) => Promise<boolean>;
 };
@@ -62,6 +70,7 @@ const liveDeps: HarnessOperationDeps = {
   enabled: (projectId) => harnessEnabledForProject(projectId),
   start: liveStartDeps,
   ship: liveShipDeps,
+  track: () => liveTrackDeps(),
   organizationIdOf: async (projectId) => (await getOrganizationByProjectId(projectId))?.id ?? null,
   ...defaultContentAccessDeps,
 };
@@ -200,8 +209,15 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "Get a harness run",
       description:
-        "One harness run: progress of each method, the candidates (the new prompt text beside the old one, the lessons of the playbook), each arm (baseline, prompt, playbook, both) with pass rate, interval, cost, latency and the cases that got better or worse, and the share of the gain that the prompt and the playbook each bring. Shares need all four arms.",
-      keywords: ["harness results", "arms", "contribution", "playbook", "prompt candidate"],
+        "One harness run: the candidates (the new prompt beside the old one, the lessons of the playbook), each arm (baseline, prompt, playbook, both) with pass rate, interval, cost, latency and the changed cases, and the share of the gain of the prompt and of the playbook (it needs all four arms). After a ship, live compares the predicted pass rate with the live scorers: better, worse or not_enough_data.",
+      keywords: [
+        "harness results",
+        "live result",
+        "arms",
+        "contribution",
+        "playbook",
+        "prompt candidate",
+      ],
       scope: "project",
       mutates: false,
       apiKeyScope: "evals:read",
@@ -222,6 +238,8 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         ]);
         const texts = readable ? await candidateTexts(candidates, db) : new Map<string, string>();
         const arms = rows.toSorted((a, b) => ARM_ORDER.indexOf(a.arm) - ARM_ORDER.indexOf(b.arm));
+        const shipments = [...ships.values()].flatMap(({ shipment }) => shipment ?? []);
+        const live = await loadLiveTrack(run, shipments, rows, deps.track());
         const contribution = contributionOf(arms, run.seed);
         return {
           data: {
@@ -244,6 +262,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
               prompt: shareView(contribution.prompt),
               playbook: shareView(contribution.playbook),
             },
+            live: live === "unavailable" ? { unavailable: true } : live && liveTrackView(live),
           },
           hint: hintOf(run, readable),
         };
@@ -353,6 +372,24 @@ function armView(row: HarnessArmResultRow, arms: readonly HarnessArmResultRow[])
     standIn: row.standIn,
     // The turns that changed against the baseline.
     changed: row.arm === "baseline" ? null : changedCases(arms, row.arm),
+  };
+}
+
+/** A shipped candidate: what the eval predicted and what the live scorers show. */
+function liveTrackView(track: LiveTrack) {
+  const sides = ({ before, after }: Sides) => ({
+    before: { ...before, passRate: round(before.passRate) },
+    after: { ...after, passRate: round(after.passRate) },
+  });
+  return {
+    arm: track.arm,
+    shippedAt: track.shippedAt.toISOString(),
+    verdict: track.verdict,
+    message: track.message,
+    runsAfterShip: track.runs,
+    predicted: { before: round(track.predicted.before), after: round(track.predicted.after) },
+    measured: track.measured && sides(track.measured),
+    scorers: track.scorers.map((one) => ({ id: one.id, name: one.name, ...sides(one) })),
   };
 }
 

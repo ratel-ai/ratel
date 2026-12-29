@@ -52,6 +52,7 @@ depends on what the traces have says so in `inspect`, before the training.
 | `contribution.ts` | Pure: the share of the gain that each candidate brings, with a paired interval, and the cases that an arm made better or worse |
 | `page-model.ts`, `page-load.ts` | The Harness pages: their reads, and what they show in words. `separation` says whether two arms can be told apart (the exact sign test over the changed cases) |
 | `ship.ts` | "Approve and ship", one act: a prompt candidate is published with `publishPromptVersion`, a playbook becomes the one live playbook of the project. `livePlaybook` is what `GET /v1/agent-config` serves |
+| `track.ts` | A shipped candidate on live traffic: the pass rate of the project's scorers in the 7 days before and after the ship, beside the prediction of its arm. Better, worse or not enough data, after 20 runs or 7 days. It keeps nothing: each read computes it from ClickHouse's `scores` |
 | `ship-as-member.ts` | "Approve and ship" of the page, for a signed-in member |
 | `start-as-member.ts` | "Start a run" of the page, for a signed-in member |
 | `paths.ts` | The addresses of the pages |

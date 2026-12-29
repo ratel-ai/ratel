@@ -9,10 +9,17 @@ import { HARNESS_METHODS } from "@/lib/views/harness/methods";
 import { storeCandidate, updateHarnessRun } from "@/lib/views/harness/queries";
 import { harnessArmResults, harnessRuns } from "@/lib/views/harness/schema";
 import { BASE_TEXT, seedPrompt } from "@/lib/views/harness/tests/test-support";
+import type { LiveScores } from "@/lib/views/harness/track";
 import type { ArmName, CaseResult } from "@/lib/views/harness/types";
 
 const REWRITE = "You are a support agent. Look up the order first.";
 const LESSON = { id: "a", text: "Say the date.", helpful: 1, harmful: 0 };
+const side = (passed: number, runs: number) => ({ passed, runs, passRate: passed / runs });
+const LIVE: LiveScores = {
+  total: { before: side(20, 50), after: side(24, 30) },
+  scorers: [{ id: "s1", name: "Resolved", before: side(20, 50), after: side(24, 30) }],
+  afterAny: 30,
+};
 
 async function setup({ enabled = true, optIn = true } = {}) {
   const { db } = await createEvalsDb();
@@ -28,6 +35,7 @@ async function setup({ enabled = true, optIn = true } = {}) {
         methods: HARNESS_METHODS,
         queue: async (_projectId, runId) => queued.push(runId),
       }),
+      track: () => ({ db, now: () => new Date(), scores: async () => LIVE }),
       ship: () => ({ db, enabled: async () => enabled, now: () => new Date() }),
       organizationIdOf: async () => ORGANIZATION_ID,
       contentOptIn: async () => optIn,
@@ -227,6 +235,15 @@ test("a candidate is approved and shipped over MCP, but not by the project agent
   assert.deepEqual(
     after.candidates.map((one: { ship: { state: string } }) => one.ship.state),
     ["live", "live"],
+  );
+  assert.equal(before.live, null);
+  assert.deepEqual(
+    [after.live.arm, after.live.verdict, after.live.predicted, after.live.runsAfterShip],
+    ["both", "better", { before: 0, after: 1 }, 30],
+  );
+  assert.deepEqual(
+    [after.live.measured.before.passRate, after.live.measured.after.passRate],
+    [0.4, 0.8],
   );
   const missing = await t.call("approve_harness_candidate", { candidateId: run.id });
   assert.ok(!missing.ok);

@@ -14,6 +14,7 @@ import { getHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
 import { harnessArmResults, harnessRuns } from "../schema";
 import { type ShipAsMemberDeps, shipCandidateAsMember } from "../ship-as-member";
 import { type StartAsMemberDeps, startHarnessRunAsMember } from "../start-as-member";
+import type { LiveScores } from "../track";
 import type { ArmName, CaseResult, StandInFacts } from "../types";
 import { BASE_TEXT, seedPrompt } from "./test-support";
 
@@ -26,6 +27,16 @@ const STAND_IN: StandInFacts = {
   promptRecorded: true,
   notes: [],
 };
+/** One scorer: passed and runs before the ship, and after it. */
+function liveScores(before: [number, number], after: [number, number]): LiveScores {
+  const side = ([passed, runs]: [number, number]) => ({
+    passed,
+    runs,
+    passRate: runs > 0 ? passed / runs : null,
+  });
+  const sides = { before: side(before), after: side(after) };
+  return { total: sides, scorers: [{ id: "s", name: "Resolved", ...sides }], afterAny: after[1] };
+}
 
 async function setup(over: Partial<StartAsMemberDeps> = {}, enabled = true) {
   const { db } = await createEvalsDb();
@@ -54,8 +65,12 @@ async function setup(over: Partial<StartAsMemberDeps> = {}, enabled = true) {
     assert.ok(answer.ok, JSON.stringify(answer));
     return answer.runId;
   };
-  const view = async (runId: string) => {
-    const model = await loadHarnessRunPage(PROJECT_ID, runId, db);
+  const view = async (runId: string, scores: LiveScores = liveScores([0, 0], [0, 0])) => {
+    const model = await loadHarnessRunPage(PROJECT_ID, runId, db, {
+      db,
+      now: () => new Date(),
+      scores: async () => scores,
+    });
     assert.ok(model);
     const html = render(
       createElement(HarnessRunView, { model, projectId: PROJECT_ID, canShip: true }),
@@ -257,6 +272,14 @@ test("each candidate has Approve and ship until it is live, and a support sessio
   assert.deepEqual(await ship(), { ok: true, version: 1 });
   const { text } = await t.view(runId);
   assert.match(text, /Live: version 1, shipped/);
+  assert.equal(before.model.live, null);
+  assert.match(text, /On live traffic/);
+  assert.match(text, /Not enough data\. 0 of 20 scored runs/);
+  assert.match(text, /Predicted by the eval 33% 42%/);
+  assert.doesNotMatch(text, /Measured on live traffic/);
+  const measured = await t.view(runId, liveScores([20, 50], [6, 40]));
+  assert.match(measured.text, /Worse on live traffic than before the ship/);
+  assert.match(measured.text, /Measured on live traffic 40% of 50 runs 15% of 40 runs/);
   assert.equal(text.match(/Approve and ship/g)?.length, 1);
 });
 
