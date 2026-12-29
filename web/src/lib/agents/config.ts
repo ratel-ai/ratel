@@ -28,7 +28,7 @@ export type AgentModelConfig = {
 
 export const AGENT_MODEL_DEFAULTS = {
   cheap: "claude-haiku-5-5",
-  strong: "claude-sonnet-5-5",
+  strong: "claude-sonnet-5-6",
 } as const;
 
 /**
