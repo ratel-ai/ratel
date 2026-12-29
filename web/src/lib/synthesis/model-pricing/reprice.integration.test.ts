@@ -389,7 +389,6 @@ test("a dry run writes nothing and totals the changes by organization and model"
     assert.deepEqual(result.changes, [
       {
         organizationId: ORG,
-        organizationSlug: ORG,
         model: "gpt-5.5",
         table: "spans",
         rows: 2,
@@ -399,7 +398,6 @@ test("a dry run writes nothing and totals the changes by organization and model"
       },
       {
         organizationId: ORG,
-        organizationSlug: ORG,
         model: "gpt-5.5-turbo",
         table: "spans",
         rows: 1,
@@ -409,7 +407,6 @@ test("a dry run writes nothing and totals the changes by organization and model"
       },
       {
         organizationId: OTHER_ORG,
-        organizationSlug: OTHER_ORG,
         model: "gpt-5-mini",
         table: "events",
         rows: 1,
@@ -419,7 +416,6 @@ test("a dry run writes nothing and totals the changes by organization and model"
       },
       {
         organizationId: OTHER_ORG,
-        organizationSlug: OTHER_ORG,
         model: "gpt-5-mini",
         table: "spans",
         rows: 1,
@@ -806,7 +802,6 @@ test("a dry run of the calls with no cost counts those that get one, and writes 
     const stored = await event(client, PROJECT, "gpt-4o", 1_000_000, 0);
     const change = {
       organizationId: ORG,
-      organizationSlug: ORG,
       model: "gpt-4o",
       rows: 1,
       unpricedNow: 0,

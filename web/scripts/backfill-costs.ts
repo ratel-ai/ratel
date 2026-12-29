@@ -19,7 +19,8 @@
  *
  * `--dry-run` works in both modes: it writes nothing and prints, for each
  * organization, model and table, the rows that would change and their old and
- * new cost totals. A run prints the same table for what it changed.
+ * new cost totals. A run prints the same table for what it changed. The table names an
+ * organization by its id only.
  *
  * Both modes write a page of rows at a time and only the rows whose cost
  * changes, or whose `event_metrics` cost differs from the event's. So a
@@ -92,7 +93,6 @@ function printChanges(changes: readonly CostChange[]) {
   }
   console.table(
     changes.map((change) => ({
-      organization: change.organizationSlug,
       organization_id: change.organizationId,
       model: change.model,
       table: change.table,

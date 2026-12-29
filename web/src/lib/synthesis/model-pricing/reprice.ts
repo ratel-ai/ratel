@@ -70,7 +70,6 @@ export interface RepriceOptions {
 /** What {@link repriceStored} changes (or would change) for one organization, model and table. */
 export interface CostChange {
   organizationId: string;
-  organizationSlug: string;
   model: string;
   table: "spans" | "events";
   /** Rows whose cost changes. */
@@ -217,7 +216,7 @@ export async function repriceCalls(
   const owners = await projectOwners(db);
   const excluded = new Set(excludeOrganizationIds);
   const scope = (projectId ? [projectId] : [...owners.keys()].sort()).filter(
-    (id) => !excluded.has(owners.get(id)?.id ?? ""),
+    (id) => !excluded.has(owners.get(id) ?? ""),
   );
   const totals = new Map<string, CostChange>();
   const writer =
@@ -249,7 +248,7 @@ export async function repriceCalls(
     .map((change) => ({ ...change, oldUsd: round(change.oldUsd), newUsd: round(change.newUsd) }))
     .sort(
       (a, b) =>
-        a.organizationSlug.localeCompare(b.organizationSlug) ||
+        a.organizationId.localeCompare(b.organizationId) ||
         a.model.localeCompare(b.model) ||
         a.table.localeCompare(b.table),
     );
@@ -261,7 +260,6 @@ export async function repriceCalls(
 }
 
 type PricesFor = (projectId: string) => Promise<PriceBook>;
-type Owner = { id: string; slug: string };
 type Executor = Pick<RepriceDb, "execute">;
 type CostUpdate = { id: string; cost: string | null };
 /**
@@ -509,30 +507,29 @@ function projectPrices(db: RepriceDb): PricesFor {
 }
 
 /**
- * Each project's organization, read once per run. Owned (ADR-0004): organizations are the
- * edition's, so the owner is the project's organization id, which also stands for its slug.
+ * The organization id of each project, read once per run. The id and no name: the result of a run
+ * goes to a log.
  */
-async function projectOwners(db: RepriceDb): Promise<Map<string, Owner>> {
+async function projectOwners(db: RepriceDb): Promise<Map<string, string>> {
   const rows = await db
-    .select({ projectId: projects.id, id: projects.organizationId })
+    .select({ projectId: projects.id, organizationId: projects.organizationId })
     .from(projects);
-  return new Map(rows.map((row) => [row.projectId, { id: row.id, slug: row.id }]));
+  return new Map(rows.map((row) => [row.projectId, row.organizationId]));
 }
 
 /** Add one changed row to its organization, model and table. */
 function tally(
   totals: Map<string, CostChange>,
-  owners: Map<string, Owner>,
+  owners: Map<string, string>,
   table: CostChange["table"],
   row: PricedRow,
   next: string | null,
 ): void {
-  const owner = owners.get(row.projectId) ?? { id: "unknown", slug: "unknown" };
+  const organizationId = owners.get(row.projectId) ?? "unknown";
   const model = row.model ?? "";
-  const key = `${owner.id}\u0000${model}\u0000${table}`;
+  const key = `${organizationId}\u0000${model}\u0000${table}`;
   const change = totals.get(key) ?? {
-    organizationId: owner.id,
-    organizationSlug: owner.slug,
+    organizationId,
     model,
     table,
     rows: 0,
