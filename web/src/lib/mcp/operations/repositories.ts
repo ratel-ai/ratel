@@ -337,7 +337,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       domain: "repositories",
       title: "List pull request checks",
       description:
-        "Use this tool to see the before/after checks of a project's pull requests, newest first. Each head commit has its state (waiting_image, running, done, skipped, timed_out, failed) and why, the evals of its sandbox that the change touches with the reason of each, the tools no eval tests, and per eval both runs with the path of their comparison page. A late image restarts a timed_out check of the newest commit.",
+        "Use this tool to see the before/after checks of a project's pull requests, newest first. Each head commit has its state (waiting_image, running, done, skipped, timed_out, failed) and why, the evals of its sandbox that the change touches with the reason of each, the tools no eval tests, and per eval both runs and their comparison page. A late image restarts a timed_out check of the newest commit.",
       keywords: ["pull request", "before after", "pr check", "pr comment", "github"],
       scope: "project",
       mutates: false,
