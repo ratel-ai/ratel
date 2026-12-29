@@ -114,8 +114,12 @@ export function guardedBatchProcessor(guard: TextGuardExporter): SpanProcessor {
     onStart: (span, parentContext) => batch.onStart(span, parentContext),
     onEnd: (span) => batch.onEnd(span),
     forceFlush: async () => {
-      await batch.forceFlush();
-      await guard.forceFlush();
+      try {
+        await batch.forceFlush();
+      } finally {
+        // Also when the queue's own batch failed: the one in the guard can still leave.
+        await guard.forceFlush();
+      }
     },
     shutdown: () => batch.shutdown(),
   };

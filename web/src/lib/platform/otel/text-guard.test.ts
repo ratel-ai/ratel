@@ -267,25 +267,47 @@ test("work that can hold the text of several organizations needs all of them to 
   }
 });
 
-test("a flush waits for the batch that the guard still holds", async () => {
-  const out = new InMemorySpanExporter();
-  let answer: (allowed: ReadonlySet<string>) => void = () => {};
+test("a flush waits for the batch that the guard still holds, also when it fails itself", async () => {
+  class FailsOnce extends InMemorySpanExporter {
+    private failed = false;
+    override export(...[spans, done]: Parameters<InMemorySpanExporter["export"]>): void {
+      if (spans[0]?.name === "chat m" || this.failed) return super.export(spans, done);
+      this.failed = true;
+      done({ code: ExportResultCode.FAILED, error: new Error("refused") });
+    }
+  }
+  const out = new FailsOnce();
+  const answers: ((allowed: ReadonlySet<string>) => void)[] = [];
   const guard = new TextGuardExporter(out, {
     ...editionRule,
-    loadRule: async () => () => new Promise((resolve) => (answer = resolve)),
+    loadRule: async () => () => new Promise((resolve) => void answers.push(resolve)),
   });
   const processor = guardedBatchProcessor(guard);
   const provider = new BasicTracerProvider({ spanProcessors: [processor] });
-  const span = provider.getTracer(MODEL_CALL_TRACER).startSpan("chat m");
-  setSpanSubject(span, { organizationId: TEXT });
-  span.end();
-  // The batch leaves the queue of the processor, and the guard waits for its answer.
+  const emit = (name: string) => {
+    const span = provider.getTracer(MODEL_CALL_TRACER).startSpan(name);
+    setSpanSubject(span, { organizationId: TEXT });
+    span.end();
+  };
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
+  // The first batch leaves the queue of the processor, and the guard waits for its answer.
+  emit("chat m");
   const first = processor.forceFlush();
-  await new Promise((resolve) => setImmediate(resolve));
+  await settled();
+  emit("chat refused");
   const second = processor.forceFlush();
-  answer(new Set([TEXT]));
-  await second;
-  assert.equal(out.getFinishedSpans().length, 1);
+  await settled();
+  let ended = false;
+  const flushed = second.catch(() => {}).then(() => (ended = true));
+  answers[1]?.(new Set([TEXT]));
+  await settled();
+  assert.equal(ended, false, "the flush still waits for the first batch");
+  answers[0]?.(new Set([TEXT]));
+  await flushed;
+  assert.deepEqual(
+    out.getFinishedSpans().map((span) => span.name),
+    ["chat m"],
+  );
   await first;
 });
 

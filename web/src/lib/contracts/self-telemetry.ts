@@ -71,7 +71,8 @@ export function setSpanSubject(span: object, ...sources: readonly SubjectIds[]):
 /**
  * Run work whose words can come from any of these organizations, whatever project each call names:
  * a user's agent reads in one organization and writes in another. Every span made inside is about
- * all of them.
+ * all of them. It ends with the work: words that the agent stores in another project, or asks that
+ * project's agent about, are that project's own text from then on.
  */
 export function withTextOf<T>(organizationIds: readonly string[], work: () => T): T {
   return textOf.run([...(textOf.getStore() ?? []), ...organizationIds], work);
