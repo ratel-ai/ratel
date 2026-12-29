@@ -185,8 +185,9 @@ RUN node web/scripts/check-rql-parser.mjs web/.next/standalone/web
 FROM evals-base AS evals-seed
 WORKDIR /app/web
 USER node
-# Optional: a fixed time for the data (an ISO time), and the number of turns. See seed.sh.
-ARG EVAL_NOW=
+# The time of the data (an ISO time), and the number of turns (optional). See seed.sh. The default time
+# is fixed: Ratel builds `evals` with no build argument, and the expected answers of its evals have dates.
+ARG EVAL_NOW=2026-12-29T10:15:00Z
 ARG SEED_TURNS=
 RUN --mount=type=bind,from=source,source=/app,target=/app scripts/mcp-eval-image/seed.sh
 
@@ -201,8 +202,8 @@ EXPOSE 3000
 CMD ["/app/web/scripts/mcp-eval-image/serve.sh"]
 
 # --- evals-agent: the project agent for its evals (web/sandbox/project-agent/) --
-# The databases of `evals`, with the agent in place of the server. Its build sets EVAL_NOW, so each
-# version has the same data. No release publishes it.
+# The databases of `evals`, with the agent in place of the server. Its build sets its own EVAL_NOW.
+# No release publishes it.
 FROM source AS evals-agent-bundle
 RUN node web/sandbox/project-agent/bundle.mjs /app/agent
 
