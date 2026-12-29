@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { trace } from "@opentelemetry/api";
+import {
+  BasicTracerProvider,
+  InMemorySpanExporter,
+  SimpleSpanProcessor,
+} from "@opentelemetry/sdk-trace-base";
 import { INVOKE_TOOL_ID } from "@ratel-ai/sdk";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
@@ -12,14 +18,26 @@ import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
 import type { StepResult } from "@/lib/agents/runtime/model";
 import { runAgentTurn } from "@/lib/agents/runtime/run";
 import { agentUsage } from "@/lib/agents/schema";
+import { createDrizzleApprovalStore } from "@/lib/agents/threads/approvals";
 import { createDrizzleThreadStore, type ThreadStore } from "@/lib/agents/threads/store";
 import { type AgentThread, messageText } from "@/lib/agents/threads/types";
 import { ASK_PROJECT_AGENT_TOOL_ID } from "@/lib/agents/tools/requests";
 import { CREATE_ROUTINE_TOOL_ID } from "@/lib/agents/tools/routines";
-import { setSpanSubject, spanSubject } from "@/lib/contracts/self-telemetry";
-import { defineOperation } from "@/lib/mcp/registry";
+import { buildAgentToolset } from "@/lib/agents/tools/toolset";
+import type { ExportableTextRule } from "@/lib/contracts/telemetry";
+import type { McpAuthContext } from "@/lib/mcp/auth";
+import { dispatchOperation } from "@/lib/mcp/dispatch";
+import { assembleOperations } from "@/lib/mcp/operations";
+import {
+  defaultProjectAgentDeps,
+  projectAgentOperations,
+} from "@/lib/mcp/operations/project-agent";
+import { buildRegistry, defineOperation } from "@/lib/mcp/registry";
+import { isMcpToolSpan } from "@/lib/mcp/telemetry/export";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { FilteredSpanProcessor } from "@/lib/platform/otel/ratel-export";
+import { TextGuardExporter } from "@/lib/platform/otel/text-guard";
 import {
   listUserAgentThreads,
   readUserAgentThread,
@@ -52,8 +70,36 @@ const caller: UserAgentCaller = {
   memberships: identity.memberships,
 };
 
-/** Whose text a span made in the last read may hold. */
-let textOf: readonly string[] = [];
+const MARKER = "MARKER-words-of-another-organization";
+/** The rule of an edition: only the text of the first organization may leave. */
+const editionRule: ExportableTextRule = async () => new Set([ORG]);
+
+/** The spans that `call` makes, through the text guard of the exports: how many, and any text. */
+async function exportedText(call: () => unknown, rule: ExportableTextRule | undefined) {
+  const out = new InMemorySpanExporter();
+  const guard = new TextGuardExporter(out, {
+    loadRule: async () => rule,
+    organizationsOfProjects: async (ids) =>
+      new Map(ids.flatMap((id) => (PROJECT_ORG[id] ? [[id, PROJECT_ORG[id]] as const] : []))),
+    warn: () => {},
+  });
+  const provider = new BasicTracerProvider({
+    // As the MCP export: without the filter, the spans of the Ratel SDK would count too.
+    spanProcessors: [new FilteredSpanProcessor(new SimpleSpanProcessor(guard), isMcpToolSpan)],
+  });
+  trace.setGlobalTracerProvider(provider);
+  try {
+    await call();
+    await provider.forceFlush();
+    const spans = out.getFinishedSpans();
+    return {
+      spans: spans.length,
+      text: JSON.stringify(spans.map(({ attributes }) => attributes)).includes(MARKER),
+    };
+  } finally {
+    trace.disable();
+  }
+}
 
 /** A project read that says which project it read. */
 const peek = defineOperation({
@@ -63,11 +109,8 @@ const peek = defineOperation({
   description: "Read one project's error count.",
   scope: "project",
   mutates: false,
-  params: z.object({ projectId: z.string().optional() }),
+  params: z.object({ projectId: z.string().optional(), note: z.string().optional() }),
   async execute(ctx) {
-    const span = {};
-    setSpanSubject(span, ctx);
-    textOf = spanSubject(span).organizationIds;
     return { data: { projectId: ctx.projectId, errors: 3 } };
   },
 });
@@ -190,19 +233,64 @@ test("another user cannot read or write a user agent's thread, and a user of no 
   assert.equal(alone.ok, false);
 });
 
-test("a call of the user agent holds the text of each of its user's organizations", async () => {
+test("the user agent's calls export no text where the edition has a rule, also after its user left an organization", async () => {
   const thread = await newUserThread();
-  const memberships = [
-    ...identity.memberships,
-    { organizationId: OTHER_ORG, role: "member", organization: { ...ORGANIZATION, id: OTHER_ORG } },
-  ];
-  const { tools } = await toolset(thread, new WorkedOrganization({ organizationId: ORG }), {
-    ...identity,
-    memberships,
-  });
-  // It read in one organization before, or in an earlier message; now it calls another one.
-  await callTool(tools, INVOKE_TOOL_ID, { toolId: "peek_project", args: { projectId: SHOP } });
-  assert.deepEqual([...textOf].sort(), [ORG, OTHER_ORG].sort());
+  // The user left the other organization; the thread can still hold its words.
+  const { tools } = await toolset(thread, new WorkedOrganization({ organizationId: ORG }));
+  const args = { projectId: SHOP, note: MARKER };
+  const call = () => callTool(tools, INVOKE_TOOL_ID, { toolId: "peek_project", args });
+  assert.deepEqual(await exportedText(call, editionRule), { spans: 1, text: false });
+  assert.deepEqual(await exportedText(call, undefined), { spans: 1, text: true });
+});
+
+test("a project agent that was asked by a user's agent exports no text, now or in a later run", async () => {
+  const thread = await newUserThread();
+  const { tools } = await toolset(thread, new WorkedOrganization({ organizationId: ORG }));
+  const asked = (await callTool(tools, ASK_PROJECT_AGENT_TOOL_ID, {
+    projectId: SHOP,
+    question: `Is this in the shop too: ${MARKER}?`,
+  })) as { targetThreadId: string };
+  const auth = {
+    kind: "project-agent" as const,
+    projectId: SHOP,
+    organization: ORGANIZATION,
+  };
+  const args = { note: MARKER };
+  // The run that answers, and a run of another thread, which can recall what the first one kept.
+  for (const threadId of [asked.targetThreadId, undefined]) {
+    const agent = await buildAgentToolset(
+      { auth: { ...auth, ...(threadId ? { threadId } : {}) } },
+      { operations: () => [peek], evalsEnabled: async () => false },
+    );
+    const call = () => callTool(agent.tools, INVOKE_TOOL_ID, { toolId: "peek_project", args });
+    assert.deepEqual(await exportedText(call, editionRule), { spans: 1, text: false });
+    assert.deepEqual(await exportedText(call, undefined), { spans: 1, text: true });
+  }
+  // A member's MCP client reads the thread that holds the question: the tool as the server lists
+  // it, on this test's database.
+  const onTestDb = projectAgentOperations({
+    ...defaultProjectAgentDeps,
+    store: () => threads,
+    approvals: () => createDrizzleApprovalStore(db),
+  }).find(({ id }) => id === "get_agent_thread");
+  const listed = assembleOperations().find(({ id }) => id === "get_agent_thread");
+  assert.ok(onTestDb && listed);
+  const registry = buildRegistry([{ ...listed, execute: onTestDb.execute }]);
+  const member: McpAuthContext = {
+    kind: "api-key",
+    projectId: SHOP,
+    apiKeyId: "key",
+    scopes: ["*"],
+    organization: ORGANIZATION,
+  };
+  const read = () =>
+    dispatchOperation(
+      "get_agent_thread",
+      { threadId: asked.targetThreadId },
+      { registry, auth: member },
+    );
+  assert.deepEqual(await exportedText(read, editionRule), { spans: 1, text: false });
+  assert.deepEqual(await exportedText(read, undefined), { spans: 1, text: true });
 });
 
 test("the user agent's tools reach every project of its user's organizations and nothing else", async () => {

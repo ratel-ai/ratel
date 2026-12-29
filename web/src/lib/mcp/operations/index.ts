@@ -138,6 +138,21 @@ export interface AssembleOptions {
 const SESSION_ISSUES_OPERATION = "get_session_issues";
 
 /**
+ * Beside the agents' own tools: those whose answer can hold what an agent wrote (a finding, a
+ * proof, a request), and `show`, which draws what any of them answers.
+ */
+const READ_AGENT_TEXT: ReadonlySet<string> = new Set([
+  SESSION_ISSUES_OPERATION,
+  "get_fix",
+  "list_fixes",
+  "list_incidents",
+  "get_incident",
+  "list_fix_requests",
+  "decide_fix_request",
+  "show",
+]);
+
+/**
  * Every console surface's tools, in the order the console's navigation lists
  * them. A module may mix reads and writes; `includeWrites: false` drops every
  * operation that declares `mutates`, which the contract test pins.
@@ -155,7 +170,7 @@ export function assembleOperations(
     ...scopeOperations(),
     // A person's setup tools: the agents' own toolsets never had them.
     ...(options.projectAgentToolset ? [] : [...onboardingOperations(), ...agentDraftOperations()]),
-    ...overviewOperations(),
+    ...ofAgents(overviewOperations()),
     ...catalogOperations(),
     ...agentConfigOperations(),
     ...observabilityOperations(),
@@ -199,7 +214,7 @@ export function assembleOperations(
       : []),
     ...(options.projectAgentToolset
       ? []
-      : [
+      : ofAgents([
           ...projectAgentOperations(),
           ...agentCardOperations(),
           ...agentApprovalOperations(),
@@ -207,8 +222,8 @@ export function assembleOperations(
           ...agentSlackOperations(),
           ...userAgentOperations(),
           ...overviewSetupOperations(),
-        ]),
-    ...agentRoutineOperations(),
+        ])),
+    ...ofAgents(agentRoutineOperations()),
     ...loopReadOperations(),
     ...loopTaskReadOperations(),
     ...loopEvalSetReadOperations(),
@@ -225,7 +240,7 @@ export function assembleOperations(
     ...propertyReadOperations(),
     ...attributeMappingReadOperations(),
     ...writeOperations(),
-    ...overviewWriteOperations(),
+    ...ofAgents(overviewWriteOperations()),
     ...runtimeWriteOperations(),
     ...toolCrafterWriteOperations(),
     ...loopWriteOperations(),
@@ -239,9 +254,17 @@ export function assembleOperations(
     ...propertyWriteOperations(),
     ...attributeMappingWriteOperations(),
     ...((options.clickhouse ?? clickHouseEnabled()) ? clickHouseOperations() : []),
-  ];
+  ].map((operation) => (READ_AGENT_TEXT.has(operation.id) ? asAgentText(operation) : operation));
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));
   return includeWrites ? operations : operations.filter((operation) => !operation.mutates);
+}
+
+function ofAgents(operations: readonly McpOperation[]): McpOperation[] {
+  return operations.map(asAgentText);
+}
+
+function asAgentText(operation: McpOperation): McpOperation {
+  return { ...operation, agentText: true };
 }
 
 /**

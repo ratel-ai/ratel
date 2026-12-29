@@ -9,7 +9,7 @@ import {
   buildAgentToolset,
   defaultToolsetDeps,
 } from "@/lib/agents/tools/toolset";
-import { withTextOf } from "@/lib/contracts/self-telemetry";
+import { withAgentText } from "@/lib/contracts/self-telemetry";
 import { type DispatchDeps, dispatchOperation, type ProjectOwnerLookup } from "@/lib/mcp/dispatch";
 import type { WorkedOrganization } from "./billing";
 import { organizationIdsOf, type UserAgentIdentity, userAgentAuth } from "./identity";
@@ -47,9 +47,9 @@ export async function buildUserAgentToolset(
     }
     return owner;
   };
-  // The thread can hold words of each of the user's organizations, so each call's text is of all.
+  // The thread can hold words of any organization its user is or was in, whatever project a call names.
   const dispatch: AgentToolsetDeps["dispatch"] = (operationId, args, { registry, auth }) =>
-    withTextOf(organizationIds, () =>
+    withAgentText(() =>
       dispatchOperation(operationId, args, {
         registry,
         auth,

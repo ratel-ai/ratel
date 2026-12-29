@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getConfig } from "@/config";
+import type { ExportableTextRule } from "@/lib/contracts/telemetry";
 
 /**
  * The names both editions share for Ratel's own model calls as telemetry (ratel-cloud #410): the
@@ -35,6 +36,8 @@ export function isSelfTelemetryProject(projectId: string | null | undefined): bo
 export type SpanSubject = {
   organizationIds: readonly string[];
   projectIds: readonly string[];
+  /** Its words can come from an organization that nobody can name (`withAgentText`). */
+  agentText: boolean;
 };
 
 /** One place that names an organization and a project: a call's meta, a log context. */
@@ -48,8 +51,8 @@ export type SubjectIds = {
  * instances of one process (Next bundles the instrumentation apart from the routes).
  */
 const SUBJECT = Symbol.for("ratel.self-telemetry.subject");
-const NOBODY: SpanSubject = { organizationIds: [], projectIds: [] };
-const textOf = new AsyncLocalStorage<readonly string[]>();
+const NOBODY: SpanSubject = { organizationIds: [], projectIds: [], agentText: false };
+const agentText = new AsyncLocalStorage<true>();
 
 /**
  * Say whose text a self-telemetry span may hold. The text guard of the exports
@@ -59,28 +62,69 @@ const textOf = new AsyncLocalStorage<readonly string[]>();
  */
 export function setSpanSubject(span: object, ...sources: readonly SubjectIds[]): void {
   const subject: SpanSubject = {
-    organizationIds: idsOf([
-      ...sources.map((source) => source.organizationId),
-      ...(textOf.getStore() ?? []),
-    ]),
+    organizationIds: idsOf(sources.map((source) => source.organizationId)),
     projectIds: idsOf(sources.map((source) => source.projectId)),
+    agentText: agentText.getStore() ?? false,
   };
   (span as { [SUBJECT]?: SpanSubject })[SUBJECT] = subject;
 }
 
 /**
- * Run work whose words can come from any of these organizations, whatever project each call names:
- * a user's agent reads in one organization and writes in another. Every span made inside is about
- * all of them. It ends with the work: words that the agent stores in another project, or asks that
- * project's agent about, are that project's own text from then on.
+ * Run work whose words come from an agent: what the User Agent or a Project Agent calls, and what
+ * reads the records that agents keep (threads, cards, memory, routines). A User Agent carries words
+ * between the organizations of its user, also of one that the user has left. It can ask a Project
+ * Agent, which keeps the words in its own thread, memory or cards and uses them in a later run. No
+ * record says where the words are from, so in an edition with a rule a span made inside exports no
+ * text, whatever organization it names. In the open-source edition nothing changes.
  */
-export function withTextOf<T>(organizationIds: readonly string[], work: () => T): T {
-  return textOf.run([...(textOf.getStore() ?? []), ...organizationIds], work);
+export function withAgentText<T>(work: () => T): T {
+  return agentText.run(true, work);
 }
 
 /** The subject of a span; nobody when none was set. */
 export function spanSubject(span: object): SpanSubject {
   return (span as { [SUBJECT]?: SpanSubject })[SUBJECT] ?? NOBODY;
+}
+
+/** What the decision on a batch of spans reads. */
+export type SpanTextSources = {
+  /** The edition's rule (`TelemetryPort.organizationsWithExportableText`). */
+  rule: ExportableTextRule;
+  /** The organization of each project that exists. */
+  organizationsOfProjects: (projectIds: readonly string[]) => Promise<ReadonlyMap<string, string>>;
+};
+
+/**
+ * Which of these spans may export their text, under an edition's rule: those about somebody, whose
+ * every organization and every project's owner the rule names, and with no agent's words. One
+ * question for the whole batch. It rejects when a read fails: the caller then exports no text.
+ * The text guard decides with it, and an edition tests its rule with it.
+ */
+export async function spansWithExportableText<S extends object>(
+  spans: readonly S[],
+  { rule, organizationsOfProjects }: SpanTextSources,
+): Promise<ReadonlySet<S>> {
+  const subjects = spans.map(spanSubject);
+  const projectIds = idsOf(subjects.flatMap((subject) => subject.projectIds));
+  const owners = projectIds.length
+    ? await organizationsOfProjects(projectIds)
+    : new Map<string, string>();
+  const organizationIds = idsOf([
+    ...subjects.flatMap((subject) => subject.organizationIds),
+    ...owners.values(),
+  ]);
+  const allowed = organizationIds.length ? await rule(organizationIds) : new Set<string>();
+  return new Set(
+    spans.filter((span) => {
+      const subject = spanSubject(span);
+      const about = [...subject.organizationIds, ...subject.projectIds.map((id) => owners.get(id))];
+      return (
+        !subject.agentText &&
+        about.length > 0 &&
+        about.every((id) => id !== undefined && allowed.has(id))
+      );
+    }),
+  );
 }
 
 function idsOf(values: readonly (string | null | undefined)[]): string[] {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SpanStatusCode } from "@opentelemetry/api";
+import { context, createTraceState, ROOT_CONTEXT, SpanStatusCode, trace } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { ExportResultCode } from "@opentelemetry/core";
 import {
   BasicTracerProvider,
@@ -9,7 +10,7 @@ import {
   SimpleSpanProcessor,
   type SpanExporter,
 } from "@opentelemetry/sdk-trace-base";
-import { MODEL_CALL_TRACER, setSpanSubject, withTextOf } from "@/lib/contracts/self-telemetry";
+import { MODEL_CALL_TRACER, setSpanSubject, withAgentText } from "@/lib/contracts/self-telemetry";
 import { traceMcpToolCall } from "@/lib/mcp/telemetry/trace-tool-call";
 import { withAgentRun } from "@/lib/platform/agent-run";
 import { runWithLogContext } from "@/lib/platform/logger";
@@ -176,6 +177,12 @@ const CASES: { name: string; ids: Ids; deps?: Partial<TextGuardDeps>; text: bool
     text: false,
   },
   {
+    name: "an edition that does not load in time",
+    ids: { organizationId: TEXT },
+    deps: { loadRule: () => new Promise(() => {}), deadlineMs: 5 },
+    text: false,
+  },
+  {
     name: "a project read that fails",
     ids: { projectId: "project-text" },
     deps: { organizationsOfProjects: failing },
@@ -223,10 +230,21 @@ test("a span without its text keeps its name, ids, model, tokens, timing and out
   assert.ok(span!.endTime[0] > 0);
 });
 
-test("an attribute nobody listed, an event and a status message are text", async () => {
+test("an attribute nobody listed, a list, a link, an event and a status message are text", async () => {
   const [span] = await exported(editionRule, (provider) => {
     const made = provider.getTracer(MODEL_CALL_TRACER).startSpan("chat m", {
-      attributes: { "some.new.attribute": MARKER, "error.type": "RateLimitError", count: 2 },
+      attributes: {
+        "some.new.attribute": MARKER,
+        "gen_ai.tool.name": [MARKER],
+        "error.type": "RateLimitError",
+        count: 2,
+      },
+      links: [
+        {
+          context: { traceId: "1".repeat(32), spanId: "2".repeat(16), traceFlags: 1 },
+          attributes: { note: MARKER },
+        },
+      ],
     });
     setSpanSubject(made, { organizationId: NO_TEXT });
     made.recordException(new Error(MARKER));
@@ -236,13 +254,14 @@ test("an attribute nobody listed, an event and a status message are text", async
   assert.ok(!payload([span!]).includes(MARKER));
   assert.deepEqual(span!.attributes, { "error.type": "RateLimitError", count: 2 });
   assert.deepEqual(span!.status, { code: SpanStatusCode.ERROR });
+  assert.deepEqual([span!.links, span!.events], [[], []]);
 });
 
-test("a metadata value that is not one short word is text: a client can send any header", async () => {
+test("a metadata value that is not one short word is text", async () => {
   const [span] = await exported(editionRule, (provider) => {
     const made = provider.getTracer(MODEL_CALL_TRACER).startSpan("execute_tool t", {
       attributes: {
-        "mcp.session.id": `${MARKER} in a header`,
+        "gen_ai.conversation.id": `${MARKER} in an id`,
         "gen_ai.agent.name": MARKER.repeat(50),
         "gen_ai.tool.name": "run_rql",
       },
@@ -253,17 +272,60 @@ test("a metadata value that is not one short word is text: a client can send any
   assert.deepEqual(span!.attributes, { "gen_ai.tool.name": "run_rql" });
 });
 
-test("work that can hold the text of several organizations needs all of them to be allowed", async () => {
-  for (const [organizations, text] of [
-    [[TEXT], true],
-    [[TEXT, NO_TEXT], false],
-  ] as const) {
-    for (const emit of Object.values(PATHS)) {
-      const spans = await exported(editionRule, async (provider) => {
-        await withTextOf(organizations, () => emit({ organizationId: TEXT }, provider));
+test("an agent's words need no owner to be left out, and stay where there is no rule", async () => {
+  for (const [path, emit] of Object.entries(PATHS)) {
+    const agentWork = async (provider: BasicTracerProvider) => {
+      await withAgentText(() => emit({ organizationId: TEXT }, provider));
+    };
+    assert.ok(!payload(await exported(editionRule, agentWork)).includes(MARKER), path);
+    const open = { ...editionRule, loadRule: async () => undefined };
+    assert.ok(payload(await exported(open, agentWork)).includes(MARKER), path);
+  }
+});
+
+test("what a client says of itself leaves as a hash of its session and a known name", async () => {
+  const provided = (session: string, agent: string) =>
+    exported(editionRule, (provider) => {
+      const made = provider.getTracer(MODEL_CALL_TRACER).startSpan("execute_tool t", {
+        attributes: {
+          "mcp.method.name": "tools/call",
+          "mcp.session.id": session,
+          "gen_ai.agent.name": agent,
+        },
       });
-      assert.equal(payload(spans).includes(MARKER), text);
-    }
+      setSpanSubject(made, { organizationId: NO_TEXT });
+      made.end();
+    }).then(([span]) => span!.attributes);
+  const first = await provided(MARKER, "claude-code");
+  assert.match(String(first["mcp.session.id"]), /^sha256-[0-9a-f]{32}$/);
+  assert.equal(first["gen_ai.agent.name"], "claude-code");
+  const second = await provided(MARKER, MARKER);
+  assert.equal(second["mcp.session.id"], first["mcp.session.id"], "one session still groups");
+  assert.equal(second["gen_ai.agent.name"], "other");
+  assert.notEqual((await provided("another", "x"))["mcp.session.id"], first["mcp.session.id"]);
+});
+
+test("the tracestate that a request brought does not leave", async () => {
+  const contexts = new AsyncLocalStorageContextManager().enable();
+  context.setGlobalContextManager(contexts);
+  try {
+    const parent = trace.setSpanContext(ROOT_CONTEXT, {
+      traceId: "1".repeat(32),
+      spanId: "2".repeat(16),
+      traceFlags: 1,
+      isRemote: true,
+      traceState: createTraceState(`vendor=${MARKER}`),
+    });
+    const states = async (organizationId: string) =>
+      (
+        await exported(editionRule, () =>
+          context.with(parent, () => modelCall({ organizationId })).then(() => {}),
+        )
+      ).map((span) => [span.spanContext().traceId, span.spanContext().traceState?.serialize()]);
+    assert.deepEqual(await states(NO_TEXT), [["1".repeat(32), undefined]]);
+    assert.deepEqual(await states(TEXT), [["1".repeat(32), `vendor=${MARKER}`]]);
+  } finally {
+    context.disable();
   }
 });
 

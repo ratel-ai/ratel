@@ -1,7 +1,8 @@
-import type { Attributes } from "@opentelemetry/api";
+import { createHash } from "node:crypto";
+import type { Attributes, SpanContext } from "@opentelemetry/api";
 import { type ExportResult, ExportResultCode } from "@opentelemetry/core";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-base";
-import { spanSubject } from "@/lib/contracts/self-telemetry";
+import { spansWithExportableText } from "@/lib/contracts/self-telemetry";
 import type { ExportableTextRule } from "@/lib/contracts/telemetry";
 
 /**
@@ -11,12 +12,14 @@ import type { ExportableTextRule } from "@/lib/contracts/telemetry";
  * An edition may say which organizations' text may be exported
  * (`TelemetryPort.organizationsWithExportableText`). The open-source edition has no such rule, and
  * every span leaves as it is. With a rule, a span keeps its text only when the rule names every
- * organization and the owner of every project that the span is about (`setSpanSubject`). A span
- * about nobody, an id that is not found, a read that fails and a rule that takes longer than
- * {@link DECISION_DEADLINE_MS} all lose the text: the guard fails closed.
+ * organization and the owner of every project that the span is about (`setSpanSubject`), and no
+ * agent wrote its words (`withAgentText`). A span about nobody, an id that is not found, a read that
+ * fails and a decision that takes longer than {@link DECISION_DEADLINE_MS}, the load of the edition
+ * included, all lose the text: the guard fails closed.
  *
  * What a span without its text keeps is a list of what may stay ({@link METADATA}), not of what must
- * go: an attribute that a later change adds is text until it is listed.
+ * go: an attribute that a later change adds is text until it is listed. What an MCP client says of
+ * itself is not trusted: its session id leaves as a hash, and its name only from a known list.
  *
  * It runs in the batch exporter, after the call that the span describes, so it never delays or
  * fails that call. It asks once per batch and keeps no answer, so a new region counts at once.
@@ -35,22 +38,39 @@ export interface TextGuardDeps {
 /** Shorter than the batch processor's export timeout, so the spans still leave without their text. */
 export const DECISION_DEADLINE_MS = 2_000;
 
+const AGENT_NAME = "gen_ai.agent.name";
+const MCP_METHOD = "mcp.method.name";
+const MCP_SESSION = "mcp.session.id";
+
+/** The product tokens of MCP clients that a span without its text still names. */
+const KNOWN_CLIENTS: ReadonlySet<string> = new Set([
+  "claude-code",
+  "claude-user",
+  "claude-desktop",
+  "codex",
+  "cursor",
+  "vscode",
+  "node",
+  "python-httpx",
+  "unknown",
+]);
+const OTHER_CLIENT = "other";
+
 /** The string attributes that hold a name, an id or a kind. Numbers and booleans hold no text. */
 const METADATA: ReadonlySet<string> = new Set([
   "gen_ai.operation.name",
   "gen_ai.provider.name",
   "gen_ai.request.model",
-  "gen_ai.agent.name",
+  AGENT_NAME,
   "gen_ai.conversation.id",
   "gen_ai.tool.name",
   "error.type",
-  "mcp.method.name",
-  "mcp.session.id",
+  MCP_METHOD,
   "ratel.cloud.organization_id",
   "ratel.cloud.project_id",
 ]);
 
-/** One short word, as an id or a name is: some come from a client's headers. */
+/** One short word, as an id or a name is. */
 const IDENTIFIER = /^\S{1,200}$/;
 
 /** Loaded at the first export: this module loads before the OpenTelemetry patches of `pg`. */
@@ -107,13 +127,10 @@ export class TextGuardExporter implements SpanExporter {
   /** The spans that may leave. Never rejects. */
   private async guarded(spans: ReadableSpan[]): Promise<ReadableSpan[]> {
     try {
-      const rule = await this.deps.loadRule();
-      if (!rule) return spans;
-      const mayKeepText = await withinDeadline(
-        decide(spans, rule, this.deps),
+      return await withinDeadline(
+        decide(spans, this.deps),
         this.deps.deadlineMs ?? DECISION_DEADLINE_MS,
       );
-      return spans.map((span) => (mayKeepText(span) ? span : withoutText(span)));
     } catch (error) {
       this.warn(error);
       return spans.map(withoutText);
@@ -129,27 +146,12 @@ export class TextGuardExporter implements SpanExporter {
   }
 }
 
-/** Ask the rule once for everybody the batch is about. */
-async function decide(
-  spans: readonly ReadableSpan[],
-  rule: ExportableTextRule,
-  deps: TextGuardDeps,
-): Promise<(span: ReadableSpan) => boolean> {
-  const subjects = spans.map(spanSubject);
-  const projectIds = distinct(subjects.flatMap((subject) => subject.projectIds));
-  const owners = projectIds.length
-    ? await deps.organizationsOfProjects(projectIds)
-    : new Map<string, string>();
-  const organizationIds = distinct([
-    ...subjects.flatMap((subject) => subject.organizationIds),
-    ...owners.values(),
-  ]);
-  const allowed = organizationIds.length ? await rule(organizationIds) : new Set<string>();
-  return (span) => {
-    const { organizationIds: named, projectIds: projects } = spanSubject(span);
-    const about = [...named, ...projects.map((id) => owners.get(id))];
-    return about.length > 0 && about.every((id) => id !== undefined && allowed.has(id));
-  };
+async function decide(spans: ReadableSpan[], deps: TextGuardDeps): Promise<ReadableSpan[]> {
+  const rule = await deps.loadRule();
+  if (!rule) return spans;
+  const { organizationsOfProjects } = deps;
+  const mayKeepText = await spansWithExportableText(spans, { rule, organizationsOfProjects });
+  return spans.map((span) => (mayKeepText.has(span) ? span : withoutText(span)));
 }
 
 /** The same span seen without its text; the original is untouched. */
@@ -159,18 +161,38 @@ function withoutText(span: ReadableSpan): ReadableSpan {
     events: { value: [], enumerable: true },
     links: { value: [], enumerable: true },
     status: { value: { code: span.status.code }, enumerable: true },
+    spanContext: { value: () => withoutTraceState(span.spanContext()) },
   });
 }
 
+/** The caller of a request can send any `tracestate`, and a span under the request inherits it. */
+function withoutTraceState({ traceState: _traceState, ...context }: SpanContext): SpanContext {
+  return context;
+}
+
 function metadataOf(attributes: Attributes): Attributes {
-  return Object.fromEntries(
-    Object.entries(attributes).filter(
-      ([key, value]) =>
-        typeof value === "number" ||
-        typeof value === "boolean" ||
-        (typeof value === "string" && METADATA.has(key) && IDENTIFIER.test(value)),
-    ),
-  );
+  const kept: Attributes = {};
+  for (const [key, value] of Object.entries(attributes)) {
+    if (typeof value === "number" || typeof value === "boolean") kept[key] = value;
+    else if (typeof value === "string" && METADATA.has(key) && IDENTIFIER.test(value))
+      kept[key] = value;
+  }
+  // An MCP client names itself and its session in its own headers.
+  const session = attributes[MCP_SESSION];
+  if (typeof session === "string") kept[MCP_SESSION] = hashOf(session);
+  if (MCP_METHOD in attributes && AGENT_NAME in attributes)
+    kept[AGENT_NAME] = knownClient(attributes[AGENT_NAME]);
+  return kept;
+}
+
+/** The same session gives the same value, so its calls still group. */
+function hashOf(value: string): string {
+  return `sha256-${createHash("sha256").update(value).digest("hex").slice(0, 32)}`;
+}
+
+function knownClient(value: unknown): string {
+  const name = String(value).toLowerCase();
+  return KNOWN_CLIENTS.has(name) ? name : OTHER_CLIENT;
 }
 
 async function withinDeadline<T>(work: Promise<T>, deadlineMs: number): Promise<T> {
@@ -183,8 +205,4 @@ async function withinDeadline<T>(work: Promise<T>, deadlineMs: number): Promise<
   } finally {
     clearTimeout(timer);
   }
-}
-
-function distinct(ids: readonly string[]): string[] {
-  return [...new Set(ids)];
 }

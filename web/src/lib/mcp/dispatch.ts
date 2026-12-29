@@ -1,5 +1,6 @@
 import type { Logger } from "pino";
 import { reservedKeyProblem } from "@/lib/contracts/json-text";
+import { withAgentText } from "@/lib/contracts/self-telemetry";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { authOrganizationId, membershipFor } from "@/lib/mcp/auth";
 import {
@@ -246,9 +247,14 @@ export async function dispatchOperation(
       auth: deps.auth,
       ...scope,
     };
-    const result: OperationResult = await traceMcpToolCall(call, () =>
-      runWithLogContext(logContextOf(scope), () => operation.execute(ctx, parsed.data)),
-    );
+    const traced = () =>
+      traceMcpToolCall(call, () =>
+        runWithLogContext(logContextOf(scope), () => operation.execute(ctx, parsed.data)),
+      );
+    const result: OperationResult =
+      operation.agentText || deps.auth.kind === "project-agent"
+        ? await withAgentText(traced)
+        : await traced();
 
     return finish({
       ok: true,

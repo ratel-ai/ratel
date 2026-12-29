@@ -448,3 +448,15 @@ test("feature tools ask the API-key scope of their REST route", () => {
   );
   assert.deepEqual(actual, EXPECTED_API_KEY_SCOPES);
 });
+
+test("each tool of the agents' records is marked as agent text", () => {
+  const all = assembleOperations({ evals: true, sessionIssues: true, fixRequests: true });
+  const records =
+    /(^|_)agent_(message|threads?|cards?|card_settings|memory|routines?|routine_runs|action)$|^ask_agent_|overview/;
+  const others = ["get_fix", "get_session_issues", "get_incident", "list_fix_requests", "show"];
+  for (const operation of all) {
+    if (operation.id === "get_project_overview") continue; // Counts of the catalog.
+    if (!records.test(operation.id) && !others.includes(operation.id)) continue;
+    assert.equal(operation.agentText, true, operation.id);
+  }
+});
