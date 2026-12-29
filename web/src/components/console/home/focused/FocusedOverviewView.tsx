@@ -195,7 +195,7 @@ export function OverviewSections({
 }) {
   return (
     <OverviewLayoutProvider initial={initial} actions={layoutActions} telemetry={telemetry}>
-      {/* The widgets under the panel wait for it: it is as tall as what it says. */}
+      {/* The widgets under the panel wait for the promise of it: it is as tall as what it says. */}
       <Suspense fallback={<OverviewSkeleton />}>
         <OverviewContent project={project} agentPanel={agentPanel} body={body} />
       </Suspense>
