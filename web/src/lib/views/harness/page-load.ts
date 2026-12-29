@@ -12,6 +12,8 @@ import {
   listHarnessRuns,
 } from "./queries";
 import type { HarnessRunRow } from "./schema";
+import { shipStatesOf } from "./ship";
+import { liveTrackDeps, loadLiveTrack, type TrackDeps } from "./track";
 
 /** The reads of the Harness pages. The callers check the project and the switch first. */
 
@@ -43,6 +45,7 @@ export async function loadHarnessRunPage(
   projectId: string,
   runId: string,
   db: HarnessDb = getDb(),
+  tracks: TrackDeps = liveTrackDeps(db),
 ): Promise<RunPageModel | null> {
   const run = await getHarnessRun(projectId, runId, db);
   if (!run) return null;
@@ -50,11 +53,14 @@ export async function loadHarnessRunPage(
     candidatesOf(run.id, db),
     armResultsOf(run.id, db),
   ]);
-  const [texts, asks] = await Promise.all([
+  const [texts, asks, ships] = await Promise.all([
     candidateTexts(candidates, db),
     arms.length > 0 ? asksOf(run, db) : new Map<string, string>(),
+    shipStatesOf(run, candidates, db),
   ]);
-  return runPageModel({ run, candidates, texts, arms, asks });
+  const shipments = [...ships.values()].flatMap(({ history }) => history);
+  const track = await loadLiveTrack(run, shipments, arms, tracks);
+  return runPageModel({ run, candidates, texts, arms, asks, ships, track });
 }
 
 /** What the person asked in each test case. A project that keeps no captured text has none. */

@@ -9,10 +9,17 @@ import { HARNESS_METHODS } from "@/lib/views/harness/methods";
 import { storeCandidate, updateHarnessRun } from "@/lib/views/harness/queries";
 import { harnessArmResults, harnessRuns } from "@/lib/views/harness/schema";
 import { BASE_TEXT, seedPrompt } from "@/lib/views/harness/tests/test-support";
+import type { LiveScores } from "@/lib/views/harness/track";
 import type { ArmName, CaseResult } from "@/lib/views/harness/types";
 
 const REWRITE = "You are a support agent. Look up the order first.";
 const LESSON = { id: "a", text: "Say the date.", helpful: 1, harmful: 0 };
+const side = (passed: number, runs: number) => ({ passed, runs, passRate: passed / runs });
+const LIVE: LiveScores = {
+  total: { before: side(20, 50), after: side(24, 30) },
+  scorers: [{ id: "s1", name: "Resolved", before: side(20, 50), after: side(24, 30) }],
+  afterAny: 30,
+};
 
 async function setup({ enabled = true, optIn = true } = {}) {
   const { db } = await createEvalsDb();
@@ -28,6 +35,8 @@ async function setup({ enabled = true, optIn = true } = {}) {
         methods: HARNESS_METHODS,
         queue: async (_projectId, runId) => queued.push(runId),
       }),
+      track: () => ({ db, now: () => new Date(), scores: async () => LIVE }),
+      ship: () => ({ db, enabled: async () => enabled, now: () => new Date() }),
       organizationIdOf: async () => ORGANIZATION_ID,
       contentOptIn: async () => optIn,
     }),
@@ -39,8 +48,8 @@ async function setup({ enabled = true, optIn = true } = {}) {
     scopes: ["*"],
     organization: { id: ORGANIZATION_ID, slug: "acme", effectivePlan: "pro" },
   };
-  const call = (id: string, params: Record<string, unknown> = {}) =>
-    dispatchOperation(id, params, { registry, auth });
+  const call = (id: string, params: Record<string, unknown> = {}, as: McpAuthContext = auth) =>
+    dispatchOperation(id, params, { registry, auth: as });
   const read = async (id: string, params: Record<string, unknown> = {}) => {
     const answer = await call(id, params);
     assert.ok(answer.ok, JSON.stringify(answer));
@@ -190,8 +199,67 @@ test("a start that cannot run says why, and with the switch off nothing answers"
     ["start_harness_run", { methods: ["ace"] }],
     ["list_harness_runs", {}],
     ["get_harness_run", { runId: run.id }],
+    ["approve_harness_candidate", { candidateId: run.id }],
+    ["withdraw_harness_playbook", { candidateId: run.id }],
   ] as const) {
     assert.equal((await errorOf(off.call(id, params))).error, "forbidden", id);
   }
   assert.equal((await off.db.select().from(harnessRuns)).length, 0);
+});
+
+test("a candidate is approved and shipped over MCP, but not by the project agent", async () => {
+  const t = await setup();
+  const { run } = await t.read("start_harness_run", {
+    methods: ["gepa", "ace"],
+    promptId: t.prompt.id,
+  });
+  await finish(t, run.id, { baseline: "f", prompt: "p", playbook: "p", both: "p" });
+  const before = await t.read("get_harness_run", { runId: run.id });
+  const [prompt, playbook] = before.candidates;
+  assert.deepEqual([prompt.ship.state, playbook.ship.state], ["ready", "ready"]);
+  assert.match(playbook.playbookMarkdown, /^## Playbook[\s\S]*- Say the date\./);
+
+  const agent: McpAuthContext = { kind: "project-agent", projectId: PROJECT_ID } as McpAuthContext;
+  const refused = await t.call("approve_harness_candidate", { candidateId: playbook.id }, agent);
+  assert.ok(!refused.ok);
+  assert.equal(refused.error, "forbidden");
+
+  for (const [{ id }, kind, version] of [
+    [prompt, "prompt", t.prompt.version + 1],
+    [playbook, "playbook", 1],
+  ] as const) {
+    const shipped = await t.read("approve_harness_candidate", { candidateId: id });
+    assert.deepEqual([shipped.kind, shipped.version, shipped.already], [kind, version, false]);
+    assert.equal((await t.read("approve_harness_candidate", { candidateId: id })).already, true);
+  }
+  const after = await t.read("get_harness_run", { runId: run.id });
+  assert.deepEqual(
+    after.candidates.map((one: { ship: { state: string } }) => one.ship.state),
+    ["live", "live"],
+  );
+  assert.equal(before.live, null);
+  assert.deepEqual(
+    [after.live.arm, after.live.verdict, after.live.predicted, after.live.runsAfterShip],
+    ["both", "better", { before: 0, after: 1 }, 30],
+  );
+  assert.deepEqual(
+    [after.live.measured.before.passRate, after.live.measured.after.passRate],
+    [0.4, 0.8],
+  );
+  const byAgent = await t.call("withdraw_harness_playbook", { candidateId: playbook.id }, agent);
+  assert.ok(!byAgent.ok);
+  assert.equal(byAgent.error, "forbidden");
+  const withdrawn = await t.read("withdraw_harness_playbook", { candidateId: playbook.id });
+  assert.ok(withdrawn.endedAt);
+  const again = await t.call("withdraw_harness_playbook", { candidateId: playbook.id });
+  assert.ok(!again.ok);
+  assert.equal(again.error, "conflict");
+  const ended = await t.read("get_harness_run", { runId: run.id });
+  assert.deepEqual(
+    [ended.candidates[1].ship.state, ended.candidates[1].ship.endedAt],
+    ["ended", withdrawn.endedAt],
+  );
+  const missing = await t.call("approve_harness_candidate", { candidateId: run.id });
+  assert.ok(!missing.ok);
+  assert.equal(missing.error, "not_found");
 });

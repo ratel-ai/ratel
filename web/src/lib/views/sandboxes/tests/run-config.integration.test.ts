@@ -111,6 +111,7 @@ async function setup() {
         touchApiKey: async () => {},
         publishedRevisions: (projectId) => publishedRevisions(projectId, db),
         publishedConfig: (projectId) => publishedConfig(projectId, db),
+        livePlaybook: async () => null,
         runToken: config,
       },
     );

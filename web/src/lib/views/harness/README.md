@@ -36,7 +36,7 @@ depends on what the traces have says so in `inspect`, before the training.
 | `methods/` | The registry (`index.ts`) and one folder for each method: `gepa` (prompt) and `ace` (playbook). `trainer: null` is a method that is not built |
 | `methods/gepa/` | The GEPA loop (`trainer.ts`), its pool and its random choices (`pool.ts`), its model call (`reflect.ts`). `GEPA_LIMITS` is what one run may use: 200 scored cases and 5 USD of model calls |
 | `methods/ace/` | ACE. `trainer.ts` is the loop (score a train batch, reflect, curate, validate) with its eval budget and model cost cap, `edits.ts` the add, count and remove edits and the size limit, `prompts.ts` the two model calls. The candidate is the playbook with the best validation score, and only when it beats the baseline |
-| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results` (migrations 0170 to 0173) |
+| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results`, `harness_shipments` (migrations 0170 to 0174) |
 | `queries.ts` | The reads and writes of a run and its candidates, the claim of one job, the spend that counts in the shared daily budget |
 | `split.ts` | `splitCases` (pure): train, validation and test sets. A session is in one set, the test set is the newest sessions, and the seed picks the validation sessions |
 | `cases.ts` | The newest closed turns as cases, without the runs of a sandbox: frozen in an eval dataset when the project allows it, else without text. A run can use the split of an earlier run |
@@ -51,6 +51,9 @@ depends on what the traces have says so in `inspect`, before the training.
 | `arms.ts` | The arms: which ones a run has, their budget, their start and their results |
 | `contribution.ts` | Pure: the share of the gain that each candidate brings, with a paired interval, and the cases that an arm made better or worse |
 | `page-model.ts`, `page-load.ts` | The Harness pages: their reads, and what they show in words. `separation` says whether two arms can be told apart (the exact sign test over the changed cases) |
+| `ship.ts` | "Approve and ship", one act: a prompt candidate is published with `publishPromptVersion`, a playbook becomes the one live playbook of the project. `withdrawPlaybook` takes it back. `livePlaybook` is what `GET /v1/agent-config` serves |
+| `track.ts` | A shipped candidate on live traffic: the pass rate of the project's scorers in the 7 days before and after the ship, beside the prediction of its arm. Better, worse or not enough data, after 20 runs or 7 days. It keeps nothing: each read computes it from ClickHouse's `scores` |
+| `ship-as-member.ts` | "Approve and ship" and "Withdraw" of the page, for a signed-in member |
 | `start-as-member.ts` | "Start a run" of the page, for a signed-in member |
 | `paths.ts` | The addresses of the pages |
 | `budget.ts` | The daily limit of sandbox runs, asked before a start |

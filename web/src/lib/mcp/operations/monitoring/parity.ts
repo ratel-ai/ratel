@@ -340,6 +340,10 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "test_fix",
   "app/(console)/project/[projectId]/improvement/harness/actions.ts#startHarnessRunAction":
     "start_harness_run",
+  "app/(console)/project/[projectId]/improvement/harness/actions.ts#shipHarnessCandidateAction":
+    "approve_harness_candidate",
+  "app/(console)/project/[projectId]/improvement/harness/actions.ts#withdrawHarnessPlaybookAction":
+    "withdraw_harness_playbook",
   "lib/agents/slack/actions.ts#readCardChannel": "get_agent_slack_channel",
   "lib/agents/slack/actions.ts#setCardChannel": "set_agent_slack_channel",
   "app/(console)/project/[projectId]/settings/notifications/card-channel-actions.ts#readCardChannelAction":

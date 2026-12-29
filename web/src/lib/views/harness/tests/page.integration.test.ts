@@ -12,10 +12,17 @@ import { HARNESS_METHODS } from "../methods";
 import { loadHarnessList, loadHarnessRunPage } from "../page-load";
 import { getHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
 import { harnessArmResults, harnessRuns } from "../schema";
+import {
+  type ShipAsMemberDeps,
+  shipCandidateAsMember,
+  withdrawPlaybookAsMember,
+} from "../ship-as-member";
 import { type StartAsMemberDeps, startHarnessRunAsMember } from "../start-as-member";
+import type { LiveScores } from "../track";
 import type { ArmName, CaseResult, StandInFacts } from "../types";
 import { BASE_TEXT, seedPrompt } from "./test-support";
 
+const CONFIG_URL = "https://ratel.example.com/v1/agent-config";
 const LESSON = { id: "ace-1", text: "Say the delivery date.", helpful: 16, harmful: 3 };
 const STAND_IN: StandInFacts = {
   models: ["claude-haiku-5-5"],
@@ -25,6 +32,16 @@ const STAND_IN: StandInFacts = {
   promptRecorded: true,
   notes: [],
 };
+/** One scorer: passed and runs before the ship, and after it. */
+function liveScores(before: [number, number], after: [number, number]): LiveScores {
+  const side = ([passed, runs]: [number, number]) => ({
+    passed,
+    runs,
+    passRate: runs > 0 ? passed / runs : null,
+  });
+  const sides = { before: side(before), after: side(after) };
+  return { total: sides, scorers: [{ id: "s", name: "Resolved", ...sides }], afterAny: after[1] };
+}
 
 async function setup(over: Partial<StartAsMemberDeps> = {}, enabled = true) {
   const { db } = await createEvalsDb();
@@ -53,10 +70,21 @@ async function setup(over: Partial<StartAsMemberDeps> = {}, enabled = true) {
     assert.ok(answer.ok, JSON.stringify(answer));
     return answer.runId;
   };
-  const view = async (runId: string) => {
-    const model = await loadHarnessRunPage(PROJECT_ID, runId, db);
+  const view = async (runId: string, scores: LiveScores = liveScores([0, 0], [0, 0])) => {
+    const model = await loadHarnessRunPage(PROJECT_ID, runId, db, {
+      db,
+      now: () => new Date(),
+      scores: async () => scores,
+    });
     assert.ok(model);
-    const html = render(createElement(HarnessRunView, { model }));
+    const html = render(
+      createElement(HarnessRunView, {
+        model,
+        projectId: PROJECT_ID,
+        canShip: true,
+        configUrl: CONFIG_URL,
+      }),
+    );
     return { model, html, text: visibleText(html) };
   };
   return { db, start, started, view };
@@ -215,6 +243,69 @@ test("the learned text is with the score, under a note that a person must read i
   assert.match(text, /Say the delivery date\. 16 3/);
   assert.match(text, /A person must read this text before it goes live/);
   assert.match(text, /learned to hide/);
+});
+
+test("each candidate has Approve and ship until it is live, and a support session has no button", async () => {
+  const t = await setup();
+  const runId = await t.started();
+  await finish(t, runId, FOUR);
+  const before = await t.view(runId);
+  assert.equal(before.text.match(/Approve and ship/g)?.length, 2);
+  assert.match(before.html, /Copy as Markdown/);
+  assert.ok(before.html.includes(CONFIG_URL));
+  const locked = visibleText(
+    render(
+      createElement(HarnessRunView, {
+        model: before.model,
+        projectId: PROJECT_ID,
+        canShip: false,
+        configUrl: CONFIG_URL,
+      }),
+    ),
+  );
+  assert.doesNotMatch(locked, /Approve and ship/);
+
+  const candidateId = before.model.playbook?.ship.candidateId;
+  const ship = (
+    over: Partial<ShipAsMemberDeps> = {},
+    projectId = PROJECT_ID,
+    change = shipCandidateAsMember,
+  ) =>
+    change(
+      { projectId, candidateId },
+      {
+        findScope: async (id) =>
+          id === PROJECT_ID
+            ? { projectId: id, organizationId: ORGANIZATION_ID, userId: "user-1" }
+            : null,
+        isRestricted: async () => false,
+        ship: () => ({ db: t.db, enabled: async () => true, now: () => new Date() }),
+        ...over,
+      },
+    );
+  assert.equal((await ship({ isRestricted: async () => true })).ok, false);
+  assert.equal((await ship({}, ORGANIZATION_ID)).ok, false);
+  assert.deepEqual(await ship(), { ok: true, version: 1 });
+  const { text } = await t.view(runId);
+  assert.match(text, /Live: version 1, shipped/);
+  assert.equal(before.model.live, null);
+  assert.match(text, /On live traffic/);
+  assert.match(text, /Not enough data\. 0 of 20 scored runs/);
+  assert.match(text, /Predicted by the eval 33% 42%/);
+  assert.doesNotMatch(text, /Measured on live traffic/);
+  const measured = await t.view(runId, liveScores([20, 50], [6, 40]));
+  assert.match(measured.text, /Worse on live traffic than before the ship/);
+  assert.match(measured.text, /Measured on live traffic 40% of 50 runs 15% of 40 runs/);
+
+  assert.doesNotMatch(before.text, /Withdraw/);
+  assert.match(text, /Withdraw/);
+  const restricted = { isRestricted: async () => true };
+  assert.equal((await ship(restricted, PROJECT_ID, withdrawPlaybookAsMember)).ok, false);
+  assert.equal((await ship({}, PROJECT_ID, withdrawPlaybookAsMember)).ok, true);
+  const away = await t.view(runId);
+  assert.match(away.text, /Not live now: version 1, shipped .*, ended .*Ship again/);
+  assert.doesNotMatch(away.text, /Withdraw/);
+  assert.equal(text.match(/Approve and ship/g)?.length, 1);
 });
 
 test("a stand-in agent is named with its fidelity, and unreliable scores name no winner", async () => {

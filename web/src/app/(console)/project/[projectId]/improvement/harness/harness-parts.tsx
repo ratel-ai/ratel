@@ -5,6 +5,7 @@ import { HarnessRuns } from "@/components/console/harness/HarnessRuns";
 import { HarnessRunView } from "@/components/console/harness/HarnessRunView";
 import { StartRunDialog } from "@/components/console/harness/StartRunDialog";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
+import { BASE_URL } from "@/lib/platform/app-config";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { harnessEnabledForProject } from "@/lib/views/harness/gate";
@@ -20,7 +21,7 @@ const readScope = cache(async (projectId: string) => {
   if (!(await dbConfigured())) notFound();
   const { project } = await getProjectScope(projectId);
   if (!(await harnessEnabledForProject(project.id))) notFound();
-  return { project, canStart: !(await isRestrictedBySupportSession()) };
+  return { project, canChange: !(await isRestrictedBySupportSession()) };
 });
 
 const readList = cache(async (projectId: string) => {
@@ -29,30 +30,38 @@ const readList = cache(async (projectId: string) => {
 });
 
 const readRun = cache(async (projectId: string, runId: string) => {
-  const { project } = await readScope(projectId);
+  const { project, canChange } = await readScope(projectId);
   const model = z.uuid().safeParse(runId).success
     ? await loadHarnessRunPage(project.id, runId)
     : null;
   if (!model) notFound();
-  return model;
+  return { projectId: project.id, model, canChange };
 });
 
 export async function HarnessActions({ projectId }: { projectId: string }) {
-  const { project, canStart, prompts } = await readList(projectId);
-  return canStart ? <StartRunDialog projectId={project.id} prompts={prompts} /> : null;
+  const { project, canChange, prompts } = await readList(projectId);
+  return canChange ? <StartRunDialog projectId={project.id} prompts={prompts} /> : null;
 }
 
 export async function HarnessListBody({ projectId }: { projectId: string }) {
-  const { runs, canStart } = await readList(projectId);
-  return <HarnessRuns runs={runs} canStart={canStart} />;
+  const { runs, canChange } = await readList(projectId);
+  return <HarnessRuns runs={runs} canStart={canChange} />;
 }
 
 type RunIds = { projectId: string; runId: string };
 
 export async function HarnessRunName({ projectId, runId }: RunIds) {
-  return (await readRun(projectId, runId)).name;
+  return (await readRun(projectId, runId)).model.name;
 }
 
 export async function HarnessRunBody({ projectId, runId }: RunIds) {
-  return <HarnessRunView model={await readRun(projectId, runId)} />;
+  const run = await readRun(projectId, runId);
+  return (
+    <HarnessRunView
+      model={run.model}
+      projectId={run.projectId}
+      canShip={run.canChange}
+      configUrl={`${BASE_URL}/v1/agent-config`}
+    />
+  );
 }
