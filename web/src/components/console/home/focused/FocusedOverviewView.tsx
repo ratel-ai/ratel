@@ -42,7 +42,6 @@ export function FocusedOverviewView({
   layoutActions,
   startEditing,
   actions,
-  setup,
   contextPanel,
   agentPanel,
   notice,
@@ -59,8 +58,6 @@ export function FocusedOverviewView({
   startEditing?: boolean;
   /** Header actions owned by the page, such as the tour. */
   actions?: ReactNode;
-  /** Shown instead of the cards until the first event arrives. */
-  setup: ReactNode;
   /** The `?peek=context` panel, rendered by the page. */
   contextPanel?: ReactNode;
   /**
@@ -86,7 +83,6 @@ export function FocusedOverviewView({
         <OverviewBody
           data={data}
           linked={linked}
-          setup={setup}
           notice={notice}
           {...(inGrid ? { agentBlock: agentPanel } : {})}
         />
@@ -109,7 +105,6 @@ export function OverviewFrame({
   status,
   actions,
   agentPanel,
-  onboarding,
   body,
   contextPanel,
 }: {
@@ -125,9 +120,7 @@ export function OverviewFrame({
   /** Header actions owned by the page, after `status`. */
   actions?: ReactNode;
   agentPanel?: ReactNode;
-  /** The setup steps left (`OnboardingChecklist`), above the agent panel. */
-  onboarding?: ReactNode;
-  /** The widgets, or the setup guide (`OverviewBody`). */
+  /** The widgets (`OverviewBody`). */
   body: ReactNode;
   contextPanel?: ReactNode;
 }) {
@@ -153,12 +146,7 @@ export function OverviewFrame({
         </HeaderInEditMode>
         {/* Wide: the widget grid and the map use the whole screen, not a 1200px column. */}
         <PageBody wide>
-          <OverviewContent
-            project={project}
-            onboarding={onboarding}
-            agentPanel={agentPanel}
-            body={body}
-          />
+          <OverviewContent project={project} agentPanel={agentPanel} body={body} />
         </PageBody>
         {contextPanel}
         <AddWidgetDialog />
@@ -184,7 +172,7 @@ export function OverviewTitle({
 
 /**
  * The Overview's body for a page that draws its header first (`OverviewLayoutHost`): the layout's
- * provider around the setup steps, the agent panel, the widgets, the context panel and the
+ * provider around the agent panel, the widgets, the context panel and the
  * dialogs. The header reads the provider's state through the host.
  */
 export function OverviewSections({
@@ -193,7 +181,6 @@ export function OverviewSections({
   layoutActions,
   telemetry,
   agentPanel,
-  onboarding,
   body,
   contextPanel,
 }: {
@@ -202,18 +189,12 @@ export function OverviewSections({
   layoutActions: LayoutActions | null;
   telemetry: boolean | Promise<boolean>;
   agentPanel?: ReactNode;
-  onboarding?: ReactNode;
   body: ReactNode;
   contextPanel?: ReactNode;
 }) {
   return (
     <OverviewLayoutProvider initial={initial} actions={layoutActions} telemetry={telemetry}>
-      <OverviewContent
-        project={project}
-        onboarding={onboarding}
-        agentPanel={agentPanel}
-        body={body}
-      />
+      <OverviewContent project={project} agentPanel={agentPanel} body={body} />
       {contextPanel}
       <AddWidgetDialog />
       <HistoryDialog />
@@ -223,18 +204,15 @@ export function OverviewSections({
 
 function OverviewContent({
   project,
-  onboarding,
   agentPanel,
   body,
 }: {
   project: FocusedOverviewData["project"];
-  onboarding?: ReactNode;
   agentPanel?: ReactNode;
   body: ReactNode;
 }) {
   return (
     <>
-      {onboarding}
       {agentPanel}
       {project.isDemo ? <DemoNotice projectId={project.id} projectName={project.name} /> : null}
       {body}
@@ -262,64 +240,51 @@ export function agentInGrid(layout: FocusedOverviewData["layout"]): boolean {
   return layout.some(({ id }) => id === "agent");
 }
 
-/** The widgets in their places, or the setup guide until the first event arrives. */
+/** The widgets in their places; none until the first event arrives. */
 export function OverviewBody({
   data,
   linked,
-  setup,
   notice,
   agentBlock,
 }: {
   data: FocusedOverviewData;
   linked: boolean;
-  setup: ReactNode;
   /** Above the widgets once data is in, e.g. spans that carry no model call. */
   notice?: ReactNode;
   /** The agent's panel for the grid's agent cell (`agentInGrid`). */
   agentBlock?: ReactNode;
 }) {
-  // Without telemetry nothing was read: the bodies are not drawn, only the setup guide.
+  // Without telemetry nothing was read: the bodies are not drawn.
   const read = data.hasTelemetry;
   return (
     <OverviewWidgets
       hasTelemetry={read}
       bodies={read ? { ...widgetBodies(data, linked), ...itemBodies(data) } : ({} as WidgetBodies)}
       items={read ? itemFrames(data) : {}}
-      setup={setup}
       notice={notice}
       {...(agentBlock !== undefined ? { agentBlock } : {})}
     />
   );
 }
 
-/** The widgets with their bodies, drawn or streaming, or the setup guide without telemetry. */
+/** The widgets with their bodies, drawn or streaming; without telemetry only the agent's panel. */
 export function OverviewWidgets({
   hasTelemetry,
   bodies,
   items,
-  setup,
   notice,
   agentBlock,
 }: {
   hasTelemetry: boolean;
   bodies: WidgetBodies;
   items: ItemFrames;
-  setup: ReactNode;
   notice?: ReactNode;
   /** The agent's panel for the grid's agent cell (`agentInGrid`). */
   agentBlock?: ReactNode;
 }) {
-  // Before the first event there is no grid: the agent's panel stays, above the setup guide.
-  if (!hasTelemetry) {
-    return agentBlock !== undefined ? (
-      <div className="flex flex-col gap-6">
-        {agentBlock}
-        {setup}
-      </div>
-    ) : (
-      setup
-    );
-  }
+  // Before the first event no widget has anything to show: the setup card, in the agent's panel, is
+  // the page.
+  if (!hasTelemetry) return agentBlock ?? null;
   return (
     <>
       {notice}

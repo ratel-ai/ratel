@@ -18,8 +18,8 @@ import {
 import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 import { startWatchingAction } from "@/app/onboarding/actions";
-import { SlackLogo } from "@/components/console/onboarding/flow/steps/brand-logos";
-import { CardChannelRow } from "@/components/console/onboarding/flow/steps/card-channel-row";
+import { SlackLogo } from "@/components/console/onboarding/setup/brand-logos";
+import { CardChannelRow } from "@/components/console/onboarding/setup/CardChannelRow";
 import type { WatchSignal } from "@/lib/console/onboarding/plan/watch";
 import { requestTour } from "@/lib/console/onboarding/tour-request";
 import { useOnboardingCard } from "@/lib/contracts/onboarding-card";

@@ -23,16 +23,6 @@ export type StepGuidance = {
   command?: string;
 };
 
-/**
- * Background work the flow's pill names while it runs: only work a later step waits on. GitHub's
- * agent detection is not named: the GitHub step shows what it finds, and nothing waits on it.
- */
-export const RUNNING_LABEL: Readonly<Partial<Record<OnboardingStepId, string>>> = {
-  backfill: "Importing past runs",
-  sandbox: "Building the sandbox",
-  evals: "Running the first eval",
-};
-
 export const STEP_GUIDANCE: Readonly<Record<OnboardingStepId, StepGuidance>> = {
   name: {
     title: "Name the project",
@@ -140,12 +130,6 @@ export function stepHref(
       return evalsHref(ids.projectId);
   }
 }
-
-/**
- * What the project agent says when it introduces itself, on the naming step: the one line that
- * says what Ratel is. The later steps carry a title and their content, with no line above.
- */
-export const AGENT_INTRO = "I read your agent's runs, find what goes wrong and propose the fix.";
 
 /** `onboarding_setup_guide`: how an agent walks the flow. A test checks every tool it names. */
 export const ONBOARDING_SETUP_GUIDE = `# Set up Ratel for an agent

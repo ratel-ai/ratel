@@ -13,7 +13,7 @@ export const DOCS_URL = "https://docs.ratel.sh";
 /**
  * The SDK wiring under the key list (DESIGN.md, Show, don't explain): the
  * install line, then the snippet in each language. The same snippets the
- * Overview setup guide and onboarding hand out. No key is inlined; every
+ * traces card of the setup hands out. No key is inlined; every
  * snippet reads it from the environment.
  */
 export function SdkQuickstart({

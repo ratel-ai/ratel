@@ -14,7 +14,6 @@ import {
   OTHER_AGENTS,
   SANDBOX_ADAPTERS_URL,
 } from "@/lib/views/sandboxes/framework-adapters";
-import { LOAD_PUSH_KEY } from "@/lib/views/sandboxes/setup-prompt";
 import { SandboxPromptPanel, type SetupView, SetupViewControl } from "./SandboxPromptPanel";
 
 /** The adapters, then the agents with no adapter: the same list the setup prompt names. */
@@ -181,14 +180,11 @@ export function NewSandboxSteps({
   projectName,
   ratelUrl,
   defaultView = "agent",
-  connectCode,
 }: {
   projectId: string;
   projectName: string;
   ratelUrl: string;
   defaultView?: SetupView;
-  /** A connect code whose key can push: the prompt's agent saves the key itself. */
-  connectCode?: string;
 }) {
   const [view, setView] = useState<SetupView>(defaultView);
   const push = `export RATEL_BASE_URL=${ratelUrl}/api/v1\nexport RATEL_API_KEY=<a key of ${projectName} with the scopes sandboxes:read and sandboxes:write>\nratel push`;
@@ -198,49 +194,20 @@ export function NewSandboxSteps({
       {view === "agent" ? (
         <section aria-label="Hand it to your coding agent" className="flex flex-col gap-3">
           <p className="text-sm text-fg-muted">
-            {connectCode ? (
-              "Your coding agent runs the steps in your repository and saves a key that can push. It never sees it. The key is secret: keep it out of client code."
-            ) : (
-              <>
-                Your coding agent runs the steps in your repository. The prompt never carries a key:
-                export <code className="font-mono">RATEL_API_KEY</code> yourself.
-              </>
-            )}
+            Your coding agent runs the steps in your repository. The prompt never carries a key:
+            export <code className="font-mono">RATEL_API_KEY</code> yourself.
           </p>
-          <SandboxPromptPanel
-            projectName={projectName}
-            projectId={projectId}
-            ratelUrl={ratelUrl}
-            connectCode={connectCode}
-          />
+          <SandboxPromptPanel projectName={projectName} projectId={projectId} ratelUrl={ratelUrl} />
         </section>
       ) : (
-        <HumanSteps
-          projectId={projectId}
-          push={connectCode ? connectPush(connectCode, ratelUrl) : push}
-          inFlow={connectCode !== undefined}
-        />
+        <HumanSteps projectId={projectId} push={push} />
       )}
     </div>
   );
 }
 
 /** The four steps by hand: init, the adapter, the files to check, the push. */
-/** The human's push with a connect code: save a key that can push, load it, push. */
-function connectPush(connectCode: string, ratelUrl: string): string {
-  return `npx @ratel-ai/cli connect --code ${connectCode} --url ${ratelUrl}\n${LOAD_PUSH_KEY} && ratel push`;
-}
-
-function HumanSteps({
-  projectId,
-  push,
-  inFlow,
-}: {
-  projectId: string;
-  push: string;
-  /** In the onboarding card: the code saves the key, and nothing links out. */
-  inFlow: boolean;
-}) {
+function HumanSteps({ projectId, push }: { projectId: string; push: string }) {
   return (
     <Steps
       label="Make a sandbox"
@@ -307,9 +274,7 @@ function HumanSteps({
               Run <code className="font-mono">ratel push</code>
             </>
           ),
-          description: inFlow ? (
-            "The code saves a key that can push in .env, once. The key is secret: keep it out of client code."
-          ) : (
+          description: (
             <>
               Use a key of this project from{" "}
               <Link href={`/project/${projectId}/settings/api-keys`} className="underline">

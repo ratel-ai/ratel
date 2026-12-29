@@ -10,7 +10,7 @@ import { onboardingKeyNote } from "@/lib/console/onboarding/key-note";
 import { QUICKSTART_KEY_ENV } from "@/lib/console/onboarding/quickstart";
 
 /**
- * The secret key the naming step made: the person sets it as `RATEL_API_KEY` themselves, so
+ * The secret key that the welcome card made: the person sets it as `RATEL_API_KEY` themselves, so
  * neither the prompt nor the snippets carry it. Masked until asked, copied in one click.
  */
 export function ApiKeyRow({

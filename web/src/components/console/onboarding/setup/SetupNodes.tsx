@@ -6,7 +6,7 @@ import { readFirstRun } from "@/lib/agents/cards/setup-wiring";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { githubPanel, slackPanel } from "@/lib/console/onboarding/flow/panels";
-import { firstTraceRead } from "@/lib/console/onboarding/flow/trace-preview";
+import { readRepeatedToolNote } from "@/lib/console/onboarding/flow/repeated-tool";
 import type { Setup, SetupStep } from "@/lib/console/onboarding/plan/setup";
 import { QUICKSTART_KEY_ENV } from "@/lib/console/onboarding/quickstart";
 import type { ProjectScope } from "@/lib/console/scope/project-scope";
@@ -133,7 +133,9 @@ async function coreNode(
       });
       const first: FirstRun | null = run && {
         run,
-        note: run.run.incomplete ? null : await firstRunNote(projectId, run.run.traceId),
+        note: run.run.incomplete
+          ? null
+          : await readRepeatedToolNote(projectId, run.run.traceId).catch(() => null),
       };
       return node(<FirstRunCard {...at} first={first} />, first !== null);
     }
@@ -263,14 +265,6 @@ async function Importer({
       readingBuilding={false}
     />
   );
-}
-
-/** What the run cannot say, when it matters for this run (`repeatedToolNote`). */
-async function firstRunNote(projectId: string, traceId: string): Promise<string | null> {
-  const run = await firstTraceRead(projectId, { latestTraceId: async () => traceId }).catch(
-    () => null,
-  );
-  return run?.repeated ?? null;
 }
 
 async function WatchLoaded({

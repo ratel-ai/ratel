@@ -1,10 +1,8 @@
-import type { AlertBaseline } from "@/lib/console/onboarding/flow/alert-starters";
-import { suggestedAlerts } from "@/lib/console/onboarding/flow/alert-starters";
 import {
-  type ScorerFacts,
-  scorerStarters,
-  starterDraft,
-} from "@/lib/console/onboarding/flow/scorer-starters";
+  type AlertBaseline,
+  suggestedAlerts,
+} from "@/lib/console/onboarding/flow/suggested-alerts";
+import { suggestedScorer } from "@/lib/console/onboarding/flow/suggested-scorer";
 import type { AlertDraft } from "@/lib/views/alerts/types";
 import type { ScorerDraft } from "@/lib/views/scorers/types";
 
@@ -20,28 +18,14 @@ export type WatchSignal = { id: string; name: string; detail: string } & (
 
 export type WatchFacts = {
   baseline: AlertBaseline;
-  scorer: ScorerFacts;
-  /** A model can judge a run: without one a judge would score nothing. */
-  judge: boolean;
+  /** The runs hold the request and the answer, and a model can judge them. */
+  readable: boolean;
 };
 
-export function watchSignals({ baseline, scorer, judge }: WatchFacts): WatchSignal[] {
-  const [starter] = scorerStarters({ ...scorer, content: scorer.content && judge });
+export function watchSignals({ baseline, readable }: WatchFacts): WatchSignal[] {
   return [
-    ...suggestedAlerts(baseline).map(
-      ({ id, name, detail, draft }): WatchSignal => ({ id, kind: "alert", name, detail, draft }),
-    ),
-    ...(starter
-      ? [
-          {
-            id: starter.id,
-            kind: "scorer" as const,
-            name: starter.name,
-            detail: starter.detail,
-            draft: starterDraft(starter),
-          },
-        ]
-      : []),
+    ...suggestedAlerts(baseline).map((alert) => ({ ...alert, kind: "alert" as const })),
+    { ...suggestedScorer(readable), kind: "scorer" },
   ];
 }
 

@@ -2,11 +2,6 @@
 
 import { type ReactNode, useState } from "react";
 
-/** A panel's rows, a hairline between them and no box: an account row, then its list. */
-export function PanelCard({ children }: { children: ReactNode }) {
-  return <div className="w-full [&>*+*]:border-t [&>*+*]:border-line">{children}</div>;
-}
-
 /** The account or workspace the integration is connected to: its picture, name and an action. */
 export function AccountRow({
   avatar,

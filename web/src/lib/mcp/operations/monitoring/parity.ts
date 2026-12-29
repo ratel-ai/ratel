@@ -160,7 +160,6 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/onboarding/actions.ts#skipOnboardingStepsAction": "onboarding_skip_step",
   "app/onboarding/actions.ts#startWatchingAction": "change_alert",
   "app/onboarding/actions.ts#addSetupDashboardAction": "change_dashboard",
-  "app/onboarding/actions.ts#sandboxStepFactAction": "sandbox_list",
   "app/onboarding/actions.ts#trackOnboardingStepAction": SETUP_EVENT,
   "app/onboarding/actions.ts#trackOnboardingActionAction": SETUP_EVENT,
 
@@ -462,8 +461,6 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "app/(console)/project/[projectId]/alerts/actions.ts#changeDestinationAction":
     "change_alert_destination",
   "app/(console)/project/[projectId]/alerts/actions.ts#previewAlertAction": "query_monitoring",
-  "app/(console)/project/[projectId]/alerts/draft-actions.ts#draftAlertAction": "draft_alert",
-  "app/(console)/project/[projectId]/scorers/draft-actions.ts#draftScorerAction": "draft_scorer",
   "app/(console)/project/[projectId]/dashboards/actions.ts#changeDashboardAction":
     "change_dashboard",
   "app/(console)/project/[projectId]/dashboards/actions.ts#exportDashboardAction": "get_dashboard",

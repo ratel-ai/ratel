@@ -1,6 +1,6 @@
 /**
- * What the github and slack panels of /onboarding show, from the data their features already
- * keep. Pure: the panels read the data, these decide.
+ * The state of the GitHub and Slack connections that the setup cards show, from the data their features already
+ * keep. Pure: the cards read the data, these decide.
  */
 
 type Repository = { repositoryId: number; fullName: string };

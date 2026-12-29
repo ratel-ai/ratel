@@ -15,11 +15,10 @@ import {
   type CreateProjectState as FirstProjectState,
   SUPPORT_SESSION_RESTRICTED_MESSAGE,
 } from "@/lib/console/onboarding/create-first-project";
-import { dashboardChoices } from "@/lib/console/onboarding/flow/dashboard-choices";
-import { sandboxVersionStatuses } from "@/lib/console/onboarding/flow/queries";
 import { skipOnboardingSteps } from "@/lib/console/onboarding/flow/skip";
 import { stepEventProperties } from "@/lib/console/onboarding/flow/step-events";
-import { ONBOARDING_STEPS, type StepFact, sandboxFact } from "@/lib/console/onboarding/flow/steps";
+import { ONBOARDING_STEPS } from "@/lib/console/onboarding/flow/steps";
+import { suggestedDashboard } from "@/lib/console/onboarding/flow/suggested-dashboard";
 import { skippableSteps } from "@/lib/console/onboarding/plan/setup";
 import {
   startWatching,
@@ -46,7 +45,6 @@ import { trackProductEvent } from "@/lib/platform/telemetry";
 import { listAlertRules } from "@/lib/views/alerts/store";
 import { loadTemplateFacts, templateCards } from "@/lib/views/dashboards/templates/data";
 import { installLink } from "@/lib/views/repositories";
-import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
 import { listScorers } from "@/lib/views/scorers/store";
 
 // A declaration, not `export type { … }`: the server-action transform keeps a bare re-export as a
@@ -70,7 +68,7 @@ export async function createProjectAction(
   // (now at the cap we just reached) and redirect away before the key is shown.
   // The core stores hash and prefix only; with an edition that keeps keys, the key can be
   // revealed again later on the edition's pages, and `keyRevealable` says so.
-  // Present only when the naming step asked for it (the workspace's maker, its first project).
+  // Present only when the welcome card asked for it (the workspace's maker, its first project).
   const workspaceName = formData.get("workspaceName");
   const renameWorkspace = composition.workspaceName?.rename;
   const port = composition.onboardingPlan;
@@ -192,7 +190,7 @@ export async function addSetupDashboardAction(
   if (!access.ok) return access;
   const { project } = access.scope;
   const choice = await loadTemplateFacts(project.id, getDb())
-    .then((facts) => dashboardChoices(templateCards(facts))[0])
+    .then((facts) => suggestedDashboard(templateCards(facts)))
     .catch(() => undefined);
   if (!choice) return { ok: false, error: "Could not read the templates. Try again." };
   const made = await changeDashboardAction({
@@ -302,20 +300,4 @@ async function cardEvent(scope: ProjectAccess, card: SetupCardPlace, state: unkn
       },
     }
   );
-}
-
-/**
- * What the sandbox step polls: whether a version of the project's sandbox is ready (done) or
- * building (running). A read only; the MCP tool `sandbox_list` reads the same versions.
- */
-export async function sandboxStepFactAction(projectId: string): Promise<{ fact: StepFact | null }> {
-  if (!isDbConfigured()) return { fact: null };
-  const scope = typeof projectId === "string" ? await findProjectScope(projectId) : null;
-  if (!scope) return { fact: null };
-  if (!(await sandboxesEnabledForProject(scope.project.id))) return { fact: null };
-  try {
-    return { fact: sandboxFact(await sandboxVersionStatuses(scope.project.id)) };
-  } catch {
-    return { fact: null };
-  }
 }

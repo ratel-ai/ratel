@@ -148,12 +148,7 @@ export async function FocusedOverviewPage({
       body={
         // The person's widgets in their frames, each a skeleton until its own data lands.
         <Suspense fallback={<OverviewGrid bodies={LOADING} items={{}} />}>
-          <BodySection
-            {...at}
-            project={project}
-            layout={layout}
-            {...(inGrid ? { agentBlock: agentPanel } : {})}
-          />
+          <BodySection {...at} layout={layout} {...(inGrid ? { agentBlock: agentPanel } : {})} />
         </Suspense>
       }
       contextPanel={
@@ -288,11 +283,9 @@ async function AgentPanelSection({
 async function BodySection({
   projectId,
   window,
-  project,
   layout,
   agentBlock,
 }: At & {
-  project: OverviewProject;
   layout: OverviewLayout;
   /** The agent's panel, for the grid's agent cell. */
   agentBlock?: ReactNode;
@@ -329,8 +322,6 @@ async function BodySection({
       items={itemFrames(items)}
       notice={noModelCalls ? <NoModelCallsNotice /> : null}
       {...(agentBlock !== undefined ? { agentBlock } : {})}
-      // Before the first event the setup card is the page: no widget has anything to show.
-      setup={null}
     />
   );
 }

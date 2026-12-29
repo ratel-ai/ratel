@@ -3,9 +3,8 @@ import { test } from "node:test";
 import { startWatching, type WatchDeps, type WatchFacts, watchSignals } from "./watch";
 
 const NEW: WatchFacts = {
-  baseline: { errorRate: null, dailyCost: null, p95Ms: null },
-  scorer: { content: false, p95Ms: null },
-  judge: false,
+  baseline: { errors: null, latency: null },
+  readable: false,
 };
 
 /** A number and its unit do not part on two lines: the space between them is not a plain one. */
@@ -24,9 +23,8 @@ test("a new project gets two alerts and one scorer that needs no model", () => {
 
 test("the lines come from the project's runs once it has enough, and a judge once it can read them", () => {
   const signals = watchSignals({
-    baseline: { errorRate: 0.045, dailyCost: 3, p95Ms: 4_300 },
-    scorer: { content: true, p95Ms: 4_300 },
-    judge: true,
+    baseline: { errors: 0.045, latency: 4_300 },
+    readable: true,
   });
   assert.deepEqual(
     signals.map(({ id, detail }) => [id, plain(detail)]),
@@ -36,8 +34,6 @@ test("the lines come from the project's runs once it has enough, and a judge onc
       ["answers", "A model checks the agent did what was asked."],
     ],
   );
-  const noModel = watchSignals({ ...NEW, scorer: { content: true, p95Ms: null } });
-  assert.equal(noModel.at(-1)?.id, "no-errors");
 });
 
 function project(given: Partial<WatchDeps> = {}) {
@@ -125,7 +121,7 @@ test("a signal that the project has already is not made again", async () => {
 test("what the card showed is made, also when the project would now suggest another signal", async () => {
   const p = project();
   const shown = watchSignals(NEW);
-  const now = watchSignals({ ...NEW, scorer: { content: true, p95Ms: null }, judge: true });
+  const now = watchSignals({ ...NEW, readable: true });
   assert.notDeepEqual(shown, now);
   const result = await p.given(shown);
   assert.ok(result.ok);

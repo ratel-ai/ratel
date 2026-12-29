@@ -20,10 +20,7 @@ const SETUP_VIEWS = [
   { value: "human", label: "Human" },
 ] as const;
 
-/**
- * The Agent / Human switch over a setup: the New sandbox dialog and the onboarding's "is ready"
- * step both put it above their two views, the prompt first.
- */
+/** The Agent / Human switch of the New sandbox dialog, above its two views, the prompt first. */
 export function SetupViewControl({
   value,
   onValueChange,
@@ -52,12 +49,9 @@ export function SetupViewControl({
 export function SetupPromptPanel({
   target,
   className,
-  flat,
 }: {
   target: SetupPromptTarget;
   className?: string;
-  /** A filled block with no border, for a page that is already one surface (the onboarding step). */
-  flat?: boolean;
 }) {
   // A few string joins: cheap enough to build on each render.
   const prompt = setupPrompt(target);
@@ -66,15 +60,12 @@ export function SetupPromptPanel({
 
   return (
     <div className={cn("flex flex-col gap-3", className)}>
-      <div className={cn("overflow-hidden rounded-lg bg-rail", flat ? null : "border border-line")}>
+      <div className="overflow-hidden rounded-lg border border-line bg-rail">
         <pre
           id={previewId}
           // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard.
           tabIndex={0}
-          className={cn(
-            "max-h-44 scroll-fade-b overflow-y-auto font-mono text-xs leading-5 break-words whitespace-pre-wrap text-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset",
-            flat ? "px-3 py-3 sm:p-4" : "p-4",
-          )}
+          className="p-4 max-h-44 scroll-fade-b overflow-y-auto font-mono text-xs leading-5 break-words whitespace-pre-wrap text-fg-subtle outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset"
         >
           <code translate="no">{prompt}</code>
         </pre>
@@ -104,12 +95,11 @@ export function SandboxPromptPanel({
   projectName,
   projectId,
   ratelUrl,
-  connectCode,
 }: SandboxPromptTarget & { className?: string }) {
   return (
     <SetupPromptPanel
       className={className}
-      target={{ variant: "push", projectName, projectId, ratelUrl, connectCode }}
+      target={{ variant: "push", projectName, projectId, ratelUrl }}
     />
   );
 }
