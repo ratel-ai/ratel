@@ -12,6 +12,7 @@ import * as schema from "@/lib/platform/db/tables";
 import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { traceFilterCondition } from "@/lib/synthesis/traces/clickhouse/trace-filter-sql";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
+import { eventCalls, spanCalls } from "./calls";
 import { repriceCalls, repriceProjectModel, repriceStored, repriceUnpriced } from "./reprice";
 
 /**
@@ -821,6 +822,66 @@ for (const when of ["before", "after"] as const)
       await client.close();
     }
   });
+
+test("a trace that grew over midnight in one batch, after the run read its days, keeps every span", async () => {
+  const { client, db } = await setup();
+  try {
+    const day = new Date("2026-11-10T12:00:00Z");
+    await seedSpans([call("t", day)]);
+    await sweep(db);
+    const receivedAt = new Date(Date.now() - 120_000);
+    const grow = async (transaction: number) => {
+      if (transaction > 1) return;
+      // One receipt time for the batch: the new span of the known day says nothing of the other one.
+      const priced = { inputTokens: 7, costUsd: "0.000018", receivedAt };
+      await seedSpans([
+        call("t", day, priced),
+        call("t", new Date("2026-11-11T01:00:00Z"), priced),
+      ]);
+      await sweep(db);
+    };
+    await repriceUnpriced(around(db, "before", grow));
+    const { input, cost } = await summaryOf("t");
+    assert.deepEqual([input, cost], [1_000_014, 2.500036]);
+  } finally {
+    await client.close();
+  }
+});
+
+test("each call is read once, whatever the size of a batch and the year of its clock", async () => {
+  const { client, db } = await setup();
+  try {
+    const days = ["1969-05-01", "2026-11-01", "2026-11-02", "2026-11-03", "2200-01-01"];
+    const calls = Array.from({ length: 40 }, (_, n) =>
+      call(`t${(n * 7) % 13}`, new Date(`${days[n % 9] ?? days[2]}T10:00:00Z`)),
+    );
+    await seedSpans(calls);
+    for (const { traceId, spanId, startedAt } of calls)
+      await client.query(
+        `insert into events (project_id, occurred_at, model, input_tokens, trace_id, span_id) values ($1, $2, 'gpt-4o', 1, $3, $4)`,
+        [PROJECT, startedAt, traceId === "t0" ? null : traceId, spanId],
+      );
+    const every = calls.map((row) => row.spanId).sort();
+    for (const size of [1, 3, 8, 40, 1_000]) {
+      const spans: string[] = [];
+      for await (const batch of spanCalls(clickHouse(), PROJECT, ch`cost_usd IS NULL`, size))
+        spans.push(...batch.map((row) => row.spanId));
+      assert.deepEqual(spans.sort(), every, `spans, ${size} at once`);
+      const found: (string | null | undefined)[] = [];
+      for await (const batch of eventCalls(clickHouse(), db, PROJECT, undefined, size))
+        found.push(...batch.map((row) => row.spanId));
+      assert.deepEqual(found.sort(), every, `events, ${size} at once`);
+    }
+    assert.equal((await repriceUnpriced(db)).spans, calls.length);
+    const [stored] = await chRows<{ input: number }>(
+      clickHouse(),
+      ch`SELECT sum(input_tokens) AS input FROM traces FINAL WHERE project_id = ${PROJECT}`,
+    );
+    assert.equal(stored?.input, calls.length * 1_000_000);
+  } finally {
+    await client.close();
+  }
+});
 
 test("a trace that goes over midnight keeps every span in its summary", async () => {
   const { client, db } = await setup();

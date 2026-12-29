@@ -4,14 +4,17 @@ import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import { EMITTER_COST_KEYS } from "@/lib/ingest/otlp/emitter-cost";
 import { callTime } from "@/lib/ingest/otlp/reconstruct";
 import { eventMetrics, events } from "@/lib/ingest/otlp/schema";
+import { writeVersion } from "@/lib/platform/clickhouse/only";
 import { type ChSql, ch, chRows, chStream, raw } from "@/lib/platform/clickhouse/read-sql";
 import type { getDb } from "@/lib/platform/db/client";
 import {
   addDays,
   type DayRange,
+  isIndexed,
   startedOn,
   startOf,
 } from "@/lib/synthesis/traces/clickhouse/day-range";
+import type { SeenDays } from "@/lib/synthesis/traces/clickhouse-stage";
 
 /**
  * The stored model calls that a re-price reads (`reprice.ts`), one project at a time.
@@ -43,7 +46,7 @@ export interface PricedRow {
 }
 
 /** A model call of `spans`, with the days its trace has spans on. */
-export type SpanCall = PricedRow & { traceId: string; spanId: string; days: DayRange };
+export type SpanCall = PricedRow & { traceId: string; spanId: string; days: SeenDays };
 
 type ReadDb = Pick<ReturnType<typeof getDb>, "select">;
 type DayCount = { day: string; calls: number };
@@ -58,6 +61,8 @@ const CH_WRITTEN = raw(
 const CH_EMITTER_COSTS = raw(
   `[${EMITTER_COST_KEYS.map((key) => `if(mapContains(attributes, '${key}'), attributes['${key}'], NULL)`).join(", ")}]`,
 );
+/** The UTC day of a span. `toDate` of the sorting key ends in 2149, before some broken clocks. */
+const CH_DAY = raw("toString(toDate32(started_at))");
 /** The spans that hold one of those keys. */
 const CH_HAS_KEYS = raw(
   `(${[CACHE_WRITE_KEY, ...EMITTER_COST_KEYS].map((key) => `mapContains(attributes, '${key}')`).join(" OR ")})`,
@@ -70,27 +75,29 @@ export async function* spanCalls(
   client: ClickHouseClient,
   projectId: string,
   where: ChSql,
+  batchSize = BATCH,
 ): AsyncGenerator<SpanCall[]> {
+  const asOf = writeVersion();
   const days = await chRows<DayCount>(
     client,
-    ch`SELECT toString(toDate(started_at)) AS day, count() AS calls
+    ch`SELECT ${CH_DAY} AS day, count() AS calls
       FROM spans
       WHERE project_id = ${projectId} AND ${CH_PRICEABLE} AND ${where}
       GROUP BY day ORDER BY day`,
   );
   if (days.length === 0) return;
   const longTraces = await tracesOverDays(client, projectId, where);
-  for (const range of rangesOf(days)) {
+  for (const range of rangesOf(days, batchSize)) {
     let after: SpanPosition | undefined;
     for (;;) {
-      const rows = await spanBatch(client, projectId, where, range, after);
+      const rows = await spanBatch(client, projectId, where, range, after, batchSize);
       if (rows.length > 0)
         yield rows.map(({ day, ...row }) => ({
           ...row,
-          days: longTraces.get(row.traceId) ?? { from: day, to: day },
+          days: { ...(longTraces.get(row.traceId) ?? { from: day, to: day }), asOf },
         }));
       const last = rows.at(-1);
-      if (!last || rows.length < BATCH) break;
+      if (!last || rows.length < batchSize) break;
       after = last;
     }
   }
@@ -102,6 +109,7 @@ export async function* eventCalls(
   db: ReadDb,
   projectId: string,
   where: SQL | undefined,
+  batchSize = BATCH,
 ): AsyncGenerator<PricedRow[]> {
   const matching = and(eq(events.projectId, projectId), where, hasUsage());
   const day = sql<string>`to_char(${EVENT_TIME} at time zone 'UTC', 'YYYY-MM-DD')`;
@@ -113,31 +121,32 @@ export async function* eventCalls(
     .orderBy(sql`1`);
   if (days.length === 0) return;
   const strayKeys = await strayPriceKeys(client, projectId);
-  for (const range of rangesOf(days)) {
+  for (const range of rangesOf(days, batchSize)) {
     let after: { trace: string; id: string } | undefined;
     for (;;) {
-      const rows = await eventBatch(db, matching, range, after);
+      const rows = await eventBatch(db, matching, range, after, batchSize);
       if (rows.length > 0) {
         await readAnchorSpans(client, projectId, range, rows, strayKeys);
         yield rows;
       }
       const last = rows.at(-1);
-      if (!last || rows.length < BATCH) break;
+      if (!last || rows.length < batchSize) break;
       after = { trace: last.traceId ?? "", id: last.id };
     }
   }
 }
 
 /**
- * The days in ranges of at most {@link BATCH} calls, so that days with few calls share one read. A
- * day with more is a range of its own.
+ * The days in ranges of at most `batchSize` calls, so that days with few calls share one read. A
+ * day with more is a range of its own, as is a day that the index cannot find.
  */
-function rangesOf(days: readonly DayCount[]): DayRange[] {
+function rangesOf(days: readonly DayCount[], batchSize: number): DayRange[] {
   const ranges: DayRange[] = [];
   let calls = 0;
   for (const next of days) {
     const last = ranges.at(-1);
-    if (last && calls + next.calls <= BATCH) {
+    const fits = calls + next.calls <= batchSize;
+    if (last && fits && isIndexed({ from: last.from, to: next.day })) {
       last.to = next.day;
       calls += next.calls;
     } else {
@@ -159,13 +168,11 @@ async function tracesOverDays(
 ): Promise<Map<string, DayRange>> {
   const rows = await chRows<{ traceId: string } & DayRange>(
     client,
-    ch`SELECT trace_id AS traceId, toString(min(toDate(started_at))) AS from,
-        toString(max(toDate(started_at))) AS to
+    ch`SELECT trace_id AS traceId, min(${CH_DAY}) AS from, max(${CH_DAY}) AS to
       FROM spans
       WHERE project_id = ${projectId}
       GROUP BY trace_id
-      HAVING min(toDate(started_at)) < max(toDate(started_at))
-        AND countIf(${CH_PRICEABLE} AND ${where}) > 0
+      HAVING from < to AND countIf(${CH_PRICEABLE} AND ${where}) > 0
       SETTINGS max_bytes_before_external_group_by = 1000000000`,
   );
   return new Map(rows.map(({ traceId, from, to }) => [traceId, { from, to }]));
@@ -190,27 +197,36 @@ async function spanBatch(
   where: ChSql,
   range: DayRange,
   after: SpanPosition | undefined,
+  batchSize: number,
 ): Promise<(Omit<SpanCall, "days"> & { day: string })[]> {
-  // Only a day of its own has a second batch. The bound on the trace alone is for the primary index.
-  const position = after
-    ? ch`trace_id >= ${after.traceId} AND (trace_id, span_id) > (${after.traceId}, ${after.spanId})`
+  // A day of its own is read in the order of the table: the first two conditions are for its primary
+  // index, and the sort is the sorting key, so that the read stops at the limit. It stops there only
+  // with the setting: without it, `FINAL` first splits what is left of the day into layers.
+  const oneDay = range.from === range.to && isIndexed(range);
+  const inTable = oneDay
+    ? ch`toDate(started_at) = toDate(${startOf(range.from)}) AND trace_id >= ${after?.traceId ?? ""}`
     : raw("1");
-  const oneDay =
-    range.from === range.to ? ch`toDate(started_at) = toDate(${range.from})` : raw("1");
+  const position = after
+    ? ch`(${CH_DAY}, trace_id, span_id) > (${after.day}, ${after.traceId}, ${after.spanId})`
+    : raw("1");
+  const order = raw(
+    oneDay ? "project_id, toDate(started_at), trace_id, span_id" : "day, trace_id, span_id",
+  );
   const rows = await chRows<ChSpanCall>(
     client,
     ch`SELECT id, project_id AS projectId, trace_id AS traceId, span_id AS spanId, model,
-        toString(toDate(started_at)) AS day,
+        ${CH_DAY} AS day,
         toUnixTimestamp64Milli(started_at) AS startedMs,
         toUnixTimestamp64Milli(received_at) AS receivedMs,
         input_tokens AS inputTokens, output_tokens AS outputTokens, cached_tokens AS cachedTokens,
         ${CH_WRITTEN} AS written, ${CH_EMITTER_COSTS} AS emitterCosts,
         if(cost_usd IS NULL, NULL, toDecimalString(cost_usd, 6)) AS costUsd
       FROM spans FINAL
-      WHERE is_deleted = 0 AND project_id = ${projectId} AND ${startedOn(range)} AND ${oneDay}
+      WHERE is_deleted = 0 AND project_id = ${projectId} AND ${startedOn(range)} AND ${inTable}
         AND ${position} AND ${CH_PRICEABLE} AND ${where}
-      ORDER BY project_id, toDate(started_at), trace_id, span_id
-      LIMIT ${raw(String(BATCH))}`,
+      ORDER BY ${order}
+      LIMIT ${raw(String(batchSize))}
+      SETTINGS split_intersecting_parts_ranges_into_layers_final = 0`,
   );
   const count = (value: string | number | null) => (value === null ? null : Number(value));
   return rows.map(({ startedMs, receivedMs, ...row }) => ({
@@ -232,6 +248,7 @@ async function eventBatch(
   matching: SQL | undefined,
   range: DayRange,
   after: { trace: string; id: string } | undefined,
+  batchSize: number,
 ): Promise<PricedRow[]> {
   // The batch is cut before the join, so the metrics of the other events are not read.
   const batch = db
@@ -248,7 +265,7 @@ async function eventBatch(
       ),
     )
     .orderBy(EVENT_TRACE, events.id)
-    .limit(BATCH)
+    .limit(batchSize)
     .as("batch");
   const rows = await db
     .select({

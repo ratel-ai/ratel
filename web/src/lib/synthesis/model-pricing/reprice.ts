@@ -94,7 +94,7 @@ export interface RepriceCallsOptions extends RepriceOptions {
   keepUnpriced?: boolean;
 }
 
-/** The calls written in one transaction. */
+/** The calls written in one transaction, and those left of the last trace. */
 const PAGE = 1_000;
 /** How often a summary that another writer wrote meanwhile is recomputed. */
 const SETTLE_TRIES = 3;
@@ -402,9 +402,17 @@ async function repriceEvents(
   return progress.changed;
 }
 
-function* pagesOf<T>(batch: readonly T[]): Generator<T[]> {
-  for (let offset = 0; offset < batch.length; offset += PAGE)
-    yield batch.slice(offset, offset + PAGE);
+/**
+ * A batch in pages of {@link PAGE} calls, less at the end. The calls of one trace stay on one page,
+ * so a long trace is not staged again for each {@link PAGE} of its calls.
+ */
+function* pagesOf<T extends PricedRow>(batch: readonly T[]): Generator<T[]> {
+  for (let from = 0, to = 0; from < batch.length; from = to) {
+    to = Math.min(from + PAGE, batch.length);
+    while (to < batch.length && batch[to]?.traceId && batch[to]?.traceId === batch[to - 1]?.traceId)
+      to += 1;
+    yield batch.slice(from, to);
+  }
 }
 
 /** The progress lines of a run over `projects` projects: counts only. */

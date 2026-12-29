@@ -31,12 +31,15 @@ import { tracesReader } from "./clickhouse-write";
  */
 
 export type StageDb = Pick<ReturnType<typeof getDb>, "execute">;
+/** The days the spans of a trace started on, as they were at `asOf` (a `writeVersion`). */
+export type SeenDays = DayRange & { asOf: number };
+
 /**
- * A trace to stage. `days` are the days its spans started on, as the caller last saw them: the read
- * of its spans is then limited to them. A trace whose summary already holds a later span than those
- * days give has grown since, and is read whole.
+ * A trace to stage. With `days`, only the spans of those days are read. The trace can have grown
+ * since they were read: when its summary was written after that, it is read whole. A new span that is
+ * in no summary yet is left to the sweep, which writes the whole summary after this.
  */
-export type StagedTrace = { projectId: string; traceId: string; days?: DayRange };
+export type StagedTrace = { projectId: string; traceId: string; days?: SeenDays };
 
 /** The version of each `traces` row a correction wrote, by {@link stagedKey}. */
 export type Corrected = Map<string, number>;
@@ -197,7 +200,7 @@ export async function withClickHouseStage<T>(
 export async function stageTraces(traces: ReadonlyArray<StagedTrace>): Promise<void> {
   const stage = stages.getStore();
   if (!stage) throw new Error("stored spans are changed on a stage (withClickHouseStage)");
-  const fresh = new Map<string, { projectId: string; days?: DayRange; traceIds: string[] }>();
+  const fresh = new Map<string, { projectId: string; days?: SeenDays; traceIds: string[] }>();
   for (const { projectId, traceId, days } of traces) {
     const staged = stage.traces.get(projectId) ?? new Set<string>();
     stage.traces.set(projectId, staged);
@@ -212,15 +215,12 @@ export async function stageTraces(traces: ReadonlyArray<StagedTrace>): Promise<v
     for (let offset = 0; offset < traceIds.length; offset += CHUNK) {
       const chunk = traceIds.slice(offset, offset + CHUNK);
       const summaries = await summaryRows(stage.client, projectId, chunk);
-      let spans = await spanRows(stage.client, projectId, chunk, days);
-      const grown = days ? grownTraces(summaries, spans) : [];
-      if (grown.length > 0) {
-        const whole = new Set(grown);
-        spans = [
-          ...spans.filter((row) => !whole.has(row.trace_id as string)),
-          ...(await spanRows(stage.client, projectId, grown)),
-        ];
-      }
+      const grown = new Set(days ? tracesWrittenSince(summaries, days.asOf) : []);
+      const same = chunk.filter((traceId) => !grown.has(traceId));
+      const spans = [
+        ...(same.length > 0 ? await spanRows(stage.client, projectId, same, days) : []),
+        ...(grown.size > 0 ? await spanRows(stage.client, projectId, [...grown]) : []),
+      ];
       await copyRows(stage, SPANS, projectId, spans);
       await copyRows(stage, TRACES, projectId, summaries);
       for (const writer of [SPANS, TRACES]) {
@@ -236,24 +236,15 @@ export function stagedKey(table: string, projectId: string, key: string): string
   return `${table}:${projectId}:${key}`;
 }
 
-/** The traces whose summary holds a span received after each of `spans`. */
-function grownTraces(
-  summaries: readonly Record<string, unknown>[],
-  spans: readonly Record<string, unknown>[],
-): string[] {
-  const newest = new Map<string, string>();
-  for (const row of spans) {
-    const traceId = row.trace_id as string;
-    const receivedAt = row.received_at as string;
-    if (receivedAt > (newest.get(traceId) ?? "")) newest.set(traceId, receivedAt);
-  }
-  return summaries.flatMap((row) => {
-    const traceId = row.trace_id as string;
-    const receivedAt = row.spans_max_received_at as string | null;
-    return receivedAt !== null && receivedAt > (newest.get(traceId) ?? "") ? [traceId] : [];
-  });
+/** The traces whose summary was written after `asOf`. A correction keeps the version, so it is none. */
+function tracesWrittenSince(summaries: readonly Record<string, unknown>[], asOf: number): string[] {
+  return summaries.flatMap((row) =>
+    Number(row.version) > asOf - CLOCK_MARGIN_US ? [row.trace_id as string] : [],
+  );
 }
 
+/** The versions come from the clocks of several machines, and are set before the row is written. */
+const CLOCK_MARGIN_US = 5 * 60_000_000;
 const CHUNK = 500;
 
 /** The rows of the stage that are new or changed, to ClickHouse. */
