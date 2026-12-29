@@ -46,7 +46,8 @@ export type TrainerContext = {
   projectId: string;
   /** The same seed gives the same random choices. */
   seed: string;
-  baseline: { promptName: string; text: string };
+  /** With no Catalog prompt the name is null and the text is empty: the agent has a prompt in its code. */
+  baseline: { promptName: string | null; text: string };
   train: readonly HarnessCase[];
   validation: readonly HarnessCase[];
   /**
@@ -63,12 +64,14 @@ export type TrainerEvaluation =
   | { status: "scored"; score: VariantScore }
   | { status: "refused"; message: string };
 
+/** `costUsd` is what the call cost, never more than the cap of its feature. 0: no call was made. */
 export type TrainerReply =
-  | { ok: true; text: string }
+  | { ok: true; text: string; costUsd: number }
   | {
       ok: false;
       reason: "no_model" | "over_cap" | "budget" | "refused" | "cut_off";
       message: string;
+      costUsd: number;
     };
 
 /** The baseline's own prompt, with no playbook. */

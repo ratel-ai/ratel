@@ -89,7 +89,7 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   },
   {
     key: "harness",
-    note: "The Harness optimizer: it learns prompts and playbooks from a project's traces and scores them with the project's evals. No tool reads it yet.",
+    note: "The Harness optimizer: it learns prompts and playbooks from a project's traces and scores them with the project's evals. start_harness_run starts a run, list_harness_runs and get_harness_run read them.",
   },
 ];
 

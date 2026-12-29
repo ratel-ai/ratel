@@ -1,0 +1,1 @@
+ALTER TABLE "harness_arm_results" ADD COLUMN "case_results" jsonb;

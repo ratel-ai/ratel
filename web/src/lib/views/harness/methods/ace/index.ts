@@ -27,6 +27,7 @@ export const ace: HarnessMethod = {
               "The agent changed the wrong booking: it did not look up the reference first.",
             ],
             output: "Done, your flight is on Friday.",
+            toolCalls: 'change_booking({"day":"Friday"}) -> {"changed":true}',
           },
           playbook: { items: [] },
         }),

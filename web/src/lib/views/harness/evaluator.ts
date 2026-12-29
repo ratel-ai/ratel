@@ -102,7 +102,8 @@ export async function chooseEvaluator(
     return { ok: false, code: "no_eval", message };
   }
   const sandboxesOn = await sandboxes.enabled(projectId);
-  if (sandboxesOn) {
+  // A sandbox gets the text of a variant as a version of the prompt, so it needs one.
+  if (sandboxesOn && promptName !== null) {
     const chosen = asked ?? (await coveringEval(projectId, promptName, definitions, deps));
     if (chosen) return { ok: true, evaluator: "sandbox", evalId: chosen.id, notes: [] };
   }
@@ -119,9 +120,11 @@ export async function chooseEvaluator(
       "No judge is configured, so nothing can score the answers of the stand-in agent. Configure a decision engine, or name an eval that has only checks.";
     return { ok: false, code: "no_judge", message };
   }
-  const why = sandboxesOn
-    ? `no sandbox eval is known to use the prompt ${promptName}. To score with your own agent, run an eval whose agent reads it with the Ratel SDK, or name the eval`
-    : "sandboxes are not on for this project";
+  const why = !sandboxesOn
+    ? "sandboxes are not on for this project"
+    : promptName === null
+      ? "the run has no Catalog prompt, and your own agent can read a playbook only through one"
+      : `no sandbox eval is known to use the prompt ${promptName}. To score with your own agent, run an eval whose agent reads it with the Ratel SDK, or name the eval`;
   const note = `A stand-in agent of Ratel ran the cases, because ${why}.`;
   return { ok: true, evaluator: "stand-in", evalId: asked?.id ?? null, notes: [note] };
 }

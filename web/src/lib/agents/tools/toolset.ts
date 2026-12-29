@@ -12,6 +12,7 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchResult, dispatchOperation } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
 import { evalsForCaller } from "@/lib/mcp/operations/evals";
+import { harnessForCaller } from "@/lib/mcp/operations/harness";
 import { fixRequestsForCaller } from "@/lib/mcp/operations/loop/fix-requests";
 import {
   type SessionIssueTools,
@@ -44,6 +45,7 @@ export type AgentToolsetDeps = {
     options: {
       evals: boolean;
       fixRequests?: boolean;
+      harness?: boolean;
     } & Partial<SessionIssueTools>,
   ) => readonly McpOperation[];
   /** Whether the eval tools exist for this caller (the `evals` flag). */
@@ -52,6 +54,8 @@ export type AgentToolsetDeps = {
   sessionIssueTools: (auth: McpAuthContext) => Promise<SessionIssueTools>;
   /** Whether the fix request tools exist for this caller (`fixRequests`). Absent: they do not. */
   fixRequests?: (auth: McpAuthContext) => Promise<boolean>;
+  /** Whether the tools of the Harness optimizer exist for this caller (`harness`). Absent: they do not. */
+  harness?: (auth: McpAuthContext) => Promise<boolean>;
   dispatch: (
     operationId: string,
     args: Record<string, unknown>,
@@ -104,6 +108,7 @@ export const defaultToolsetDeps: AgentToolsetDeps = {
   evalsEnabled: evalsForCaller,
   sessionIssueTools: sessionIssueToolsForCaller,
   fixRequests: fixRequestsForCaller,
+  harness: harnessForCaller,
   dispatch: (operationId, args, { registry, auth }) =>
     dispatchOperation(operationId, args, { registry, auth }),
 };
@@ -118,13 +123,15 @@ export async function buildAgentToolset(
   const evalsEnabled = deps.evalsEnabled ?? defaultToolsetDeps.evalsEnabled;
   const sessionIssueTools = deps.sessionIssueTools ?? defaultToolsetDeps.sessionIssueTools;
   const fixRequestsFor = deps.fixRequests ?? defaultToolsetDeps.fixRequests;
-  const [evals, sessionIssues, fixRequests] = await Promise.all([
+  const harnessFor = deps.harness ?? defaultToolsetDeps.harness;
+  const [evals, sessionIssues, fixRequests, harness] = await Promise.all([
     evalsEnabled(auth),
     sessionIssueTools(auth),
     fixRequestsFor ? fixRequestsFor(auth).catch(() => false) : false,
+    harnessFor ? harnessFor(auth).catch(() => false) : false,
   ]);
-  const allowed = operations({ evals, ...sessionIssues, fixRequests }).filter((operation) =>
-    allowedFor(auth, operation),
+  const allowed = operations({ evals, ...sessionIssues, fixRequests, harness }).filter(
+    (operation) => allowedFor(auth, operation),
   );
   const registry = buildRegistry(allowed);
   const dispatch = deps.dispatch ?? defaultToolsetDeps.dispatch;

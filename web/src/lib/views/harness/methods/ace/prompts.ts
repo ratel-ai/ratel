@@ -10,8 +10,9 @@ import { MAX_LESSON_CHARS } from "./edits";
 const PROMPT_CHARS = 2_000;
 const INPUT_CHARS = 4_000;
 const EXPECTED_CHARS = 1_000;
-const REASONS_CHARS = 1_000;
+const REASONS_CHARS = 2_500;
 const OUTPUT_CHARS = 2_000;
+const TOOL_CALLS_CHARS = 3_000;
 const MAX_TOKENS = 2_000;
 /** Small steps: what one call may add. */
 const MAX_LESSONS = 3;
@@ -63,6 +64,7 @@ export function reflectRequest({ prompt, input, expected, result, playbook }: Re
     section("prompt", prompt, PROMPT_CHARS),
     section("ask", ask, INPUT_CHARS),
     section("expected", expected, EXPECTED_CHARS),
+    section("tool_calls", result.toolCalls, TOOL_CALLS_CHARS),
     section("answer", result.output, OUTPUT_CHARS),
     section("result", result.result === "pass" ? "The run passed." : "The run failed."),
     section("reasons", result.reasons.join("\n"), REASONS_CHARS),

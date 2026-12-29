@@ -70,7 +70,7 @@ async function setup(trainers: Parameters<typeof methodsWith>[0]) {
     prepare: async () => ({ ok: true, change: { evaluator: "sandbox" } }),
     loadCases: async () => cases,
     evaluate: async () => answers.shift() ?? scored,
-    complete: async () => ({ ok: false, reason: "no_model", message: "No model." }),
+    complete: async () => ({ ok: false, reason: "no_model", message: "No model.", costUsd: 0 }),
     scoreArms: async (_run, candidates) => {
       armsOf.push(candidates.map(({ kind }) => kind));
       return { ok: true, done: true };
@@ -177,6 +177,7 @@ async function setupGepa() {
           result: passes ? ("pass" as const) : ("fail" as const),
           reasons: [],
           output: null,
+          toolCalls: null,
         })),
       },
     };
@@ -296,6 +297,8 @@ test("a model call stays inside the cap of its feature and the daily budget, and
   assert.equal(await reason(call({ dailyBudgetUsd: 0.000001 })), "budget");
   const since = new Date(Date.now() - 60_000);
   assert.equal(await harnessSpendSince(PROJECT_ID, since, t.db), 0, "a refused call costs nothing");
-  assert.equal(await reason(call()), "ok");
-  assert.ok((await harnessSpendSince(PROJECT_ID, since, t.db)) < 0.25);
+  const paid = await call();
+  assert.ok(paid.ok && paid.costUsd > 0 && paid.costUsd < 0.25);
+  const spent = await harnessSpendSince(PROJECT_ID, since, t.db);
+  assert.ok(Math.abs(spent - paid.costUsd) < 1e-6, "the method gets the cost that the run keeps");
 });

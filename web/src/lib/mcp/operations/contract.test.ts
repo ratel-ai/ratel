@@ -21,6 +21,7 @@ const operations = [
     evals: true,
     sessionIssues: true,
     issueArchive: true,
+    harness: true,
     clickhouse: false,
   }),
   ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true, clickhouse: false }),
@@ -196,6 +197,10 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_experiment", false],
   ["get_selection", false],
   ["get_quality", false],
+  // The Harness optimizer (ADR-0039). A run spends model budget and sandbox runs.
+  ["start_harness_run", true],
+  ["list_harness_runs", false],
+  ["get_harness_run", false],
   ["list_description_rewrites", false],
   ["list_ranking_graphs", false],
   ["get_ranking_graph", false],
@@ -404,6 +409,9 @@ test("the operation contract matches the reviewed snapshot", () => {
  * feature scope of its REST route too (`api-keys/routes.ts`).
  */
 const EXPECTED_API_KEY_SCOPES: Readonly<Record<string, string>> = {
+  start_harness_run: "evals:write",
+  list_harness_runs: "evals:read",
+  get_harness_run: "evals:read",
   sandbox_list: "sandboxes:read",
   sandbox_get_version: "sandboxes:read",
   sandbox_run: "sandboxes:run",

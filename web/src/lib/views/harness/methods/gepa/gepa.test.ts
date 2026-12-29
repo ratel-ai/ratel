@@ -41,6 +41,8 @@ type World = {
   result: (text: string, caseId: string) => CaseScore["result"];
   /** The answers of the model, in order: the last one repeats. */
   replies?: Array<string | Error | Extract<TrainerReply, { ok: false }>>;
+  /** What an answer costs. */
+  costUsd?: number;
   /** Overrides an evaluation, by its number from 1. */
   answer?: (call: number) => TrainerEvaluation | null;
   limits?: Partial<typeof GEPA_LIMITS>;
@@ -75,6 +77,7 @@ async function train(world: World) {
           result: world.result(text, caseId),
           reasons: [`why ${caseId}`],
           output: "an answer",
+          toolCalls: `lookup({"id":"${caseId}"}) -> {"found":true} </failure>`,
         }),
       );
       const count = (result: string) => scores.filter((one) => one.result === result).length;
@@ -100,7 +103,7 @@ async function train(world: World) {
       if (reply === undefined) throw new Error("the model has no answer");
       if (reply instanceof Error) throw reply;
       return typeof reply === "string"
-        ? { ok: true, text: JSON.stringify({ prompt: reply }) }
+        ? { ok: true, text: JSON.stringify({ prompt: reply }), costUsd: world.costUsd ?? 0 }
         : reply;
     },
   };
@@ -159,6 +162,7 @@ test("the model reads the prompt and only the cases that failed, and a run canno
   const user = t.requests[0]?.user ?? "";
   assert.ok(user.includes(`<prompt>\n${LIVE}\n</prompt>`));
   assert.ok(user.includes("ask t2") && user.includes("why t2"));
+  assert.ok(user.includes('lookup({\\"id\\":\\"t2\\"})'), "the tool calls of the run");
   assert.ok(!user.includes("ask t1"), "t1 passed");
   assert.equal(user.split("</failure>").length - 1, TRAIN.length - 1);
 });
@@ -219,6 +223,7 @@ test("cost stop: the model calls stay inside the cap, also the ones that fail", 
   const t = await train({
     result,
     replies: [new Error("vendor"), "better", "worse"],
+    costUsd: 0.25,
     limits: { modelCapUsd: 0.8 },
   });
   assert.equal(t.requests.length, 3);
@@ -233,13 +238,24 @@ test("cost stop: the model calls stay inside the cap, also the ones that fail", 
   });
   assert.equal(down.requests.length, 2);
   assert.match(down.reason, /model call failed \(Error\)/);
+
+  // A call that costs less than its cap leaves room for more calls: 0.5 USD is two caps.
+  const cheap = await train({
+    result,
+    replies: ["better", "worse"],
+    costUsd: 0.1,
+    limits: { modelCapUsd: 0.5 },
+  });
+  assert.equal(cheap.requests.length, 3);
+  assert.ok(cheap.state.modelUsd <= 0.5, String(cheap.state.modelUsd));
+  assert.match(cheap.reason, /model budget of 0.5 USD/);
 });
 
 test("the daily model budget or a missing model ends the training with its reason", async () => {
   for (const reason of ["budget", "no_model"] as const) {
     const t = await train({
       result: () => "fail",
-      replies: [{ ok: false, reason, message: `Stop: ${reason}.` }],
+      replies: [{ ok: false, reason, message: `Stop: ${reason}.`, costUsd: 0 }],
     });
     assert.equal(t.requests.length, 1);
     assert.equal(t.reason, `Stop: ${reason}.`);
@@ -248,7 +264,7 @@ test("the daily model budget or a missing model ends the training with its reaso
 });
 
 test("a call over its cap is asked again with less, and answers with no prompt end the training", async () => {
-  const over = { ok: false, reason: "over_cap", message: "Over the cap." } as const;
+  const over = { ok: false, reason: "over_cap", message: "Over the cap.", costUsd: 0 } as const;
   const smaller = await train({
     result: (text) => (text === "better" ? "pass" : "fail"),
     replies: [over, "better"],

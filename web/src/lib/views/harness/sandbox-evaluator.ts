@@ -11,7 +11,7 @@ import { variantText } from "./playbook";
 import { harnessActor, versionWithText } from "./queries";
 import type { HarnessRunRow } from "./schema";
 import type { CaseScore, HarnessCase, VariantScore } from "./types";
-import { OUTPUT_CHARS, reasonsOf, variantScoreOf } from "./variant-score";
+import { caseScoreOf, OUTPUT_CHARS, variantScoreOf } from "./variant-score";
 
 /**
  * Scores a variant with the project's own agent: one run of the eval on the frozen cases, with the
@@ -27,6 +27,7 @@ export function createSandboxEvaluator(
   deps: EvaluatorDeps,
 ): HarnessEvaluator {
   const { projectId, organizationId, promptName, datasetId } = run;
+  if (promptName === null) throw new Error("a sandbox scores only a run with a Catalog prompt");
   const { experiments } = deps.experiments;
   const startedBy = harnessActor(run.id);
   return {
@@ -91,18 +92,28 @@ async function scoreOf(
   const versions = new Map(
     experiment.caseVersions.map(({ caseId, versionId }) => [caseId, versionId]),
   );
-  const scores = cases.map(({ id, evalCaseId }): CaseScore => {
-    const own = byVersion.get(versions.get(evalCaseId ?? "") ?? "") ?? [];
+  const scores: CaseScore[] = [];
+  for (const { id, evalCaseId } of cases) {
+    const versionId = versions.get(evalCaseId ?? "") ?? "";
+    const own = byVersion.get(versionId) ?? [];
     const result = statusOf(countTrials(own));
-    // The answer that explains the result: of a trial that failed, when one did.
-    const shown = own.find((trial) => trial.result === result && outputs.has(trial.id));
-    return {
-      caseId: id,
-      result,
-      reasons: reasonsOf(own),
-      output: shown ? (outputs.get(shown.id) ?? null) : null,
-    };
-  });
+    // The trial that explains the result: one that failed, when one did, and with an answer first.
+    const alike = own.filter((trial) => trial.result === result);
+    const shown = alike.find((trial) => outputs.has(trial.id)) ?? alike[0];
+    // One at a time: the tool results of a trial can be large.
+    const evidence = shown && (await experiments.trialEvidence(experiment.projectId, shown.id));
+    scores.push(
+      caseScoreOf({
+        caseId: id,
+        result,
+        trials: own,
+        scorers: experiment.scorerSnapshots[versionId] ?? [],
+        shown: evidence
+          ? { output: outputs.get(shown.id) ?? null, toolCalls: evidence.toolCalls }
+          : null,
+      }),
+    );
+  }
   const valid = trials.filter(({ result }) => result === "pass" || result === "fail");
   return variantScoreOf(
     scores,

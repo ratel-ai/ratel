@@ -17,6 +17,7 @@ import { projects } from "@/lib/platform/projects/schema";
 import type {
   ArmName,
   CandidateKind,
+  CaseResult,
   EvaluationRef,
   EvaluatorKind,
   HarnessMethodId,
@@ -34,8 +35,9 @@ import type {
  */
 
 /**
- * One run on one Catalog prompt. `base_version_id` and `base_text` are the version it improves:
- * they do not change when the live prompt does.
+ * One run, on one Catalog prompt when it has one. `base_version_id` and `base_text` are the version it improves:
+ * they do not change when the live prompt does. A project whose prompt lives only in its code has a
+ * run without one: the four prompt columns are null, and only a playbook can be learned.
  *
  * `status`: `queued` → `training` → `scoring` → `completed`; `refused` (it could not start: no
  * evaluator, too few cases, no budget) and `failed` are ends too. `outcome_code` and
@@ -49,14 +51,13 @@ export const harnessRuns = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     organizationId: uuid("organization_id").notNull(),
-    promptId: uuid("prompt_id")
-      .notNull()
-      .references(() => prompts.id, { onDelete: "cascade" }),
-    promptName: text("prompt_name").notNull(),
-    baseVersionId: uuid("base_version_id")
-      .notNull()
-      .references(() => promptVersions.id, { onDelete: "cascade" }),
-    baseVersion: integer("base_version").notNull(),
+    promptId: uuid("prompt_id").references(() => prompts.id, { onDelete: "cascade" }),
+    promptName: text("prompt_name"),
+    baseVersionId: uuid("base_version_id").references(() => promptVersions.id, {
+      onDelete: "cascade",
+    }),
+    baseVersion: integer("base_version"),
+    /** Empty for a run without a prompt: the traces have the text. */
     baseText: text("base_text").notNull(),
     methods: text("methods").array().$type<HarnessMethodId[]>().notNull(),
     /** Decides the split and each random choice of a method. */
@@ -100,6 +101,10 @@ export const harnessRuns = pgTable(
     check(
       "harness_runs_status_check",
       sql`${t.status} in ('queued', 'training', 'scoring', 'completed', 'refused', 'failed')`,
+    ),
+    check(
+      "harness_runs_prompt_check",
+      sql`num_nulls(${t.promptId}, ${t.promptName}, ${t.baseVersionId}, ${t.baseVersion}) in (0, 4)`,
     ),
   ],
 );
@@ -206,6 +211,8 @@ export const harnessArmResults = pgTable(
     /** The cases with no valid trial: they are not in the rate. */
     invalid: integer("invalid"),
     passRate: doublePrecision("pass_rate"),
+    /** Each case, so the arms compare case by case. Null: the arm did not complete. */
+    caseResults: jsonb("case_results").$type<CaseResult[]>(),
     /** The mean of the trials that reported it. */
     costUsd: doublePrecision("cost_usd"),
     latencyMs: doublePrecision("latency_ms"),

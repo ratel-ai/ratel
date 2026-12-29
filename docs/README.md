@@ -24,6 +24,7 @@ pii-redaction.md                  Masking personal data before telemetry is stor
 baseline-capture-distributed.md   Collecting seeding evidence from a multi-instance host
 internal-api.md                   The service-to-service routes, off by default
 github-repositories.md            Guide: connect a project to its GitHub repositories
+harness-first-run.md              First test of the Harness optimizer: GEPA and ACE against the baseline
 ```
 
 ## Guides

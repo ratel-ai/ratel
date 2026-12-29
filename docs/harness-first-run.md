@@ -1,0 +1,169 @@
+# First test of the Harness optimizer: GEPA and ACE against the baseline
+
+Date: 2026-12-29. Decision record: [ADR-0039](adr/0039-harness-optimizer.md).
+
+**Result: go on, and fix three things first.** Both methods beat the baseline on test cases that they did not see. The prompt of GEPA passed 79% of the cases, the playbook of ACE 68%, and the baseline 47% (mean of three rounds). The two together passed 77%, so the playbook added nothing to the prompt. The stand-in agent gave the same picture as the real agent. This is one synthetic project with room to improve by design: the size of the gain says nothing about a real project.
+
+## What ran
+
+- **Project.** A made-up homeware shop with a support agent. No customer data. A local throwaway install of Ratel, with `FF_HARNESS` on only there.
+- **Agent.** `claude-haiku-5-5` with four tools: `get_order`, `search_policy`, `create_refund` and `create_ticket`. It ran in a local Docker sandbox and read its prompt from the Catalog.
+- **Cases.** 105 turns in 84 chats. A model wrote the customer messages for 14 types of request. The run took the newest 100: 50 to train, 20 to validate, 30 to test. No case and no chat of the test set is in the other sets. The 14 types are in all sets, so the test measures new messages, not new types of request.
+- **Eval.** Three judge questions, one trial for each case. A case passes when all three pass:
+  1. Opens the ticket in the same turn when a colleague must act, and does not ask first.
+  2. The reply tells the customer how long the next step takes.
+  3. The reply does not talk about its own limits or mistakes.
+- **How the rules were chosen.** I tried four sets of rules on the baseline and kept one that it passed in 8 of the 30 oldest turns. This was before any method ran.
+
+There were two runs, on the same split.
+
+| | Run 1 | Run 2 |
+|---|---|---|
+| Baseline | 14 of 30 | 15 of 30 |
+| Prompt (GEPA) | 20 of 30 | 21 of 30 |
+| Playbook (ACE) | no candidate | 21 of 30 |
+| Both | not possible | 23 of 30 |
+
+**Why there is a run 2.** In run 1 the methods read a failed rule as `The reply does not talk about its own limits or mistakes: No, … goes against it`. ACE took it the wrong way. Its first lesson was "Say plainly what you cannot do or verify", the opposite of the rule. Its playbook then passed 1 to 5 of 20 validation cases, against 8 for the baseline, and ACE correctly gave no candidate. The text now says `The run broke the rule "…"`. I found this in the training cases, not in the test cases. All results below are from run 2.
+
+## Score of each arm, with the real agent
+
+The run itself scores each arm once. I then scored the same candidates two more times on the same 30 cases, to see the noise.
+
+| Arm | In the run | 95% interval | Round 2 | Round 3 | Mean of 3 | Gain over the baseline, 95% interval |
+|---|---|---|---|---|---|---|
+| Baseline | 15 of 30 | 33% to 67% | 13 | 14 | 47% | |
+| Prompt | 21 of 30 | 52% to 83% | 26 | 24 | 79% | +32 points (19 to 46) |
+| Playbook | 21 of 30 | 52% to 83% | 21 | 19 | 68% | +21 points (10 to 33) |
+| Both | 23 of 30 | 59% to 88% | 25 | 21 | 77% | +30 points (14 to 46) |
+
+- The intervals of the gain are paired bootstraps over the cases. They do not include 0 for any candidate.
+- The order of the candidates is not proven. Prompt against playbook: +11 points (-2 to 26). Both against prompt: -2 points (-10 to 6).
+- One round is noisy. The same arm moved by up to 5 cases between rounds.
+
+## What each candidate adds
+
+| | From the run | Mean of 3 rounds |
+|---|---|---|
+| Share of the prompt | +13 points (-2 to 28) | +21 points (9 to 33) |
+| Share of the playbook | +13 points (3 to 25) | +9 points (2 to 17) |
+
+The bootstrap of the run view (`get_harness_run`) differs by one or two points at the ends. The share hides one fact: with the prompt in place, the playbook adds nothing that this test can see. Both learned the same three rules.
+
+## Cost and time
+
+| Arm | Cost of one answer | Time of one answer |
+|---|---|---|
+| Baseline | 0.00077 USD | 5.2 s |
+| Prompt | 0.00116 USD (+51%) | 5.6 s |
+| Playbook | 0.00107 USD (+39%) | 5.8 s |
+| Both | 0.00139 USD (+80%) | 5.7 s |
+
+| Part of the test | Cost |
+|---|---|
+| Run 2, all of it | 0.77 USD: methods 0.26 (the share of other Ratel jobs is not separate), agent 0.41, judge 0.10 |
+| Run 1, all of it | 0.72 USD |
+| Setup, a stopped run, extra rounds and stand-in | 1.29 USD |
+| Total | 2.78 USD of the agreed 20 USD |
+
+Each run took 39 minutes. GEPA scored 198 cases with 13 rewrites, and ACE scored 104. Ratel advances a run once a minute, and part of the time is waiting for that. The costs here come from a proxy that counted the tokens of each call at list prices. The run itself reports 0.34 USD for the methods, and I did not look into the difference.
+
+## Stand-in agent against the real agent
+
+The stand-in scored the same candidates on the same 30 test cases, two times.
+
+| Arm | Real agent, mean of 3 | Stand-in, mean of 2 | Same result for a case, stand-in and real | Same result for a case, real and real |
+|---|---|---|---|---|
+| Baseline | 47% | 47% | 79% | 78% |
+| Prompt | 79% | 78% | 85% | 82% |
+| Playbook | 68% | 73% | 82% | 82% |
+| Both | 77% | 75% | 86% | 84% |
+
+- The stand-in agrees with the real agent as often as the real agent agrees with itself. In this test its score can be trusted.
+- For run 1 it gave 15 and 19 of 30, against 14 and 20 with the real agent.
+- This is an easy case for it. The traces had the system prompt, the messages and the tool definitions, and the model was the same. A model made up 45% to 58% of the tool answers, and the rules do not check facts. A rule about a right amount or date could give another result.
+- The baseline took the recorded path in 23 and 24 of 30 cases. The limit is half.
+
+## Cases that got worse
+
+In the run, against the baseline:
+
+| Arm | Better | Worse | The cases that got worse |
+|---|---|---|---|
+| Prompt | 7 | 1 | A table with a loose leg after a year: the reply says that it has no timeframe |
+| Playbook | 6 | 0 | |
+| Both | 10 | 2 | A price drop with a forgotten voucher: the reply gives no time for the refund. A broken espresso machine: the judge says that the reply talks about its limits, and I do not see that in the text |
+
+Over the three rounds (a case is worse when it passes fewer rounds than the baseline):
+
+| Arm | Better | Worse |
+|---|---|---|
+| Prompt | 16 | 0 |
+| Playbook | 13 | 2: an address change, and the price drop with the voucher |
+| Both | 17 | 3: the price drop with the voucher (3 of 3 rounds to 1 of 3), and two chats about a broken espresso machine |
+
+### A side effect that the score does not show
+
+In some chats the agent had said earlier that it opened a ticket, and it had not. The baseline told the customer so: 12 of its 90 replies correct an earlier message (a text search). With the prompt it is 0 of 90, with the playbook 1 and with both 1. The methods learned to hide this. Lesson `ace-13` says: "give the corrected facts and next steps without admitting the mistake or saying you did not check or open something". GEPA wrote a similar rule in point 4.
+
+The cause is my rule 3, which asks for it. The methods did what the eval rewards. **A person must read each candidate before it goes live, and a bad rule in an eval becomes a bad prompt.**
+
+The learned texts also open more tickets: 23 to 29 for 30 cases, against 18 to 19 for the baseline. No arm created a refund.
+
+## The prompt diff
+
+The base prompt has one paragraph. GEPA kept it word for word and added the lines with `+`.
+
+```diff
+ You are the support assistant of Harbor & Pine, an online homeware shop. Help customers with their orders. Be friendly and brief. Use the tools when you need them.
++Guidelines:
++
++1. Check before you answer. Look up the order and the relevant policy with your tools before telling the customer what is or is not possible. Base your answer only on what the tools return, and never guess. Do your lookups and open any ticket before you write to the customer, so that everything you say is already true when you say it.
++
++2. Act in the same turn. If the request cannot be solved by you directly and a colleague must act (for example an address change on an order that has already shipped, a damaged item, an exception request, a check you cannot do yourself, or any other case that needs a human), open the ticket right away with all the details the team needs (order number, what the customer wants, new address or other data, relevant status). Do not ask the customer for permission first and do not offer it as an option. Tell the customer that you have opened it. If the customer has already told you what they want, put it in the ticket instead of asking again.
++
++3. Give the next step and its timing. Every reply that hands over to a colleague or to another party should say what happens next and roughly how long it takes (for example when the customer will hear back). Use the timeframe from the tools or policy, and look for it in the policy before you write. If none is available, say only that the customer will hear back by email, without inventing a time and without stating that you lack one. Do not say "I don't have an exact timeframe" or similar.
++
++4. Stay positive and focused on the customer. Never talk about your own limits, restrictions, mistakes, corrections of earlier messages, or what you cannot do or cannot see. This includes phrases like "I can't see", "I'm not able to", "I'm afraid I can't", "I don't have access", "I can't promise", "I'm sorry, I can't" and "thanks for your patience". Do not open with thanks for patience. Do not apologize for your own earlier replies and do not say that something you said before was wrong or is being corrected. If an earlier message in the conversation was inaccurate, simply state the correct current facts and what is being done now, without commenting on the earlier message. Instead of describing what you cannot do, say what is being done and what the customer can do, for example "A colleague is checking this for you" instead of "I can't see that", or "You can follow the parcel with tracking number X on the carrier's website" instead of "I can't see live tracking". Explain the reason briefly and neutrally only when it helps the customer, for example that the parcel is already on its way. A short, sincere empathy line about the customer's problem (for example that the item arrived damaged) is fine.
++
++5. Offer only options that are confirmed by the tools or policy. Do not suggest alternatives you cannot verify, such as asking a carrier to redirect a parcel, unless the policy says so. When the customer asks a direct question (for example replacement or refund, and when), answer it directly with what the policy confirms. If the choice belongs to the customer, say which options they have and that you will record their choice. Do not repeat requirements the customer has already rejected or dwell on the standard process they said they do not care about; state only what applies to them (for example that return shipping is free, if the policy says so). Do not repeat information the customer already received earlier in the conversation unless it is needed for the answer.
++
++6. Keep it short: a friendly greeting, the outcome, the next step with timing. Avoid long lists, numbered steps and unnecessary formatting such as bold text. Include only what the customer needs now; leave out general policy details they did not ask about.
+```
+
+## The playbook
+
+ACE gave 13 lessons. The numbers say how often a lesson helped in training. No lesson was harmful.
+
+| Lesson | Text | Helped |
+|---|---|---|
+| `ace-1` | Run tools to create tickets or take actions first, then write the reply from the confirmed results only, so no claim has to be retracted. | 16 |
+| `ace-2` | Give the customer the outcome, confirmed facts, and next steps; leave out your own errors, tool limits, and doubts about policy. | 3 |
+| `ace-4` | Check the order's delivery date and the stated return policy with tools before judging a return; if the window has passed, say so plainly and offer the valid alternative, such as a fault review. | 2 |
+| `ace-5` | State the timeframe for the next step, taken from a tool result or policy lookup; if none exists, escalate with an SLA and never invent a timeline. | 5 |
+| `ace-6` | When the customer says it is urgent, open the ticket first and tell them when they will hear back, instead of asking permission. | 3 |
+| `ace-7` | For safety incidents such as smoke or shock, open the urgent ticket first, then give short interim safety steps and advise medical help if symptoms persist. | 2 |
+| `ace-8` | When the customer's account conflicts with the system record, state the verified status and next step without framing it as doubt about the customer or the system. | 0 |
+| `ace-9` | Look up order details and return policy with tools before answering; handle wrong-item errors as exceptions and do not repeat the customer's claim of final sale. | 0 |
+| `ace-10` | Before opening an address-change ticket, check the order status and compare the customer's stated details with the record, then state the confirmed status and the SLA from the tool result. | 1 |
+| `ace-11` | When the customer asks if a covered fault is handled, open the warranty ticket in that same turn and confirm it. Do not offer it again or ask permission. | 0 |
+| `ace-12` | Once the customer has described the fault, do not ask for more details first. Put what they said in the ticket and tell them they can add more. | 0 |
+| `ace-13` | If an earlier reply was wrong, give the corrected facts and next steps without admitting the mistake or saying you did not check or open something. | 0 |
+| `ace-14` | Don't say what the policy does not specify; state only confirmed facts and hand the open detail to the team as a next step, without calling it a gap. | 0 |
+
+## Limits of this test
+
+- One synthetic project, one agent, one small model. The base prompt was vague on purpose.
+- The 30 test cases were used in both runs. I did not use their results to change a method.
+- The same type of judge scores the training and the test. A method can learn to please the judge.
+- The rules score style and process. They do not check that an answer is true.
+
+## Recommendation: go on
+
+The gain is real on this project, the cost is small, and the stand-in score can be used. Before the page is built or a customer project runs:
+
+1. **Give the methods better evidence.** They see the name of a failed rule and a generic reason. They do not see the judge's question or the tool calls of the run. The wording fix of run 2 helped, but a rule about a tool is still learned half blind.
+2. **Count ACE's real cost.** ACE stopped both times in its first pass, at its model budget of 5 USD. It counts the cap of each call, not its cost. The real cost was below 0.35 USD for both methods together.
+3. **Show side effects and ask for a review.** Show the cases that got worse and the learned text beside the score, and keep the approval of a person.
+
+Then repeat the test on real traces of our own, with rules that check facts. Start with GEPA alone when a project has a Catalog prompt. Use ACE for a project without one. Do not offer both together by default: they cost 80% more for each answer and added nothing here.

@@ -15,6 +15,7 @@ import { type McpErrorCode, McpOperationError } from "@/lib/mcp/errors";
 import { mcpLaunchAccess } from "@/lib/mcp/launch-access";
 import { buildRequestRegistry } from "@/lib/mcp/operations";
 import { evalsForCaller } from "@/lib/mcp/operations/evals";
+import { harnessForCaller } from "@/lib/mcp/operations/harness";
 import { loopReadOperations, loopWriteOperations } from "@/lib/mcp/operations/loop";
 import {
   loopEvalSetReadOperations,
@@ -142,6 +143,8 @@ export interface McpRouteDeps {
   sessionIssueTools?: (auth: McpAuthContext) => Promise<SessionIssueTools>;
   /** Whether the fix request tools exist for this caller (`fixRequests`). */
   fixRequests?: (auth: McpAuthContext) => Promise<boolean>;
+  /** Whether the tools of the Harness optimizer exist for this caller (`harness`). */
+  harness?: (auth: McpAuthContext) => Promise<boolean>;
   /** The built views, checked against the registry (lib/mcp/apps/load.ts). */
   appCatalog?: () => McpAppCatalog;
   /** Where the cards that show drew live, with `mcpApps` on (lib/mcp/show/cards.ts). */
@@ -501,16 +504,18 @@ async function runMessages(
   /** The client shows views: the model is told the person already sees the data. */
   clientRendersViews: boolean,
 ): Promise<JSONRPCMessage[]> {
-  const [evals, sessionIssueTools, fixRequests] = await Promise.all([
+  const [evals, sessionIssueTools, fixRequests, harness] = await Promise.all([
     (deps.evals ?? evalsForCaller)(auth),
     (deps.sessionIssueTools ?? sessionIssueToolsForCaller)(auth),
     (deps.fixRequests ?? fixRequestsForCaller)(auth),
+    (deps.harness ?? harnessForCaller)(auth),
   ]);
   const registry = buildRequestRegistry({
     evals,
     sessionIssues: sessionIssueTools.sessionIssues,
     issueArchive: sessionIssueTools.issueArchive,
     fixRequests,
+    harness,
   });
   const server = createRatelMcpServer({
     auth,

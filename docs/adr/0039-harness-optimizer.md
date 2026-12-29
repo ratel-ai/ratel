@@ -51,11 +51,14 @@ compare them with the same measure.
    `advance_harness_run` goes as far as it can in two minutes and saves the method's state after each
    step. A drain step queues the job again each minute while the run is open. A step can run again
    after a process stops, so an evaluation is kept by its cases and variant and is paid one time.
-8. **Money has three limits.** Each model call has a cap in the feature table (`maxCallUsd`). All
-   calls count in the organization's one daily model budget (`evalGateSeams.spendSince`). Sandbox
-   runs count in `sandbox_runs_per_day`: a run whose arms do not fit is refused before any sandbox
-   run starts, and a scoring of the training is refused when it would take the runs of the arms.
-9. **New tables only** (migrations 0170 and 0171): `harness_runs`, `harness_candidates`,
+8. **Money has four limits.** Each model call has a cap in the feature table (`maxCallUsd`). GEPA
+   and ACE may each use 5 USD for their own model calls in one training. A call starts only when its
+   cap fits in what is left. After the call, only its real cost counts. A call that fails counts as
+   its cap, because the vendor may charge it. All calls count in the organization's one daily model
+   budget (`evalGateSeams.spendSince`). Sandbox runs count in `sandbox_runs_per_day`: a run whose
+   arms do not fit is refused before any sandbox run starts, and a scoring of the training is refused
+   when it would take the runs of the arms.
+9. **New tables only** (migrations 0170 to 0173): `harness_runs`, `harness_candidates`,
    `harness_evaluations` (the scorings that a training asked for) and `harness_arm_results`.
 10. **A stand-in agent for a project that sends only traces.** Ratel's own agent runs the cases on
     the replay loop of the eval gate (`eval-gate/replay.ts`), with the conversation, the system
@@ -66,6 +69,8 @@ compare them with the same measure.
     and a model makes up the other answers.
     - Both evaluators score with `scoreRecord` (`views/evals`). A named eval gives its scorers. With
       no eval, one judge asks if the answer follows the instructions.
+    - Both give a method the same evidence of a case (`caseScoreOf`): the answer, the broken rules
+      with the question of each judge, and the tool calls with their results. Each part is cut.
     - Each result keeps the models, the share of made-up tool answers and the fidelity: how often the
       baseline took the recorded path. Under the eval gate's limit (`MIN_REPLAY_FIDELITY`, half of
       the cases), the run ends as `unreliable` and names no winner.
@@ -74,10 +79,28 @@ compare them with the same measure.
       tool calls and no tool definitions, is refused.
     - The model calls count in the daily model budget, at most 1 USD for each case. With the budget
       used, the run waits and goes on when there is room.
+11. **A run without a Catalog prompt learns a playbook only.** The prompt columns of the run are null
+    and its base text is empty (migration 0172). GEPA is refused at the start, with the advice to add
+    the prompt to the Catalog.
+    - The stand-in agent always scores such a run, also when the project has sandboxes: a sandbox
+      gets a text only as a version of a Catalog prompt. A named eval still gives its scorers.
+    - The baseline is the system prompt of each trace, unchanged. The playbook goes at its end. When
+      the traces have no system prompt, the playbook is the whole prompt and the result says that the
+      agent ran without its real one.
+    - One such run is open at a time in a project. A run of a Catalog prompt can be open beside it.
+12. **The share of each candidate.** With pass rates A (baseline), B (prompt), C (playbook) and D
+    (both), the share of the prompt is half of (B - A) + (D - C) and the share of the playbook is half
+    of (C - A) + (D - B), over the cases that are valid in all four arms, with a paired bootstrap
+    interval. The two add up to D - A. With an arm missing there are no shares. Each arm keeps the
+    result of each case (`case_results`, migration 0173) for this and for the list of cases that got
+    worse.
+13. **MCP operations** `start_harness_run`, `list_harness_runs` and `get_harness_run`, listed only with
+    the switch on. The text of a candidate is learned from captured text, so a caller that may not
+    read captured text gets the numbers without it.
 
 ## Consequences
 
 - A new method is one file and its model rows. It needs no change of the pipeline or the tables.
-- A run needs a Catalog prompt, because a prompt candidate is a version of one. A prompt that lives
-  only in code cannot be trained yet.
+- A prompt that lives only in code cannot be rewritten: a prompt candidate is a version of a Catalog
+  prompt. Such a project can learn a playbook (decision 11).
 - With the switch off, no job runs and an open run stays where it is.

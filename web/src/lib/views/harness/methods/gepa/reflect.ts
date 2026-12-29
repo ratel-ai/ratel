@@ -58,8 +58,8 @@ function requestOf(
   failures: readonly Failure[],
   { evidenceChars, maxTokens }: (typeof SIZES)[number],
 ): TextRequest {
-  // Three fields of a failure can be long.
-  const chars = Math.floor(evidenceChars / Math.max(1, failures.length) / 3);
+  // Five fields of a failure can be long.
+  const chars = Math.floor(evidenceChars / Math.max(1, failures.length) / 5);
   const blocks = failures.map((one) => `<failure>\n${failureText(one, chars)}\n</failure>`);
   return {
     system: REFLECT_SYSTEM,
@@ -75,9 +75,10 @@ function failureText({ case: { content }, score }: Failure, chars: number): stri
   const asked = content && { earlier: content.earlierTurns, input: content.input };
   const failure = {
     ...(asked ? { asked: clip(JSON.stringify(asked), chars) } : {}),
-    ...(content?.expectedOutput ? { expected: clip(content.expectedOutput, chars / 2) } : {}),
+    ...(content?.expectedOutput ? { expected: clip(content.expectedOutput, chars) } : {}),
+    ...(score.toolCalls ? { toolCalls: clip(score.toolCalls, chars) } : {}),
     answered: clip(score.output ?? "(no answer)", chars),
-    why: clip(score.reasons.join("\n") || "(no reason)", chars / 2),
+    why: clip(score.reasons.join("\n") || "(no reason)", chars),
   };
   // No text of a run can close the block that it is in.
   return JSON.stringify(failure).replaceAll("<", "\\u003c");

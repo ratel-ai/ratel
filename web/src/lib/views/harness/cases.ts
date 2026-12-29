@@ -6,7 +6,7 @@ import type { ResolvedRow } from "@/lib/views/evals/domain/dataset";
 import type { DatasetStore, NewRow } from "@/lib/views/evals/ports/dataset-store";
 import type { TraceSource } from "@/lib/views/evals/ports/trace-source";
 import { sandboxRuns } from "@/lib/views/sandboxes/schema";
-import { getHarnessRun, type HarnessDb, harnessActor } from "./queries";
+import { getHarnessRun, type HarnessDb, harnessActor, nameOf } from "./queries";
 import type { HarnessCases, HarnessRefusal } from "./run";
 import type { HarnessRunRow } from "./schema";
 import { type SplitSets, splitCases } from "./split";
@@ -152,7 +152,7 @@ async function freeze(
   { datasets }: Pick<CasesDeps, "datasets">,
 ): Promise<{ datasetId: string; caseIds: Map<string, string> }> {
   const { projectId } = run;
-  const name = `Harness ${run.promptName.slice(0, 40)} ${run.id.slice(0, 8)}`;
+  const name = `Harness ${nameOf(run).slice(0, 40)} ${run.id.slice(0, 8)}`;
   const made = await datasets.create({
     projectId,
     name,

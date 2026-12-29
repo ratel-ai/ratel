@@ -61,6 +61,7 @@ test("a run with ACE stores one playbook candidate, on frozen cases and the real
             result: good ? "pass" : "fail",
             reasons: [],
             output: null,
+            toolCalls: null,
           })),
         },
       };

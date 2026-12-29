@@ -49,12 +49,15 @@ export async function completeWithinBudget(
   }
   // A call that throws may be charged, so what it held stays.
   const reply = await model.complete({ ...request, maxRetries: 0 });
-  await addModelSpend(run.id, budgetCostFor(model.model, reply.usage) - worst, deps);
-  if (reply.stop === "refused") return refused("refused", "The model refused the request.");
-  if (reply.stop === "cut_off") {
-    return refused("cut_off", "The answer was longer than the output limit.");
+  const costUsd = budgetCostFor(model.model, reply.usage);
+  await addModelSpend(run.id, costUsd - worst, deps);
+  if (reply.stop === "refused") {
+    return refused("refused", "The model refused the request.", costUsd);
   }
-  return { ok: true, text: reply.text };
+  if (reply.stop === "cut_off") {
+    return refused("cut_off", "The answer was longer than the output limit.", costUsd);
+  }
+  return { ok: true, text: reply.text, costUsd };
 }
 
 export type ModelSpendDeps = Pick<HarnessModelDeps, "db" | "now" | "dailyBudgetUsd">;
@@ -88,6 +91,10 @@ export async function addModelSpend(
     .where(eq(harnessRuns.id, runId));
 }
 
-function refused(reason: Extract<TrainerReply, { ok: false }>["reason"], message: string) {
-  return { ok: false as const, reason, message };
+function refused(
+  reason: Extract<TrainerReply, { ok: false }>["reason"],
+  message: string,
+  costUsd = 0,
+) {
+  return { ok: false as const, reason, message, costUsd };
 }

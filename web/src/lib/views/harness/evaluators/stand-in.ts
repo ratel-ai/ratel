@@ -15,14 +15,13 @@ import { playbookSection } from "../playbook";
 import { withCandidate } from "../recorded-prompt";
 import type { HarnessRunRow } from "../schema";
 import type {
-  CaseScore,
   HarnessCase,
   HarnessVariant,
   StandInCase,
   StandInFacts,
   VariantScore,
 } from "../types";
-import { OUTPUT_CHARS, reasonsOf, variantScoreOf } from "../variant-score";
+import { caseScoreOf, variantScoreOf } from "../variant-score";
 
 /**
  * Scores a variant when the project has no agent that Ratel can run: Ratel's own agent runs each
@@ -209,12 +208,16 @@ export function createStandInEvaluator(
         }
       : await scoreRecord(run, record, one.content, scorers, deps.judge);
     return {
-      score: {
+      score: caseScoreOf({
         caseId: one.id,
         result,
-        reasons: reasonsOf([{ reason: invalidReason, scorers: results }]),
-        output: typeof record.output === "string" ? record.output.slice(0, OUTPUT_CHARS) : null,
-      },
+        trials: [{ reason: invalidReason, scorers: results }],
+        scorers,
+        shown: {
+          output: typeof record.output === "string" ? record.output : null,
+          toolCalls: record.toolCalls,
+        },
+      }),
       costUsd,
       latencyMs,
       replay: replayOf(facts, trace, candidate?.whole ?? false),
@@ -273,7 +276,13 @@ function lacksTools(run: RunRecord, { tools, calls, earlier }: Recording): boole
 }
 
 function invalid({ id }: HarnessCase, reason: string): StandInCase {
-  const score: CaseScore = { caseId: id, result: "invalid", reasons: [reason], output: null };
+  const score = caseScoreOf({
+    caseId: id,
+    result: "invalid",
+    trials: [{ reason, scorers: [] }],
+    scorers: [],
+    shown: null,
+  });
   return { score, costUsd: null, latencyMs: null, replay: null };
 }
 
