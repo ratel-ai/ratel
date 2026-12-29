@@ -23,7 +23,7 @@ import { agentBudget } from "./agent/budget";
 import { claudeAgentModel } from "./agent/claude";
 import { referenceAgent } from "./agent/reference-agent";
 import type { ServerBuildDeps } from "./build";
-import { systemResolve } from "./egress";
+import { systemDns } from "./egress";
 import { productionHosts } from "./production-hosts";
 import type { McpEvalDeps } from "./service";
 import { createMcpEvalStore } from "./store";
@@ -40,7 +40,7 @@ export function mcpEvalDeps(): McpEvalDeps {
     secrets: createDrizzleSecretStore(db),
     sealingKey: () => sealedSecretsKey(),
     productionHosts: (projectId, serverKey) => productionHosts(projectId, serverKey, new Date()),
-    resolveHost: systemResolve(),
+    dns: systemDns(),
     traceConsent: (projectId) => traceConsent(projectId, db),
     hasTraceRows: (projectId, versionIds) => hasTraceRows(projectId, versionIds, db),
     providerProblem: () => providerProblem(),

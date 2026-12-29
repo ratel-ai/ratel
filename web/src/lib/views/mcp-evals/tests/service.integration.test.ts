@@ -103,17 +103,40 @@ test("a production host is refused until a person permits that one host, and eac
 
 test("a failed read of the traces or of the DNS opens no host", async () => {
   const broken = async () => Promise.reject(new Error("no"));
-  for (const over of [{ productionHosts: broken }, { resolveHost: broken }]) {
+  const none = async () => [];
+  const cases = [
+    { over: { productionHosts: broken }, message: /read the production hosts.* opens no host/ },
+    {
+      over: { dns: { addresses: broken, aliases: none } },
+      message: /read the addresses of the production hosts.* opens no host/,
+    },
+    {
+      over: { dns: { addresses: none, aliases: broken } },
+      message: /read the aliases of open\.example\.com.* opens no host/,
+    },
+  ];
+  for (const { over, message } of cases) {
     const { db, deps, serverId } = await setup(over);
     await addVersion(db, serverId);
     await saveProfile(PROJECT_ID, serverId, PERSON, { hosts: ["open.example.com"] }, deps);
     const plan = await planRun(PROJECT_ID, serverId, undefined, deps);
     assert.ok(!plan.ok);
-    assert.match(plan.message, /opens no host/);
+    assert.match(plan.message, message);
     // A server with no host has no way out, so it needs no answer.
     await saveProfile(PROJECT_ID, serverId, PERSON, { hosts: [] }, deps);
     assert.ok((await planRun(PROJECT_ID, serverId, undefined, deps)).ok);
   }
+});
+
+test("an alias of a production host stops the run until a person permits that host", async () => {
+  const { db, deps, serverId } = await setup();
+  await addVersion(db, serverId);
+  await saveProfile(PROJECT_ID, serverId, PERSON, { hosts: ["alias.example.com"] }, deps);
+  const refused = await planRun(PROJECT_ID, serverId, undefined, deps);
+  assert.ok(!refused.ok);
+  assert.match(refused.message, /alias\.example\.com is an alias of api\.prod\.example/);
+  await permitHost(PROJECT_ID, serverId, "ana", { host: PROD, permit: true }, deps);
+  assert.ok((await planRun(PROJECT_ID, serverId, undefined, deps)).ok);
 });
 
 test("a secret of the project never fills a secret of the profile", async () => {

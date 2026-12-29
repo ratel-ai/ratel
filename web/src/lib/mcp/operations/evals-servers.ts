@@ -217,7 +217,7 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
           .array(z.string())
           .optional()
           .describe(
-            "The hosts that the server may call on ports 80 and 443. All others are closed.",
+            "The hosts that the server may call on ports 80 and 443. All others are closed. The server can send the data and the secrets of its profile to each host. A host on a shared network (CDN) can also serve other sites. Give only hosts that the person trusts with this data.",
           ),
         secretNames: z.array(z.string()).optional().describe("Names only."),
         tokenSecret: z
@@ -267,7 +267,12 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       params: z.object({
         ...projectScoped,
         serverId: serverIdParam,
-        host: z.string().max(300).describe("One host name: no scheme, port, wildcard or IP."),
+        host: z
+          .string()
+          .max(300)
+          .describe(
+            "One host name: no scheme, port, wildcard or IP. The server can send the data and the secrets of its profile to this host. A host on a shared network (CDN) can also serve other sites. Permit only a host that the person trusts with this data.",
+          ),
         permit: z.boolean(),
       }),
       async execute(ctx, { serverId, host, permit }) {
