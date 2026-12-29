@@ -19,10 +19,10 @@ export const NEW_SANDBOX_WORDS = {
   emptyState: "New sandbox shows the agents and the MCP servers that Ratel found in your code.",
 } as const;
 
-/** The first step of the wizard: the list of the agents and the MCP servers. */
+/** The first step of the wizard: the list of the MCP servers, then the agents. */
 export const TARGET_STEP_WORDS = {
   title: "What do you want to test?",
-  line: "The agents and the MCP servers that Ratel found in your repositories.",
+  line: "The MCP servers and the agents that Ratel found in your repositories.",
   addRepository: "Add a repository",
   existingSandbox: "Use a sandbox you have",
   states: { ready: "Ready", needs_setup: "Needs setup", cannot_run: "Cannot run" },
