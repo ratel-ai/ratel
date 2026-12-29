@@ -296,12 +296,15 @@ function Problem({ title, next, log }: { title: string; next: string | null; log
         {next}
       </Callout>
       {log ? (
-        <pre
-          translate="no"
-          className="max-h-64 overflow-auto rounded-md border border-line bg-raised p-3 font-mono text-xs whitespace-pre-wrap text-fg-muted"
-        >
-          {log}
-        </pre>
+        // The end explains the failure: a reversed column opens at its end.
+        <div className="flex max-h-64 flex-col-reverse overflow-auto rounded-md border border-line bg-raised p-3">
+          <pre
+            translate="no"
+            className="font-mono text-xs break-words whitespace-pre-wrap text-fg-muted"
+          >
+            {log}
+          </pre>
+        </div>
       ) : null}
     </>
   );

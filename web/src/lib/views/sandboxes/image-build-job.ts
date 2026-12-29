@@ -25,6 +25,7 @@ import {
   type StartVmRequest,
   vmNotCreated,
 } from "./ports/sandbox-provider";
+import type { SecretStore } from "./ports/secret-store";
 import type { VmStore } from "./ports/vm-store";
 import { openSecretValues, type SecretValuesDeps } from "./secret-values";
 import { runSmokeCheck } from "./smoke-check";
@@ -38,6 +39,7 @@ import { recordVmStart, vmStartCheck } from "./vm-starts";
  * version is ready only after the check passes; else the snapshot is deleted.
  */
 export type ImageBuildDeps = SecretValuesDeps & {
+  secrets: Pick<SecretStore, "readSealed" | "list">;
   builds: BuildStore;
   bundles: BundleStore;
   provider: SandboxProvider | null;
@@ -99,6 +101,8 @@ type Build = {
   /** The time of the deadline, as `Date.now()`. */
   endsAt: number;
   log: (text: string) => void;
+  /** The output of a build step with each known secret replaced. */
+  hide: (output: string) => string;
   /** The reason of a build that is too long, when more is known than the limit. */
   onTooLong: (reason: string) => void;
   onSmoke: (result: SmokeResult) => void;
@@ -191,7 +195,6 @@ async function build(
     abandoned: false,
     tooLong: tooLong(version),
   };
-  let hidden: string[] = [];
   try {
     const secrets = await openSecretValues(
       { projectId, sandboxName: version.name },
@@ -199,15 +202,15 @@ async function build(
       deps,
     );
     if (!secrets.ok) throw new BuildFailed(secrets.message);
-    // No secret goes in the prepare VM, but a source can hold a value of one.
-    hidden = Object.values(secrets.values);
+    const hidden = [...Object.values(secrets.values), ...(await profileSecrets(version, deps))];
     const current: Build = {
       version,
       provider,
       deps,
       deadlineMs,
       endsAt: Date.now() + deadlineMs,
-      log: (text) => log.add(redact(text, hidden)),
+      log: log.add,
+      hide: (output) => redact(output, hidden),
       onTooLong: (reason) => {
         seen.tooLong = reason;
       },
@@ -229,8 +232,7 @@ async function build(
     if (!seen.smoke?.ok) throw new Error("a ready version has no passed smoke check");
     return { status: "ready", imageRef, smoke: seen.smoke, log: log.text() };
   } catch (error) {
-    const known = reasonOf(error);
-    const reason = known && redact(known, hidden);
+    const reason = reasonOf(error);
     const refusal = refusalLogFields(error);
     if (refusal) {
       logger.warn(
@@ -247,6 +249,22 @@ async function build(
       log: log.text(),
     };
   }
+}
+
+/**
+ * The secrets of the eval profile of an MCP server: the config of its version names none. No secret
+ * goes in the prepare VM. They are read only to hide a value that the source itself holds.
+ */
+async function profileSecrets(
+  { projectId, name }: SandboxVersion,
+  deps: ImageBuildDeps,
+): Promise<string[]> {
+  if (!isServerName(name)) return [];
+  const names = (await deps.secrets.list(projectId, name)).map((secret) => secret.name);
+  const opened = await openSecretValues({ projectId, sandboxName: name }, names, deps);
+  if (opened.ok) return Object.values(opened.values);
+  logger.warn({ project_id: projectId, reason: opened.reason }, "secrets of a server not opened");
+  return [];
 }
 
 /**
@@ -298,7 +316,7 @@ async function prepare(current: Build): Promise<string> {
     }
     if (isServerName(version.name)) {
       const pull = `docker pull --quiet ${GATEWAY_BASE} && docker tag ${GATEWAY_BASE} ${GATEWAY_IMAGE}`;
-      await step(vm, "adding the gateway", pull, log);
+      await step(current, vm, "adding the gateway", pull);
     }
     log("> saving the image\n");
     const { snapshotRef } = await vm.saveSnapshot(snapshotName(deps.deploymentId, version.id));
@@ -323,23 +341,23 @@ async function loadPushedImage(current: Build, vm: VmSession): Promise<void> {
   if (hash.digest("hex") !== version.bundle.sha256) {
     throw new BuildFailed("checking the image failed: it is not the pushed tarball. Push again.");
   }
-  const loaded = await step(vm, "loading the image", `docker load -i ${IMAGE_PATH}`, log);
+  const loaded = await step(current, vm, "loading the image", `docker load -i ${IMAGE_PATH}`);
   const image = /^Loaded image(?: ID)?: (\S+)$/m.exec(loaded)?.[1];
   if (!image) throw new BuildFailed("loading the image failed: the tarball holds no image.");
   const id = await step(
+    current,
     vm,
     "reading the image id",
     `docker image inspect --format '{{.Id}}' ${shellQuote(image)}`,
-    log,
   );
   logImageId(id.trim(), version, log);
   const tag = imageTag(version.id);
   // `./`: Docker reads a context such as `github.com/a/b` as a repository to download.
   await step(
+    current,
     vm,
     "tagging the image",
     `docker tag ${shellQuote(image)} ${tag} && rm -f ${IMAGE_PATH}`,
-    log,
   );
 }
 
@@ -365,17 +383,17 @@ async function buildFromSource(current: Build, vm: VmSession): Promise<void> {
     throw new BuildFailed("checking the source failed: it is not the downloaded tarball.");
   }
   await step(
+    current,
     vm,
     "unpacking the source",
     `mkdir -p ${SOURCE_DIR} && tar -xzf ${SOURCE_PATH} -C ${SOURCE_DIR} --strip-components=1 && rm -f ${SOURCE_PATH}`,
-    log,
   );
   await dockerBuild(
     current,
     vm,
     `cd ${SOURCE_DIR} && docker build -f ${shellQuote(dockerfile)}${target === null ? "" : ` --target ${shellQuote(target)}`} -t ${imageTag(version.id)} ${shellQuote(`./${context}`)}`,
   );
-  await step(vm, "removing the source", `rm -rf ${SOURCE_DIR}`, log);
+  await step(current, vm, "removing the source", `rm -rf ${SOURCE_DIR}`);
 }
 
 /**
@@ -383,14 +401,15 @@ async function buildFromSource(current: Build, vm: VmSession): Promise<void> {
  * long keeps its output. Its reason names the step that took the most time.
  */
 async function dockerBuild(current: Build, vm: VmSession, command: string): Promise<void> {
-  const { version, endsAt, log, onTooLong } = current;
+  const { version, endsAt, log, hide, onTooLong } = current;
   const label = "building the image";
   log(`> ${label}\n`);
   const startedAt = Date.now();
   const timeoutS = Math.max(1, Math.ceil((endsAt - startedAt - READ_OUTPUT_MS) / 1000));
   const result = await vm.exec({ command, timeoutS });
   const elapsedS = (Date.now() - startedAt) / 1000;
-  const output = `${result.stdout}${result.stderr}`;
+  // Before each cut: a part of a secret is no value that `hide` knows.
+  const output = hide(`${result.stdout}${result.stderr}`);
   log(output);
   if (!result.timedOut) {
     checkStep(label, result, output);
@@ -398,7 +417,10 @@ async function dockerBuild(current: Build, vm: VmSession, command: string): Prom
   }
   const slow = slowestStep(output, elapsedS);
   const reason = slow
-    ? `${tooLong(version)}\nSlowest step: ${slow.name} (${durationText(slow.seconds)}${slow.ended ? "" : ", not finished"})`
+    ? `${tooLong(version)}\nSlowest step: ${slow.name} (${[
+        ...(slow.seconds === null ? [] : [durationText(slow.seconds)]),
+        ...(slow.ended ? [] : ["not finished"]),
+      ].join(", ")})`
     : tooLong(version);
   log(`\n> ${reason}\n`);
   onTooLong(reason);
@@ -549,17 +571,17 @@ function reasonOf(error: unknown): string | null {
 
 /** Runs one step of a build and logs its output. A failed step fails the build with its output. */
 async function step(
+  { log, hide }: Build,
   vm: VmSession,
   label: string,
   command: string,
-  log: (text: string) => void,
-  timeoutS = STEP_TIMEOUT_S,
 ): Promise<string> {
   log(`> ${label}\n`);
-  const result = await vm.exec({ command, timeoutS });
+  const result = await vm.exec({ command, timeoutS: STEP_TIMEOUT_S });
   const output = `${result.stdout}${result.stderr}`;
-  log(output);
-  checkStep(label, result, output);
+  const shown = hide(output);
+  log(shown);
+  checkStep(label, result, shown);
   return output;
 }
 

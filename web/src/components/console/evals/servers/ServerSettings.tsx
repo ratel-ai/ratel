@@ -130,11 +130,12 @@ function ReadCode({
   canEdit: boolean;
 }) {
   const [pending, startTransition] = useTransition();
-  const [reading, setReading] = useState(false);
+  const [state, setState] = useState<"unread" | "reading" | "not_found">("unread");
+  const reading = state === "reading";
   useRefreshWhile(reading);
   useEffect(() => {
     if (!reading) return;
-    const timer = setTimeout(() => setReading(false), READ_MS);
+    const timer = setTimeout(() => setState("not_found"), READ_MS);
     return () => clearTimeout(timer);
   }, [reading]);
 
@@ -144,7 +145,7 @@ function ReadCode({
         ok: false as const,
         error: "Try again in a moment.",
       }));
-      if (result.ok) setReading(true);
+      if (result.ok) setState("reading");
       else toast({ title: "Couldn't read the code", description: result.error, tone: "danger" });
     });
   }
@@ -160,8 +161,9 @@ function ReadCode({
         ) : null
       }
     >
-      Its stages, its port and its build context are not known. After Ratel reads the code again,
-      they show here.
+      {state === "not_found"
+        ? "Ratel read the code again and did not reach this Dockerfile. It reads only the Dockerfiles that are nearest to the server. Set the stage, the port and the build context by hand, or choose another Dockerfile."
+        : "Its stages, its port and its build context are not known. After Ratel reads the code again, they show here."}
     </Callout>
   );
 }

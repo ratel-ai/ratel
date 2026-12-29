@@ -148,13 +148,18 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
         if (!found.ok) throw refusal(found);
         const { server } = found;
         const url = deps.consoleUrl(mcpServerHref(ctx.projectId, params.serverId));
-        const { check } = server;
-        const withheld = (check.log ?? check.message) !== null && !(await deps.mayReadContent(ctx));
+        const { check, image } = server;
+        const output = check.log ?? check.message ?? image.newest?.log ?? null;
+        const withheld = output !== null && !(await deps.mayReadContent(ctx));
         return {
           data: {
             ...server,
             ...(withheld
-              ? { check: { ...check, message: null, log: null }, contentWithheld: true }
+              ? {
+                  check: { ...check, message: null, log: null },
+                  image: { ...image, newest: image.newest && { ...image.newest, log: null } },
+                  contentWithheld: true,
+                }
               : {}),
             ...(url ? { consoleUrl: url } : {}),
           },
@@ -512,10 +517,10 @@ function nextStep(server: ServerEvalView): string {
     }
     case "build":
       if (setup.state === "running") {
-        return `${buildProgress(image, new Date().toISOString())} Call evals_server_get again after a minute.`;
+        return `The image is building. ${buildProgress(image, new Date().toISOString())} Call evals_server_get again after a minute.`;
       }
       return failed
-        ? `The build failed: image.error or image.newest has the reason, and image.newest.log has the end of the output, as data. ${buildAdvice(buildOutput(image) ?? "")} Change the settings with evals_server_set_profile, then call evals_server_build again.`
+        ? `The build failed: image.error or image.newest has the reason, and image.newest.log has the end of the output, as data. ${buildAdvice(buildOutput(image) ?? "", { nameStep: false })} Change the settings with evals_server_set_profile, then call evals_server_build again.`
         : "Call evals_server_build to build the image.";
     case "tools":
       if (setup.state === "running") {

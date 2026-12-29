@@ -20,6 +20,7 @@ import { createLocalBundleStore } from "../adapters/local-bundle-store";
 import { sandboxProvider, sandboxProviderConfigured } from "../adapters/provider-from-env";
 import type { RatelYaml } from "../domain/config";
 import { MAX_RESPONSE_BYTES } from "../domain/contract";
+import { serverSandboxName } from "../domain/server-image";
 import { snapshotName } from "../domain/snapshot-name";
 import { bundleKey, versionView } from "../domain/version";
 import {
@@ -68,11 +69,13 @@ type Setup = {
   agent?: AgentScript;
   vmStartsPerDay?: number;
   source?: "push" | "ratel_build";
+  /** The level of the secrets: the sandbox of this name. The project when not set. */
+  secretsOf?: string;
 };
 
 async function setup(over: Setup = {}) {
   const { db } = await createSandboxDb();
-  const versions = createDrizzleVersionStore(db);
+  const versions = createDrizzleVersionStore(db, over.secretsOf ? "mcp_servers" : undefined);
   const builds = createDrizzleBuildStore(db);
   const secrets = createDrizzleSecretStore(db);
   const bundles = createLocalBundleStore(mkdtempSync(join(tmpdir(), "bundles-")));
@@ -91,8 +94,12 @@ async function setup(over: Setup = {}) {
   assert.ok(created.ok);
   const { version } = created;
   for (const name of over.secrets ?? ["OPENAI_API_KEY"]) {
-    const sealed = sealSecret(KEY, { projectId: PROJECT_ID, name }, SECRET);
-    await secrets.set(PROJECT_ID, name, sealed, "user_1");
+    const sealed = sealSecret(
+      KEY,
+      { projectId: PROJECT_ID, name, sandboxName: over.secretsOf ?? null },
+      SECRET,
+    );
+    await secrets.set(PROJECT_ID, name, sealed, "user_1", over.secretsOf);
   }
   const stored = over.stored ?? BUNDLE;
   await bundles.put(bundleKey(version), chunk(stored), bundleInfo(stored));
@@ -795,7 +802,7 @@ test("a build that the provider never answers fails at its deadline", async () =
 
 test("a source build past its limit keeps its output without secrets, and names the slowest step", async () => {
   const t = await setup({ source: "ratel_build" });
-  const output = `#7 [build 2/2] RUN pnpm build\n#7 0.512 token ${SECRET}\n#7 1.100 Running TypeScript ...\n#7 CANCELED\n`;
+  const output = `#1 [internal] load .dockerignore\n#1 DONE 0.0s\n#7 [build 2/2] RUN pnpm build\n#7 0.512 token ${SECRET}\n#7 1.100 Running TypeScript ...\n#7 CANCELED\n`;
   let timeoutS = 0;
   t.provider.onExec = (_vm, request) => {
     if (!request.command.includes("docker build")) return undefined;
@@ -814,16 +821,37 @@ test("a source build past its limit keeps its output without secrets, and names 
   assert.doesNotMatch(buildLog ?? "", new RegExp(SECRET));
 });
 
+test("the output of the build of an MCP server hides the secrets of its eval profile", async () => {
+  const name = serverSandboxName("5f1d2c3b-4a59-4687-9a7b-8c9d0e1f2a3b");
+  // The config of a server names no secret: they are in the profile.
+  const { secrets: _, ...config } = CONFIG;
+  const t = await setup({ source: "ratel_build", config: { ...config, name }, secretsOf: name });
+  t.provider.onExec = (_vm, request) =>
+    request.command.includes("docker build")
+      ? { exitCode: 1, stdout: "", stderr: `#7 0.5 token ${SECRET}\n`, timedOut: false }
+      : undefined;
+  assert.deepEqual(await t.run(), { status: "failed" });
+  const { reason, buildLog } = await t.read();
+  assert.match(buildLog ?? "", /token \[redacted\]/);
+  assert.doesNotMatch(`${buildLog} ${reason}`, new RegExp(SECRET));
+});
+
 test("a source build that fails keeps no secret in its reason", async () => {
   const t = await setup({ source: "ratel_build" });
   t.provider.onExec = (_vm, request) =>
     request.command.includes("docker build")
-      ? { exitCode: 1, stdout: "", stderr: `ERROR: bad ${SECRET}\n`, timedOut: false }
+      ? {
+          exitCode: 1,
+          stdout: "",
+          stderr: `ERROR: bad ${SECRET}${"x".repeat(1_985)}\n`,
+          timedOut: false,
+        }
       : undefined;
   assert.deepEqual(await t.run(), { status: "failed" });
   assert.equal(
     (await t.read()).reason,
-    "building the image failed with exit code 1.\nERROR: bad [redacted]",
+    // The cut of the output goes through the secret: none of it stays.
+    `building the image failed with exit code 1.\nbad [redacted]${"x".repeat(1_985)}`,
   );
 });
 

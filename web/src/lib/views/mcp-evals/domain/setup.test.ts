@@ -105,14 +105,23 @@ test("the output of a failed build has its reason one time", () => {
 });
 
 test("a build that runs shows its time and its limit", () => {
-  const newest = { ...failed({ reason: null }), startedAt: "2026-12-29T00:39:06Z" };
-  const line = (now: string) => buildProgress({ newest, limitMinutes: 20 }, now);
+  const newest = {
+    ...failed({ reason: null }),
+    status: "preparing",
+    startedAt: "2026-12-29T00:39:06Z",
+  };
+  const line = (now: string, over = {}) =>
+    buildProgress({ waiting: false, newest, limitMinutes: 20, ...over }, now);
   assert.equal(
     line("2026-12-29T00:39:20Z"),
     "The build runs for less than 1 min. Its limit is 20 min.",
   );
   assert.equal(line("2026-12-29T00:46:10Z"), "The build runs for 7 min. Its limit is 20 min.");
-  assert.match(buildProgress({ newest: null, limitMinutes: 20 }, ""), /waits for its start/);
+  assert.match(line("", { newest: null }), /waits for its start/);
+  // After "Build again" the newest version is the one of the last build, until the new one is made.
+  const later = "2026-12-29T03:00:00Z";
+  assert.match(line(later, { waiting: true }), /waits for its start/);
+  assert.match(line(later, { newest: { ...newest, status: "failed" } }), /waits for its start/);
 });
 
 test("a failed start gives the next action", () => {

@@ -42,12 +42,15 @@ export function setupOf(server: Server): SetupState {
   return at(evals.length === 0 ? "eval" : "done");
 }
 
-/** The next action after a failed build, in simple words. */
-export function buildAdvice(log: string): string {
+/**
+ * The next action after a failed build, in simple words. The name of a step is text of the Dockerfile:
+ * leave it out (`nameStep`) where an agent reads the advice as words of Ratel.
+ */
+export function buildAdvice(log: string, { nameStep = true } = {}): string {
   if (passedLimit(log)) {
     const slow = /Slowest step: (.+) \([^()]*\)$/m.exec(log)?.[1];
     const where = slow
-      ? `Most of the time went to the step ${slow}.`
+      ? `Most of the time went to ${nameStep ? `the step ${slow}` : "one step, which the reason names"}.`
       : "The output does not show which step was slow.";
     return `${where} Make the image faster to build, for example with no type check and no tests in the Dockerfile, or choose a smaller stage in the settings. An operator of the deployment can also give the builds a larger machine.`;
   }
@@ -79,10 +82,16 @@ export function buildOutput({ error, newest }: Pick<ServerEvalView["image"], "er
 
 /** How long a build runs already, and its limit. */
 export function buildProgress(
-  { newest, limitMinutes }: Pick<ServerEvalView["image"], "newest" | "limitMinutes">,
+  {
+    waiting,
+    newest,
+    limitMinutes,
+  }: Pick<ServerEvalView["image"], "waiting" | "newest" | "limitMinutes">,
   now: string,
 ): string {
-  if (!newest?.startedAt) return `The build waits for its start. Its limit is ${limitMinutes} min.`;
+  // Until the new version is made, the newest one is of the last build.
+  if (waiting || newest?.status !== "preparing" || !newest.startedAt)
+    return `The build waits for its start. Its limit is ${limitMinutes} min.`;
   const minutes = Math.floor((Date.parse(now) - Date.parse(newest.startedAt)) / 60_000);
   const elapsed = minutes < 1 ? "less than 1 min" : `${minutes} min`;
   return `The build runs for ${elapsed}. Its limit is ${limitMinutes} min.`;
