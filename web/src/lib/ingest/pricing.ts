@@ -468,7 +468,7 @@ export const MODEL_PRICES: Record<string, BuiltInPrice> = {
   },
   // Google answers the calls of gemini-4-argon with it since 2026-12-15, at the same price. Checked
   // 2026-12-29; the introductory cache price:
-  // https://aistudio.google.com/docs/whats-new-gemini-4-carbon.
+  // https://web.archive.org/web/20261115142310/https://aistudio.google.com/docs/whats-new-gemini-4-carbon
   "gemini-4-carbon": {
     input: 4,
     output: 20,
