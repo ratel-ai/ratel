@@ -17,6 +17,7 @@ import { projects } from "@/lib/platform/projects/schema";
 import type {
   ArmName,
   CandidateKind,
+  CaseResult,
   EvaluationRef,
   EvaluatorKind,
   HarnessMethodId,
@@ -210,6 +211,8 @@ export const harnessArmResults = pgTable(
     /** The cases with no valid trial: they are not in the rate. */
     invalid: integer("invalid"),
     passRate: doublePrecision("pass_rate"),
+    /** Each case, so the arms compare case by case. Null: the arm did not complete. */
+    caseResults: jsonb("case_results").$type<CaseResult[]>(),
     /** The mean of the trials that reported it. */
     costUsd: doublePrecision("cost_usd"),
     latencyMs: doublePrecision("latency_ms"),

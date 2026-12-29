@@ -193,6 +193,9 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   // Improve: the proposed changes, and checking them before they ship.
   list_fixes: "improve",
   get_fix: "improve",
+  start_harness_run: "improve",
+  list_harness_runs: "improve",
+  get_harness_run: "improve",
   list_fix_requests: "improve",
   decide_fix_request: "improve",
   // RTL-2303: proposed prompt edits.

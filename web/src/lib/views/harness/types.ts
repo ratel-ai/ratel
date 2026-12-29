@@ -61,6 +61,9 @@ export type CaseScore = {
   output: string | null;
 };
 
+/** The result of a case in an arm. It has no text, so everyone may read it. */
+export type CaseResult = Pick<CaseScore, "caseId" | "result">;
+
 export type VariantScore = {
   passed: number;
   failed: number;

@@ -127,9 +127,10 @@ async function advanceArm(
   let change: Partial<HarnessArmResultRow>;
   if (result.status === "pending") change = { ref: result.ref };
   else if (result.status === "completed") {
-    const { cases: _, ...numbers } = result.score;
+    const { cases: scored, ...numbers } = result.score;
     change = {
       ...numbers,
+      caseResults: scored.map(({ caseId, result: one }) => ({ caseId, result: one })),
       ...(result.ref ? { ref: result.ref } : {}),
       status: "completed",
       finishedAt: new Date(),

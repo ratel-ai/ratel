@@ -55,7 +55,7 @@ compare them with the same measure.
    calls count in the organization's one daily model budget (`evalGateSeams.spendSince`). Sandbox
    runs count in `sandbox_runs_per_day`: a run whose arms do not fit is refused before any sandbox
    run starts, and a scoring of the training is refused when it would take the runs of the arms.
-9. **New tables only** (migrations 0170 and 0171): `harness_runs`, `harness_candidates`,
+9. **New tables only** (migrations 0170 to 0173): `harness_runs`, `harness_candidates`,
    `harness_evaluations` (the scorings that a training asked for) and `harness_arm_results`.
 10. **A stand-in agent for a project that sends only traces.** Ratel's own agent runs the cases on
     the replay loop of the eval gate (`eval-gate/replay.ts`), with the conversation, the system
@@ -83,6 +83,15 @@ compare them with the same measure.
       the traces have no system prompt, the playbook is the whole prompt and the result says that the
       agent ran without its real one.
     - One such run is open at a time in a project. A run of a Catalog prompt can be open beside it.
+12. **The share of each candidate.** With pass rates A (baseline), B (prompt), C (playbook) and D
+    (both), the share of the prompt is half of (B - A) + (D - C) and the share of the playbook is half
+    of (C - A) + (D - B), over the cases that are valid in all four arms, with a paired bootstrap
+    interval. The two add up to D - A. With an arm missing there are no shares. Each arm keeps the
+    result of each case (`case_results`, migration 0173) for this and for the list of cases that got
+    worse.
+13. **MCP operations** `start_harness_run`, `list_harness_runs` and `get_harness_run`, listed only with
+    the switch on. The text of a candidate is learned from captured text, so a caller that may not
+    read captured text gets the numbers without it.
 
 ## Consequences
 

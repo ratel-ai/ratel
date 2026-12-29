@@ -65,6 +65,20 @@ export async function getHarnessRun(
   return row ?? null;
 }
 
+/** The runs of a project, the newest first. */
+export async function listHarnessRuns(
+  projectId: string,
+  limit: number,
+  db: HarnessDb = getDb(),
+): Promise<HarnessRunRow[]> {
+  return db
+    .select()
+    .from(harnessRuns)
+    .where(eq(harnessRuns.projectId, projectId))
+    .orderBy(desc(harnessRuns.createdAt), desc(harnessRuns.id))
+    .limit(limit);
+}
+
 /** The open runs, the oldest first. */
 export async function listOpenHarnessRuns(
   limit: number,
@@ -200,6 +214,20 @@ export async function candidatesOf(
     .from(harnessCandidates)
     .where(eq(harnessCandidates.runId, runId))
     .orderBy(asc(harnessCandidates.createdAt));
+}
+
+/** The text of each prompt candidate, by the id of its version. */
+export async function candidateTexts(
+  candidates: readonly HarnessCandidateRow[],
+  db: HarnessDb = getDb(),
+): Promise<Map<string, string>> {
+  const ids = candidates.flatMap(({ promptVersionId }) => promptVersionId ?? []);
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({ id: promptVersions.id, text: promptVersions.text })
+    .from(promptVersions)
+    .where(inArray(promptVersions.id, ids));
+  return new Map(rows.map(({ id, text }) => [id, text]));
 }
 
 /**

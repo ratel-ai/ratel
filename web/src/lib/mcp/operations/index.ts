@@ -23,6 +23,7 @@ import { evalDatasetsOperations } from "@/lib/mcp/operations/eval-datasets";
 import { evalsOperations } from "@/lib/mcp/operations/evals";
 import { evalsServerOperations } from "@/lib/mcp/operations/evals-servers";
 import { experimentOperations } from "@/lib/mcp/operations/experiments";
+import { harnessOperations } from "@/lib/mcp/operations/harness";
 import { healthOperations } from "@/lib/mcp/operations/health";
 import { improvementOperations } from "@/lib/mcp/operations/improvement";
 import { intentsOperations } from "@/lib/mcp/operations/intents";
@@ -134,6 +135,8 @@ export interface AssembleOptions {
   sessionIssueAgent?: boolean;
   /** List `list_fix_requests` and `decide_fix_request` (`fixRequests` of the caller). Off, they do not exist. */
   fixRequests?: boolean;
+  /** List the tools of the Harness optimizer (`harness` of the caller). Off, they do not exist. */
+  harness?: boolean;
 }
 
 /** The session issues tool `sessionIssues` lists; the rest of Agent health's tools are always listed. */
@@ -235,6 +238,7 @@ export function assembleOperations(
     ...toolCrafterWriteOperations(),
     ...loopWriteOperations(),
     ...(options.fixRequests ? [...fixRequestOperations(), ...promptEditOperations()] : []),
+    ...(options.harness ? harnessOperations() : []),
     ...loopTaskWriteOperations(),
     ...loopEvalSetWriteOperations(),
     ...scorerWriteOperations(),
@@ -265,6 +269,7 @@ const TOOL_SWITCHES = {
   sessionIssues: "sessionIssues",
   issueArchive: "sessionIssues",
   fixRequests: "fixRequests",
+  harness: "harness",
 } as const satisfies Partial<Record<keyof AssembleOptions, CoreFlag>>;
 
 /**
