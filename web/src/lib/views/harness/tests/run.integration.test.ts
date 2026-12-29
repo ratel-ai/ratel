@@ -11,7 +11,7 @@ import { advanceHarnessRun, type HarnessDeps, MAX_ERRORS } from "../run";
 import { startHarnessRun } from "../start";
 import type { CandidateDraft, HarnessTrainer, TrainerEvaluation } from "../trainer";
 import type { HarnessCase } from "../types";
-import { BASE_TEXT, dummyTrainer, methodsWith, seedPrompt } from "./support";
+import { BASE_TEXT, dummyTrainer, methodsWith, seedPrompt } from "./test-support";
 
 const SUBJECT = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
 const REWRITE: CandidateDraft = {

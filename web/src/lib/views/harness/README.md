@@ -16,7 +16,7 @@ one candidate for each method, and scores the candidates in arms on the same tes
 3. Call a model with `context.complete(feature, request)` and score a variant with
    `context.evaluate(cases, variant)`. When `evaluate` answers `pending`, keep the proposal in the
    state and return `next: "wait"`.
-4. Test it with a fake context. `tests/support.ts` has a dummy trainer.
+4. Test it with a fake context. `tests/test-support.ts` has a dummy trainer.
 
 ## Adding an evaluator
 

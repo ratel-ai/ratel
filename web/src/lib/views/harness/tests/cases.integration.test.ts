@@ -6,7 +6,7 @@ import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/te
 import { sandboxes, sandboxRuns, sandboxVersions } from "@/lib/views/sandboxes/schema";
 import { loadHarnessCases, prepareCases } from "../cases";
 import { getHarnessRun, insertHarnessRun, updateHarnessRun } from "../queries";
-import { BASE_TEXT, harnessTraces, seedPrompt, seedTurns } from "./support";
+import { BASE_TEXT, harnessTraces, seedPrompt, seedTurns } from "./test-support";
 
 const TURNS = Array.from({ length: 20 }, (_, minute) => ({
   session: `s${Math.floor(minute / 2)}`,

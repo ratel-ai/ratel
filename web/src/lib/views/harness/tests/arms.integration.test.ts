@@ -29,7 +29,7 @@ import {
   methodsWith,
   seedPrompt,
   seedTurns,
-} from "./support";
+} from "./test-support";
 
 const REWRITE = "You are a support agent. Look up the order first.";
 const LESSON = "Say the date of the delivery.";
