@@ -38,7 +38,18 @@ export function agentCallCost(
   );
 }
 
-/** The usage with the highest cost for this many tokens: a write to the cache is the dearest input. */
-export function mostOf(inputTokens: number, outputTokens: number): ModelCallUsage {
-  return { inputTokens, outputTokens, cacheWriteTokens: inputTokens };
+/**
+ * The most that a call with at most this many tokens costs, however the provider splits its input.
+ * A write to the cache costs more than a fresh token. A price of the deployment can have a read
+ * that costs even more.
+ */
+export function agentCallMost(
+  model: string,
+  inputTokens: number,
+  outputTokens: number,
+  config?: Pick<Config, "modelVendor">,
+): number {
+  const written = { inputTokens, outputTokens, cacheWriteTokens: inputTokens };
+  const read = { inputTokens, outputTokens, cachedTokens: inputTokens };
+  return Math.max(agentCallCost(model, written, config), agentCallCost(model, read, config));
 }

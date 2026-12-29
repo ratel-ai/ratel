@@ -16,7 +16,7 @@ import {
 } from "./claude";
 import { conversationOf, hasRequest } from "./conversation";
 import type { AgentTask, ReferenceAgent } from "./port";
-import { agentCallCost, mostOf } from "./price";
+import { agentCallCost, agentCallMost } from "./price";
 import { cachedPrompt } from "./prompt-cache";
 
 /**
@@ -157,8 +157,8 @@ async function ask(
     // A limit of Ratel is no fault of the server.
     return stopped("too_large", message);
   }
-  const most = mostOf(mostTokens(request, bytes, before), request.max_tokens);
-  const worst = agentCallCost(model.name, most) * model.priceFactor;
+  const tokens = mostTokens(request, bytes, before);
+  const worst = agentCallMost(model.name, tokens, request.max_tokens) * model.priceFactor;
   signal.throwIfAborted();
   const hold = await budget.hold(subject, worst);
   if (!hold) {
@@ -180,8 +180,8 @@ async function ask(
       usage.cachedTokens += used.cachedTokens ?? 0;
       usage.outputTokens += used.outputTokens ?? 0;
       usage.costUsd += usd;
-      const tokens = input + (used.outputTokens ?? 0);
-      const counted = input > 0 ? { messages: request.messages.length, tokens } : null;
+      const total = input + (used.outputTokens ?? 0);
+      const counted = input > 0 ? { messages: request.messages.length, tokens: total } : null;
       return { ok: true, message, counted };
     } catch (error) {
       if (canRetry(error) && attempt < TRIES && !signal.aborted) {

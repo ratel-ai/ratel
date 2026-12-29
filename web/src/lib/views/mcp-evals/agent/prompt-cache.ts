@@ -8,8 +8,8 @@ const MARKER = { cache_control: { type: "ephemeral" } } as const;
  * up to each one. The text that the model gets does not change. Three of the four markers that a
  * request may have, as the project agent has them (`agents/runtime/model.ts`):
  * - the system prompt: the tools come before it, so each run on the same server can read both;
- * - the message before the last answer, where the step before this one ended. Claude looks back
- *   only about 20 blocks from a marker, and one step can add more than that;
+ * - the message before the last answer, where the step before this one ended. Claude looks back at
+ *   most 20 positions from a marker, so this one finds that end however much the step added;
  * - the last message, for the next step to read.
  */
 export function cachedPrompt(request: AgentRequest): AgentRequest {

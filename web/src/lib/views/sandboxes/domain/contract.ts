@@ -84,7 +84,7 @@ const toolCallSchema = z
     message: "A tool call has a result or an error.",
   });
 
-/** `run-response.schema.json`: the answer of a run. That schema does not name `cachedTokens`. */
+/** `run-response.schema.json`: the answer of a run. */
 export const runResponseSchema = z
   .object({
     output: z.unknown(),
@@ -92,8 +92,6 @@ export const runResponseSchema = z
     usage: z
       .object({
         inputTokens: z.number().int().min(0).optional(),
-        /** The part of the input that came from the prompt cache. Only the reference agent gives it. */
-        cachedTokens: z.number().int().min(0).optional(),
         outputTokens: z.number().int().min(0).optional(),
         costUsd: z.number().min(0).optional(),
       })
@@ -103,7 +101,14 @@ export const runResponseSchema = z
     path: ["output"],
     message: "A run response has an output.",
   });
-export type RunResponse = z.infer<typeof runResponseSchema>;
+type ContainerResponse = z.infer<typeof runResponseSchema>;
+/**
+ * The answer that a run keeps. `cachedTokens` is the part of the input that came from the prompt
+ * cache. Only the reference agent gives it: the contract of a container does not name it.
+ */
+export type RunResponse = Omit<ContainerResponse, "usage"> & {
+  usage?: NonNullable<ContainerResponse["usage"]> & { cachedTokens?: number };
+};
 
 /** The `run-request` of the smoke check: the example, the default params, simulated tools. */
 export function smokeRequest(config: RatelYaml, runId: string) {

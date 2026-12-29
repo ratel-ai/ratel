@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import Anthropic from "@anthropic-ai/sdk";
 import { resolveConfig } from "@/config";
 import { MODEL_PRICES } from "@/lib/ingest/pricing";
-import { agentCallCost, mostOf } from "../agent/price";
+import { agentModelOn } from "../agent/claude";
+import { agentCallCost, agentCallMost } from "../agent/price";
 
 const NO_PRICES = resolveConfig({ env: {} });
 const near = (actual: number, expected: number) =>
@@ -39,15 +41,26 @@ test("the price of the deployment comes first, and it bills a cache write as Cla
 });
 
 test("the most of a call covers each way the provider can count its tokens", () => {
-  const own = JSON.stringify({ "claude-own-1": { input: 3, output: 15 } });
+  const own = JSON.stringify({
+    "claude-own-1": { input: 3, output: 15 },
+    // A read that costs more than a write.
+    "claude-own-2": { input: 2, output: 10, cachedInput: 3 },
+    "claude-own-3": { input: 0, output: 10, cachedInput: 0.2 },
+  });
   const config = resolveConfig({ env: { MODEL_PRICES: own } });
   const claude = Object.keys(MODEL_PRICES).filter((name) => name.startsWith("claude-"));
   assert.ok(claude.length > 10);
   const shares = [0, 0.1, 0.5, 0.9, 1];
-  for (const model of [...claude, "claude-own-1", "claude-unknown-9"]) {
+  for (const model of [
+    ...claude,
+    "claude-own-1",
+    "claude-own-2",
+    "claude-own-3",
+    "claude-unknown-9",
+  ]) {
     // Both sides of the threshold of the long rates.
     for (const input of [1, 2_333, 99_999, 100_001, 400_000]) {
-      const most = agentCallCost(model, mostOf(input, 8_000), config);
+      const most = agentCallMost(model, input, 8_000, config);
       for (const size of shares) {
         for (const written of shares) {
           for (const read of shares.filter((share) => share + written <= 1)) {
@@ -64,5 +77,17 @@ test("the most of a call covers each way the provider can count its tokens", () 
         }
       }
     }
+  }
+});
+
+test("a call on Bedrock pays the regional price one time, by a short name and by a full id", () => {
+  const usage = { inputTokens: 1_000_000, outputTokens: 0 };
+  for (const model of ["claude-sonnet-5-5", "eu.anthropic.claude-sonnet-5-5"]) {
+    const { name, priceFactor } = agentModelOn({
+      client: new Anthropic({ apiKey: "x" }),
+      model,
+      backend: "bedrock",
+    });
+    near(agentCallCost(name, usage, NO_PRICES) * priceFactor, 2.2);
   }
 });

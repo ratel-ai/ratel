@@ -46,9 +46,14 @@ test("an HTTP answer: 200 with a run response is ok, each other answer has its c
   const full = {
     output: "hi",
     toolCalls: [{ name: "refund_order", args: { id: "7" }, mode: "recorded", result: 1 }],
-    usage: { inputTokens: 3, cachedTokens: 2, outputTokens: 1, costUsd: 0.01 },
+    usage: { inputTokens: 3, outputTokens: 1, costUsd: 0.01 },
   };
   assert.deepEqual(judgeHttpAnswer(200, JSON.stringify(full)), { ok: true, response: full });
+  // The contract does not name the cached tokens: a container that sends them in any shape passes.
+  for (const cachedTokens of [2, null, "2"]) {
+    const more = { ...full, usage: { ...full.usage, cachedTokens } };
+    assert.deepEqual(judgeHttpAnswer(200, JSON.stringify(more)), { ok: true, response: full });
+  }
   const code = (status: number, body: string) => {
     const answer = judgeHttpAnswer(status, body);
     return answer.ok ? "ok" : answer.error.code;
