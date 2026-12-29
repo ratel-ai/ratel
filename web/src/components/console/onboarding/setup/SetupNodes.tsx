@@ -5,7 +5,6 @@ import { alertTarget, readWatchSignals } from "@/lib/agents/cards/setup-watch";
 import { readFirstRun } from "@/lib/agents/cards/setup-wiring";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
-import { projectRoot } from "@/lib/console/navigation";
 import { githubPanel, slackPanel } from "@/lib/console/onboarding/flow/panels";
 import { firstTraceRead } from "@/lib/console/onboarding/flow/trace-preview";
 import type { Setup, SetupStep } from "@/lib/console/onboarding/plan/setup";
@@ -20,7 +19,11 @@ import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { secretBoxConfigured } from "@/lib/platform/secret-box";
 import { windowOptionsForPlan } from "@/lib/readings/trace-signals/view";
 import { readFirstData } from "@/lib/views/home/first-data";
-import { installLink, listProjectRepositories, repositoryLinkDeps } from "@/lib/views/repositories";
+import {
+  gitHubAppReady,
+  listProjectRepositories,
+  repositoryLinkDeps,
+} from "@/lib/views/repositories";
 import { slackAppStatus } from "@/lib/views/slack/app";
 import { getSlackConnection } from "@/lib/views/slack/store";
 import { EditionCard } from "./EditionCard";
@@ -186,27 +189,27 @@ async function GitHubLoaded({ scope, card }: { scope: ProjectScope; card: SetupC
     distinctId: `project:${projectId}`,
     fallback: {
       view: { kind: "connect" },
-      installUrl: null,
+      canInstall: false,
       account: null,
       repositoriesHref: `${projectSettingsRoot(projectId)}/repositories`,
     },
     load: async () => {
-      const [repositories, installUrl] = await Promise.all([
+      const [repositories, canInstall] = await Promise.all([
         listProjectRepositories(projectId, repositoryLinkDeps()),
-        installLink({ projectId, userId: scope.user.id, returnTo: projectRoot(projectId) }),
+        gitHubAppReady(),
       ]);
       const [installation] = repositories.installations;
       return {
         view: githubPanel({
           isAdmin: scope.role === "admin",
-          appReady: installUrl !== null,
+          appReady: canInstall,
           installations: repositories.installations.length,
           linked: repositories.linked,
           available: repositories.available,
           agents: [],
           detecting: false,
         }),
-        installUrl,
+        canInstall,
         account: installation
           ? { login: installation.account, kind: installation.accountType }
           : null,

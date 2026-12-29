@@ -9,6 +9,7 @@ import { changeScorerAction } from "@/app/(console)/project/[projectId]/scorers/
 import { settleOnboardingTourAction } from "@/app/(console)/tour-actions";
 import { alertTarget } from "@/lib/agents/cards/setup-watch";
 import { composition } from "@/lib/composition";
+import { projectRoot } from "@/lib/console/navigation";
 import {
   createFirstProject,
   type CreateProjectState as FirstProjectState,
@@ -44,6 +45,7 @@ import { supportSessionActingAs } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 import { listAlertRules } from "@/lib/views/alerts/store";
 import { loadTemplateFacts, templateCards } from "@/lib/views/dashboards/templates/data";
+import { installLink } from "@/lib/views/repositories";
 import { sandboxesEnabledForProject } from "@/lib/views/sandboxes/gate";
 import { listScorers } from "@/lib/views/scorers/store";
 
@@ -202,6 +204,20 @@ export async function addSetupDashboardAction(
   await settleTour();
   await sendCardEvent("onboarding_step_action", access.scope, card);
   return { ok: true, dashboardId: made.dashboardId, name: choice.name };
+}
+
+/** The link of the GitHub App's install page, which comes back to the Overview; null without the App. */
+export async function githubInstallAction(projectId: string): Promise<{ url: string | null }> {
+  const access = await setupAccess(projectId);
+  if (!access.ok) return { url: null };
+  const { project, user } = access.scope;
+  return {
+    url: await installLink({
+      projectId: project.id,
+      userId: user.id,
+      returnTo: projectRoot(project.id),
+    }),
+  };
 }
 
 /** A setup card whose action happens elsewhere (a copied prompt, GitHub's page) was used. */

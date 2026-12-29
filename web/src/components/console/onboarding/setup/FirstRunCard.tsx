@@ -34,6 +34,7 @@ export type FirstRun = {
 /** A run that is still open is read again this often, this many times. */
 const OPEN_RUN_MS = 3_000;
 const OPEN_RUN_READS = 40;
+const MISSING_RUN_READS = 5;
 /** The disc turns once the card is in place. */
 const SUNRISE_MS = 450;
 
@@ -53,7 +54,8 @@ export function FirstRunCard({
 }) {
   const mood = useSunrise(projectId);
   const run = first?.run.run;
-  useOpenRun(run?.incomplete ?? false);
+  // With no run yet its spans may still be on their way; a project with SDK events only has none.
+  useOpenRun(run ? run.incomplete : true, run ? OPEN_RUN_READS : MISSING_RUN_READS);
   return (
     <SetupCardFrame
       projectId={projectId}
@@ -156,8 +158,8 @@ function useSunrise(projectId: string): SetupCardView["mood"] {
   return night ? "night" : "sunrise";
 }
 
-/** Reads the page again while the run is still open: its root, and its time, come last. */
-function useOpenRun(open: boolean) {
+/** Reads the page again while the run is still open, `most` times: its root, and its time, come last. */
+function useOpenRun(open: boolean, most: number) {
   const refresh = useSetupRefresh();
   const reads = useRef(0);
   useEffect(() => {
@@ -165,9 +167,9 @@ function useOpenRun(open: boolean) {
     const timer = window.setInterval(() => {
       if (document.visibilityState !== "visible") return;
       reads.current += 1;
-      if (reads.current > OPEN_RUN_READS) window.clearInterval(timer);
+      if (reads.current > most) window.clearInterval(timer);
       else refresh();
     }, OPEN_RUN_MS);
     return () => window.clearInterval(timer);
-  }, [open, refresh]);
+  }, [open, most, refresh]);
 }

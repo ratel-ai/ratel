@@ -1,7 +1,7 @@
 import type { EditionUi } from "@/lib/contracts/composition";
 import type { OnboardingCardProps } from "@/lib/contracts/onboarding-plan";
 import { EditionCardFrame } from "./EditionCardFrame";
-import type { SetupCardView } from "./SetupCardFrame";
+import { SetupCardControls, type SetupCardView } from "./SetupCardFrame";
 
 /**
  * A step of the edition: its words and its art in the core's card, with the parts that it gives
@@ -21,14 +21,20 @@ export function EditionCard({
   help?: boolean;
 }) {
   const { Provider, Evidence, Actions } = parts ?? {};
+  const projectId = props.project?.id ?? null;
   const drawn = (
     <EditionCardFrame
-      projectId={props.project?.id ?? null}
+      projectId={projectId}
       card={card}
       help={help}
       actions={Actions ? <Actions {...props} /> : null}
       evidence={Evidence ? <Evidence {...props} /> : null}
     />
   );
-  return Provider ? <Provider {...props}>{drawn}</Provider> : drawn;
+  // The controls are around all of its parts: its `Provider` acts through them too.
+  return (
+    <SetupCardControls projectId={projectId} card={card}>
+      {Provider ? <Provider {...props}>{drawn}</Provider> : drawn}
+    </SetupCardControls>
+  );
 }

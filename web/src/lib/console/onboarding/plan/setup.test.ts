@@ -421,6 +421,20 @@ test("an end that a member reaches is kept, once an admin put GitHub off", async
   assert.ok(p.skipped.has(SETUP_COMPLETE));
 });
 
+test("a plan without GitHub waits for no admin: the end that a member reaches is kept", async () => {
+  const facts = { traces: "done", dashboards: "done", alert: "done" } as const;
+  const port = edit(({ before, cards }) => ({
+    before,
+    cards: cards.filter(({ id }) => id !== "github"),
+  }));
+  const p = project(
+    { hasRun: true, facts, port },
+    { member: { externalId: "ben", role: "member" } },
+  );
+  assert.equal((await p.read()).over, true);
+  assert.ok(p.skipped.has(SETUP_COMPLETE));
+});
+
 test("one admin's no to GitHub does not end the setup of the others", async () => {
   const facts = { traces: "done", dashboards: "done", alert: "done" } as const;
   const p = project({ hasRun: true, facts, githubDismissed: true });

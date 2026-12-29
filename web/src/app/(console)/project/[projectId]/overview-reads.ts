@@ -3,7 +3,7 @@ import { cache } from "react";
 import { readProjectSetup } from "@/lib/agents/cards/setup-wiring";
 import { composition } from "@/lib/composition/ports";
 import { TOUR_STATUS_COOKIE } from "@/lib/console/onboarding/tour-cookie";
-import { shouldOfferTour } from "@/lib/console/onboarding/tour-state";
+import { offersTour } from "@/lib/console/onboarding/tour-offer";
 import { readTourStatus } from "@/lib/console/onboarding/tour-status";
 import { findProjectScope, requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -37,25 +37,25 @@ export const readOverviewSetup = cache(async (projectId: string) => {
   return setup && { scope, setup };
 });
 
-/**
- * Whether the tour starts on its own. Only for somebody who has never finished it; everyone else
- * keeps the button and decides for themselves. Inside an admin support session the operator came
- * to look at the data, not to be onboarded: no auto-start. The tour points at numbers, issues and
- * cards, so it comes after the setup: before that it would cover the one thing the page asks for.
- * How a person left the tour is the edition's to keep (`SessionPort.tourStatus`), or a cookie.
- */
+/** Whether the tour opens by itself (`offersTour`), from how the person left it before. */
 export async function readTourOffer(
   scope: NonNullable<Awaited<ReturnType<typeof readOverviewScope>>>,
 ): Promise<boolean> {
-  if (scope.inSupportSession) return false;
-  const cookieStore = await cookies();
-  const tourStatus = await readTourStatus({
-    edition: composition.session.tourStatus,
-    cookie: () => cookieStore.get(TOUR_STATUS_COOKIE)?.value,
-  });
-  if (!shouldOfferTour(tourStatus)) return false;
   const { project } = scope;
-  if (project.isDemo) return true;
-  // Who used a card of the setup has the tour settled (`app/onboarding/actions.ts`).
-  return (await readOverviewSetup(project.id).catch(() => null))?.setup.over === true;
+  const cookieStore = await cookies();
+  return offersTour(
+    {
+      supportSession: scope.inSupportSession,
+      stored: () =>
+        readTourStatus({
+          edition: composition.session.tourStatus,
+          cookie: () => cookieStore.get(TOUR_STATUS_COOKIE)?.value,
+        }),
+    },
+    {
+      isDemo: project.isDemo,
+      setupOver: async () =>
+        (await readOverviewSetup(project.id).catch(() => null))?.setup.over === true,
+    },
+  );
 }

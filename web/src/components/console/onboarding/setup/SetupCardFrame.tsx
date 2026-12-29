@@ -53,6 +53,7 @@ export function SetupCardFrame({
   projectId,
   card,
   closable = false,
+  controls = true,
   actions,
   evidence,
   children,
@@ -62,6 +63,8 @@ export function SetupCardFrame({
   card: SetupCardView;
   /** A close button on the strip, for a card whose quiet action is not "Not now". */
   closable?: boolean;
+  /** False inside a `SetupCardControls` that is there already. */
+  controls?: boolean;
   /** The row of buttons; `SetupCardActions` when absent. */
   actions?: ReactNode;
   evidence?: ReactNode;
@@ -69,8 +72,8 @@ export function SetupCardFrame({
   children?: ReactNode;
 }) {
   const { words } = card;
-  return (
-    <SetupCardControls projectId={projectId} card={card}>
+  const drawn = (
+    <>
       <SplitCard
         aria-labelledby={`${card.cardId}-title`}
         data-card={card.cardId}
@@ -105,12 +108,19 @@ export function SetupCardFrame({
           total={card.total}
         />
       ) : null}
+    </>
+  );
+  return controls ? (
+    <SetupCardControls projectId={projectId} card={card}>
+      {drawn}
     </SetupCardControls>
+  ) : (
+    drawn
   );
 }
 
 /** The controls of a card, for its frame and for the parts that an edition gives. */
-function SetupCardControls({
+export function SetupCardControls({
   projectId,
   card: { step, place, total, covers },
   children,

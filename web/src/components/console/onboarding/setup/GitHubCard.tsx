@@ -7,9 +7,10 @@ import { SplitCardEvidence } from "@ratel/design-system/split-card";
 import { toast } from "@ratel/design-system/toast";
 import { FolderGit2, GitPullRequest, ScanSearch } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { linkRepositoryAction } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
+import { githubInstallAction } from "@/app/onboarding/actions";
 import { GitHubLogo } from "@/components/console/onboarding/flow/steps/brand-logos";
 import { AccountRow } from "@/components/console/onboarding/flow/steps/panel-parts";
 import type { GitHubPanel } from "@/lib/console/onboarding/flow/panels";
@@ -19,8 +20,8 @@ import { SetupCardActions, SetupCardFrame, type SetupCardView } from "./SetupCar
 
 export type GitHubSetup = {
   view: GitHubPanel;
-  /** The App's install link, back to the Overview; null when it cannot be made. */
-  installUrl: string | null;
+  /** This install has its GitHub App: the link is made on the click, since it lives for minutes. */
+  canInstall: boolean;
   account: { login: string; kind: string | null } | null;
   /** Settings › Repositories: the way on when GitHub does not answer. */
   repositoriesHref: string;
@@ -106,9 +107,8 @@ function WhatItDoes() {
 }
 
 function Connect({ setup }: { setup: GitHubSetup | null }) {
-  const { acted } = useOnboardingCard();
-  const [leaving, setLeaving] = useState(false);
-  if (setup && !setup.installUrl) {
+  const { leaving, leave } = useInstall(setup?.repositoriesHref);
+  if (setup && !setup.canInstall) {
     return (
       <Link
         href={setup.repositoriesHref}
@@ -124,16 +124,36 @@ function Connect({ setup }: { setup: GitHubSetup | null }) {
       className="rounded-full"
       disabled={!setup}
       loading={leaving}
-      onClick={() => {
-        if (!setup?.installUrl) return;
-        acted();
-        setLeaving(true);
-        window.location.assign(setup.installUrl);
-      }}
+      onClick={leave}
     >
       Connect GitHub
     </Button>
   );
+}
+
+/** Goes to GitHub's page of the App with a fresh link, which comes back to this card. */
+function useInstall(settings: string | undefined) {
+  const { acted } = useOnboardingCard();
+  const router = useRouter();
+  const { projectId } = useParams<{ projectId: string }>();
+  const [leaving, setLeaving] = useState(false);
+  const leave = async () => {
+    setLeaving(true);
+    acted();
+    const link = await githubInstallAction(projectId).catch(() => null);
+    if (link?.url) {
+      window.location.assign(link.url);
+      return;
+    }
+    setLeaving(false);
+    toast({
+      title: "GitHub's page could not be opened",
+      description: "Try again, or connect GitHub in the settings.",
+      tone: "danger",
+      ...(settings ? { action: { label: "Settings", onClick: () => router.push(settings) } } : {}),
+    });
+  };
+  return { leaving, leave: () => void leave() };
 }
 
 /** GitHub is connected: the repository where the agent lives is the only thing left to say. */
@@ -177,15 +197,9 @@ function PickCard({
           icon={<GitHubLogo />}
           title="Your repositories"
           footer={
-            setup.installUrl ? (
+            setup.canInstall ? (
               <p className="min-w-0 flex-1 text-pretty">
-                Not in the list?{" "}
-                <a
-                  href={setup.installUrl}
-                  className="text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg"
-                >
-                  Change the access on GitHub
-                </a>
+                Not in the list? <ChangeAccess settings={setup.repositoriesHref} />
               </p>
             ) : undefined
           }
@@ -236,6 +250,21 @@ function PickCard({
         </SplitCardEvidence>
       }
     />
+  );
+}
+
+/** The App's page on GitHub, where the person picks the repositories that Ratel can read. */
+function ChangeAccess({ settings }: { settings: string }) {
+  const { leaving, leave } = useInstall(settings);
+  return (
+    <button
+      type="button"
+      disabled={leaving}
+      onClick={leave}
+      className="rounded-sm text-fg underline decoration-line-strong underline-offset-4 outline-none hover:decoration-fg focus-visible:ring-2 focus-visible:ring-focus disabled:opacity-60"
+    >
+      Change the access on GitHub
+    </button>
   );
 }
 

@@ -348,6 +348,8 @@ function Listening({
   const [sending, startSending] = useTransition();
   const [sent, setSent] = useState(tested);
   usePollChange(async () => (await firstDataArrivedAction(projectId)).arrived, {
+    // Until the next card is here: a read in the middle of an ingest can still find no run.
+    again: true,
     onChange: () => {
       justArrived.mark(projectId);
       refresh();

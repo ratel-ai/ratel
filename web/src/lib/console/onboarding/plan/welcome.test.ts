@@ -49,3 +49,13 @@ test("an edition that fails stops no person", async () => {
   assert.deepEqual(await checkWelcomeFields(port, WHO, form({})), { ok: true });
   await keepWelcomeFields(port, WHO, form({}), { id: "p1", name: "support" });
 });
+
+test("an edition that does not answer holds nobody", { timeout: 10_000 }, async () => {
+  const never = () => new Promise<never>(() => {});
+  const port: OnboardingPlanPort = { checkWelcome: never, projectCreated: never };
+  const [checked] = await Promise.all([
+    checkWelcomeFields(port, WHO, form({})),
+    keepWelcomeFields(port, WHO, form({}), { id: "p1", name: "support" }),
+  ]);
+  assert.deepEqual(checked, { ok: true });
+});

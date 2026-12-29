@@ -19,7 +19,16 @@ export function usePollRefresh(changed: () => Promise<boolean>, enabled = true) 
  */
 export function usePollChange(
   changed: () => Promise<boolean>,
-  { onChange, enabled = true }: { onChange: () => void; enabled?: boolean },
+  {
+    onChange,
+    enabled = true,
+    again = false,
+  }: {
+    onChange: () => void;
+    enabled?: boolean;
+    /** Goes on after a true: the page may have read before all of it was stored. */
+    again?: boolean;
+  },
 ) {
   const check = useRef(changed);
   check.current = changed;
@@ -35,7 +44,7 @@ export function usePollChange(
         const yes = await check.current().catch(() => false);
         if (yes && !stopped) {
           told.current();
-          return;
+          if (!again) return;
         }
       }
       if (!stopped) timer = setTimeout(tick, FIRST_DATA_POLL_MS);
@@ -45,7 +54,7 @@ export function usePollChange(
       stopped = true;
       clearTimeout(timer);
     };
-  }, [enabled]);
+  }, [enabled, again]);
 }
 
 /**

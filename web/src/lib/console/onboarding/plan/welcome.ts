@@ -1,6 +1,7 @@
 import type { OnboardingPlanPort, OnboardingWelcomeInput } from "@/lib/contracts/onboarding-plan";
 import { getLogger } from "@/lib/platform/logger";
 import { reportServerException } from "@/lib/platform/telemetry";
+import { inTime } from "./in-time";
 
 /**
  * The fields that an edition adds to the welcome card: read from the form, checked before the
@@ -23,7 +24,7 @@ export async function checkWelcomeFields(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!port?.checkWelcome) return { ok: true };
   try {
-    return await port.checkWelcome({ ...who, values: welcomeValues(form) });
+    return await inTime(port.checkWelcome({ ...who, values: welcomeValues(form) }));
   } catch (error) {
     report(error, "check");
     return { ok: true };
@@ -37,7 +38,9 @@ export async function keepWelcomeFields(
   project: { id: string; name: string },
 ): Promise<void> {
   try {
-    await port?.projectCreated?.({ ...who, values: welcomeValues(form), project });
+    // Too slow, it goes on alone: the project exists, and its key shows only in this answer.
+    const kept = port?.projectCreated?.({ ...who, values: welcomeValues(form), project });
+    if (kept) await inTime(kept);
   } catch (error) {
     report(error, "keep");
   }

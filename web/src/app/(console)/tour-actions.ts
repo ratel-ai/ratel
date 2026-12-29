@@ -3,10 +3,10 @@
 import { cookies } from "next/headers";
 import { composition } from "@/lib/composition/ports";
 import { TOUR_STATUS_COOKIE } from "@/lib/console/onboarding/tour-cookie";
+import { settleTour } from "@/lib/console/onboarding/tour-offer";
 import {
   isOnboardingTourStatus,
   type OnboardingTourStatus,
-  shouldOfferTour,
 } from "@/lib/console/onboarding/tour-state";
 import { readTourStatus, saveTourStatus } from "@/lib/console/onboarding/tour-status";
 import { BASE_URL } from "@/lib/platform/app-config";
@@ -80,11 +80,16 @@ export async function finishOnboardingTourAction(
  * any more. It keeps how they left a tour before. An operator's look at the setup records nothing.
  */
 export async function settleOnboardingTourAction(): Promise<void> {
-  if (await supportSessionActingAs()) return;
   const cookieStore = await cookies();
-  const stored = await readTourStatus({
-    edition: composition.session.tourStatus,
-    cookie: () => cookieStore.get(TOUR_STATUS_COOKIE)?.value,
-  });
-  if (shouldOfferTour(stored)) await finishOnboardingTourAction("skipped", "setup", 0);
+  await settleTour(
+    {
+      supportSession: Boolean(await supportSessionActingAs()),
+      stored: () =>
+        readTourStatus({
+          edition: composition.session.tourStatus,
+          cookie: () => cookieStore.get(TOUR_STATUS_COOKIE)?.value,
+        }),
+    },
+    (status) => finishOnboardingTourAction(status, "setup", 0),
+  );
 }

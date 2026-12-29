@@ -35,6 +35,7 @@ export function EditionCardFrame({
       projectId={projectId}
       card={card}
       closable={help}
+      controls={false}
       evidence={evidence ?? undefined}
       actions={
         actions ?? (

@@ -15,6 +15,7 @@ import type {
 } from "@/lib/contracts/onboarding-plan";
 import type { Organization, OrgRole } from "@/lib/contracts/session";
 import { CORE_WORDS, isCoreStep, STEPS_OF_CARD } from "./core";
+import { inTime } from "./in-time";
 import { SETUP_COMPLETE, SETUP_ESTABLISHED } from "./marks";
 import { resolvePlan } from "./resolve";
 
@@ -150,6 +151,7 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
   // Complete for this person, but an admin still has GitHub to answer: it is kept only for all. A
   // "no" to GitHub is of one admin, so it does not answer for the others.
   const askAdmin =
+    counted.some(({ id }) => id === "github") &&
     !mayLink &&
     facts.github === "todo" &&
     !marks.has("github") &&
@@ -303,23 +305,14 @@ function coreStep(id: string, facts: FlowFacts, skipped: ReadonlySet<string>): S
   return { id, role: "step", state, words: CORE_WORDS[id], covers, edition: false };
 }
 
-/** How long a step of the edition may take: then the setup goes on without it. */
-const STEP_TIMEOUT_MS = 3_000;
-
 async function editionStep(
   item: OnboardingPlanItem,
   { port, report }: Pick<SetupDeps, "port" | "report">,
   facts: OnboardingFacts,
   skipped: ReadonlySet<string>,
 ): Promise<SetupStep | null | typeof UNREAD> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const reading = await Promise.race([
-      port?.steps?.[item.id]?.read(facts) ?? HIDDEN,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("no answer in time")), STEP_TIMEOUT_MS);
-      }),
-    ]);
+    const reading = await inTime(port?.steps?.[item.id]?.read(facts) ?? Promise.resolve(HIDDEN));
     if (reading.state === "hidden") return null;
     // Its own step's skips, so a step that replaces a core one is skipped as that one is.
     const covers = isCoreStep(item.id) ? STEPS_OF_CARD[item.id] : [item.id];
@@ -338,8 +331,6 @@ async function editionStep(
       `The onboarding step ${item.id} is left out: ${error instanceof Error ? error.message : String(error)}`,
     );
     return UNREAD;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
