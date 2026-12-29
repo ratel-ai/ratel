@@ -1279,11 +1279,7 @@ function Cards({
       cards={cards}
       onAct={act}
       emptyDescription="Ratel's agent puts what it proposes and finds here."
-      leading={
-        heading ? (
-          <span className="min-w-0 truncate text-sm font-semibold text-fg">{heading}</span>
-        ) : undefined
-      }
+      title={heading || undefined}
       footer={
         block.more > 0 ? (
           <Button

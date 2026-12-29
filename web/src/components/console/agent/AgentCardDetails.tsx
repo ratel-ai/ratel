@@ -1,45 +1,39 @@
-import { buttonVariants } from "@ratel/design-system/button-variants";
-import { cn } from "@ratel/design-system/cn";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { evalHref, runHref } from "@/lib/views/evals/paths";
 import { fixHref } from "@/lib/views/fixes/href";
 import { callText } from "@/lib/views/home/card-buttons";
+import type { EvidencePlan } from "@/lib/views/home/card-evidence";
 import type { NeedsYouCard, NeedsYouVisual } from "@/lib/views/home/needs-you";
 import { traceHref } from "@/lib/views/scorers/paths";
 
 /**
- * What a card holds behind `Show more…`: why it matters, the evidence, the visuals and a
- * proposal's change. It is part of the card, with no line above it and no frame of its own. It stays in
- * the page while closed, so the card's toggle always names it.
+ * All that a card holds, in the place of its evidence (`Details`), or under the message of a card
+ * with no evidence: where it comes from, its whole summary, why it matters, each fact, each
+ * reference, and the exact call that Accept runs. No frame of its own.
  */
 export function AgentCardDetails({
   id,
-  open,
   projectId,
   card,
-  wide,
   preview = false,
 }: {
   id: string;
-  open: boolean;
   projectId: string;
   card: NeedsYouCard;
-  /** The large card: the evidence takes two columns on a wide screen. */
-  wide: boolean;
   /** A card that is not made yet: its trace and eval references are words, not links. */
   preview?: boolean;
 }) {
+  const origin = originText(card.origin);
   return (
-    <div id={id} className={open ? "flex flex-col gap-2.5 pt-1" : "hidden"} data-card-details>
-      {card.why ? <p className="max-w-3xl text-ui text-fg-muted">{card.why}</p> : null}
+    <div id={id} className="flex flex-col gap-3 text-ui text-fg-muted" data-card-details>
+      {origin ? <p className="text-fg-subtle">{origin}</p> : null}
+      <p className="text-pretty whitespace-pre-line text-fg">{card.summary}</p>
+      {card.why ? <p className="text-pretty whitespace-pre-line">{card.why}</p> : null}
       {card.evidence.length > 0 ? (
-        <ul
-          className={cn("grid gap-x-8 gap-y-0.5 text-ui text-fg-muted", wide && "lg:grid-cols-2")}
-          aria-label="Evidence"
-        >
+        <ul className="flex flex-col gap-1" aria-label="Evidence">
           {card.evidence.map((item) => (
-            <li key={JSON.stringify(item)}>
+            <li key={JSON.stringify(item)} className="[overflow-wrap:anywhere]">
               {item.label}
               {item.value ? <span className="font-medium text-fg">: {item.value}</span> : null}
               {item.traceIds?.map((traceId) => (
@@ -47,7 +41,7 @@ export function AgentCardDetails({
                   key={traceId}
                   href={traceHref(projectId, traceId)}
                   preview={preview}
-                  className="ml-2 text-accent-mark hover:underline"
+                  className="ml-2 font-mono text-xs text-accent-mark hover:underline"
                 >
                   {traceId.slice(0, 8)}
                 </RefLink>
@@ -57,7 +51,7 @@ export function AgentCardDetails({
         </ul>
       ) : null}
       {card.visual?.length ? (
-        <ul className="flex flex-wrap gap-2 text-ui">
+        <ul className="flex flex-wrap gap-x-4 gap-y-1">
           {card.visual.map((visual) => (
             <li key={JSON.stringify(visual)}>
               <VisualRef projectId={projectId} visual={visual} preview={preview} />
@@ -70,17 +64,29 @@ export function AgentCardDetails({
   );
 }
 
+/** Where a card comes from: the member's question, or the routine; null when the agent found it. */
+export function originText(origin: NeedsYouCard["origin"]): string | null {
+  if (origin?.kind === "request") return `${origin.by ?? "A member"} asked “${origin.text}”`;
+  if (origin?.kind === "routine") return `From the routine ${origin.name}`;
+  return null;
+}
+
 /** The fix a card asks about (RTL-2302): its `fix` visual, when it has one. */
 export function cardFixId(card: Pick<NeedsYouCard, "visual">): string | null {
   const visual = card.visual?.find((item) => item.type === "fix");
   return visual?.type === "fix" ? visual.fixId : null;
 }
 
-/** Whether a card has anything behind `Show more…` besides a long summary. */
-export function hasCardDetails(
-  card: Pick<NeedsYouCard, "why" | "evidence" | "visual" | "action">,
-): boolean {
-  return Boolean(card.why || card.evidence.length > 0 || card.visual?.length || card.action);
+/** Whether the details say more than the card and its evidence (`plan`) show. */
+export function hasMore(card: NeedsYouCard, plan: EvidencePlan | null): boolean {
+  if (card.action || originText(card.origin)) return true;
+  if (!plan) return false;
+  return (
+    plan.moreFacts > 0 ||
+    (card.visual?.length ?? 0) > 1 ||
+    (card.why !== null && plan.body.kind !== "reason") ||
+    card.evidence.some((item) => item.traceIds?.length)
+  );
 }
 
 function VisualRef({
@@ -92,12 +98,12 @@ function VisualRef({
   visual: NeedsYouVisual;
   preview: boolean;
 }) {
-  // A chip of the card: a ground, no border.
-  const chip = cn(buttonVariants({ variant: "ghost", size: "sm" }), "bg-fg/6 text-fg");
+  const chip =
+    "font-medium text-fg-muted underline decoration-line-strong underline-offset-4 hover:text-fg";
   switch (visual.type) {
     case "traces":
       return (
-        <span className="flex flex-wrap gap-1">
+        <span className="flex flex-wrap gap-x-4 gap-y-1">
           {visual.traceIds.map((traceId) => (
             <RefLink
               key={traceId}
@@ -136,7 +142,7 @@ function VisualRef({
       );
     case "widget": {
       const title = typeof visual.definition.title === "string" ? visual.definition.title : "Chart";
-      return <span className={chip}>Chart: {title}</span>;
+      return <span>Chart: {title}</span>;
     }
   }
 }
@@ -162,20 +168,20 @@ function RefLink({
   );
 }
 
-/** A proposal's operation call as a diff: what it adds. */
+/** A proposal's exact call: what Accept runs, param by param. */
 function ActionDiff({ action }: { action: NonNullable<NeedsYouCard["action"]> }) {
   const { label, effect } = callText(action);
   const lines = Object.entries(action.params).map(
-    ([key, value]) => `+ ${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
+    ([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`,
   );
   return (
     <figure className="flex flex-col gap-1.5">
-      <figcaption className="text-ui text-fg-muted">
-        <span className="font-medium text-fg">What will change</span> {label}{" "}
+      <figcaption>
+        <span className="font-medium text-fg">Accept runs</span> {label}{" "}
         <span className="font-mono text-xs text-fg-subtle">{action.operationId}</span>
       </figcaption>
-      {effect ? <p className="text-ui text-fg-muted">{effect}</p> : null}
-      <pre className="overflow-x-auto rounded-md bg-app/70 px-2.5 py-1.5 font-mono text-xs text-success">
+      {effect ? <p>{effect}</p> : null}
+      <pre className="font-mono text-xs leading-5 whitespace-pre-wrap text-fg-muted [overflow-wrap:anywhere]">
         {lines.join("\n") || "(no params)"}
       </pre>
     </figure>

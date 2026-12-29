@@ -1,46 +1,60 @@
 "use client";
 
+import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { Button, IconButton } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { Input } from "@ratel/design-system/input";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ratel/design-system/menu";
+import {
+  SplitCard,
+  SplitCardText,
+  SplitCardTitle,
+  SplitCardTopic,
+} from "@ratel/design-system/split-card";
 import { toast } from "@ratel/design-system/toast";
 import { useCopyToClipboard } from "@ratel/design-system/use-copy-to-clipboard";
-import { ArrowLeft, ArrowRight, CalendarClock } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CalendarClock,
+  Copy,
+  Ellipsis,
+  MessageSquare,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
-import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
 import { GitHubLogo } from "@/components/console/onboarding/flow/steps/brand-logos";
 import { cardPrompt } from "@/lib/agents/cards/prompt";
 import { fixHref } from "@/lib/views/fixes/href";
 import { type CardBadgeTone, cardFace, resolutionWord } from "@/lib/views/home/card-buttons";
-import { cardTopic } from "@/lib/views/home/card-topic";
+import { cardTopic, topicWords } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard, NeedsYouSetup } from "@/lib/views/home/needs-you";
-import { AgentCardDetails, cardFixId, hasCardDetails } from "./AgentCardDetails";
-import { TOPIC_TINT, TopicTag } from "./AgentCardTopic";
-import { FIX_STAGE_TONE, FixCardFace } from "./FixCardFace";
+import { AgentCardDetails, cardFixId, hasMore } from "./AgentCardDetails";
+import { CardEvidence, CardEvidencePreview, useEvidenceView } from "./evidence/CardEvidence";
+import { FIX_STAGE_TONE } from "./FixCardFace";
 
 /**
- * One card of the agent: a proposal or a notification. It reads as a card by depth and color, with
- * no border (`surface-lifted`): its surface has the tint of its topic (`cardTopic`), and the tag at
- * its top names the topic. Collapsed it shows the tag, where it comes from and when, its short id,
- * its title, its summary on three lines at most and its actions, words only: Copy prompt (the
- * card's one line for Claude Code, `cardPrompt`, the same line as on the Slack message), Dismiss
- * and Not now quiet, Reply, and the primary button. `Show more…` opens the rest in place: the full summary,
- * the why, the evidence, the visuals and a proposal's change. The actions are Dismiss (at once, no
- * reason asked), Not now (it opens its presets), Reply and one primary button (`cardFace`), which
- * is what says that a card needs a decision. Reply links the agent's text box of
- * the page to the card (`onReply`); the linked card stands higher. Two sizes: `large` on the
- * Overview, `compact` in the floating agent. A `preview` (`AgentCardPreview`) is a card that is not
- * made yet: it draws the buttons of its actions, and none of them does anything or links anywhere.
+ * One card of the agent: its message at the left and the proof beside it (`SplitCard`,
+ * `CardEvidence`). The message says who speaks and when, what it is about (a dot in the color of
+ * the card's severity and two words), the conclusion, why, and the actions: Not now (it opens its
+ * presets), Reply and one primary button (`cardFace`), which is what says that a card needs a
+ * decision. The menu has the rest: Copy prompt (the card's one line for Claude Code, `cardPrompt`,
+ * the same line as on the Slack message) and Dismiss, at once and with no reason asked. Reply links
+ * the agent's text box of the page to the card (`onReply`). A card with only text is as wide as its
+ * message.
  *
- * A card that asks about one fix (RTL-2306, `card.fix`) is visual: its first line names the fix's
- * kind and task and ends with the fix's stage ("Ready to apply" only when every gate passes), and
- * in place of the summary it shows the live metric and the eval results side by side
- * (`FixCardFace`). Its summary waits behind `Show more…`, and "Review fix →" is the primary button:
- * it opens the fix's panel, where the person decides. A card that hands a fix to the person's
- * coding agent asks no approval: its primary button copies the fix's prompt and records the
- * hand-off (the card's accept); Review fix is then secondary, and Dismiss is the member's own skip.
+ * Two sizes: `large` on the Overview, `compact` in the floating agent, always one column: a small
+ * picture of the evidence that a button opens in place. A `preview` (`AgentCardPreview`) is a card
+ * that is not made yet: it draws the buttons of its actions, and none of them does anything or
+ * links anywhere.
+ *
+ * A card that asks about one fix (RTL-2306, `card.fix`) shows the fix's stage beside the menu
+ * ("Ready to apply" only when every gate passes), and "Review fix →" is its primary button: it
+ * opens the fix's panel, where the person decides. A card that hands a fix to the person's coding
+ * agent asks no approval: its primary button copies the fix's prompt and records the hand-off (the
+ * card's accept); Review fix is then secondary, and Dismiss is the member's own skip.
  *
  * Ratel's own card (`card.setup`) is an offer to set something up: its primary button is a link to
  * the page that does it, and a quiet Dismiss stands apart from it. No agent made it, so it has no
@@ -109,11 +123,11 @@ export function AgentCard({
   onReply,
   linked = false,
   dismissError,
-  defaultExpanded = false,
   linkedLabel = "Replying",
   revision,
   nav,
   ghost = false,
+  behind = false,
   preview = false,
 }: {
   projectId: string;
@@ -129,8 +143,6 @@ export function AgentCard({
   linked?: boolean;
   /** Why the card is back: its dismiss did not go through. */
   dismissError?: string;
-  /** The card opens with its details shown. */
-  defaultExpanded?: boolean;
   /** The word beside the tag while the text box answers this card. */
   linkedLabel?: string;
   /** The setup: a Reply makes the card's next version, which takes its place. */
@@ -142,10 +154,13 @@ export function AgentCard({
    * not a card of the page, so nothing that looks for cards finds it.
    */
   ghost?: boolean;
+  /** Further back in a pile, where its evidence does not show: it is not read yet. */
+  behind?: boolean;
   /** A card that is not made yet: its buttons are drawn and disabled, and it has no link. */
   preview?: boolean;
 }) {
-  const [expanded, setExpanded] = useState(defaultExpanded);
+  // Everything the card holds: in the place of the evidence, or under the text of a card with none.
+  const [details, setDetails] = useState(false);
   const [deferOpen, setDeferOpen] = useState(false);
   const notNowButton = useRef<HTMLButtonElement>(null);
   const firstPreset = useRef<HTMLButtonElement>(null);
@@ -168,18 +183,18 @@ export function AgentCard({
   const summaryId = useId();
   const detailsId = useId();
   const summary = useRef<HTMLParagraphElement>(null);
-  const clamped = useClamped(summary, expanded, card.summary);
+  const clamped = useClamped(summary, details, card.summary);
+  const evidence = useEvidenceView(card, { wanted: !behind && !ghost, preview });
   const face = cardFace(onAct || preview ? card : { ...card, actions: [] });
   // A preview's buttons do nothing.
   const still = busy || preview;
-  const topic = cardTopic(card);
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const details = hasCardDetails(card);
   const fixId = cardFixId(card);
   // The visual face of a fix card; the preview and a card whose fix could not be read have none.
   const fixFace = !preview ? card.fix : null;
   const error = actError ?? dismissError ?? null;
   const large = size === "large";
+  const action = large ? "md" : "sm";
 
   async function act(input: CardActInput) {
     if (!onAct) return;
@@ -204,102 +219,141 @@ export function AgentCard({
     else void act({ action });
   }
 
+  const revising = revision?.revising === true;
+  const state = revising ? (
+    <p className="agent-shimmer shrink-0 text-xs font-medium" role="status">
+      Updating…
+    </p>
+  ) : fixFace && !linked && card.status === "open" ? (
+    <p
+      className={cn("shrink-0 text-xs font-medium", FIX_STAGE_TONE[fixFace.stage.tone])}
+      data-card-fix-stage={fixFace.stage.code}
+    >
+      {fixFace.stage.label}
+    </p>
+  ) : (
+    <StateWord linked={linked} label={linkedLabel} badge={face.badge} />
+  );
+  // With Not now in the row, Dismiss is in the menu; without it, Dismiss is the quiet button.
+  const menu = card.setup ? null : (
+    <CardMenu
+      title={card.title}
+      prompt={face.handoff ? null : cardPrompt({ id: card.id, projectId })}
+      onDismiss={
+        face.dismiss && face.notNow ? () => face.dismiss && dismiss(face.dismiss.action) : null
+      }
+      disabled={still}
+    />
+  );
+  const topic = <CardTopicLine card={card} />;
+  const age = card.setup ? null : <Age at={card.origin?.at ?? card.createdAt} />;
+
   return (
-    <article
-      className={cn(
-        "surface-lifted flex flex-col outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
-        TOPIC_TINT[topic.tone],
-        large ? "gap-2.5 px-5 py-4" : "max-h-[min(70vh,34rem)] gap-2 overflow-y-auto p-3.5",
-      )}
+    <SplitCard
+      compact={!large}
+      className={large ? undefined : "max-h-[min(70vh,34rem)] overflow-y-auto"}
       // Takes the focus when the card before it leaves the stack.
       tabIndex={-1}
       aria-labelledby={`${summaryId}-title`}
       data-card={ghost ? undefined : card.id}
       data-card-ghost={ghost ? "" : undefined}
       data-card-status={card.status}
-      data-card-expanded={expanded}
       data-lifted={linked}
-      data-revising={revision?.revising ? "" : undefined}
+      data-revising={revising ? "" : undefined}
+      actions={actions()}
+      tall={evidence?.plan.reads}
+      preview={evidence && !large ? <CardEvidencePreview card={card} view={evidence} /> : undefined}
+      evidence={
+        evidence ? (
+          <CardEvidence
+            id={detailsId}
+            projectId={projectId}
+            card={card}
+            view={evidence}
+            details={details}
+            onDetails={setDetails}
+            preview={preview}
+            updating={revising}
+            cut={clamped}
+          />
+        ) : undefined
+      }
     >
-      <header className="flex min-w-0 items-center gap-2">
-        <TopicTag topic={topic} />
-        {fixFace ? <FixLine kind={fixFace.kindLabel} task={fixFace.task} /> : null}
-        {card.setup ? null : <OriginLine card={card} />}
-        <div className="ml-auto flex shrink-0 items-center gap-2 empty:hidden">
-          {revision?.revising ? (
-            <p className="agent-shimmer shrink-0 text-xs font-medium" role="status">
-              Updating…
-            </p>
-          ) : fixFace && !linked && card.status === "open" ? (
-            <p
-              className={cn("shrink-0 text-xs font-medium", FIX_STAGE_TONE[fixFace.stage.tone])}
-              data-card-fix-stage={fixFace.stage.code}
-            >
-              {fixFace.stage.label}
-            </p>
-          ) : (
-            <StateWord linked={linked} label={linkedLabel} badge={face.badge} />
-          )}
+      <header className="flex min-h-7 min-w-0 items-center gap-2.5">
+        {large ? (
+          <p className="flex min-w-0 items-center gap-2 text-ui">
+            <BadgerMark className="h-3 w-auto shrink-0 text-brand-cream" />
+            <span className="truncate font-medium text-fg">
+              {card.setup ? "Ratel" : "Ratel agent"}
+            </span>
+            {age}
+          </p>
+        ) : (
+          <div className="flex min-w-0 items-center gap-2">
+            {topic}
+            {age}
+          </div>
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-1 empty:hidden">
+          {state}
           {nav}
+          {menu}
         </div>
       </header>
+      {large ? <div className="mt-5">{topic}</div> : null}
       {revision?.replaced ? <VersionLine /> : null}
-      <h3
+      <SplitCardTitle
         id={`${summaryId}-title`}
-        className={cn("font-semibold text-fg", large ? "text-base" : "text-sm")}
+        compact={!large}
+        className={large ? "mt-2" : "mt-1.5"}
+        title={card.title}
       >
         <span data-card-words>{card.title}</span>
-      </h3>
-      {fixFace ? <FixCardFace fix={fixFace} wide={large} /> : null}
-      <div className="flex flex-col items-start gap-1">
-        <p
+      </SplitCardTitle>
+      {evidence || !details ? (
+        <SplitCardText
           ref={summary}
           id={summaryId}
-          className={cn(
-            "max-w-3xl text-ui text-fg",
-            !expanded && "line-clamp-3",
-            // A fix card shows its face; its words wait behind Show more.
-            fixFace && !expanded && "hidden",
-          )}
+          compact={!large}
+          className={large ? "mt-3" : "mt-1.5"}
         >
           <span data-card-words>{card.summary}</span>
-        </p>
-        {details || clamped || fixFace ? (
-          <button
-            type="button"
-            onClick={() => setExpanded((current) => !current)}
-            aria-expanded={expanded}
-            aria-controls={details ? `${summaryId} ${detailsId}` : summaryId}
-            aria-label={`${expanded ? "Show less" : "Show more"} of ${card.title}`}
-            className="rounded-sm text-xs font-medium text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
-            data-card-toggle
-          >
-            {expanded ? "Show less" : "Show more…"}
-          </button>
-        ) : null}
-      </div>
-      {details ? (
-        <AgentCardDetails
-          id={detailsId}
-          open={expanded}
-          projectId={projectId}
-          card={card}
-          wide={large}
-          preview={preview}
-        />
+        </SplitCardText>
+      ) : (
+        <div className={large ? "mt-3" : "mt-1.5"}>
+          <AgentCardDetails id={detailsId} projectId={projectId} card={card} preview={preview} />
+        </div>
+      )}
+      {!evidence && (clamped || details || hasMore(card, null)) ? (
+        <button
+          type="button"
+          onClick={() => setDetails((current) => !current)}
+          aria-expanded={details}
+          aria-label={`${details ? "Show less" : "Show more"} of ${card.title}`}
+          className="mt-2 w-fit rounded-sm text-ui font-medium text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+          data-card-toggle
+        >
+          {details ? "Show less" : "Show more"}
+        </button>
       ) : null}
       <Resolution card={card} />
       {error ? (
-        <p role="alert" className="text-ui text-danger">
+        <p role="alert" className="mt-3 text-ui text-danger">
           {error}
         </p>
       ) : null}
-      {/* Not now opens its presets in the place of the actions, and Back brings them back. */}
-      {deferOpen ? (
+    </SplitCard>
+  );
+
+  /** The row of actions, or the times of Not now in its place; null when the card has none. */
+  function actions() {
+    // Not now opens its presets in the place of the actions, and Back brings them back.
+    if (deferOpen) {
+      return (
         <fieldset
           key="defer"
           // One row: the presets, or the field for a time of one's own in their place.
-          className={`${barIn}mt-auto flex min-w-0 items-center justify-end gap-1.5`}
+          className={`${barIn}flex w-full min-w-0 items-center justify-end gap-1.5`}
           aria-label="Not now, until"
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
@@ -361,8 +415,11 @@ export function AgentCard({
             </>
           )}
         </fieldset>
-      ) : card.setup ? (
-        <footer key="setup" className="mt-auto flex flex-wrap items-center justify-between gap-2">
+      );
+    }
+    if (card.setup) {
+      return (
+        <footer key="setup" className="flex w-full flex-wrap items-center justify-between gap-2">
           {face.dismiss ? (
             <Button
               size="sm"
@@ -387,111 +444,121 @@ export function AgentCard({
             {card.setup.label}
           </Link>
         </footer>
-      ) : (
-        // At the bottom, also in a card made taller than its words (the floating agent's pile).
-        <footer
-          key="actions"
-          className={`${barIn}mt-auto flex flex-wrap items-center justify-end gap-2`}
-        >
-          {/* A hand-off copies the fix's own prompt: one copy button, not two. */}
-          <span className="mr-auto" data-card-copy-prompt>
-            {face.handoff ? null : (
-              <CopyChangeButton
-                text={cardPrompt({ id: card.id, projectId })}
-                label="Copy prompt"
-                className="rounded-full"
-                disabled={preview}
-              />
-            )}
-          </span>
-          {face.dismiss ? (
+      );
+    }
+    const review = fixId && !preview;
+    const reply = preview || onReply || card.threadHref;
+    if (!face.notNow && !face.dismiss && !reply && !face.handoff && !face.primary && !review) {
+      return null;
+    }
+    // Four buttons in the width of a message: Reply is its icon.
+    const crowded = Boolean(review && face.primary);
+    return (
+      <footer
+        key="actions"
+        className={`${barIn}flex w-full flex-wrap items-center justify-end gap-2 py-2`}
+      >
+        <span className="mr-auto -ml-2.5">
+          {face.notNow ? (
+            <Button
+              ref={notNowButton}
+              size="sm"
+              variant="ghost"
+              className="rounded-full font-normal text-fg-muted"
+              disabled={still}
+              onClick={() => openDefer(true)}
+            >
+              Not now
+            </Button>
+          ) : face.dismiss ? (
             <Button
               size="sm"
               variant="ghost"
-              className="rounded-full text-fg-muted"
+              className="rounded-full font-normal text-fg-muted"
               disabled={still}
               onClick={() => face.dismiss && dismiss(face.dismiss.action)}
             >
               Dismiss
             </Button>
           ) : null}
-          {face.notNow ? (
-            <Button
-              ref={notNowButton}
-              size="sm"
-              variant="ghost"
-              className="rounded-full text-fg-muted"
-              disabled={still}
-              onClick={() => openDefer(true)}
-            >
-              Not now
-            </Button>
-          ) : null}
-          {preview ? (
-            <Button size="sm" className="rounded-full" disabled>
-              Reply
-            </Button>
-          ) : onReply ? (
-            <Button
-              size="sm"
+        </span>
+        {preview ? (
+          <Button size={action} className="rounded-full" disabled>
+            Reply
+          </Button>
+        ) : onReply ? (
+          crowded ? (
+            <IconButton
+              label="Reply"
+              variant="secondary"
               className={cn("rounded-full", linked && "bg-selected text-fg")}
               aria-pressed={linked}
-              disabled={revision?.revising}
+              disabled={revising}
+              icon={<MessageSquare aria-hidden />}
+              onClick={() => onReply(card)}
+            />
+          ) : (
+            <Button
+              size={action}
+              className={cn("rounded-full", linked && "bg-selected text-fg")}
+              aria-pressed={linked}
+              disabled={revising}
               onClick={() => onReply(card)}
             >
               Reply
             </Button>
-          ) : card.threadHref ? (
-            <Link
-              href={card.threadHref}
-              className={cn(buttonVariants({ size: "sm" }), "rounded-full")}
-            >
-              Open thread
-            </Link>
-          ) : null}
-          {face.handoff ? (
-            <HandoffButton
-              handoff={face.handoff}
-              busy={busy}
-              disabled={still || revision?.revising === true}
-              onCopied={() => act({ action: "accept" })}
-            />
-          ) : null}
-          {face.primary ? (
-            <Button
-              size="sm"
-              // A fix card's primary button is Review fix: the decision is made on the panel.
-              variant={fixFace ? "secondary" : "primary"}
-              className="rounded-full"
-              loading={busy && face.primary.action === "accept"}
-              disabled={still || revision?.revising}
-              onClick={() => act({ action: face.primary?.action ?? "ack" })}
-            >
-              {face.primary.label}
-            </Button>
-          ) : null}
-          {fixId && !preview ? (
-            // RTL-2302: the card asks about one fix; its panel shows the change and the evidence.
-            <Link
-              href={fixHref(projectId, { peek: fixId })}
-              // Without a face (the fix could not be read) the card's own primary button stays.
-              className={cn(
-                buttonVariants({
-                  size: "sm",
-                  variant: fixFace && !face.handoff ? "primary" : "secondary",
-                }),
-                "rounded-full",
-              )}
-              data-card-review-fix
-            >
-              Review fix
-              <ArrowRight aria-hidden className="size-3.5" />
-            </Link>
-          ) : null}
-        </footer>
-      )}
-    </article>
-  );
+          )
+        ) : card.threadHref ? (
+          <Link
+            href={card.threadHref}
+            className={cn(buttonVariants({ size: action }), "rounded-full")}
+          >
+            Open thread
+          </Link>
+        ) : null}
+        {face.handoff ? (
+          <HandoffButton
+            handoff={face.handoff}
+            size={action}
+            busy={busy}
+            disabled={still || revising}
+            onCopied={() => act({ action: "accept" })}
+          />
+        ) : null}
+        {face.primary ? (
+          <Button
+            size={action}
+            // A fix card's primary button is Review fix: the decision is made on the panel.
+            variant={fixFace ? "secondary" : "primary"}
+            className="rounded-full"
+            loading={busy && face.primary.action === "accept"}
+            disabled={still || revising}
+            onClick={() => act({ action: face.primary?.action ?? "ack" })}
+          >
+            {face.primary.label}
+          </Button>
+        ) : null}
+        {review ? (
+          // RTL-2302: the card asks about one fix; its panel shows the change and the evidence.
+          <Link
+            href={fixHref(projectId, { peek: fixId })}
+            // Without a face (the fix could not be read) the card's own primary button stays.
+            className={cn(
+              buttonVariants({
+                size: action,
+                variant: fixFace && !face.handoff ? "primary" : "secondary",
+              }),
+              "rounded-full",
+            )}
+            data-card-review-fix
+          >
+            Review fix
+            <ArrowRight aria-hidden className="size-3.5" />
+          </Link>
+        ) : null}
+      </footer>
+    );
+  }
 }
 
 /**
@@ -500,11 +567,13 @@ export function AgentCard({
  */
 function HandoffButton({
   handoff,
+  size,
   busy,
   disabled,
   onCopied,
 }: {
   handoff: { label: string; text: string };
+  size: "sm" | "md";
   busy: boolean;
   disabled: boolean;
   onCopied: () => void;
@@ -512,7 +581,7 @@ function HandoffButton({
   const { copyToClipboard } = useCopyToClipboard();
   return (
     <Button
-      size="sm"
+      size={size}
       variant="primary"
       className="rounded-full"
       loading={busy}
@@ -535,23 +604,88 @@ function HandoffButton({
   );
 }
 
-/** The fix's kind and the task it touches, beside the tag of a fix card. */
-function FixLine({ kind, task }: { kind: string; task: string | null }) {
-  const text = task ? `${kind} · ${task}` : kind;
+/** The actions of a card that are not a button of it. */
+function CardMenu({
+  title,
+  prompt,
+  onDismiss,
+  disabled,
+}: {
+  title: string;
+  /** The card's one line for Claude Code; null when the card has a copy button of its own. */
+  prompt: string | null;
+  onDismiss: (() => void) | null;
+  disabled: boolean;
+}) {
+  const { copyToClipboard } = useCopyToClipboard();
+  if (!prompt && !onDismiss) return null;
   return (
-    <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted" data-card-fix-line>
-      <span aria-hidden>·</span>
-      <span className="min-w-0 truncate" title={text}>
-        {text}
-      </span>
-    </p>
+    <Menu>
+      <MenuTrigger
+        disabled={disabled}
+        aria-label={`More actions of ${title}`}
+        className={cn(
+          buttonVariants({ size: "icon-sm", variant: "ghost" }),
+          "-mr-1.5 rounded-full text-fg-subtle",
+        )}
+        data-card-menu
+      >
+        <Ellipsis aria-hidden />
+      </MenuTrigger>
+      <MenuContent align="end">
+        {prompt ? (
+          <MenuItem
+            icon={<Copy aria-hidden />}
+            onClick={() => {
+              void copyToClipboard(prompt).then((copied) =>
+                toast(
+                  copied
+                    ? { title: "Prompt copied", description: "Paste it in Claude Code." }
+                    : {
+                        title: "Couldn't copy the prompt",
+                        description: "Your browser blocked the clipboard. Try again.",
+                        tone: "danger",
+                      },
+                ),
+              );
+            }}
+            data-card-copy-prompt
+          >
+            Copy prompt
+          </MenuItem>
+        ) : null}
+        {onDismiss ? (
+          <MenuItem icon={<X aria-hidden />} onClick={onDismiss} data-card-dismiss>
+            Dismiss
+          </MenuItem>
+        ) : null}
+      </MenuContent>
+    </Menu>
   );
 }
+
+/** What the card is about, with a dot in the color of its severity. */
+export function CardTopicLine({ card }: { card: NeedsYouCard }) {
+  const severity = card.setup ? null : SEVERITY[card.severity];
+  return (
+    <span className="flex min-w-0" data-card-topic={cardTopic(card).id}>
+      <SplitCardTopic words={topicWords(card)} dot={severity?.dot} label={severity?.label} />
+    </span>
+  );
+}
+
+const SEVERITY: Record<NeedsYouCard["severity"], { dot: string; label: string }> = {
+  info: { dot: "bg-fg-faint", label: "For information" },
+  low: { dot: "bg-info", label: "Low severity" },
+  medium: { dot: "bg-warning", label: "Medium severity" },
+  high: { dot: "bg-accent-mark", label: "High severity" },
+  critical: { dot: "bg-danger", label: "Critical severity" },
+};
 
 /** The line of a card that took the place of the one the member edited. */
 function VersionLine() {
   return (
-    <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted" data-card-version>
+    <p className="mt-2 flex min-w-0 items-center gap-1.5 text-xs text-fg-muted" data-card-version>
       <span className="shrink-0 font-medium text-fg">New version</span>
       <span className="min-w-0 truncate">· from your edit, in place of the card before</span>
     </p>
@@ -581,36 +715,18 @@ function useClamped(
   return clamped;
 }
 
-/**
- * Where the card comes from, and when, as one quiet line beside its tag: the member's question or
- * the routine; a card the agent found by itself says only when. No id: the card's short id is for
- * Claude, in the copied prompt and the MCP operations, and a person never matches ids to read it.
- */
-function OriginLine({ card }: { card: NeedsYouCard }) {
-  const origin = card.origin;
-  const at = origin?.at ?? card.createdAt;
-  const text = originText(origin);
+/** When the card was made, or when the member asked for it. */
+function Age({ at }: { at: string }) {
   return (
-    <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-subtle">
-      {text ? (
-        <>
-          <span className="min-w-0 truncate" title={text}>
-            {text}
-          </span>
-          <span aria-hidden>·</span>
-        </>
-      ) : null}
-      <time dateTime={at} className="shrink-0" title={formatWhen(at)} suppressHydrationWarning>
-        {formatAgo(at)}
-      </time>
-    </p>
+    <time
+      dateTime={at}
+      className="shrink-0 text-xs text-fg-subtle"
+      title={formatWhen(at)}
+      suppressHydrationWarning
+    >
+      {formatAgo(at)}
+    </time>
   );
-}
-
-function originText(origin: NeedsYouCard["origin"]): string | null {
-  if (origin?.kind === "request") return `${origin.by ?? "A member"} asked “${origin.text}”`;
-  if (origin?.kind === "routine") return origin.name;
-  return null;
 }
 
 /**
@@ -628,12 +744,12 @@ function StateWord({
   badge: { label: string; tone: CardBadgeTone };
 }) {
   if (linked) {
-    return <p className="shrink-0 text-xs font-medium text-fg">{label}</p>;
+    return <p className="shrink-0 pr-1 text-xs font-medium text-fg">{label}</p>;
   }
   // A decision is said by the primary button; nothing to decide says nothing.
   if (badge.tone === "decide" || badge.label === "Nothing to decide.") return null;
   return (
-    <p className="flex shrink-0 items-center gap-1.5 text-xs text-fg-muted" data-card-state>
+    <p className="flex shrink-0 items-center gap-1.5 pr-1 text-xs text-fg-muted" data-card-state>
       <span aria-hidden className={cn("size-1.5 rounded-full", STATE_DOT[badge.tone])} />
       {badge.label.replace(/\.$/, "")}
     </p>
@@ -646,7 +762,7 @@ function Resolution({ card }: { card: NeedsYouCard }) {
   const who = card.resolution.name ?? card.resolution.by;
   const how = resolutionWord(card);
   return (
-    <div className="text-ui text-fg-muted" data-agent-card-resolution>
+    <div className="mt-3 text-ui text-fg-muted" data-agent-card-resolution>
       <p>
         {how} by <span className="font-medium text-fg">{who}</span> {SURFACE[card.resolution.via]}{" "}
         on {formatWhen(card.resolution.at)}.

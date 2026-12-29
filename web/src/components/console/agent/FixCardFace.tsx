@@ -9,8 +9,8 @@ import type {
 } from "@/lib/views/fix-requests/card-visual";
 
 /**
- * The face of a card that asks about one fix (RTL-2306, `fixRequests`): two columns, kept apart and
- * each labeled with its source. Left, what happens in the agent's runs now (a live metric with its
+ * What is known of the fix a card asks about (RTL-2306, `fixRequests`), under its changed lines:
+ * two columns with a line between them, each labeled with its source. Left, what happens in the agent's runs now (a live metric with its
  * 7-day trend). Right, the fix tested on a set of cases (passes before and after, and one cell per
  * case). A blocked fix says what needs attention under them. A column with no data is left out:
  * no empty chart.
@@ -23,6 +23,9 @@ export const FIX_STAGE_TONE: Record<FixCardTone, string> = {
   progress: "text-fg-muted",
   quiet: "text-fg-subtle",
 };
+
+/** A bare number is set as the figure; "41% of lists" reads as words. */
+const FIGURE = /^[\d.,]+%?$/;
 
 const CELL: Record<FixCardCellState, { className: string; label: string }> = {
   fixed: { className: "bg-success", label: "fixed" },
@@ -39,12 +42,15 @@ export function FixCardFace({ fix, wide }: { fix: FixCardVisual; wide: boolean }
       {columns > 0 ? (
         <div
           className={cn(
-            "grid gap-4 rounded-lg bg-fg/[0.03] px-3.5 py-3",
-            columns === 2 && wide && "sm:grid-cols-2 sm:gap-0 sm:divide-x sm:divide-line",
+            "grid gap-4",
+            columns === 2 &&
+              (wide
+                ? "@min-[440px]/split:grid-cols-[2fr_3fr] @min-[440px]/split:gap-0 @min-[440px]/split:divide-x @min-[440px]/split:divide-line"
+                : "grid-cols-[2fr_3fr] gap-0 divide-x divide-line"),
           )}
         >
-          {fix.live ? <LiveColumn live={fix.live} padded={columns === 2 && wide} /> : null}
-          {fix.eval ? <EvalColumn result={fix.eval} padded={columns === 2 && wide} /> : null}
+          {fix.live ? <LiveColumn live={fix.live} padded={columns === 2} /> : null}
+          {fix.eval ? <EvalColumn result={fix.eval} padded={columns === 2} /> : null}
         </div>
       ) : null}
       {fix.attention.length > 0 && fix.stage.tone !== "ready" ? (
@@ -73,14 +79,18 @@ function LiveColumn({ live, padded }: { live: FixLiveMetric; padded: boolean }) 
   return (
     <section
       aria-label={`${live.caption}: ${live.label}`}
-      className={cn("flex min-w-0 flex-col gap-1", padded && "sm:pr-4")}
+      className={cn("flex min-w-0 flex-col gap-1", padded && "pr-5")}
       data-fix-card-live
     >
       <p className="truncate text-xs text-fg-muted" title={live.label}>
         {live.label}
       </p>
       <div className="flex items-end justify-between gap-3">
-        <p className="text-xl font-semibold tracking-tight text-fg tabular-nums">{live.display}</p>
+        <p
+          className={FIGURE.test(live.display) ? "numeral text-fg" : "text-sm font-medium text-fg"}
+        >
+          {live.display}
+        </p>
         {trend ? (
           <span
             className="text-accent-mark"
@@ -101,15 +111,19 @@ function EvalColumn({ result, padded }: { result: FixEvalResult; padded: boolean
   return (
     <section
       aria-label={`${result.caption}: ${result.before} to ${result.after} of ${result.total} passed`}
-      className={cn("flex min-w-0 flex-col gap-1", padded && "sm:pl-4")}
+      className={cn("flex min-w-0 flex-col gap-1", padded && "pl-5")}
       data-fix-card-eval
     >
       <p className="truncate text-xs text-fg-muted" title={result.caption}>
         {result.caption} · Cases passed
       </p>
-      <p className="text-xl font-semibold tracking-tight text-fg tabular-nums">
-        {result.before} <span className="text-fg-subtle">→</span> {result.after}
-        <span className="text-sm font-normal text-fg-subtle"> / {result.total}</span>
+      <p className="numeral flex items-baseline gap-1.5 text-fg">
+        <span className="text-fg-muted">{result.before}</span>
+        <span className="font-sans text-base text-fg-subtle">→</span>
+        <span className={result.after > result.before ? "text-success" : undefined}>
+          {result.after}
+        </span>
+        <span className="font-sans text-sm text-fg-subtle">/ {result.total}</span>
       </p>
       {result.cells.length > 0 ? (
         <ul className="flex flex-wrap items-center gap-[3px]" aria-label="Each case">
@@ -124,7 +138,7 @@ function EvalColumn({ result, padded }: { result: FixEvalResult; padded: boolean
             />
           ))}
           {result.more > 0 ? (
-            <li className="pl-1 text-[11px] text-fg-subtle tabular-nums">+{result.more}</li>
+            <li className="pl-1 text-xs text-fg-subtle tabular-nums">+{result.more}</li>
           ) : null}
         </ul>
       ) : null}

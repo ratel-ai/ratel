@@ -45,6 +45,7 @@ import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { createDismissQueue, type DismissSnapshot } from "@/lib/views/home/pending-dismiss";
 import { AgentCardMinimize, type CardMinimizePath, workSpot } from "./AgentCardMinimize";
 import type { WorkItem } from "./AgentWorkingArea";
+import { CardEvidenceProvider } from "./evidence/reader";
 import type { CardActInput, CardActResult, CardDismissAction } from "./NeedsYouCards";
 import { useAgentPageContext, usePageCommandRunner } from "./PageContext";
 import { lightUp } from "./page-effects";
@@ -188,7 +189,7 @@ export function AgentAsksProvider({
   const [value, setValue] = useState<AgentAsks | null>(null);
   return (
     <Context.Provider value={enabled ? value : null}>
-      {children}
+      <CardEvidenceProvider projectId={projectId}>{children}</CardEvidenceProvider>
       {enabled ? (
         <AgentAsksEngine
           // Another project or member: its own cards, work and dismissals, from the start.
