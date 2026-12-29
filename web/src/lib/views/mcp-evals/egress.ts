@@ -1,5 +1,5 @@
 import { Resolver } from "node:dns/promises";
-import { type HostPermit, hostStates, isIpv4, refusedHosts } from "./domain/hosts";
+import { type HostPermit, type HostView, hostStates, isIpv4, refusedHosts } from "./domain/hosts";
 import type { EgressPolicy } from "./server/server-container";
 
 /**
@@ -25,6 +25,8 @@ export type HostDns = {
   /** The next name of an alias (CNAME). */
   aliases(host: string): Promise<string[]>;
 };
+
+type Stopped = Extract<EgressDecision, { ok: false }>;
 
 const PARALLEL = 20;
 /** The gateway follows as many (`gateway-program.ts`). */
@@ -53,7 +55,7 @@ export async function decideEgress(
     return { ok: true, policy: { allow: [], refused: [], refusedAddresses: [] } };
   }
   const addresses = new Set(closed.filter(isIpv4));
-  const names = closed.filter((host) => !isIpv4(host) && !host.includes(":"));
+  const names = closedNames(production, permits);
   const chains = new Map<string, AliasChain>();
   const questions = [
     // With no closed host, an alias has nothing to name.
@@ -83,6 +85,48 @@ export async function decideEgress(
     ok: true,
     policy: { allow: [...asked], refused: names, refusedAddresses: [...addresses] },
   };
+}
+
+/** The production names that nobody permitted: an alias can name one of them, and no IP address. */
+export function closedNames(
+  production: ReadonlySet<string>,
+  permits: readonly HostPermit[],
+): string[] {
+  return refusedHosts(production, permits).filter((host) => !isIpv4(host) && !host.includes(":"));
+}
+
+/**
+ * What a run would say about the aliases of each of these hosts, for a view. A host with no answer
+ * in the time limit is not in the result. After the limit there is no new question.
+ */
+export async function readAliases(
+  hosts: readonly string[],
+  closed: readonly string[],
+  dns: HostDns,
+  limitMs: number,
+): Promise<Map<string, Pick<HostView, "state" | "message">>> {
+  const read = new Map<string, Pick<HostView, "state" | "message">>();
+  if (hosts.length === 0) return read;
+  let late = false;
+  const inTime: HostDns = {
+    ...dns,
+    aliases: (name) => (late ? Promise.reject(new Error("late")) : dns.aliases(name)),
+  };
+  const all = inParallel(hosts, async (host) => {
+    const chain = await aliasChain(host, inTime).catch(() => null);
+    if (late || !chain) return;
+    const problem = aliasProblem([host], new Map([[host, chain]]), new Set(closed));
+    const state = problem === null ? "open" : problem.refused.length > 0 ? "alias" : "unclear";
+    read.set(host, { state, message: problem?.message ?? null });
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, limitMs);
+  });
+  await Promise.race([all, limit]);
+  clearTimeout(timer);
+  late = true;
+  return read;
 }
 
 /** DNS of this deployment. */
@@ -134,7 +178,7 @@ function aliasProblem(
   asked: readonly string[],
   chains: ReadonlyMap<string, AliasChain>,
   closed: ReadonlySet<string>,
-): EgressDecision | null {
+): Stopped | null {
   const found = asked.flatMap((host) => {
     const production = (chains.get(host)?.names ?? []).filter((name) => closed.has(name));
     return production.length > 0 ? [{ host, production }] : [];
@@ -165,7 +209,7 @@ function takesOff(hosts: readonly string[]): string {
   return `takes ${hosts.join(", ")} off the hosts of the eval profile`;
 }
 
-function stopped(message: string, personStep?: string, refused: string[] = []): EgressDecision {
+function stopped(message: string, personStep?: string, refused: string[] = []): Stopped {
   return { ok: false, refused, message, ...(personStep ? { personStep } : {}) };
 }
 

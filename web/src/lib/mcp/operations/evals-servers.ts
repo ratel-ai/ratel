@@ -522,6 +522,10 @@ function nextStep(server: ServerEvalView): string {
       if (image.readyVersionId && refused.length > 0) {
         return `No run starts while the profile has a refused host: ${refused.join(", ")}. A person permits it, or evals_server_set_profile takes it out.`;
       }
+      const stopped = hosts.flatMap(({ message }) => message ?? []);
+      if (image.readyVersionId && stopped.length > 0) {
+        return `No run starts with the present hosts. ${stopped.join(" ")}`;
+      }
       const unset = secrets.filter(({ set }) => !set).map(({ name }) => name);
       if (image.readyVersionId && unset.length > 0) {
         return `A person sets ${unset.join(", ")} on the page of the server. Never ask for a secret value.`;

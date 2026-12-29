@@ -23,6 +23,7 @@ import type { ServerEvalView } from "@/lib/views/mcp-evals/service";
 import { useRefreshWhile } from "../use-refresh-while";
 import { ServerEvalDialog } from "./ServerEvalDialog";
 import { ServerSettings } from "./ServerSettings";
+import { useHostStates } from "./use-host-states";
 import { type ServerChange, useServerChange } from "./use-server-change";
 
 /**
@@ -33,7 +34,7 @@ import { type ServerChange, useServerChange } from "./use-server-change";
  */
 export function ServerView({
   projectId,
-  server,
+  server: loaded,
   library,
   canEdit,
   isAdmin,
@@ -46,6 +47,7 @@ export function ServerView({
   isAdmin: boolean;
   now: string;
 }) {
+  const server = useHostStates(projectId, loaded);
   const { setup } = server;
   // A failure opens the settings one time, and keeps what a person already typed in them.
   const failed = setup.state === "failed";
@@ -276,15 +278,17 @@ function Blockers({ server }: { server: ServerEvalView }) {
   if (!server.image.readyVersionId) return null;
   const unset = server.secrets.filter(({ set }) => !set).map(({ name }) => name);
   const refused = server.hosts.filter(({ state }) => state === "refused").map(({ host }) => host);
-  if (unset.length + refused.length === 0) return null;
+  const stopped = server.hosts.flatMap(({ message }) => message ?? []);
+  if (unset.length + refused.length + stopped.length === 0) return null;
   return (
     <Callout tone="warning" title="The server cannot start yet">
       {unset.length > 0
         ? `An admin sets a test value for ${unset.join(", ")} under Secrets, or removes it. `
         : null}
       {refused.length > 0
-        ? `Production uses ${refused.join(", ")}. Take it off the network list, or permit it there.`
+        ? `Production uses ${refused.join(", ")}. Take it off the network list, or permit it there. `
         : null}
+      {stopped.join(" ")}
     </Callout>
   );
 }

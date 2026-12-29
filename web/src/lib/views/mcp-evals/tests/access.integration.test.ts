@@ -9,6 +9,7 @@ import { sandboxVersions } from "../../sandboxes/schema";
 import { sessionReplaySettings } from "../../session-replay/schema";
 import {
   handlePermitServerHost,
+  handleReadServerHosts,
   handleSaveServerProfile,
   handleSetServerSecret,
   type McpEvalApiDeps,
@@ -92,6 +93,36 @@ test("a check that a host stops names the step of a person, and the page of the 
   assert.ok(!stopped.ok);
   assert.match(stopped.personStep ?? "", /takes api\.prod\.example off .* or permits it/);
   assert.match(stopped.consoleUrl ?? "", new RegExp(`/evals/servers/${serverId}$`));
+});
+
+test("the page, its hosts route and evals_server_get agree about an alias", async () => {
+  const { call, api, db, deps, serverId } = await harness();
+  await addVersion(db, serverId);
+  const hosts = ["alias.example.com", "open.example.com"];
+  assert.ok((await call("evals_server_set_profile", { hosts }, PERSON_AUTH)).ok);
+
+  const page = await getServer(SUBJECT, serverId, deps, { aliases: "later" });
+  assert.ok(page.ok);
+  assert.deepEqual(
+    page.server.hosts.map(({ state }) => state),
+    ["checking", "checking"],
+  );
+
+  const route = await handleReadServerHosts(PROJECT_ID, serverId, api);
+  const { hosts: read } = await route.json();
+  const got = await call("evals_server_get", {}, KEY_AUTH);
+  assert.ok(got.ok);
+  const { data } = got as unknown as { data: { hosts: unknown; setup: { step: string } } };
+  assert.deepEqual(data.hosts, read);
+  assert.deepEqual(
+    read.map(({ state }: { state: string }) => state),
+    ["alias", "open"],
+  );
+  assert.equal(data.setup.step, "settings");
+  assert.match(got.hint ?? "", /alias\.example\.com is an alias of api\.prod\.example/);
+
+  const outside = { ...api, findProjectScope: async () => null };
+  assert.equal((await handleReadServerHosts(PROJECT_ID, serverId, outside)).status, 404);
 });
 
 test("over MCP only a signed-in person permits a production host or says that data is disposable", async () => {

@@ -30,7 +30,7 @@ import { hasRequest } from "./agent/conversation";
 import type { ReferenceAgent } from "./agent/port";
 import { imageConfigOf, imageOutdated } from "./build";
 import { directCallSchema } from "./domain/direct-call";
-import { type HostState, hostStates } from "./domain/hosts";
+import type { HostView } from "./domain/hosts";
 import { type EvalProfile, hostSchema, profileSchema, serverProblem } from "./domain/profile";
 import {
   type CodeSettings,
@@ -42,6 +42,7 @@ import {
 } from "./domain/settings";
 import { adviceFor, type SetupState, setupOf } from "./domain/setup";
 import { decideEgress, type HostDns } from "./egress";
+import { hostViews } from "./host-views";
 import type { ProductionHosts } from "./production-hosts";
 import { agentTask, directCall, readTools, type ServerWork, serverProgram } from "./program";
 import {
@@ -131,11 +132,7 @@ export type ServerEvalView = {
   dockerfiles: DockerfileFacts[];
   /** Where the server is on the way to its first eval. */
   setup: SetupState;
-  hosts: Array<{
-    host: string;
-    state: HostState["state"];
-    permit: { by: string; at: string } | null;
-  }>;
+  hosts: HostView[];
   /** False: no link to a server of the traces, so the hosts of each trace of the project count. */
   linked: boolean;
   /** Null when the traces could not be read: then no eval with an open host starts. */
@@ -248,10 +245,12 @@ export async function listServers(projectId: string, deps: Pick<McpEvalDeps, "st
     }));
 }
 
+/** `aliases: "later"`: with no DNS question. `getServerHosts` then reads the hosts apart. */
 export async function getServer(
   subject: UsageSubject,
   serverId: string,
   deps: McpEvalDeps,
+  { aliases = "now" }: { aliases?: "now" | "later" } = {},
 ): Promise<Done<{ server: ServerEvalView }>> {
   const { projectId } = subject;
   const found = await find(projectId, serverId, deps);
@@ -261,13 +260,7 @@ export async function getServer(
   const sandboxName = serverSandboxName(serverId);
   const [production, permits, secretNames, versions, checkRun, evals, agentProblem] =
     await Promise.all([
-      deps.productionHosts(projectId, found.serverKey).catch((error: unknown) => {
-        logger.warn(
-          { project_id: projectId, server_id: serverId, err: error },
-          "production hosts not read",
-        );
-        return null;
-      }),
+      productionOrNull(found, deps),
       deps.store.permits(projectId, serverId),
       setSecretNames(projectId, serverId, deps),
       deps.versions.list(projectId, 1, { sandboxName }),
@@ -289,13 +282,7 @@ export async function getServer(
     codeSettings: codeSettings(server, profile),
     dockerfileRead: dockerfileRead(server, profile.dockerfile),
     dockerfiles: server.container?.dockerfiles ?? [],
-    hosts: hostStates(profile.hosts, production ?? new Set(profile.hosts), permits).map(
-      ({ host, state, permit }) => ({
-        host,
-        state,
-        permit: permit ? { by: permit.by, at: permit.at.toISOString() } : null,
-      }),
-    ),
+    hosts: await hostViews(profile.hosts, production, permits, aliases === "now" ? deps.dns : null),
     linked: found.serverKey !== null,
     productionHosts: production ? [...production].sort().slice(0, SHOWN_HOSTS) : null,
     secrets: profile.secretNames.map((name) => ({ name, set: secretNames.has(name) })),
@@ -329,6 +316,22 @@ export async function getServer(
     agentProblem,
   };
   return { ok: true, server: { ...view, setup: setupOf(view) } };
+}
+
+/** The hosts of the profile with their aliases: the part of a server that waits for DNS. */
+export async function getServerHosts(
+  projectId: string,
+  serverId: string,
+  deps: Pick<McpEvalDeps, "store" | "productionHosts" | "dns">,
+): Promise<Done<{ hosts: HostView[] }>> {
+  const found = await find(projectId, serverId, deps);
+  if (!found) return notFound();
+  const { hosts } = profileOf(found.server, found.evals?.profile);
+  const [production, permits] = await Promise.all([
+    productionOrNull(found, deps),
+    deps.store.permits(projectId, serverId),
+  ]);
+  return { ok: true, hosts: await hostViews(hosts, production, permits, deps.dns) };
 }
 
 /**
@@ -674,6 +677,19 @@ export function workOf(
     case "mcp_task":
       return agentTask(input, profile, subject, agent);
   }
+}
+
+function productionOrNull(
+  { server, serverKey }: EvalServer,
+  deps: Pick<McpEvalDeps, "productionHosts">,
+): Promise<ProductionHosts | null> {
+  return deps.productionHosts(server.projectId, serverKey).catch((error: unknown) => {
+    logger.warn(
+      { project_id: server.projectId, server_id: server.id, err: error },
+      "production hosts not read",
+    );
+    return null;
+  });
 }
 
 function namesOf(found: EvalServer): { name: string; codeName: string | null } {

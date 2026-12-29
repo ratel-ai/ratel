@@ -10,6 +10,25 @@ export type HostState = {
   permit: { by: string; at: Date } | null;
 };
 
+/** A host of a profile as a person and an agent see it (`host-views.ts`). */
+export type HostView = {
+  host: string;
+  /**
+   * `alias`: of a production host that nobody permitted. `unclear`: its aliases have no end.
+   * `checking`: the aliases are read apart. `unchecked`: there was no answer in time, and the next
+   * run asks again.
+   */
+  state: HostState["state"] | "alias" | "unclear" | "checking" | "unchecked";
+  permit: { by: string; at: string } | null;
+  /** Why its aliases stop a run, in the words of that run. */
+  message: string | null;
+};
+
+/** Whether no run starts with this host on the profile. */
+export function stopsRun({ state }: Pick<HostView, "state">): boolean {
+  return state === "refused" || state === "alias" || state === "unclear";
+}
+
 export type HostPermit = { host: string; by: string; at: Date };
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
