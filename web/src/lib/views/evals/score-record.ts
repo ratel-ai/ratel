@@ -7,6 +7,7 @@ import { type JudgeDeps, judgeTrial } from "./judge";
 /**
  * Scores what an agent did on a case: the judges, then the checks. A sandbox trial and a replay of
  * the Harness stand-in agent (ADR-0039) both use it, so their results mean the same.
+ * `judgedOutput` is the output as a judge reads it, and only a judge asks for it.
  */
 export async function scoreRecord(
   subject: UsageSubject,
@@ -14,7 +15,7 @@ export async function scoreRecord(
   content: Pick<CaseContent, "input" | "earlierTurns" | "expectedOutput">,
   scorers: readonly EvalScorer[],
   judge: JudgeDeps,
-  { outputAsJson = false }: { outputAsJson?: boolean } = {},
+  judgedOutput: () => unknown = () => record.output,
 ): Promise<TrialScore> {
   const judged = new Map<string, JudgeOutcome>();
   // At the same time: a trial has a few judges, and each one can wait for its model.
@@ -27,7 +28,7 @@ export async function scoreRecord(
         input: content.input,
         earlierTurns: content.earlierTurns,
         expectedOutput: content.expectedOutput,
-        output: outputAsJson ? JSON.stringify(record.output) : record.output,
+        output: judgedOutput(),
         toolCalls: record.toolCalls,
       },
       judge,

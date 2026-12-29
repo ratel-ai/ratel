@@ -371,11 +371,11 @@ export async function scoreRun(
     return unscored("fail", error, base);
   }
   const scorers = experiment.scorerSnapshots[trial.caseVersionId] ?? [];
-  const score = await scoreRecord(experiment, record, version, scorers, deps.judge, {
+  const score = await scoreRecord(experiment, record, version, scorers, deps.judge, () =>
     // The answer to a task can quote text of the server. As JSON it is one line, so it cannot
     // look like another part of what the judge reads.
-    outputAsJson: experiment.target.kind === "mcp_task",
-  });
+    experiment.target.kind === "mcp_task" ? JSON.stringify(record.output) : record.output,
+  );
   return { ...base, result: score.result, reason: score.invalidReason, scorers: score.scorers };
 }
 
