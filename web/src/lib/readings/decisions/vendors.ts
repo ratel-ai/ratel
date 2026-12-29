@@ -19,6 +19,8 @@ export interface DecisionVendor {
   /** Its own key, out of the settings; a custom server has only `decisions.apiKey`. */
   key?: (config: Pick<Config, "openai" | "vendors">) => string | undefined;
   baseUrl?: string;
+  /** Another address of the vendor's own, out of the settings: its key is sent there. */
+  ownBaseUrl?: (config: Pick<Config, "vendors">) => string | undefined;
   /** The model when the deployment names none. */
   model?: string;
   /** List price per input token; none of them bills the output of a choice. */
@@ -85,6 +87,7 @@ export const DECISION_VENDORS: Readonly<Record<DecisionVendorName, DecisionVendo
     provider: "levanto",
     key: (config) => config.vendors.sageApiKey,
     baseUrl: "https://sage.levanto.ai",
+    ownBaseUrl: (config) => config.vendors.sageBaseUrl,
     model: "levanto-sage-2.1",
     usdPerInputToken: 0.1 / 1_000_000,
   },
