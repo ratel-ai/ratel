@@ -34,6 +34,8 @@ export type BoatProviderOptions = {
   baseUrl?: string;
   /** The machine size, `small` by default. */
   vmType?: string;
+  /** The machine size of a VM that builds an image from its source: `vmType` by default, but not `small`. */
+  buildVmType?: string;
   fetch?: typeof fetch;
   /** The wait between two polls. */
   pollMs?: number;
@@ -47,6 +49,8 @@ export type BoatProviderOptions = {
 
 export const DEFAULT_BOAT_API_URL = "https://boat.dev/api/v1";
 export const DEFAULT_BOAT_VM_TYPE = "small";
+/** 4 CPUs and 8 GB: a build of a Next.js app does not fit in the 4 GB of `small`. */
+const SMALLEST_BOAT_BUILD_VM_TYPE = "default";
 
 const READY = new Set(["ready", "idle", "running"]);
 const STARTING = new Set(["init", "provisioning", "provisioned", "cloning"]);
@@ -107,11 +111,19 @@ export function createBoatProvider(options: BoatProviderOptions): SandboxProvide
   const pollMs = options.pollMs ?? 2000;
   const inlineMax = options.inlineMaxBytes ?? INLINE_MAX_BYTES;
 
+  const vmType = options.vmType ?? DEFAULT_BOAT_VM_TYPE;
+  const buildVmType =
+    options.buildVmType ?? (vmType === "small" ? SMALLEST_BOAT_BUILD_VM_TYPE : vmType);
+
   const provider: SandboxProvider = {
     async startVm(request) {
       const deadline = Date.now() + (options.readyTimeoutMs ?? READY_TIMEOUT_MS);
       const created = await api.call<{ sandbox: { id: string } }>("POST", "/sandboxes", {
-        json: createBody(request, options.vmType ?? DEFAULT_BOAT_VM_TYPE, options.deploymentId),
+        json: createBody(
+          request,
+          request.buildsSource ? buildVmType : vmType,
+          options.deploymentId,
+        ),
         headers: { "idempotency-key": randomUUID() },
         attempts: CREATE_ATTEMPTS,
         retryWhen: (status, code) =>

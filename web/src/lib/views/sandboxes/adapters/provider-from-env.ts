@@ -43,13 +43,19 @@ export function sandboxProvider(
   }
   if (picked.kind === "none") return null;
   const deploymentId = sandboxDeploymentId(config);
-  const { boatApiKey: apiKey, boatApiUrl: baseUrl, boatVmType: vmType } = config.sandboxes;
+  const {
+    boatApiKey: apiKey,
+    boatApiUrl: baseUrl,
+    boatVmType: vmType,
+    boatBuildVmType: buildVmType,
+  } = config.sandboxes;
   const cloud = config.ratelCloud;
   const key = JSON.stringify([
     picked.kind,
     apiKey,
     baseUrl,
     vmType,
+    buildVmType,
     cloud.apiKey,
     cloud.url,
     deploymentId,
@@ -125,6 +131,11 @@ function createProvider(
     const client = ratelCloudClient(config.ratelCloud);
     return client ? createRatelProvider({ client, deploymentId }) : null;
   }
-  const { boatApiKey: apiKey, boatApiUrl: baseUrl, boatVmType: vmType } = config.sandboxes;
-  return createBoatProvider({ apiKey: apiKey ?? "", baseUrl, vmType, deploymentId });
+  const {
+    boatApiKey: apiKey,
+    boatApiUrl: baseUrl,
+    boatVmType: vmType,
+    boatBuildVmType: buildVmType,
+  } = config.sandboxes;
+  return createBoatProvider({ apiKey: apiKey ?? "", baseUrl, vmType, buildVmType, deploymentId });
 }

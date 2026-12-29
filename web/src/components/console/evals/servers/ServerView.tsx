@@ -11,7 +11,14 @@ import { type ReactNode, useState } from "react";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { DialogData } from "@/lib/views/evals/pages-load";
 import { evalHref } from "@/lib/views/evals/paths";
-import { buildAdvice, SETUP_STEPS, type SetupStep } from "@/lib/views/mcp-evals/domain/setup";
+import {
+  buildAdvice,
+  buildOutput,
+  buildProgress,
+  passedLimit,
+  SETUP_STEPS,
+  type SetupStep,
+} from "@/lib/views/mcp-evals/domain/setup";
 import type { ServerEvalView } from "@/lib/views/mcp-evals/service";
 import { useRefreshWhile } from "../use-refresh-while";
 import { ServerEvalDialog } from "./ServerEvalDialog";
@@ -178,7 +185,8 @@ function ServerSetup({
   const failed = setup.state === "failed";
   const running = setup.state === "running";
   const at = SETUP_STEPS.indexOf(present);
-  const buildLog = image.error ?? image.newest?.reason ?? null;
+  const buildLog = buildOutput(image);
+  const tooLong = passedLimit(buildLog ?? "");
   const action = (path: "build" | "check", label: string, title: string) =>
     canEdit ? (
       <Button
@@ -203,10 +211,17 @@ function ServerSetup({
       <>
         {failed ? (
           <Problem
-            title="The image was not built"
+            title={
+              tooLong
+                ? `The build passed its limit of ${image.limitMinutes} minutes`
+                : "The image was not built"
+            }
             next={buildAdvice(buildLog ?? "")}
             log={buildLog}
           />
+        ) : null}
+        {running ? (
+          <p className="text-xs text-fg-muted tabular-nums">{buildProgress(image, now)}</p>
         ) : null}
         {action("build", failed ? "Build again" : "Build the image", "The build starts.")}
       </>
@@ -281,12 +296,15 @@ function Problem({ title, next, log }: { title: string; next: string | null; log
         {next}
       </Callout>
       {log ? (
-        <pre
-          translate="no"
-          className="max-h-64 overflow-auto rounded-md border border-line bg-raised p-3 font-mono text-xs whitespace-pre-wrap text-fg-muted"
-        >
-          {log}
-        </pre>
+        // The end explains the failure: a reversed column opens at its end.
+        <div className="flex max-h-64 flex-col-reverse overflow-auto rounded-md border border-line bg-raised p-3">
+          <pre
+            translate="no"
+            className="font-mono text-xs break-words whitespace-pre-wrap text-fg-muted"
+          >
+            {log}
+          </pre>
+        </div>
       ) : null}
     </>
   );

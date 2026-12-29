@@ -974,11 +974,21 @@ export const CONFIG_SCHEMA = schema({
     boatApiKey: optional("BOAT_API_KEY", headerKey, { sensitive: true }),
     /** The base URL of the API of the VM service. */
     boatApiUrl: setting("BOAT_API_URL", trimmed, D.sandboxes.boatApiUrl),
-    /** The machine size of each VM. */
+    /** The machine size of each VM, except one that builds an image from its source (`BOAT_BUILD_VM_TYPE`). */
     boatVmType: setting(
       "BOAT_VM_TYPE",
       z.enum(["small", "default", "large", "xlarge"]),
       D.sandboxes.boatVmType,
+    ),
+    /**
+     * The machine size of a VM that builds an image from its source (`Build on Ratel`, the image of
+     * an MCP server). The VMs that run the image keep `BOAT_VM_TYPE`. Unset: `BOAT_VM_TYPE`, but
+     * `default` (4 vCPU, 8 GB) in place of `small`. The disk of `large` or `xlarge` is larger, so an
+     * image built there can be too large for a smaller VM that runs it.
+     */
+    boatBuildVmType: optional(
+      "BOAT_BUILD_VM_TYPE",
+      z.enum(["small", "default", "large", "xlarge"]),
     ),
     /**
      * The label of each VM this deployment starts. The sweep deletes only VMs with this label, so
