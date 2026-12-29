@@ -5,6 +5,7 @@ import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support"
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { assertCallsServingVendor } from "@/lib/readings/decisions/test-helpers";
 import { organizationModelSpendSince } from "@/lib/views/eval-gate/store";
 import {
   JUDGE_TEXT_CHARS,
@@ -13,6 +14,7 @@ import {
   type JudgeQuestion,
   judgeQuestion,
   judgeTraces,
+  resolveJudgeEngine,
 } from "./judge";
 import { createScorer, latestScores } from "./store";
 import { MAX_JUDGE_ATTEMPTS, sweepScorers } from "./sweep";
@@ -60,6 +62,19 @@ test("a boolean maps to pass or fail, a number to 1 to 5, with the confidence", 
   }
 });
 
+test("the judge calls the vendor that serves the organization, and logs that one", async () => {
+  const question = judgeQuestion(boolean, { input: "Hi", output: "Hello" });
+  await assertCallsServingVendor(
+    "scorer_judge",
+    question.options[0],
+    async ({ vendor, config, model }, fetchImpl) => {
+      const engine = resolveJudgeEngine(vendor, { config, fetchImpl });
+      assert.equal(engine?.model, model);
+      assert.deepEqual((await engine?.ask(question))?.answer?.choice, "pass");
+    },
+  );
+});
+
 test("long input and output are cut to the limit, and the question carries both", () => {
   const question = judgeQuestion(boolean, {
     input: "i".repeat(JUDGE_TEXT_CHARS + 5000),
@@ -92,6 +107,34 @@ test("without an engine, without content, or with the budget spent, no call is m
     );
     assert.deepEqual(await run({}), [{ status: "skipped", reason: "budget_spent" }]);
     assert.equal(questions.length, 0);
+  } finally {
+    await client.close();
+  }
+});
+
+test("a model that costs nothing judges, with the budget spent too, and charges nothing", async () => {
+  const { client, db } = await setup();
+  try {
+    await client.exec(
+      `insert into scorer_judge_spend (project_id, day, usd) values ('${PROJECT}', current_date, 10)`,
+    );
+    const { engine, questions } = fakeEngine("pass");
+    const free = { ...engine, usdPerInputToken: 0 };
+    const traces = [traceFixture(), traceFixture()];
+    const outcomes = await judgeTraces(
+      PROJECT,
+      boolean,
+      traces,
+      { engine: free, loadConversation },
+      db,
+    );
+    assert.deepEqual(
+      outcomes.map(({ status }) => status),
+      ["scored", "scored"],
+    );
+    assert.equal(questions.length, 2);
+    const spend = await client.query("select usd::float8 as usd from scorer_judge_spend");
+    assert.deepEqual(spend.rows, [{ usd: 10 }]);
   } finally {
     await client.close();
   }

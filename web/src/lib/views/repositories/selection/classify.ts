@@ -1,9 +1,9 @@
 import { providersForProject } from "@/lib/platform/provider-routing";
+import { engineClient } from "@/lib/readings/decisions/client";
 import {
   type ResolvedDecisionEngine,
   resolveDecisionEngine,
 } from "@/lib/readings/decisions/engine";
-import { decisionClient } from "@/lib/readings/decisions/openai";
 import { type DiffFile, parseUnifiedDiff } from "./diff";
 import {
   everyEval,
@@ -67,14 +67,15 @@ export function selectForCommit(
   return selectEvalsWithModel({ ...rest, diff: commit.diff }, classify);
 }
 
-/** One question as the decision engine takes it (`readings/decisions/openai.ts`). */
+/** One question as the decision engine takes it (`readings/decisions/client.ts`). */
 type DecisionRequest = {
   input: string;
   instructions: string;
   options: readonly { id: string; does: string }[];
 };
 type DecisionAsk = (request: DecisionRequest) => Promise<{
-  answer: { choice: string; confidence: number } | "refusal";
+  /** Null when the model refused the question. */
+  answer: { choice: string; confidence: number } | null;
   inputTokens: number;
 }>;
 
@@ -116,7 +117,7 @@ export function decisionClassifier(
         },
       ],
     });
-    if (answer === "refusal" || answer.confidence < minConfidence) return null;
+    if (!answer || answer.confidence < minConfidence) return null;
     if (answer.choice === "outside" || answer.choice === "shared") {
       return { kind: answer.choice, confidence: answer.confidence };
     }
@@ -133,7 +134,7 @@ export function decisionClassifier(
 
 /**
  * The classifier over this deployment's decision engine, or null without one (no
- * `OPENAI_API_KEY`): then nothing calls out and unmapped code runs every eval. Its questions are
+ * vendor with a key): then nothing calls out and unmapped code runs every eval. Its questions are
  * charged to the customer, as Tool Picker's are.
  */
 export function engineClassifier(
@@ -142,15 +143,13 @@ export function engineClassifier(
 ): ChangeClassifier | null {
   const resolved = engine();
   if (!resolved) return null;
-  const client = decisionClient({
-    apiKey: resolved.apiKey,
-    baseUrl: resolved.baseUrl,
+  const client = engineClient(resolved, {
     feature: "change_selection",
     payer: "customer",
     timeoutMs: 10_000,
-    ...(fetchImpl ? { fetchImpl } : {}),
+    fetchImpl,
   });
-  return decisionClassifier((request) => client.ask(request));
+  return decisionClassifier(client.ask);
 }
 
 /** `engineClassifier` over the decision vendor of the project's organization (ADR-0034). */

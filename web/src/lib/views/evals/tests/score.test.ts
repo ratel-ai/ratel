@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { resolveConfig } from "@/config";
 import type { CheckConfig } from "@/lib/contracts/check";
+import { askEvalJudge } from "@/lib/contracts/eval-judge";
 import { evalJudgeContract } from "@/lib/contracts/eval-judge.contract";
+import { resolveDecisionEngine } from "@/lib/readings/decisions/engine";
+import { assertCallsServingVendor } from "@/lib/readings/decisions/test-helpers";
 import { createDecisionJudge } from "../adapters/decision-judge";
 import type { EvalScorer } from "../domain/eval";
 import { freezeEvalRun, freezeSuite } from "../domain/experiment";
@@ -391,6 +395,81 @@ evalJudgeContract("the core's decision engine", ({ fetchImpl }) =>
     fetchImpl,
   ),
 );
+
+test("the judge calls the vendor that serves the organization, and names and logs that one", async () => {
+  const options = [
+    { id: "yes", does: "Yes: the run meets the question." },
+    { id: "no", does: "No: the run does not meet the question." },
+  ];
+  await assertCallsServingVendor(
+    "evals_judge",
+    options[1],
+    async ({ vendor, config, model, provider }, fetchImpl) => {
+      const port = createDecisionJudge(
+        (named) => resolveDecisionEngine(config, named),
+        fetchImpl,
+        async () => ({ decisions: vendor }),
+      );
+      const judge = await port.judgeFor({ organizationId: "o", projectId: "p" });
+      assert.deepEqual([judge?.provider, judge?.model], [provider, model]);
+      const asked = await judge?.ask({ instructions: "Judge it.", input: "A run.", options });
+      assert.equal(asked?.answer?.choice, "no");
+    },
+  );
+});
+
+test("a vendor other than OpenAI reads each tool call too, and its reason says what was cut", async () => {
+  const config = resolveConfig({
+    env: { SAGE_API_KEY: "sage-1", TYPESAFE_API_KEY: "ts-1", GEMINI_API_KEY: "gem-1" },
+  });
+  for (const vendor of ["levanto", "typesafe", "google"] as const) {
+    const read: string[] = [];
+    const fetchImpl = (async (_url: unknown, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { state?: string; input?: string };
+      read.push(body.state ?? body.input ?? "");
+      return Response.json({
+        answers: {
+          tool: { type: "choice", choice: "t0", confidence: 0.98, probabilities: { t0: 0.98 } },
+        },
+        usage: { input_tokens: 100, total_input_tokens: 100 },
+      });
+    }) as typeof fetch;
+    const port = createDecisionJudge(
+      (named) => resolveDecisionEngine(config, named),
+      fetchImpl,
+      async () => ({ decisions: vendor }),
+    );
+    const judge = await port.judgeFor({ organizationId: "o", projectId: "p" });
+    assert.ok(judge, vendor);
+    const { answer, inputTokens } = await askEvalJudge(judge, {
+      question: "Does the output only say what the tools returned?",
+      input: "How many orders are late?",
+      earlierTurns: [],
+      expectedOutput: null,
+      output: "17 orders are late.",
+      toolCalls: [
+        { name: "search_tools", arguments: {}, result: `first${"x".repeat(200_000)}last` },
+        { name: "count_orders", arguments: {}, result: { late: 17 } },
+      ],
+    });
+    assert.equal(read.length, 2, vendor);
+    for (const text of read) {
+      assert.match(text, /-> firstx+ \[\d+ characters are missing here\] x+last\n/, vendor);
+      assert.ok(text.includes('count_orders({}) -> {"late":17}'), vendor);
+    }
+    assert.equal(answer?.passed, true, vendor);
+    assert.match(
+      answer?.notSeen ?? "",
+      /^The judge did not see [\d,]+ characters of the tool results\.$/,
+    );
+    assert.equal(
+      answer?.reason,
+      `Yes, with a confidence of 98%. The agent's output shows it. ${answer?.notSeen}`,
+      vendor,
+    );
+    assert.equal(inputTokens, 200, vendor);
+  }
+});
 
 test("with no engine configured there is no judge and no outbound call", async () => {
   let calls = 0;
