@@ -390,13 +390,18 @@ export function methodTally(results: readonly CaseResult[]): MethodTally {
   return out;
 }
 
-/** The runs of a tool that does not exist yet, asks and good runs apart; null for any other change. */
+/**
+ * The runs of a tool that does not exist yet, asks and good runs apart; null for any other change.
+ * What a run expects says which it is (`newToolExpected`): an ask uses the tool. A good run that
+ * already failed without the fix shows nothing about it, so it is in neither count.
+ */
 export function newToolTally(results: readonly CaseResult[]): NewToolTally | null {
   const done = results.filter((result) => result.simulated && result.before && result.after);
-  if (!done.some(({ after }) => after?.checks.some((item) => item.kind === "uses_tool")))
-    return null;
-  const good = done.filter(({ before }) => before?.pass);
-  const refused = done.filter(({ before }) => !before?.pass);
+  const isAsk = ({ after }: CaseResult) =>
+    after?.checks.some((item) => item.kind === "uses_tool") === true;
+  const refused = done.filter(isAsk);
+  if (refused.length === 0) return null;
+  const good = done.filter((result) => !isAsk(result) && result.before?.pass);
   return {
     refused: refused.length,
     solved: refused.filter(({ after }) => after?.pass).length,

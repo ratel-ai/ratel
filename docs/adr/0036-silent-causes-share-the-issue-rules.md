@@ -160,7 +160,7 @@ A review of the rules found good runs that they still failed. So, on the same da
 10. **A doubt is stored** (`trace_turn_outcomes.doubt`). Before, a later reading of the same session lost
     it and called the task completed.
 
-A second review found three more, fixed on the same day:
+A second review found four more:
 
 11. **`answer_cut` needs a run with no whole answer before the limit.** A helper call after the answer (a
     chat title, an output check) often stops at a small limit. Beside the answer it is not read at all;
@@ -170,3 +170,6 @@ A second review found three more, fixed on the same day:
 13. **`tool_pending` gives `unknown` when a later run of the session runs the tool,** however much later.
     The first run may have waited for the person's approval. A refused approval is still a limit: the
     tool never runs, and the task fails.
+14. **`looped_out` needs a loop of lookups, or a run that was still asking.** An agent can speak through a
+    tool (`post_message`), and its run ends well on that call. Where the run closed on a loop with a
+    tool that does more than look things up, the task is `unknown`.

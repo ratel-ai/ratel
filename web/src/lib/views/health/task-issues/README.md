@@ -70,7 +70,7 @@ only the Fix button that opens it.
 It says how many requests the agent refused, and nothing about task completion or cost: a refusal can be
 the right answer. It is under "Not tested yet" until a simulation on past runs proves it. The test counts
 refused requests and good runs apart (`newToolTally`), and it proves the tool only when requests are done,
-the verdict is "better" and no good run broke (`provenTest`). An ability that another tool may cover has no
+the verdict is "better", and good runs were tried and none broke (`provenTest`). An ability that another tool may cover has no
 fix (`fix-drafts/store.ts#coveredAbilities`), until the agent's tools change or 5 more sessions are refused. The instructions hold the drafted
 definition as JSON and what the test measured, and tell the coding agent to find the real system first,
 to ask when there is none, and to have the person confirm a booking or a payment.

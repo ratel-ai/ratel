@@ -3,8 +3,12 @@ import {
   DEFAULT_PROBLEM_THRESHOLDS,
   type ProblemThresholds,
 } from "@/lib/readings/trace-problems/thresholds";
-import type { EndingReader } from "@/lib/readings/trace-signals/outcomes/endings/types";
-import type { FusionCause } from "@/lib/readings/trace-signals/outcomes/kinds";
+import { actionClassOf } from "@/lib/readings/trace-signals/hallucinations/action-class";
+import {
+  CANT_TELL,
+  type EndingFound,
+  type EndingReader,
+} from "@/lib/readings/trace-signals/outcomes/endings/types";
 import {
   answeredAtEnd,
   askedForTool,
@@ -52,23 +56,34 @@ function endedUnanswered(calls: readonly RunModelCall[], lastToolAt: number): bo
 }
 
 /**
+ * Whether the loop's last call may be the agent's last word: the run closed on
+ * it, and some tool of the loop does more than look things up. An agent can
+ * speak through a tool (`post_message`), and such a run ends well on one.
+ */
+function mayEndOnTool(calls: readonly RunModelCall[], loop: LoopEnd): boolean {
+  const lastModelAt = Math.max(...calls.map(({ at }) => at));
+  return lastModelAt <= loop.lastAt && loop.toolIds.some((tool) => actionClassOf(tool) !== "read");
+}
+
+/**
  * `looped_out`: the run ended inside a streak of the same call repeated, or of
  * calls going in a circle, with no new call working after the streak began: a
  * step cap ended it. Read only where the run's own model calls show that no
  * answer followed. A turn with no OpenTelemetry run, or a run with no model
  * call, may have answered, so its loop is left to Agent health's issues and
- * never fails the task. A run with an error is a failure the rules already read.
+ * never fails the task. A run that closed on a tool that does more than look
+ * things up is `CANT_TELL` (`mayEndOnTool`). A run with an error is a failure the rules already read.
  */
 export const loopedOut: EndingReader = {
   cause: "looped_out",
   readable: (context) => [...context.runs.values()].some((run) => run.calls.length > 0),
   read: async (turns, context) => {
-    const out = new Map<string, FusionCause>();
+    const out = new Map<string, EndingFound>();
     for (const turn of turns) {
       if (!turn.loop || turn.runId === null) continue;
       const run = context.runs.get(turn.runId);
       if (!run || run.failed || !endedUnanswered(run.calls, turn.loop.lastAt)) continue;
-      out.set(turn.turnId, "looped_out");
+      out.set(turn.turnId, mayEndOnTool(run.calls, turn.loop) ? CANT_TELL : "looped_out");
     }
     return out;
   },

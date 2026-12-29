@@ -323,6 +323,24 @@ test("a tool the agent never uses changes nothing, and one it uses everywhere br
   assert.equal(provenTest(unused.verdict, unused.newTool), null);
 });
 
+test("a good run that already failed without the fix is no refused request, and no good run", () => {
+  const side = (pass: boolean, kind: string) => ({ pass, checks: [{ kind, pass, detail: "" }] });
+  const result = (kind: string, before: boolean, after: boolean) =>
+    ({ simulated: true, before: side(before, kind), after: side(after, kind) }) as never;
+  const ask = result("uses_tool", false, true);
+  assert.deepEqual(
+    newToolTally([ask, ask, result("ends_well", false, true), result("ends_well", false, false)]),
+    { refused: 2, solved: 2, good: 0, broken: 0 },
+  );
+  assert.deepEqual(newToolTally([ask, result("ends_well", true, false)]), {
+    refused: 1,
+    solved: 1,
+    good: 1,
+    broken: 1,
+  });
+  assert.equal(newToolTally([result("ends_well", true, true)]), null);
+});
+
 /** An agent that says these replies in turn; `after` ones once the new tool is offered. */
 function script(before: Partial<AgentReply>[], after: Partial<AgentReply>[]): EvalModels {
   return {

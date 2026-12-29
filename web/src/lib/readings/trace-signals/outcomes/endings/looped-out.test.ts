@@ -130,3 +130,25 @@ test("a run with an error is a failure the rules already read", async () => {
   );
   assert.equal(read.size, 0);
 });
+
+test("a run that closes on a tool it may speak through can't tell; one still asking for more is looped_out", async () => {
+  const steps = stepsOf("post_message", "post_message", "post_message", "post_message");
+  const lastAt = T0 + 3_000;
+  const read = await loopedOut.read(
+    [turnOf("said", steps, "r-said"), turnOf("asking", steps, "r-asking")],
+    contextOf({
+      "r-said": { failed: false, calls: [modelCall(lastAt - 500, "tool_calls")] },
+      "r-asking": {
+        failed: false,
+        calls: [modelCall(lastAt - 500, "tool_calls"), modelCall(lastAt + 200, "tool_calls")],
+      },
+    }),
+  );
+  assert.deepEqual(
+    [...read],
+    [
+      ["said", "cant_tell"],
+      ["asking", "looped_out"],
+    ],
+  );
+});

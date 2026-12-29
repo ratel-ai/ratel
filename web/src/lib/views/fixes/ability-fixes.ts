@@ -52,12 +52,14 @@ export interface AbilityFixes {
   archived: readonly ArchivedFix[];
 }
 
-/** A test counts only when the tool did refused requests, clearly, and broke no good run; else null. */
+/** A test counts only when the tool did refused requests, clearly, and good runs were tried and none broke; else null. */
 export const provenTest = (
   verdict: Verdict | null,
   tally: NewToolTally | null | undefined,
 ): NewToolTally | null =>
-  verdict === "better" && tally && tally.solved > 0 && tally.broken === 0 ? tally : null;
+  verdict === "better" && tally && tally.solved > 0 && tally.good > 0 && tally.broken === 0
+    ? tally
+    : null;
 
 const count = (n: number, one: string, many: string): string =>
   `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;

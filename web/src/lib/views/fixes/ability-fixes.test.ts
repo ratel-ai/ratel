@@ -220,6 +220,8 @@ test("a test proves a tool only when it did refused requests, clearly, and broke
     ["too-few", {}],
     ["better", { solved: 0 }],
     ["better", { broken: 1 }],
+    // No good run was tried: nothing shows that the tool leaves the rest alone.
+    ["better", { good: 0 }],
   ] as const)
     assert.equal(provenTest(verdict, { ...TESTED, ...over }), null, verdict);
   assert.equal(provenTest("better", null), null);
