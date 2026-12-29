@@ -14,9 +14,13 @@ import { behindGateway, budgetCostFor, priceOverrides } from "@/lib/readings/mod
  */
 export function agentCallCost(
   model: string,
-  { inputTokens = 0, outputTokens = 0, cachedTokens = 0, cacheWriteTokens = 0 }: ModelCallUsage,
+  usage: ModelCallUsage,
   config: Pick<Config, "modelVendor"> = getConfig(),
 ): number {
+  const inputTokens = usage.inputTokens ?? 0;
+  const outputTokens = usage.outputTokens ?? 0;
+  const cachedTokens = usage.cachedTokens ?? 0;
+  const cacheWriteTokens = usage.cacheWriteTokens ?? 0;
   const name = behindGateway(model) ?? model;
   const own = priceOverrides(config);
   const listed =
