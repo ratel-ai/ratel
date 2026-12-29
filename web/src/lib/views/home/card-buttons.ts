@@ -112,7 +112,7 @@ export function acceptWords(call: {
             ? `You find it in ${place}.`
             : done.verb === "Delete"
               ? `It leaves ${place}.`
-              : `You see ${done.thing.endsWith("s") ? "them" : "it"} in ${place}.`,
+              : `You see it in ${place}.`,
   };
 }
 
@@ -238,7 +238,6 @@ const PLACES: Readonly<Record<string, string>> = {
   dashboard: "Dashboards",
   prompt: "Context › Prompts",
   skill: "Context › Tools & Skills",
-  skills: "Context › Tools & Skills",
   model: "Context › Models",
   routine: "Agent › Routines",
   "memory item": "Agent › Memory",
@@ -248,7 +247,9 @@ const PLACES: Readonly<Record<string, string>> = {
 const SERVED: ReadonlySet<string> = new Set(["prompt", "model", "skill", "skills"]);
 
 const AGENT_GETS: Readonly<Record<string, string>> = {
-  "Import and publish": "Your agent gets the published ones on its next check.",
+  "Import and publish":
+    "New ones go live. One that exists keeps its status, and a live one changes on the next check.",
+  Import: "If one is published already, your agent gets the change on its next check.",
   Publish: "Your agent gets it on its next check.",
   Restore: "Your agent gets that version on its next check.",
   Update: "If it is published, your agent gets the change on its next check.",
@@ -277,7 +278,7 @@ function verbOf({
     if (verb === "Create" && publishes(params)) return { verb: "Publish", thing };
     if (verb === "Publish" && params.version !== undefined) return { verb: "Restore", thing };
   }
-  // An import publishes the skills that say so, and leaves the others as drafts.
+  // An import publishes a new skill that says so. One that exists keeps its own status.
   if (thing === "skills" && Array.isArray(params.skills) && params.skills.some(isPublished)) {
     return { verb: "Import and publish", thing };
   }

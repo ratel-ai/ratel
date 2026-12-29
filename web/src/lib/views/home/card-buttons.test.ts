@@ -349,11 +349,11 @@ test("a call that can change what the agent does now says so", () => {
   assert.equal(words("create_skill", { skill: { name: "a" } }).verb, "Create skill");
   assert.deepEqual(words("import_skills", { skills: [{ name: "a" }, { status: "published" }] }), {
     verb: "Import and publish skills",
-    next: "Your agent gets the published ones on its next check.",
+    next: "New ones go live. One that exists keeps its status, and a live one changes on the next check.",
   });
   assert.deepEqual(words("import_skills", { skills: [{ name: "a" }] }), {
     verb: "Import skills",
-    next: "You see them in Context › Tools & Skills.",
+    next: "If one is published already, your agent gets the change on its next check.",
   });
   assert.equal(words("archive_skill").next, "Your agent no longer gets it from Ratel.");
 });
