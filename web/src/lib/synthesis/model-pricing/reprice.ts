@@ -14,7 +14,6 @@ import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 import {
   type Correction,
-  FIRST_CHUNK,
   type StagedTrace,
   stagedKey,
   stageTraces,
@@ -286,13 +285,13 @@ async function repriceSpans(
 ): Promise<number | typeof STALE> {
   const progress = progressOf("spans", projectIds.length, log);
   const client = await onlyClient();
-  const correction: Correction = { summaries: new Map(), chunk: FIRST_CHUNK };
+  const correction: Correction = new Map();
   for (const [index, projectId] of projectIds.entries()) {
     for await (const batch of spanCalls(client, projectId, where)) {
       for (const rows of pagesOf(batch)) {
         const byId = new Map(rows.map((row) => [row.id, row]));
         const traces = new Map<string, StagedTrace>();
-        correction.summaries.clear();
+        correction.clear();
         const written = await write(rows, (tx, updates) =>
           // The update runs on a stage of the page's traces, which writes the changed spans and
           // summaries to ClickHouse (`clickhouse-stage.ts`).
@@ -336,19 +335,18 @@ async function settleSummaries(
   traces: ReadonlyMap<string, StagedTrace>,
   correction: Correction,
 ): Promise<void> {
-  const { summaries } = correction;
-  for (let attempt = 0; attempt < SETTLE_TRIES && summaries.size > 0; attempt += 1) {
+  for (let attempt = 0; attempt < SETTLE_TRIES && correction.size > 0; attempt += 1) {
     const stored = await chRows<{ traceId: string; version: number }>(
       client,
       ch`SELECT trace_id AS traceId, version FROM traces FINAL
         WHERE project_id = ${projectId} AND trace_id IN ${[...traces.keys()]}`,
     );
     const lost = stored.flatMap(({ traceId, version }) => {
-      const mine = summaries.get(stagedKey("traces", projectId, traceId));
+      const mine = correction.get(stagedKey("traces", projectId, traceId));
       return mine !== undefined && Number(version) !== mine ? [traces.get(traceId)!] : [];
     });
     if (lost.length === 0) return;
-    summaries.clear();
+    correction.clear();
     await withClickHouseWrites(db, () =>
       db.transaction((tx) =>
         withClickHouseStage(

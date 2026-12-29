@@ -1049,6 +1049,35 @@ test("the traces of a page share its reads: one long trace is one page, and trac
   }
 });
 
+test("a page holds little content at once, also when large traces follow small ones", async () => {
+  const { client, db } = await setup();
+  try {
+    const at = new Date("2026-11-05T10:00:00Z");
+    const small = Array.from({ length: 100 }, (_, n) => call(`a${n}`, at));
+    const LARGE = 1024 * 1024;
+    const large = Array.from({ length: 80 }, (_, n) =>
+      call(`b${n}`, at, { attributes: { note: "x".repeat(LARGE) } }),
+    );
+    await seedSpans(small);
+    for (let n = 0; n < large.length; n += 20) await seedSpans(large.slice(n, n + 20));
+    await clickHouse().command({ query: "SYSTEM FLUSH LOGS" });
+    const [start] = await chRows<{ at: string }>(clickHouse(), ch`SELECT toString(now64(6)) AS at`);
+    assert.equal((await repriceUnpriced(db)).spans, 180);
+    await clickHouse().command({ query: "SYSTEM FLUSH LOGS" });
+    const [read] = await chRows<{ bytes: number }>(
+      clickHouse(),
+      ch`SELECT max(result_bytes) AS bytes FROM system.query_log
+        WHERE type = 'QueryFinish' AND query_kind = 'Select' AND current_database = currentDatabase()
+          AND has(tables, concat(currentDatabase(), '.spans')) AND query LIKE '%EXCEPT%'
+          AND event_time_microseconds >= ${start!.at}`,
+    );
+    // 32 MB of content, and what ClickHouse adds to it. All of it is 80 MB.
+    assert.ok(read!.bytes > LARGE && read!.bytes < 48 * LARGE, `${read!.bytes} bytes at once`);
+  } finally {
+    await client.close();
+  }
+});
+
 test("the batches of one large day read it about once, not from each batch to its end", async () => {
   const { client } = await setup();
   try {

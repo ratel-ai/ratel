@@ -4,7 +4,7 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { sql } from "drizzle-orm";
 import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { onlyClient, writeVersion } from "@/lib/platform/clickhouse/only";
-import { type ChSql, ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { type ChSql, ch, chRows, raw, SENDS_PROGRESS } from "@/lib/platform/clickhouse/read-sql";
 import {
   type CopyRow,
   chMap,
@@ -42,13 +42,11 @@ export type SeenDays = { on: readonly string[]; asOf: number };
  */
 export type StagedTrace = { projectId: string; traceId: string; days?: SeenDays };
 
-/** A correction of stored rows ({@link withClickHouseStage}), as the caller follows it. */
-export type Correction = {
-  /** The version of the summary of each staged trace after the correction, by {@link stagedKey}. */
-  summaries: Map<string, number>;
-  /** How many traces the next chunk holds: it follows the size of their content. */
-  chunk: number;
-};
+/**
+ * The version of the summary of each staged trace after a correction, by {@link stagedKey}
+ * ({@link withClickHouseStage}).
+ */
+export type Correction = Map<string, number>;
 
 type Stage = {
   tx: StageDb;
@@ -170,7 +168,7 @@ const TRACES: OnlyWriter = { ...tracesReader, table: "traces" };
  * With `correction`, the work corrects a value of rows that are right otherwise (a re-price): each
  * changed row is written as the next version of the row that was read. So every other write since
  * that read wins (a sweep that added new spans to a summary), and the caller finds the rows that
- * lost by the versions in `correction.summaries`. A correction never changes the start of a span.
+ * lost by the versions in `correction`. A correction never changes the start of a span.
  */
 export async function withClickHouseStage<T>(
   tx: StageDb,
@@ -227,29 +225,61 @@ export async function stageTraces(traces: ReadonlyArray<StagedTrace>): Promise<v
     group.traceIds.push(traceId);
     fresh.set(key, group);
   }
-  const { correction } = stage;
   for (const { projectId, days, traceIds } of fresh.values()) {
-    for (let from = 0, to = 0; from < traceIds.length; from = to) {
-      to = from + (correction?.chunk ?? CHUNK);
-      const chunk = traceIds.slice(from, to);
-      const bytes = await stageChunk(stage, projectId, chunk, days);
-      if (correction) correction.chunk = chunkOf(chunk.length, bytes);
-    }
+    const chunks = stage.correction
+      ? await chunksBySize(stage.client, projectId, traceIds, days?.on)
+      : chunksOf(traceIds);
+    for (const chunk of chunks) await stageChunk(stage, projectId, chunk, days);
   }
 }
 
 const CHUNK = 500;
-/** The first chunk of a correction, before the size of the content is known. */
-export const FIRST_CHUNK = 20;
 /**
- * The content that a chunk of a correction holds, about. A correction runs over all the stored
- * traces, and some projects store large messages.
+ * The content that a chunk of a correction holds at most, less for one larger trace. A correction
+ * runs over all the stored traces, and some projects store large messages.
  */
 const CHUNK_BYTES = 32 * 1024 * 1024;
 
-/** The size of the next chunk, up to {@link CHUNK}, after one of `traces` traces held `bytes`. */
-function chunkOf(traces: number, bytes: number): number {
-  return Math.min(CHUNK, Math.max(1, Math.floor((CHUNK_BYTES * traces) / (bytes + 1))));
+function chunksOf(traceIds: readonly string[]): string[][] {
+  const chunks: string[][] = [];
+  for (let from = 0; from < traceIds.length; from += CHUNK)
+    chunks.push(traceIds.slice(from, from + CHUNK));
+  return chunks;
+}
+
+/** The traces in chunks of at most {@link CHUNK} traces and {@link CHUNK_BYTES} of content. */
+async function chunksBySize(
+  client: ClickHouseClient,
+  projectId: string,
+  traceIds: readonly string[],
+  days: readonly string[] | undefined,
+): Promise<string[][]> {
+  const sizes = await chRows<{ traceId: string; bytes: number }>(
+    client,
+    ch`SELECT trace_id AS traceId,
+        sum(length(attributes_json) + length(coalesce(events, '')) + length(coalesce(links, '')))
+          AS bytes
+      FROM spans
+      WHERE project_id = ${projectId} AND ${days ? startedOnOneOf(days) : EVERY_DAY}
+        AND trace_id IN ${[...traceIds]}
+      GROUP BY trace_id`,
+    SENDS_PROGRESS,
+  );
+  const sizeOf = new Map(sizes.map(({ traceId, bytes }) => [traceId, bytes]));
+  const chunks: string[][] = [];
+  let left = 0;
+  for (const traceId of traceIds) {
+    const bytes = sizeOf.get(traceId) ?? 0;
+    const chunk = chunks.at(-1);
+    if (chunk && chunk.length < CHUNK && bytes <= left) {
+      chunk.push(traceId);
+      left -= bytes;
+    } else {
+      chunks.push([traceId]);
+      left = CHUNK_BYTES - bytes;
+    }
+  }
+  return chunks;
 }
 
 /** Which read of a stage takes a trace with these days. */
@@ -260,13 +290,13 @@ function readOf(days: readonly string[]): string {
   return isIndexed({ from: sorted[0] ?? "", to: sorted.at(-1) ?? "" }) ? "many" : "not indexed";
 }
 
-/** Stages some traces of a project; returns the size of the content of their spans. */
+/** Stages some traces of a project. */
 async function stageChunk(
   stage: Stage,
   projectId: string,
   chunk: string[],
   days: SeenDays | undefined,
-): Promise<number> {
+): Promise<void> {
   const summaries = await summaryRows(stage.client, projectId, chunk);
   const grown = new Set(days ? tracesWrittenSince(summaries, days.asOf) : []);
   const same = chunk.filter((traceId) => !grown.has(traceId));
@@ -274,19 +304,13 @@ async function stageChunk(
     ...(same.length > 0 ? await spanRows(stage.client, projectId, same, days?.on) : []),
     ...(grown.size > 0 ? await spanRows(stage.client, projectId, [...grown]) : []),
   ];
-  await copyRows(
-    stage,
-    SPANS,
-    projectId,
-    spans.map(({ row }) => row),
-  );
+  await copyRows(stage, SPANS, projectId, spans);
   await copyRows(stage, TRACES, projectId, summaries);
   stage.chunks.push({ projectId, traceIds: chunk });
   for (const writer of [SPANS, TRACES]) {
     for (const row of await readStaged(stage.tx, writer, projectId, chunk))
       stage.before.set(stagedKey(writer.table, projectId, row._key), comparable(row));
   }
-  return spans.reduce((total, { bytes }) => total + bytes, 0);
 }
 
 /** The key of a row in the maps of a stage. */
@@ -318,7 +342,7 @@ async function writeChanged(stage: Stage): Promise<void> {
         const same = stage.before.get(key) === comparable(row);
         const read = stage.versions.get(key) ?? 0;
         const version = stage.correction ? read + 1 : now;
-        if (writer.table === "traces") stage.correction?.summaries.set(key, same ? read : version);
+        if (writer.table === "traces") stage.correction?.set(key, same ? read : version);
         if (!same) changed.push({ ...row, version });
       }
       await writeClickHouseRows(stage.tx, writer, projectId, changed, {
@@ -428,7 +452,7 @@ async function spanRows(
   projectId: string,
   traceIds: readonly string[],
   days?: readonly string[],
-): Promise<{ row: Record<string, unknown>; bytes: number }[]> {
+): Promise<Record<string, unknown>[]> {
   const rows = await chRows<Record<string, unknown>>(
     client,
     ch`SELECT * EXCEPT (is_deleted, attributes, cost_usd),
@@ -436,21 +460,18 @@ async function spanRows(
       FROM spans FINAL
       WHERE project_id = ${projectId} AND ${days ? startedOnOneOf(days) : EVERY_DAY}
         AND trace_id IN ${[...traceIds]} AND is_deleted = 0`,
+    SENDS_PROGRESS,
   );
-  const length = (value: unknown) => (typeof value === "string" ? value.length : 0);
   return rows.map(({ attributes_json, ...row }) => ({
-    bytes: length(attributes_json) + length(row.events) + length(row.links),
-    row: {
-      ...row,
-      started_at: utc(row.started_at),
-      ended_at: utc(row.ended_at),
-      received_at: utc(row.received_at),
-      attributes: parsed(attributes_json) ?? {},
-      experiment_attrs: parsed(row.experiment_attrs) ?? {},
-      events: parsed(row.events),
-      links: parsed(row.links),
-      properties: mapOrNull(row.properties),
-    },
+    ...row,
+    started_at: utc(row.started_at),
+    ended_at: utc(row.ended_at),
+    received_at: utc(row.received_at),
+    attributes: parsed(attributes_json) ?? {},
+    experiment_attrs: parsed(row.experiment_attrs) ?? {},
+    events: parsed(row.events),
+    links: parsed(row.links),
+    properties: mapOrNull(row.properties),
   }));
 }
 
