@@ -72,7 +72,11 @@ export function sessionsHeader(
 }
 
 /** The tab's address within the organization's history, for the header and the body alike. */
-function sessionsTab(searchParams: SessionsSearchParams, now: Date, history: TraceHistory | null) {
+export function sessionsTab(
+  searchParams: SessionsSearchParams,
+  now: Date,
+  history: TraceHistory | null,
+) {
   const { params, limited } = limitTraceParams(searchParams, history?.days ?? null, now);
   const range = resolveTraceRange(params, now);
   const timeWindow = withHistory(traceTimeWindow(params, range, now), history, limited, now);

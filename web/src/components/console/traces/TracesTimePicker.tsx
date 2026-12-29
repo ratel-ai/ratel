@@ -1,9 +1,6 @@
 "use client";
 
 import { TimeRangePicker } from "@ratel/design-system/time-range-picker";
-import { useConsoleLocation } from "@/components/console/shell/console-location";
-import { runConsoleHook } from "@/lib/contracts/console-hooks";
-import { rangeBeforeHistory } from "@/lib/synthesis/traces/v2/history-limit";
 import {
   applyTimeFields,
   isQuickRangeOf,
@@ -15,6 +12,7 @@ import {
   withQuickRange,
 } from "@/lib/synthesis/traces/v2/time-range";
 import type { SearchUpdate } from "./navigation";
+import { useRangeChange } from "./use-range-change";
 
 /**
  * The time range picker of the Traces tabs (RTL-25): the design system's
@@ -33,28 +31,13 @@ export function TracesTimePicker({
   onSearchChange: (next: SearchUpdate) => void;
   anchor?: string;
 }) {
-  const { projectId } = useConsoleLocation();
+  const pick = useRangeChange(timeWindow, onSearchChange);
   const selected = TRACE_QUICK_RANGES.find((range) => isQuickRangeOf(range, timeWindow));
   const quick = (range: TraceQuickRange) => ({
     key: quickKey(range),
     label: range.label,
     hint: range.preset ? undefined : `${range.from} to ${range.to}`,
   });
-  /** Applies a picked range. An edition's hook answers first when it starts before the history. */
-  async function pick(next: (current: string) => string) {
-    const { history } = timeWindow;
-    const older = history && rangeBeforeHistory(next(""), history.days, new Date());
-    if (older && projectId) {
-      const answer = await runConsoleHook("beforeOpenHistory", {
-        organization: history.organization,
-        project: { id: projectId },
-        historyDays: history.days,
-        range: { since: older.since.toISOString(), until: older.until.toISOString() },
-      });
-      if (answer === "handled") return;
-    }
-    onSearchChange(next);
-  }
   return (
     <TimeRangePicker
       label={traceTimeWindowLabel(timeWindow)}

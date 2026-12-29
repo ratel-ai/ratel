@@ -80,7 +80,11 @@ export function logsHeader(
 }
 
 /** The tab's address within the organization's history, for the header and the body alike. */
-function logsTab(searchParams: EventListSearchParams, now: Date, history: TraceHistory | null) {
+export function logsTab(
+  searchParams: EventListSearchParams,
+  now: Date,
+  history: TraceHistory | null,
+) {
   const { params, limited } = limitTraceParams<EventListSearchParams>(
     { ...searchParams, peek: undefined },
     history?.days ?? null,

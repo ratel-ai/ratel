@@ -44,6 +44,7 @@ import { type SpanSort, spanColumns } from "./span-columns";
 import { TraceFilterBar } from "./TraceFilterBar";
 import { TracesEmpty, type TracesEmptyKind } from "./TracesEmpty";
 import { TracesTabLayout } from "./TracesTabLayout";
+import { useRangeChange } from "./use-range-change";
 
 export type OperationSortId = "key" | "count" | "errorRate" | "p50" | "p95" | "cost" | "tokens";
 
@@ -108,6 +109,7 @@ const GROUP_OPTIONS = [
 export function SpansView(props: SpansViewProps) {
   const { projectId, now, timeWindow, facets, groupBy, empty } = props;
   const { pathname, search, pending, go } = useTraceNavigation();
+  const pick = useRangeChange(timeWindow, go);
   const router = useRouter();
   const tracesPath = `/project/${encodeURIComponent(projectId)}/traces`;
   const listSearch = withoutCursor(search);
@@ -164,13 +166,14 @@ export function SpansView(props: SpansViewProps) {
             projectId={projectId}
             hasApiKey={props.hasApiKey}
             latestAt={props.latestAt}
-            atHistoryStart={timeWindow.history?.limited}
+            atHistoryStart={timeWindow.history?.atStart}
             onClearFilters={() => go((current) => withoutFilters("spans", current))}
             onWiden={
               props.widerPreset
                 ? {
                     label: `Show ${props.widerPreset.label.toLowerCase()}`,
-                    run: () => go((current) => withRangePreset(current, props.widerPreset!.id)),
+                    run: () =>
+                      void pick((current) => withRangePreset(current, props.widerPreset!.id)),
                   }
                 : undefined
             }

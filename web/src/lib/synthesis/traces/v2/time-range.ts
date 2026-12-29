@@ -73,6 +73,8 @@ export interface TraceTimeWindow {
     organization: { id: string; slug: string };
     /** The range asked for started before the history: this window is the part that can open. */
     limited: boolean;
+    /** The window starts at the start of the history: a wider one shows no more. */
+    atStart: boolean;
   };
 }
 

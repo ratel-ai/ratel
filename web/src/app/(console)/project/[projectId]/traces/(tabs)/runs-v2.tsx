@@ -85,7 +85,11 @@ export function runsHeader(
 }
 
 /** The tab's address within the organization's history, for the header and the body alike. */
-function runsTab(searchParams: TraceListSearchParams, now: Date, history: TraceHistory | null) {
+export function runsTab(
+  searchParams: TraceListSearchParams,
+  now: Date,
+  history: TraceHistory | null,
+) {
   const { params, limited } = limitTraceParams(
     { ...searchParams, peek: undefined },
     history?.days ?? null,
