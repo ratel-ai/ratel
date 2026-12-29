@@ -46,7 +46,8 @@ export type TrainerContext = {
   projectId: string;
   /** The same seed gives the same random choices. */
   seed: string;
-  baseline: { promptName: string; text: string };
+  /** With no Catalog prompt the name is null and the text is empty: the agent has a prompt in its code. */
+  baseline: { promptName: string | null; text: string };
   train: readonly HarnessCase[];
   validation: readonly HarnessCase[];
   /**

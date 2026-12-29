@@ -4,7 +4,7 @@ import { armsOf } from "./arms";
 import { checkSandboxBudget, type SandboxBudget } from "./budget";
 import type { HarnessEvaluator } from "./evaluator";
 import { variantText } from "./playbook";
-import { dropScoringVersions, type HarnessDb } from "./queries";
+import { dropScoringVersions, type HarnessDb, nameOf } from "./queries";
 import { type HarnessEvaluationRow, type HarnessRunRow, harnessEvaluations } from "./schema";
 import type { TrainerEvaluation } from "./trainer";
 import type { CandidateKind, HarnessCase, HarnessVariant } from "./types";
@@ -52,7 +52,7 @@ export async function scoreBatch(
     if (!row) throw new Error("the harness evaluation row is missing");
   }
   if (row.status !== "pending") return answerOf(row);
-  const name = `Harness training ${key.slice(0, 12)}: ${run.promptName}`;
+  const name = `Harness training ${key.slice(0, 12)}: ${nameOf(run)}`;
   const result = await evaluator.evaluate({ name, cases, variant, ref: row.ref });
   const change =
     result.status === "pending"

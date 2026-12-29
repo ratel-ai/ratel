@@ -31,6 +31,18 @@ export function harnessActor(runId: string): string {
   return `harness:${runId}`;
 }
 
+/** What the evals and the datasets of a run are named after. */
+export function nameOf({ promptName }: Pick<HarnessRunRow, "promptName">): string {
+  return promptName ?? "agent";
+}
+
+/** The Catalog prompt of a run. Null: the prompt of the agent is not in the Catalog. */
+export function promptOf({ promptId, promptName, baseVersionId, baseVersion }: HarnessRunRow) {
+  return promptId && promptName !== null && baseVersionId && baseVersion !== null
+    ? { id: promptId, name: promptName, baseVersionId, baseVersion }
+    : null;
+}
+
 export async function insertHarnessRun(
   values: NewHarnessRunRow,
   db: HarnessDb = getDb(),
@@ -161,11 +173,13 @@ export async function storeCandidate(
         .returning();
       return row ?? null;
     }
+    const prompt = promptOf(run);
+    if (!prompt) throw new Error("a run without a Catalog prompt keeps no prompt candidate");
     if (!draft.text.trim() || draft.text === run.baseText) return null;
     const version = await createPromptCandidate(
       run.projectId,
-      run.promptId,
-      { baseVersion: run.baseVersion, text: draft.text, createdBy: harnessActor(run.id) },
+      prompt.id,
+      { baseVersion: prompt.baseVersion, text: draft.text, createdBy: harnessActor(run.id) },
       tx as unknown as HarnessDb,
     );
     if (!version.ok) throw new Error(`the prompt candidate is refused: ${version.reason}`);
@@ -197,17 +211,19 @@ export async function versionWithText(
   text: string,
   db: HarnessDb = getDb(),
 ): Promise<string> {
-  if (text === run.baseText) return run.baseVersionId;
+  const prompt = promptOf(run);
+  if (!prompt) throw new Error("a run without a Catalog prompt has no prompt version");
+  if (text === run.baseText) return prompt.baseVersionId;
   const [made] = await db
     .select({ id: promptVersions.id })
     .from(promptVersions)
-    .where(and(madeBy(run), eq(promptVersions.text, text)))
+    .where(and(madeBy(run, prompt.id), eq(promptVersions.text, text)))
     .limit(1);
   if (made) return made.id;
   const version = await createPromptCandidate(
     run.projectId,
-    run.promptId,
-    { baseVersion: run.baseVersion, text, createdBy: harnessActor(run.id) },
+    prompt.id,
+    { baseVersion: prompt.baseVersion, text, createdBy: harnessActor(run.id) },
     db,
   );
   if (!version.ok) throw new Error(`the prompt version is refused: ${version.reason}`);
@@ -224,6 +240,7 @@ export async function dropScoringVersions(
   { runEnds }: { runEnds: boolean },
   db: HarnessDb = getDb(),
 ): Promise<void> {
+  if (!run.promptId) return;
   const candidates = await candidatesOf(run.id, db);
   const open = runEnds
     ? []
@@ -241,13 +258,15 @@ export async function dropScoringVersions(
     ...candidates.flatMap(({ promptVersionId }) => promptVersionId ?? []),
     ...open.flatMap(({ ref }) => (ref && "promptVersionId" in ref ? ref.promptVersionId : [])),
   ];
-  await db.delete(promptVersions).where(and(madeBy(run), notInArray(promptVersions.id, kept)));
+  await db
+    .delete(promptVersions)
+    .where(and(madeBy(run, run.promptId), notInArray(promptVersions.id, kept)));
 }
 
-function madeBy(run: HarnessRunRow) {
+function madeBy(run: HarnessRunRow, promptId: string) {
   return and(
     eq(promptVersions.projectId, run.projectId),
-    eq(promptVersions.promptId, run.promptId),
+    eq(promptVersions.promptId, promptId),
     eq(promptVersions.createdBy, harnessActor(run.id)),
     isNull(promptVersions.version),
   );

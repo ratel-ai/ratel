@@ -74,10 +74,19 @@ compare them with the same measure.
       tool calls and no tool definitions, is refused.
     - The model calls count in the daily model budget, at most 1 USD for each case. With the budget
       used, the run waits and goes on when there is room.
+11. **A run without a Catalog prompt learns a playbook only.** The prompt columns of the run are null
+    and its base text is empty (migration 0172). GEPA is refused at the start, with the advice to add
+    the prompt to the Catalog.
+    - The stand-in agent always scores such a run, also when the project has sandboxes: a sandbox
+      gets a text only as a version of a Catalog prompt. A named eval still gives its scorers.
+    - The baseline is the system prompt of each trace, unchanged. The playbook goes at its end. When
+      the traces have no system prompt, the playbook is the whole prompt and the result says that the
+      agent ran without its real one.
+    - One such run is open at a time in a project. A run of a Catalog prompt can be open beside it.
 
 ## Consequences
 
 - A new method is one file and its model rows. It needs no change of the pipeline or the tables.
-- A run needs a Catalog prompt, because a prompt candidate is a version of one. A prompt that lives
-  only in code cannot be trained yet.
+- A prompt that lives only in code cannot be rewritten: a prompt candidate is a version of a Catalog
+  prompt. Such a project can learn a playbook (decision 11).
 - With the switch off, no job runs and an open run stays where it is.

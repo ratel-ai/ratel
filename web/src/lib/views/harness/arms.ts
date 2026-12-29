@@ -3,7 +3,7 @@ import { getPromptVersion } from "@/lib/catalog/agent-config/queries";
 import { isFaithful } from "@/lib/views/eval-gate/score";
 import { checkSandboxBudget, type SandboxBudget } from "./budget";
 import type { HarnessEvaluator } from "./evaluator";
-import { armResultsOf, dropScoringVersions, type HarnessDb } from "./queries";
+import { armResultsOf, dropScoringVersions, type HarnessDb, nameOf } from "./queries";
 import type { HarnessRefusal } from "./run";
 import {
   type HarnessArmResultRow,
@@ -119,7 +119,7 @@ async function advanceArm(
   { db, evaluator }: ArmsDeps,
 ): Promise<HarnessArmResultRow> {
   const result = await evaluator.evaluate({
-    name: `Harness arm ${row.arm}: ${run.promptName}`,
+    name: `Harness arm ${row.arm}: ${nameOf(run)}`,
     cases,
     variant: await variantOf(run, row, candidates, db),
     ref: row.ref,

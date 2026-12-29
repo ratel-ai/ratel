@@ -27,6 +27,7 @@ export function createSandboxEvaluator(
   deps: EvaluatorDeps,
 ): HarnessEvaluator {
   const { projectId, organizationId, promptName, datasetId } = run;
+  if (promptName === null) throw new Error("a sandbox scores only a run with a Catalog prompt");
   const { experiments } = deps.experiments;
   const startedBy = harnessActor(run.id);
   return {

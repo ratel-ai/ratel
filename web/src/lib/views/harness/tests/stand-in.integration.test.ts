@@ -18,7 +18,7 @@ import {
 } from "@/lib/views/evals/tests/support";
 import type { RecordedRun } from "../evaluators/stand-in";
 import { createHarnessDeps } from "../pipeline";
-import { armResultsOf, getHarnessRun, harnessSpendSince } from "../queries";
+import { armResultsOf, candidatesOf, getHarnessRun, harnessSpendSince } from "../queries";
 import { advanceHarnessRun } from "../run";
 import { startHarnessRun } from "../start";
 import type { CandidateDraft } from "../trainer";
@@ -137,6 +137,8 @@ function agentOf(prompts: string[], drifts: () => boolean): () => AgentModel {
 }
 
 type Setup = {
+  /** False: the prompt of the agent is only in its code. */
+  inCatalog?: boolean;
   system?: string | null;
   tools?: boolean;
   captured?: boolean;
@@ -150,7 +152,7 @@ type Setup = {
 
 async function setup(over: Setup = {}) {
   const { db } = await createEvalsDb();
-  const prompt = await seedPrompt(db);
+  const prompt = over.inCatalog === false ? null : await seedPrompt(db);
   await seedTurns(
     db,
     Array.from({ length: 20 }, (_, minute) => ({ session: `s${Math.floor(minute / 2)}`, minute })),
@@ -230,20 +232,19 @@ async function setup(over: Setup = {}) {
       runsToday: async () => 0,
       complete: async () => ({ ok: false, reason: "no_model", message: "No model." }),
     });
-  const run = async (
-    ids: HarnessMethodId[] = ["gepa", "ace"],
-    evalName: string | null = "Dates",
-  ) => {
-    const started = await startHarnessRun(
+  const start = (ids: HarnessMethodId[], evalName: string | null = "Dates") =>
+    startHarnessRun(
       {
         subject: { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID },
-        promptId: prompt.id,
+        ...(prompt ? { promptId: prompt.id } : {}),
         methods: ids,
         ...(evalName ? { evalName } : {}),
         startedBy: "user_1",
       },
       { db, enabled: async () => true, methods, queue: async () => {} },
     );
+  const run = async (ids: HarnessMethodId[] = ["gepa", "ace"], evalName?: string | null) => {
+    const started = await start(ids, evalName);
     assert.ok(started.ok, JSON.stringify(started));
     const { id } = started.run;
     const advance = async () => {
@@ -254,7 +255,7 @@ async function setup(over: Setup = {}) {
     };
     return { id, advance };
   };
-  return { db, run, prompts, knobs };
+  return { db, start, run, prompts, knobs };
 }
 
 test("a project with traces and no sandbox gets one stand-in result for each arm, with its fidelity", async () => {
@@ -324,6 +325,36 @@ test("with no recorded system prompt, only the baseline and the playbook run, an
 
   const alone = await (await t.run(["gepa"])).advance();
   assert.equal(alone.outcomeCode, "no_system_prompt");
+});
+
+test("a project with no Catalog prompt trains a playbook, which the stand-in agent scores on the recorded prompt", async () => {
+  const t = await setup({ inCatalog: false, sandboxesOn: true });
+  const { id, advance } = await t.run(["ace"]);
+  const beside = await t.start(["ace"]);
+  assert.equal(beside.ok ? "ok" : beside.code, "already_running");
+
+  const ended = await advance();
+  assert.equal(ended.status, "completed", ended.outcomeMessage ?? "");
+  assert.deepEqual([ended.promptId, ended.baseText, ended.evaluator], [null, "", "stand-in"]);
+  assert.match(ended.notes[0] ?? "", /no Catalog prompt/);
+  const [candidate, ...others] = await candidatesOf(id, t.db);
+  assert.equal(others.length, 0);
+  assert.deepEqual(candidate?.playbook, DRAFTS.ace.playbook);
+  const passed = new Map((await armResultsOf(id, t.db)).map((row) => [row.arm, row.passed]));
+  assert.deepEqual(Object.fromEntries(passed), { baseline: 0, playbook: TEST_CASES });
+  const recordedPrompt = `${BASE_TEXT}\nToday is Sunday.`;
+  assert.ok(t.prompts.includes(recordedPrompt), "the baseline is the recorded prompt");
+  assert.ok(t.prompts.some((text) => text.startsWith(`${recordedPrompt}\n\n## Playbook`)));
+});
+
+test("a method that rewrites the prompt is refused without a Catalog prompt, and says what to do", async () => {
+  const t = await setup({ inCatalog: false });
+  for (const methods of [["gepa"], ["gepa", "ace"]] satisfies HarnessMethodId[][]) {
+    const refused = await t.start(methods);
+    assert.ok(!refused.ok);
+    assert.equal(refused.code, "no_prompt");
+    assert.match(refused.message, /Add the prompt of the agent to the Catalog first/);
+  }
 });
 
 test("a project that a stand-in agent cannot run is refused with the reason", async () => {

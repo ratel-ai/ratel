@@ -1205,6 +1205,13 @@
       "when": 1798539850805,
       "tag": "0171_harness_stand_in",
       "breakpoints": true
+    },
+    {
+      "idx": 172,
+      "version": "7",
+      "when": 1798547928798,
+      "tag": "0172_harness_no_prompt",
+      "breakpoints": true
     }
   ]
 }

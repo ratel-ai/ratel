@@ -4,7 +4,8 @@ Learns from a project's traces and scores what it learned with the project's eva
 ([ADR-0039](../../../../../docs/adr/0039-harness-optimizer.md)). Behind the `harness` switch
 (`FF_HARNESS`). Fixes remove problems; Harness makes the agent better.
 
-A run improves one Catalog prompt. It takes the project's cases, trains each method, keeps at most
+A run improves one Catalog prompt, or an agent whose prompt is only in its code: then it learns a
+playbook only, and the stand-in agent scores it. It takes the project's cases, trains each method, keeps at most
 one candidate for each method, and scores the candidates in arms on the same test cases.
 
 ## Adding or filling a method
@@ -35,7 +36,7 @@ depends on what the traces have says so in `inspect`, before the training.
 | `methods/` | The registry (`index.ts`) and one folder for each method: `gepa` (prompt) and `ace` (playbook). `trainer: null` is a method that is not built |
 | `methods/gepa/` | The GEPA loop (`trainer.ts`), its pool and its random choices (`pool.ts`), its model call (`reflect.ts`). `GEPA_LIMITS` is what one run may use: 200 scored cases and 5 USD of model calls |
 | `methods/ace/` | ACE. `trainer.ts` is the loop (score a train batch, reflect, curate, validate) with its eval budget and model cost cap, `edits.ts` the add, count and remove edits and the size limit, `prompts.ts` the two model calls. The candidate is the playbook with the best validation score, and only when it beats the baseline |
-| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results` (migrations 0170 and 0171) |
+| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results` (migrations 0170 to 0172) |
 | `queries.ts` | The reads and writes of a run and its candidates, the claim of one job, the spend that counts in the shared daily budget |
 | `split.ts` | `splitCases` (pure): train, validation and test sets. A session is in one set, the test set is the newest sessions, and the seed picks the validation sessions |
 | `cases.ts` | The newest closed turns as cases, without the runs of a sandbox: frozen in an eval dataset when the project allows it, else without text. A run can use the split of an earlier run |
