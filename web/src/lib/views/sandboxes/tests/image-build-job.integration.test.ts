@@ -67,6 +67,7 @@ type Setup = {
   secrets?: string[];
   agent?: AgentScript;
   vmStartsPerDay?: number;
+  source?: "push" | "ratel_build";
 };
 
 async function setup(over: Setup = {}) {
@@ -83,6 +84,7 @@ async function setup(over: Setup = {}) {
       image: IMAGE,
       git: { commit: COMMIT, dirty: false },
       bundle: bundleInfo(BUNDLE),
+      source: over.source,
     },
     async () => ({ ok: true }),
   );
@@ -789,6 +791,40 @@ test("a build that the provider never answers fails at its deadline", async () =
   const result = await t.run({ provider, deadlineMs: 20 });
   assert.deepEqual(result, { status: "failed" });
   assert.equal((await t.read()).reason, "The build took too long. Push again.");
+});
+
+test("a source build past its limit keeps its output without secrets, and names the slowest step", async () => {
+  const t = await setup({ source: "ratel_build" });
+  const output = `#7 [build 2/2] RUN pnpm build\n#7 0.512 token ${SECRET}\n#7 1.100 Running TypeScript ...\n#7 CANCELED\n`;
+  let timeoutS = 0;
+  t.provider.onExec = (_vm, request) => {
+    if (!request.command.includes("docker build")) return undefined;
+    timeoutS = request.timeoutS;
+    return { exitCode: null, stdout: "", stderr: output, timedOut: true };
+  };
+  assert.deepEqual(await t.run(), { status: "failed" });
+  // The command ends before the limit of the build, so there is time to read its output.
+  assert.ok(timeoutS > 19 * 60 && timeoutS < 20 * 60, `${timeoutS}`);
+  const { reason, buildLog } = await t.read();
+  assert.match(
+    reason ?? "",
+    /^The build passed its limit of 20 minutes\.\nSlowest step: \[build 2\/2\] RUN pnpm build \(.+, not finished\)$/,
+  );
+  assert.match(buildLog ?? "", /#7 0\.512 token \[redacted\]\n#7 1\.100 Running TypeScript/);
+  assert.doesNotMatch(buildLog ?? "", new RegExp(SECRET));
+});
+
+test("a source build that fails keeps no secret in its reason", async () => {
+  const t = await setup({ source: "ratel_build" });
+  t.provider.onExec = (_vm, request) =>
+    request.command.includes("docker build")
+      ? { exitCode: 1, stdout: "", stderr: `ERROR: bad ${SECRET}\n`, timedOut: false }
+      : undefined;
+  assert.deepEqual(await t.run(), { status: "failed" });
+  assert.equal(
+    (await t.read()).reason,
+    "building the image failed with exit code 1.\nERROR: bad [redacted]",
+  );
 });
 
 test("the smoke result keeps the tool calls and the usage of the answer, redacted, and the view shows them", async () => {

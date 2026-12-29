@@ -13,7 +13,7 @@ import { fakeLibrary, fakeTraceSource } from "../../evals/tests/support";
 import { createDrizzleRunStore } from "../../sandboxes/adapters/drizzle-run-store";
 import { createDrizzleSandboxIndex } from "../../sandboxes/adapters/drizzle-sandbox-index";
 import { createDrizzleVersionStore } from "../../sandboxes/adapters/drizzle-version-store";
-import { sandboxSecrets } from "../../sandboxes/schema";
+import { sandboxSecrets, sandboxVersions } from "../../sandboxes/schema";
 import { sessionReplaySettings } from "../../session-replay/schema";
 import { mcpServerPort } from "../eval-port";
 import { mcpEvalHostPermits } from "../schema";
@@ -390,6 +390,32 @@ test("a change by a key ends a person's word that the data is disposable", async
   assert.equal(await save(key, { port: 9000 }), true);
   assert.equal(await save(PERSON, { env: { DB_HOST: "local" } }), true);
   assert.equal(await save(key, { env: { DB_HOST: "staging" } }), false);
+});
+
+test("a failed build shows its reason, the end of its output and its limit", async () => {
+  const { db, deps, serverId } = await setup();
+  const versionId = await addVersion(db, serverId);
+  const started = new Date("2026-12-23T11:30:00Z");
+  const reason = "The build passed its limit of 20 minutes.";
+  await db
+    .update(sandboxVersions)
+    .set({
+      status: "failed",
+      reason,
+      buildLog: `${"x".repeat(9_000)}\n#7 last line\n`,
+      buildStartedAt: started,
+    })
+    .where(eq(sandboxVersions.id, versionId));
+  const found = await getServer(SUBJECT, serverId, deps);
+  assert.ok(found.ok);
+  const { newest, limitMinutes } = found.server.image;
+  assert.equal(limitMinutes, 20);
+  assert.equal(newest?.reason, reason);
+  assert.equal(newest?.startedAt, started.toISOString());
+  assert.equal(newest?.log?.length, 4_000);
+  assert.match(newest?.log ?? "", /x\n#7 last line$/);
+  // Nobody read the Dockerfile of this server, so the page offers to read the code again.
+  assert.equal(found.server.dockerfileRead, false);
 });
 
 test("the profile of a server that nobody set comes from its code, and a change of the image asks for a build", async () => {

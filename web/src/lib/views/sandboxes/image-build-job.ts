@@ -6,8 +6,9 @@ import type { UsageLimitsPort } from "@/lib/contracts/usage-limits";
 import { hashApiKey } from "@/lib/platform/api-keys";
 import { getLogger } from "@/lib/platform/logger";
 import { shellQuote } from "./container-run";
+import { durationText, slowestStep } from "./domain/build-steps";
 import { secretNamesOf } from "./domain/config";
-import type { SmokeResult } from "./domain/contract";
+import { redact, type SmokeResult } from "./domain/contract";
 import { buildTargetOf, GATEWAY_BASE, GATEWAY_IMAGE, isServerName } from "./domain/server-image";
 import { snapshotName } from "./domain/snapshot-name";
 import { bundleKey, type SandboxVersion } from "./domain/version";
@@ -15,6 +16,7 @@ import type { BuildOutcome, BuildStore } from "./ports/build-store";
 import {
   accountRefusedReason,
   BuildFailed,
+  type ExecResult,
   ProviderAtCapacity,
   ProviderRateLimited,
   ProviderUnavailable,
@@ -64,10 +66,15 @@ export const NOT_CONFIGURED_REASON = "Sandboxes are not configured on this deplo
 export const OFF_REASON = "Sandboxes are off for this project.";
 export const STOPPED_REASON = "The build was interrupted. Push again.";
 export const TOO_LONG_REASON = "The build took too long. Push again.";
-/** The same failure for a build of the source (`ratel_build`), where no push applies. */
-export const SOURCE_TOO_LONG_REASON = "The build passed its limit of 20 minutes. Build again.";
 /** The limit of a build of the source (`ratel_build`, decision source-build-limits). */
 export const SOURCE_BUILD_DEADLINE_MS = 20 * 60_000;
+/**
+ * The same failure for a build of the source (`ratel_build`), where no push applies. The reason of a
+ * version starts with it, and can name the slowest step after it.
+ */
+export const SOURCE_TOO_LONG_REASON = "The build passed its limit of 20 minutes.";
+/** `docker build` ends this long before the limit of the build, so that its output can be read. */
+const READ_OUTPUT_MS = 30_000;
 const SERVICE_REASON = "The build service did not work. Push again.";
 /** The end of the log is the part that explains a failure. */
 const MAX_LOG_CHARS = 64_000;
@@ -89,7 +96,11 @@ type Build = {
   provider: SandboxProvider;
   deps: ImageBuildDeps;
   deadlineMs: number;
+  /** The time of the deadline, as `Date.now()`. */
+  endsAt: number;
   log: (text: string) => void;
+  /** The reason of a build that is too long, when more is known than the limit. */
+  onTooLong: (reason: string) => void;
   onSmoke: (result: SmokeResult) => void;
   /** True after the build failed at its deadline: a step that ends later stops. */
   abandoned: () => boolean;
@@ -175,7 +186,12 @@ async function build(
       : (deps.deadlineMs ?? BUILD_DEADLINE_MS);
   const log = createLog();
   // The smoke result, also when the build fails after it.
-  const seen: { smoke: SmokeResult | null; abandoned: boolean } = { smoke: null, abandoned: false };
+  const seen: { smoke: SmokeResult | null; abandoned: boolean; tooLong: string } = {
+    smoke: null,
+    abandoned: false,
+    tooLong: tooLong(version),
+  };
+  let hidden: string[] = [];
   try {
     const secrets = await openSecretValues(
       { projectId, sandboxName: version.name },
@@ -183,12 +199,18 @@ async function build(
       deps,
     );
     if (!secrets.ok) throw new BuildFailed(secrets.message);
+    // No secret goes in the prepare VM, but a source can hold a value of one.
+    hidden = Object.values(secrets.values);
     const current: Build = {
       version,
       provider,
       deps,
       deadlineMs,
-      log: log.add,
+      endsAt: Date.now() + deadlineMs,
+      log: (text) => log.add(redact(text, hidden)),
+      onTooLong: (reason) => {
+        seen.tooLong = reason;
+      },
       onSmoke: (result) => {
         seen.smoke = result;
       },
@@ -200,14 +222,15 @@ async function build(
       () => prepareAndCheck(current, secrets.values),
       { attributes: { "project.id": projectId, "sandbox.version_id": id } },
     );
-    const imageRef = await within(deadlineMs, work, tooLong(version)).catch((error: unknown) => {
+    const imageRef = await within(deadlineMs, work, () => seen.tooLong).catch((error: unknown) => {
       seen.abandoned = true;
       throw error;
     });
     if (!seen.smoke?.ok) throw new Error("a ready version has no passed smoke check");
     return { status: "ready", imageRef, smoke: seen.smoke, log: log.text() };
   } catch (error) {
-    const reason = reasonOf(error);
+    const known = reasonOf(error);
+    const reason = known && redact(known, hidden);
     const refusal = refusalLogFields(error);
     if (refusal) {
       logger.warn(
@@ -327,7 +350,7 @@ async function loadPushedImage(current: Build, vm: VmSession): Promise<void> {
  * goes into the VM. The build gets no secret and no build secret.
  */
 async function buildFromSource(current: Build, vm: VmSession): Promise<void> {
-  const { version, deps, log, deadlineMs } = current;
+  const { version, deps, log } = current;
   const image = version.config.image;
   const dockerfile =
     image && "dockerfile" in image ? (image.dockerfile ?? "Dockerfile") : "Dockerfile";
@@ -347,15 +370,39 @@ async function buildFromSource(current: Build, vm: VmSession): Promise<void> {
     `mkdir -p ${SOURCE_DIR} && tar -xzf ${SOURCE_PATH} -C ${SOURCE_DIR} --strip-components=1 && rm -f ${SOURCE_PATH}`,
     log,
   );
-  const tag = imageTag(version.id);
-  await step(
+  await dockerBuild(
+    current,
     vm,
-    "building the image",
-    `cd ${SOURCE_DIR} && docker build -f ${shellQuote(dockerfile)}${target === null ? "" : ` --target ${shellQuote(target)}`} -t ${tag} ${shellQuote(`./${context}`)}`,
-    log,
-    Math.ceil(deadlineMs / 1000),
+    `cd ${SOURCE_DIR} && docker build -f ${shellQuote(dockerfile)}${target === null ? "" : ` --target ${shellQuote(target)}`} -t ${imageTag(version.id)} ${shellQuote(`./${context}`)}`,
   );
   await step(vm, "removing the source", `rm -rf ${SOURCE_DIR}`, log);
+}
+
+/**
+ * Runs `docker build` until a little before the limit of the build, so that a build that is too
+ * long keeps its output. Its reason names the step that took the most time.
+ */
+async function dockerBuild(current: Build, vm: VmSession, command: string): Promise<void> {
+  const { version, endsAt, log, onTooLong } = current;
+  const label = "building the image";
+  log(`> ${label}\n`);
+  const startedAt = Date.now();
+  const timeoutS = Math.max(1, Math.ceil((endsAt - startedAt - READ_OUTPUT_MS) / 1000));
+  const result = await vm.exec({ command, timeoutS });
+  const elapsedS = (Date.now() - startedAt) / 1000;
+  const output = `${result.stdout}${result.stderr}`;
+  log(output);
+  if (!result.timedOut) {
+    checkStep(label, result, output);
+    return;
+  }
+  const slow = slowestStep(output, elapsedS);
+  const reason = slow
+    ? `${tooLong(version)}\nSlowest step: ${slow.name} (${durationText(slow.seconds)}${slow.ended ? "" : ", not finished"})`
+    : tooLong(version);
+  log(`\n> ${reason}\n`);
+  onTooLong(reason);
+  throw new BuildFailed(reason);
 }
 
 /**
@@ -512,7 +559,13 @@ async function step(
   const result = await vm.exec({ command, timeoutS });
   const output = `${result.stdout}${result.stderr}`;
   log(output);
-  if (result.exitCode === 0) return output;
+  checkStep(label, result, output);
+  return output;
+}
+
+/** Fails the build when the command of a step did not end well. */
+function checkStep(label: string, result: ExecResult, output: string): void {
+  if (result.exitCode === 0) return;
   const why = result.timedOut ? "took too long" : `failed with exit code ${result.exitCode}`;
   throw new BuildFailed(`${label} ${why}.\n${output.slice(-MAX_REASON_OUTPUT_CHARS)}`.trimEnd());
 }
@@ -527,10 +580,10 @@ export function imageTag(versionId: string): string {
   return `ratel-agent:${versionId}`;
 }
 
-async function within<T>(ms: number, work: Promise<T>, reason: string): Promise<T> {
+async function within<T>(ms: number, work: Promise<T>, reason: () => string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new BuildFailed(reason)), ms);
+    timer = setTimeout(() => reject(new BuildFailed(reason())), ms);
   });
   try {
     return await Promise.race([work, late]);

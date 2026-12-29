@@ -6,7 +6,10 @@ import { Switch } from "@ratel/design-system/checkbox";
 import { Disclosure } from "@ratel/design-system/disclosure";
 import { Field, Input, Textarea } from "@ratel/design-system/input";
 import { Select } from "@ratel/design-system/select";
-import { type FormEvent, useId, useState } from "react";
+import { Callout } from "@ratel/design-system/states";
+import { toast } from "@ratel/design-system/toast";
+import { type FormEvent, useEffect, useId, useState, useTransition } from "react";
+import { redetectCodeAgentsAction } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import {
   chooseImage,
   draftSettings,
@@ -16,11 +19,15 @@ import {
 } from "@/lib/views/mcp-evals/forms";
 import type { ServerEvalView } from "@/lib/views/mcp-evals/service";
 import { SecretsEditor } from "../../sandboxes/SandboxSecrets";
+import { useRefreshWhile } from "../use-refresh-while";
 import { ServerNetwork } from "./ServerNetwork";
 import type { ServerChange } from "./use-server-change";
 
 /** A select cannot hold an empty value: this one stands for "none". */
 const NONE = "__none__";
+
+/** Past this, a detection that did not read the Dockerfile has ended without it. */
+const READ_MS = 2 * 60_000;
 
 type Settings = ServerEvalView["codeSettings"];
 
@@ -52,6 +59,9 @@ export function ServerSettings({
   const refused = hosts.filter(({ state }) => state === "refused").length;
   return (
     <div className="flex max-w-3xl flex-col gap-4">
+      {server.dockerfileRead ? null : (
+        <ReadCode projectId={projectId} repositoryId={server.repositoryId} canEdit={canEdit} />
+      )}
       <ProfileForm
         // A new secret or host keeps what a person typed: the form has neither.
         key={JSON.stringify({ ...profile, secretNames: null, hosts: null })}
@@ -106,6 +116,53 @@ export function ServerSettings({
         </Button>
       ) : null}
     </div>
+  );
+}
+
+/** Asks for a new read of the code, for a Dockerfile whose stages Ratel does not know yet. */
+function ReadCode({
+  projectId,
+  repositoryId,
+  canEdit,
+}: {
+  projectId: string;
+  repositoryId: number;
+  canEdit: boolean;
+}) {
+  const [pending, startTransition] = useTransition();
+  const [reading, setReading] = useState(false);
+  useRefreshWhile(reading);
+  useEffect(() => {
+    if (!reading) return;
+    const timer = setTimeout(() => setReading(false), READ_MS);
+    return () => clearTimeout(timer);
+  }, [reading]);
+
+  function read() {
+    startTransition(async () => {
+      const result = await redetectCodeAgentsAction(projectId, repositoryId).catch(() => ({
+        ok: false as const,
+        error: "Try again in a moment.",
+      }));
+      if (result.ok) setReading(true);
+      else toast({ title: "Couldn't read the code", description: result.error, tone: "danger" });
+    });
+  }
+  return (
+    <Callout
+      tone="warning"
+      title="Ratel did not read this Dockerfile yet"
+      action={
+        canEdit ? (
+          <Button size="sm" loading={pending || reading} onClick={read}>
+            Read the code again
+          </Button>
+        ) : null
+      }
+    >
+      Its stages, its port and its build context are not known. After Ratel reads the code again,
+      they show here.
+    </Callout>
   );
 }
 
