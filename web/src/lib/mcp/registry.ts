@@ -148,6 +148,12 @@ export interface McpOperation<Schema extends AnyParamsSchema = AnyParamsSchema> 
    * and the project's agent are refused, so the agent's toolset leaves it out.
    */
   personOnly?: boolean;
+  /**
+   * Reads or writes the words of Ratel's agents (threads, cards, memory, routines), which can come
+   * from another organization than the project's: its call is an agent's text in the self-telemetry
+   * export (`withAgentText`). Set by `operations/index.ts`.
+   */
+  agentText?: boolean;
   /** Params that hold a secret: never recorded with the call's telemetry. */
   secretParams?: readonly string[];
   params: Schema;

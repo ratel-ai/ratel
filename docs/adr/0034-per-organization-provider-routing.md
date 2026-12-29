@@ -69,6 +69,21 @@ an action resolves the providers once and passes them down (`labelProjectWorkflo
 `assignProjectTopics`, `runIntentEngine`, `liveProposeDeps`). A function called without them keeps
 the configuration, so its tests and scripts are unchanged.
 
+**Ratel's own spans follow the same promise.** An operator can export Ratel's model calls, agent
+runs and MCP tool calls, with their text, to a Ratel project of its own. That project can be
+analyzed in another region. So the exporter of both exports has one guard in front of it
+(`lib/platform/otel/text-guard.ts`), and an edition may say which organizations' text may leave
+(`TelemetryPort.organizationsWithExportableText`, asked once per batch). With a rule, a span keeps
+its text only when the rule names every organization that the span is about. No subject, an unknown
+id, a failed read or a late answer exports the metadata only (names, ids, model, tokens, cost,
+timing, outcome), from a list of what may stay. Without a rule (the open-source edition) nothing
+changes. The words of Ratel's own agents never leave where a rule exists: a User Agent carries words
+between the organizations of its user, and a Project Agent keeps what it was asked, so no id says
+whose they are (`withAgentText`: the calls of both agents, and the MCP tools that read or write
+their threads, cards, memory and routines, or the improvement loop, where a finding is the title of a
+fix). Words that a member accepts into ordinary project data (a prompt, an alert, an eval) are that
+project's data. The guard runs after the call, in the batch exporter, so it cannot delay or fail the call.
+
 ### Inventory
 
 Each outbound call of `web/src` that carries customer content to a third party.
