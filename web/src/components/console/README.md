@@ -1,6 +1,8 @@
 # `components/console`
+
 The console's own UI, built from `@ratel/design-system` primitives. Product-specific, so it stays
 here rather than in the design system.
+
 A page draws its header itself with `shell/ConsoleHeader`, outside its Suspense, and its skeleton
 draws only the body (Alerts, Settings, Evals, Datasets, Sandboxes, Tasks, Ship, the organization's
 pages). The crumbs come from `lib/console/crumbs.ts`, called without a project id: `ConsoleHeader`
@@ -10,6 +12,7 @@ words or address are data (an eval's name above its run, the eval gate's Improve
 `lib/console/loading-skeletons.test.ts`) still draw their header in their skeleton: its crumbs,
 title, description and tab row (`TabNavSkeleton`), with a `TextPlaceholder` only where the words
 are data. No `loading.tsx`.
+
 | Path | Holds |
 |---|---|
 | `use-console-hook.ts` | `useHasConsoleHook`: whether the edition answers a console hook (`contracts/console-hooks.ts`) |
@@ -58,4 +61,5 @@ are data. No `loading.tsx`.
 | `intent-map/` | the Map's drawing: intents as blobs, the asks pack, the tool network and globe, their chrome, marks, labels and measurements; all copies |
 | `explore/` | Explore: its panels, the link into it and Save to dashboard; `ExploreSkeleton`, its body's skeleton, and `ExploreActionsSkeleton`, the header actions' placeholder until `ExploreView` draws them into the page's header (`shell/HeaderActionsSlot`) |
 | `evals/` | the Evals and Datasets pages: lists, an eval, a run, a trial, a dataset and their dialogs; the header actions each page draws (`NewEvalLink`, `EvalActions`, `DatasetActions`) and a run's title and state (`run-header`); `EvalsSkeletons`, each page's body skeleton |
+
 The navigation model behind the rail is `lib/console/navigation.ts`.
