@@ -1,0 +1,224 @@
+import { sql } from "drizzle-orm";
+import {
+  check,
+  doublePrecision,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { prompts, promptVersions } from "@/lib/catalog/agent-config/schema";
+import { projects } from "@/lib/platform/projects/schema";
+import type {
+  ArmName,
+  CandidateKind,
+  EvaluationRef,
+  EvaluatorKind,
+  HarnessMethodId,
+  MethodProgress,
+  Playbook,
+  StoredSplit,
+  VariantScore,
+} from "./types";
+
+/**
+ * The Harness optimizer's tables (ADR-0039, the `harness` switch). A run learns from a project's
+ * traces with one or more methods, keeps at most one candidate for each method, and scores the
+ * candidates in arms on the same test cases.
+ */
+
+/**
+ * One run on one Catalog prompt. `base_version_id` and `base_text` are the version it improves:
+ * they do not change when the live prompt does.
+ *
+ * `status`: `queued` → `training` → `scoring` → `completed`; `refused` (it could not start: no
+ * evaluator, too few cases, no budget) and `failed` are ends too. `outcome_code` and
+ * `outcome_message` say why.
+ */
+export const harnessRuns = pgTable(
+  "harness_runs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id").notNull(),
+    promptId: uuid("prompt_id")
+      .notNull()
+      .references(() => prompts.id, { onDelete: "cascade" }),
+    promptName: text("prompt_name").notNull(),
+    baseVersionId: uuid("base_version_id")
+      .notNull()
+      .references(() => promptVersions.id, { onDelete: "cascade" }),
+    baseVersion: integer("base_version").notNull(),
+    baseText: text("base_text").notNull(),
+    methods: text("methods").array().$type<HarnessMethodId[]>().notNull(),
+    /** Decides the split and each random choice of a method. */
+    seed: text("seed").notNull(),
+    status: text("status").notNull().default("queued"),
+    outcomeCode: text("outcome_code"),
+    outcomeMessage: text("outcome_message"),
+    /** The eval that a person named; null: the one that covers the prompt. */
+    askedEval: text("asked_eval"),
+    evaluator: text("evaluator").$type<EvaluatorKind>(),
+    /** What the evaluator runs. No foreign key: the evals module owns its tables. */
+    evalId: uuid("eval_id"),
+    /** The eval dataset with the frozen cases; null when the project keeps no text to freeze. */
+    datasetId: uuid("dataset_id"),
+    /** An earlier run whose split this one uses. */
+    splitFrom: uuid("split_from"),
+    split: jsonb("split").$type<StoredSplit>(),
+    /** Where the training of each method is, with the method's own state. */
+    progress: jsonb("progress")
+      .$type<Partial<Record<HarnessMethodId, MethodProgress>>>()
+      .notNull()
+      .default({}),
+    /** The model calls of the training, with what is held for a call in progress. */
+    spendUsd: doublePrecision("spend_usd").notNull().default(0),
+    lastSpendAt: timestamp("last_spend_at", { withTimezone: true }),
+    startedBy: text("started_by").notNull(),
+    /** Set while one job works on the run. */
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("harness_runs_project_created_idx").on(t.projectId, t.createdAt),
+    index("harness_runs_open_idx")
+      .on(t.createdAt)
+      .where(sql`${t.status} in ('queued', 'training', 'scoring')`),
+    check(
+      "harness_runs_status_check",
+      sql`${t.status} in ('queued', 'training', 'scoring', 'completed', 'refused', 'failed')`,
+    ),
+  ],
+);
+
+/**
+ * What a method learned, one for each method of a run. `prompt`: an unpublished `prompt_versions`
+ * row (`source = 'proposal'`). `playbook`: items with an id, a text and how often each one helped
+ * or harmed.
+ */
+export const harnessCandidates = pgTable(
+  "harness_candidates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    method: text("method").$type<HarnessMethodId>().notNull(),
+    kind: text("kind").$type<CandidateKind>().notNull(),
+    promptVersionId: uuid("prompt_version_id").references(() => promptVersions.id, {
+      onDelete: "cascade",
+    }),
+    playbook: jsonb("playbook").$type<Playbook>(),
+    summary: text("summary").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("harness_candidates_run_method_idx").on(t.runId, t.method),
+    index("harness_candidates_project_idx").on(t.projectId, t.createdAt),
+    check(
+      "harness_candidates_kind_check",
+      sql`case ${t.kind} when 'prompt' then ${t.promptVersionId} is not null and ${t.playbook} is null when 'playbook' then ${t.playbook} is not null and ${t.promptVersionId} is null else false end`,
+    ),
+  ],
+);
+
+/** The columns of one scoring of a variant: a batch of the training, or an arm. */
+const scoring = () => ({
+  // "pending" | "completed" | "refused" | "failed"
+  status: text("status").notNull().default("pending"),
+  message: text("message"),
+  evaluator: text("evaluator").$type<EvaluatorKind>().notNull(),
+  /** What the evaluator started; null until it did. */
+  ref: jsonb("ref").$type<EvaluationRef>(),
+  cases: integer("cases").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+});
+
+/**
+ * The scorings that a method asked for while it trained. `key` names the cases and the variant, so
+ * a step that runs again reads the score and pays nothing.
+ */
+export const harnessEvaluations = pgTable(
+  "harness_evaluations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    ...scoring(),
+    score: jsonb("score").$type<VariantScore>(),
+  },
+  (t) => [
+    uniqueIndex("harness_evaluations_run_key_idx").on(t.runId, t.key),
+    check(
+      "harness_evaluations_status_check",
+      sql`${t.status} in ('pending', 'completed', 'refused', 'failed')`,
+    ),
+  ],
+);
+
+/**
+ * One result for each arm of a run, all on the same test cases: `baseline`, `prompt` (the prompt
+ * candidate), `playbook` (the baseline with the playbook) and `both`. An arm with no candidate has
+ * no row. A rate, a cost or a latency that nothing measured is null, never 0.
+ */
+export const harnessArmResults = pgTable(
+  "harness_arm_results",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    arm: text("arm").$type<ArmName>().notNull(),
+    promptCandidateId: uuid("prompt_candidate_id").references(() => harnessCandidates.id, {
+      onDelete: "cascade",
+    }),
+    playbookCandidateId: uuid("playbook_candidate_id").references(() => harnessCandidates.id, {
+      onDelete: "cascade",
+    }),
+    ...scoring(),
+    passed: integer("passed"),
+    failed: integer("failed"),
+    /** The cases with no valid trial: they are not in the rate. */
+    invalid: integer("invalid"),
+    passRate: doublePrecision("pass_rate"),
+    /** The mean of the trials that reported it. */
+    costUsd: doublePrecision("cost_usd"),
+    latencyMs: doublePrecision("latency_ms"),
+  },
+  (t) => [
+    uniqueIndex("harness_arm_results_run_arm_idx").on(t.runId, t.arm),
+    check(
+      "harness_arm_results_arm_check",
+      sql`case ${t.arm} when 'baseline' then ${t.promptCandidateId} is null and ${t.playbookCandidateId} is null when 'prompt' then ${t.promptCandidateId} is not null and ${t.playbookCandidateId} is null when 'playbook' then ${t.promptCandidateId} is null and ${t.playbookCandidateId} is not null when 'both' then ${t.promptCandidateId} is not null and ${t.playbookCandidateId} is not null else false end`,
+    ),
+    check(
+      "harness_arm_results_status_check",
+      sql`${t.status} in ('pending', 'completed', 'refused', 'failed')`,
+    ),
+  ],
+);
+
+export type HarnessRunRow = typeof harnessRuns.$inferSelect;
+export type NewHarnessRunRow = typeof harnessRuns.$inferInsert;
+export type HarnessCandidateRow = typeof harnessCandidates.$inferSelect;
+export type HarnessEvaluationRow = typeof harnessEvaluations.$inferSelect;
+export type HarnessArmResultRow = typeof harnessArmResults.$inferSelect;

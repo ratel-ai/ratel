@@ -87,6 +87,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "fixRequests",
     note: "Improvements ask a person to act through one request per fix: a fix that is ready or blocked opens a request and one linked card. list_fix_requests reads them, decide_fix_request answers one, and list_fixes and get_fix give each fix's stage.",
   },
+  {
+    key: "harness",
+    note: "The Harness optimizer: it learns prompts and playbooks from a project's traces and scores them with the project's evals. No tool reads it yet.",
+  },
 ];
 
 export interface AccountOperationDeps {

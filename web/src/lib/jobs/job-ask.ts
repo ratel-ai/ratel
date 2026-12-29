@@ -54,6 +54,7 @@ export const JOB_ASKS = {
     words: "Propose prompt edits from failed runs",
     allow: { redraft: true, promptId: true, requestedBy: false },
   },
+  advance_harness_run: { words: "Advance a harness run", allow: { runId: true } },
   what_if_step: { words: "Run a what-if step", allow: { runId: true, variant: false } },
   agent_run: {
     words: "Answer a project agent thread or run a routine",

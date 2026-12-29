@@ -1191,6 +1191,13 @@
       "when": 1798526741122,
       "tag": "0169_task_cost_and_doubt",
       "breakpoints": true
+    },
+    {
+      "idx": 170,
+      "version": "7",
+      "when": 1798535960890,
+      "tag": "0170_harness",
+      "breakpoints": true
     }
   ]
 }

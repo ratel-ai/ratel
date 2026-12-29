@@ -277,6 +277,7 @@ describe("registry root", () => {
 
   it("the core modules landed so far register their jobs and steps in layer order", () => {
     assert.deepEqual(Object.keys(jobHandlers()).sort(), [
+      "advance_harness_run",
       "agent_run",
       "assign_topics",
       "backfill_turn_sources",
@@ -336,6 +337,7 @@ describe("registry root", () => {
         "before:alerts_evaluate",
         "before:eval_experiments",
         "before:mcp_server_builds",
+        "before:harness_runs",
         "after:runtime_event_rejects_prune:retention",
         "after:ingest_batches_drain",
         "after:ingest_batches_prune",
