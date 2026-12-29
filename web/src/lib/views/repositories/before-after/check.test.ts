@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FakeGitHubApp } from "../github/fake";
 import { IMAGE_WAIT_MS, RUN_START_GRACE_MS, runBeforeAfter } from "./check";
-import { advanceChecks } from "./drain";
+import { ARRIVED_WAIT_MS, advanceChecks } from "./drain";
 import { diffOf, type FakeWorld, fakeDeps } from "./fakes";
 
 const PROJECT = "p1";
@@ -433,7 +433,11 @@ test("a check does not time out while Ratel prepares its image", async () => {
   assert.equal(deps.checks.all[0].state, "waiting_image");
   w.versions.set("v-head", { ...version, status: "ready" });
   assert.equal((await advanceChecks(late.drain)).requeued, 1);
-  // An upload that stopped has no end of its own.
+  // The limit for a build or a job that never ends.
+  const over = drainDeps(deps, w, new Date(deps.now().getTime() + IMAGE_WAIT_MS + ARRIVED_WAIT_MS));
+  assert.equal((await advanceChecks(over.drain)).timedOut, 1);
+  Object.assign(deps.checks.all[0], { state: "waiting_image", waitUntil: deps.now() });
+  // An upload that stopped has no more time.
   w.versions.set("v-head", { ...version, status: "uploading" });
   assert.equal((await advanceChecks(late.drain)).timedOut, 1);
 });

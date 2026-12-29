@@ -10,8 +10,7 @@ import {
 
 /**
  * The drain step `pull_request_checks`: moves the checks that wait or run. A check that waits
- * past `wait_until` is `timed_out`, but not while Ratel prepares the image that arrived (that build
- * has its own time limit); one whose head commit has a ready version now is queued again
+ * past `wait_until` is `timed_out`, later when its image arrived (`ARRIVED_WAIT_MS`); one whose head commit has a ready version now is queued again
  * (a push queues it at once, but its image is built after). A running check is `done` when every
  * run of it ended, and `failed` when a run of it is gone, or when it still has no runs once its
  * `wait_until` (the claim's grace time, `RUN_START_GRACE_MS`) passed.
@@ -29,8 +28,13 @@ export type DrainDeps = {
   now(): Date;
 };
 
-/** The states of a version whose image arrived and is not ready yet. */
-const PREPARING = ["uploaded", "preparing"];
+/** The states of a version whose image arrived. */
+const ARRIVED = ["uploaded", "preparing", "ready", "failed"];
+/**
+ * How long past `wait_until` a check waits for an image that arrived: the 40 minutes that Ratel
+ * takes at most to prepare it, and some slack. It is a limit for a build or a job that never ends.
+ */
+export const ARRIVED_WAIT_MS = 60 * 60_000;
 
 /** The checks that one tick moves. */
 const LIMIT = 100;
@@ -43,14 +47,8 @@ export async function advanceChecks(deps: DrainDeps): Promise<DrainTotals> {
   for (const check of await deps.checks.active(LIMIT)) {
     if (check.state === "waiting_image") {
       const version = await deps.headVersion(check);
-      if (version?.status === "ready" || version?.status === "failed") {
-        await deps.queue(check);
-        totals.requeued += 1;
-      } else if (
-        check.waitUntil &&
-        check.waitUntil <= now &&
-        !PREPARING.includes(version?.status ?? "")
-      ) {
+      const extra = ARRIVED.includes(version?.status ?? "") ? ARRIVED_WAIT_MS : 0;
+      if (check.waitUntil && check.waitUntil.getTime() + extra <= now.getTime()) {
         const commit = short(check.headSha);
         const reason = check.sourceBuildId ? noBuildReason(commit) : noImageReason(commit);
         // Since the read, a job can have started the check, or a push can have renewed its wait.
@@ -59,6 +57,9 @@ export async function advanceChecks(deps: DrainDeps): Promise<DrainTotals> {
           await deps.post?.(check.id).catch(() => undefined);
           continue;
         }
+      } else if (version?.status === "ready" || version?.status === "failed") {
+        await deps.queue(check);
+        totals.requeued += 1;
       }
       await deps.checks.update(check.id, {});
       continue;
