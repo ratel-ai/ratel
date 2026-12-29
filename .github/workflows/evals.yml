@@ -1,0 +1,130 @@
+# The before/after of the project agent's eval on a pull request, with Ratel's own pull request check.
+#   a ready pull request    pushes the image of its head commit to Ratel. The Ratel app then runs the eval
+#                           on the version before and on this one, and writes its comment.
+#   a push to main          pushes the version before of the next pull requests
+#   manual dispatch         pushes the image of any branch (a draft, another change), runs the eval and
+#                           writes the counts in the summary of the job. No comment.
+# The suite is web/sandbox/project-agent (its README has the details).
+#
+# The repository and this log are public: the answers of Ratel stay in files on the runner, and the log
+# gets only a state or counts, never an id.
+name: evals
+
+# `paths`: only the files with the model, the effort or the prompt of the agent, and this file. GitHub
+# reads the whole diff of a pull request: after one change of these files, each later commit of the pull
+# request also gets a run. A run costs about 1 USD, and a pull request needs one more for the version
+# before when it has none. Tools, cards and data also change the answers, but they change often: start the
+# workflow by hand for them. Keep the two lists equal.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - web/src/lib/agents/config.ts
+      - web/src/lib/agents/runtime/model.ts
+      - web/src/lib/agents/runtime/prompts/system.ts
+      - web/src/lib/agents/memory/domain.ts
+      - .github/workflows/evals.yml
+  push:
+    branches: [main]
+    paths:
+      - web/src/lib/agents/config.ts
+      - web/src/lib/agents/runtime/model.ts
+      - web/src/lib/agents/runtime/prompts/system.ts
+      - web/src/lib/agents/memory/domain.ts
+      - .github/workflows/evals.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A draft has its own group: its run does nothing, and must not cancel the run of the ready event.
+  # Each event too: a run by hand on main must not replace a push that waits.
+  group: evals-${{ github.event.pull_request.draft && 'draft-' || '' }}${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  project-agent:
+    name: project-agent
+    if: >-
+      github.event_name != 'pull_request' ||
+      (!github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]')
+    # Ratel runs amd64.
+    runs-on: ubuntu-24.04
+    # The check waits 30 minutes for the image.
+    timeout-minutes: 25
+    env:
+      IMAGE: ratel-project-agent-eval:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The head of the pull request, not its merge commit: the check looks for this commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # The CLI sends the diff from the base commit.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      # Outside the checkout, so no .npmrc or package.json of the pull request counts. `--before` pins
+      # the dependencies too.
+      - name: Install the Ratel CLI
+        working-directory: ${{ runner.temp }}
+        run: |
+          npm install --prefix ratel-cli --ignore-scripts --no-audit --no-fund \
+            --before=2026-12-29 @ratel-ai/cli@0.6.0
+      # The command of `pnpm sandbox:project-agent:build`, without a script of the pull request on the runner.
+      - name: Build the image
+        run: |
+          docker build -f web/Dockerfile --target evals-agent \
+            --build-arg EVAL_NOW=2026-12-18T15:30:00Z --build-arg SEED_TURNS=600 \
+            -t "$IMAGE" .
+      # The only step with the key. It runs the CLI, and no code of the pull request.
+      - name: Push the image to Ratel
+        env:
+          RATEL_API_KEY: ${{ secrets.RATEL_API_KEY }}
+          RATEL_BASE_URL: https://app.ratel.sh/api/v1
+          # The CLI calls git in the folder of the suite. A pull request can commit the files of a bare
+          # repository there, with a `config` that runs a command. Git then refuses the folder.
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: safe.bareRepository
+          GIT_CONFIG_VALUE_0: explicit
+        run: |
+          cli="$RUNNER_TEMP/ratel-cli/node_modules/@ratel-ai/cli/dist/cli.js"
+          push="$RUNNER_TEMP/push.json"
+          run="$RUNNER_TEMP/run.json"
+          log="$RUNNER_TEMP/ratel.log"
+
+          # `--ci` names the pull request of the commit. It accepts only its two events.
+          ci=(--ci)
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then ci=(); fi
+          code=0
+          node "$cli" push "${ci[@]}" --json -f web/sandbox/project-agent/ratel.yaml --image "$IMAGE" \
+            > "$push" 2> "$log" || code=$?
+          echo "Push: $(jq -r '.status // .error // "no answer"' "$push" || echo unreadable)"
+          if (( code != 0 )); then
+            echo "::error::The push to Ratel failed. The reason is on Ratel, in the versions of the sandbox."
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch ]]; then exit 0; fi
+
+          # 0 to 2: the run ended, with or without cases that fail. More: no result.
+          node "$cli" eval run --eval project-agent --version "$(jq -r .versionId "$push")" --timeout 720 --json \
+            > "$run" 2>> "$log" || code=$?
+          if (( code > 2 )); then
+            echo "::error::The eval gave no result: $(jq -r '.error // "no answer"' "$run" || echo unreadable)"
+            exit 1
+          fi
+          jq -r '"### Eval project-agent",
+            "",
+            "\(.counts.pass) pass, \(.counts.fail) fail, \(.counts.invalid) invalid",
+            "",
+            (.cases[] | select(.counts.fail + .counts.invalid > 0) | "- not passed: \(.name)")' "$run" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
