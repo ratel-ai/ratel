@@ -201,6 +201,21 @@ test("the hold covers a call that writes its whole request to the cache", async 
   for (const { held, settled } of calls) assert.ok(settled > 0 && settled <= held);
 });
 
+test("an answer with no count of its tokens keeps its hold, and the next step holds by its bytes", async () => {
+  const { made } = model([[use("orders_get")], [say("ok")]]);
+  const create = made.create;
+  made.create = async (request, signal) => {
+    const { usage: _, ...message } = await create(request, signal);
+    return message as unknown as Anthropic.Message;
+  };
+  const { budget, calls } = recordedBudget();
+  assert.ok((await (await setup(made, null, budget)).run()).ok);
+  const [first, second] = calls;
+  assert.ok(first && second);
+  assert.equal(first.settled, first.held);
+  assert.ok(second.held > first.held);
+});
+
 test("a later step holds the measured tokens of the step before, and still covers its cost", async () => {
   const description = "d".repeat(100_000);
   const { made, requests } = model([

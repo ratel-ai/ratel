@@ -58,7 +58,7 @@ type Usage = Required<NonNullable<RunResponse["usage"]>>;
 /** What the provider counted for the last call: its request and its answer. */
 type Counted = { messages: number; tokens: number };
 type Asked =
-  | { ok: true; message: AgentAnswer; counted: Counted }
+  | { ok: true; message: AgentAnswer; counted: Counted | null }
   | Extract<WorkResult, { ok: false }>;
 
 export function referenceAgent(deps: ReferenceAgentDeps): ReferenceAgent {
@@ -146,7 +146,7 @@ const NO_TOOL: ToolAnswer = {
 async function ask(
   model: AgentModel,
   request: AgentRequest,
-  counted: Counted | null,
+  before: Counted | null,
   { subject, signal }: AgentTask,
   usage: Usage,
   { budget, sleep }: ReferenceAgentDeps,
@@ -157,7 +157,7 @@ async function ask(
     // A limit of Ratel is no fault of the server.
     return stopped("too_large", message);
   }
-  const most = mostOf(mostTokens(request, bytes, counted), request.max_tokens);
+  const most = mostOf(mostTokens(request, bytes, before), request.max_tokens);
   const worst = agentCallCost(model.name, most) * model.priceFactor;
   signal.throwIfAborted();
   const hold = await budget.hold(subject, worst);
@@ -172,14 +172,17 @@ async function ask(
     try {
       const message = await model.create(cachedPrompt(request), signal);
       const used = anthropicUsage(message);
-      const usd = agentCallCost(model.name, used) * model.priceFactor;
+      const input = used.inputTokens ?? 0;
+      // An answer with no count costs what the call held.
+      const usd = input > 0 ? agentCallCost(model.name, used) * model.priceFactor : worst;
       await hold.settle(usd);
-      usage.inputTokens += used.inputTokens ?? 0;
+      usage.inputTokens += input;
       usage.cachedTokens += used.cachedTokens ?? 0;
       usage.outputTokens += used.outputTokens ?? 0;
       usage.costUsd += usd;
-      const tokens = (used.inputTokens ?? 0) + (used.outputTokens ?? 0);
-      return { ok: true, message, counted: { messages: request.messages.length, tokens } };
+      const tokens = input + (used.outputTokens ?? 0);
+      const counted = input > 0 ? { messages: request.messages.length, tokens } : null;
+      return { ok: true, message, counted };
     } catch (error) {
       if (canRetry(error) && attempt < TRIES && !signal.aborted) {
         await sleep(2_000 * 2 ** attempt);
