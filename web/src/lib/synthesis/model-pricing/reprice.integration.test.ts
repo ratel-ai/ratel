@@ -1,140 +1,40 @@
 import assert from "node:assert/strict";
-import { AsyncLocalStorage } from "node:async_hooks";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { drizzle } from "drizzle-orm/pglite";
 import { deleteModelPrice, saveModelPrice } from "@/lib/ingest/model-pricing/store";
 import { and, ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
-import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
-import type { getDb } from "@/lib/platform/db/client";
-import * as schema from "@/lib/platform/db/tables";
 import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { traceFilterCondition } from "@/lib/synthesis/traces/clickhouse/trace-filter-sql";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
-import { eventCalls, spanCalls } from "./calls";
 import { repriceCalls, repriceProjectModel, repriceStored, repriceUnpriced } from "./reprice";
+import {
+  around,
+  call,
+  clickHouse,
+  DAY_MS,
+  type Db,
+  ELSEWHERE,
+  event,
+  eventCosts,
+  fixed,
+  ORG,
+  OTHER,
+  OTHER_ORG,
+  PROJECT,
+  type Summary,
+  setup,
+  span,
+  spanCost,
+  summaryOf,
+  sweep,
+} from "./test-support";
 
 /**
  * RC-482: stored rows keep the cost they were ingested with. A price added
  * later (built-in or the project's own) reaches them only through a re-price.
  * The spans and summaries are in ClickHouse (ADR-0025); the events stay in Postgres.
  */
-
-const ORG = "22222222-2222-4222-8222-222222222221";
-const OTHER_ORG = "22222222-2222-4222-8222-222222222222";
-// Owned (ADR-0004): organizations are the edition's, so a change names its organization by id.
-const PROJECT = "11111111-1111-4111-8111-111111111111";
-const OTHER = "11111111-1111-4111-8111-111111111112";
-const ELSEWHERE = "11111111-1111-4111-8111-111111111113";
-
-type Db = ReturnType<typeof getDb>;
-
-const clickHouse = () => {
-  const test = testProcessClickHouse();
-  if (!test) throw new Error("ClickHouse is required: set TEST_CLICKHOUSE_URL");
-  return test.client;
-};
-
-async function setup(open = createMigratedPGlite): Promise<{ client: PGlite; db: Db }> {
-  // The runs without a project read every project's spans: each test starts with none.
-  for (const table of ["spans", "traces", "model_calls"])
-    await clickHouse().command({ query: `TRUNCATE TABLE ${table}` });
-  const client = await open();
-  await client.exec(`
-    insert into organizations (id, name, slug) values ('${ORG}', 'Org', 'org'), ('${OTHER_ORG}', 'Other', 'other');
-    insert into projects (id, organization_id, name, slug) values
-      ('${PROJECT}', '${ORG}', 'A', 'a'), ('${OTHER}', '${ORG}', 'B', 'b'), ('${ELSEWHERE}', '${OTHER_ORG}', 'C', 'c');
-  `);
-  return { client, db: drizzle(client, { schema }) as unknown as Db };
-}
-
-let spanSeq = 0;
-async function span(
-  _client: PGlite,
-  projectId: string,
-  model: string | null,
-  usage: { input: number | null; output: number | null; cached?: number; written?: number },
-  costUsd: string | null = null,
-  extraAttributes: Record<string, unknown> = {},
-  startedAt = new Date(),
-): Promise<string> {
-  spanSeq += 1;
-  const id = `b0000000-0000-4000-8000-${String(spanSeq).padStart(12, "0")}`;
-  const attributes = {
-    ...(usage.written ? { "gen_ai.usage.cache_creation.input_tokens": usage.written } : {}),
-    ...extraAttributes,
-  };
-  const now = new Date();
-  await seedSpans([
-    {
-      id,
-      projectId,
-      traceId: "trace",
-      spanId: `span${spanSeq}`,
-      name: "chat",
-      kind: 1,
-      spanClass: "llm_call",
-      startedAt,
-      endedAt: startedAt,
-      durationMs: 1,
-      statusCode: 0,
-      model,
-      inputTokens: usage.input,
-      outputTokens: usage.output,
-      cachedTokens: usage.cached ?? null,
-      costUsd,
-      attributes,
-      // Received before the summary sweep's least lag, so a sweep sees it.
-      receivedAt: new Date(now.getTime() - 120_000),
-    },
-  ]);
-  return id;
-}
-
-async function event(
-  client: PGlite,
-  projectId: string,
-  model: string,
-  input: number,
-  output: number,
-  spanId: string | null = null,
-  costUsd: string | null = null,
-  occurredAt: Date | null = new Date(),
-): Promise<string> {
-  const { rows } = await client.query<{ id: string }>(
-    `insert into events (project_id, occurred_at, model, input_tokens, output_tokens, cost_usd, trace_id, span_id)
-     values ($1, $8, $2, $3, $4, $7, $5, $6) returning id`,
-    [projectId, model, input, output, spanId ? "trace" : null, spanId, costUsd, occurredAt],
-  );
-  const id = rows[0]!.id;
-  await client.query(
-    `insert into event_metrics (event_id, project_id, event_time, tokens_by_category, splits, input_tokens, output_tokens, cost_usd, categorizer_version)
-     values ($1, $2, now(), '{}', '{}', $3, $4, $5, 1)`,
-    [id, projectId, input, output, costUsd],
-  );
-  return id;
-}
-
-/** The cost of a span in ClickHouse, as Postgres printed `numeric(12,6)`. */
-async function spanCost(_client: PGlite, id: string): Promise<string | null> {
-  const [row] = await chRows<{ cost: string | null }>(
-    clickHouse(),
-    ch`SELECT toString(cost_usd) AS cost FROM spans FINAL WHERE id = ${id}`,
-  );
-  return fixed(row!.cost);
-}
-
-const fixed = (value: string | null): string | null =>
-  value === null ? null : Number(value).toFixed(6);
-
-async function eventCosts(client: PGlite, id: string): Promise<[string | null, string | null]> {
-  const { rows } = await client.query<{ event: string | null; metric: string | null }>(
-    `select e.cost_usd::text as event, m.cost_usd::text as metric from events e join event_metrics m on m.event_id = e.id where e.id = $1`,
-    [id],
-  );
-  return [rows[0]!.event, rows[0]!.metric];
-}
 
 test("re-pricing unpriced rows fills the cost of every model that has a current price", async () => {
   const { client, db } = await setup();
@@ -702,76 +602,6 @@ test("a stored call with no book price keeps, or gets, the cost its emitter sent
   }
 });
 
-const DAY_MS = 86_400_000;
-let rowSeq = 0;
-/** A model call (or a tool span, with no model) of `trace`; `gpt-4o` costs $2.50 per 1M input. */
-function call(
-  traceId: string,
-  startedAt: Date,
-  over: Partial<Parameters<typeof seedSpans>[0][number]> = {},
-): Parameters<typeof seedSpans>[0][number] {
-  rowSeq += 1;
-  return {
-    id: `c0000000-0000-4000-8000-${String(rowSeq).padStart(12, "0")}`,
-    projectId: PROJECT,
-    traceId,
-    spanId: `s${rowSeq}`,
-    name: "chat",
-    kind: 1,
-    spanClass: "llm_call",
-    startedAt,
-    endedAt: startedAt,
-    durationMs: 1,
-    statusCode: 0,
-    model: "gpt-4o",
-    inputTokens: 1_000_000,
-    outputTokens: 0,
-    costUsd: null,
-    attributes: {},
-    receivedAt: new Date(startedAt.getTime() + 1_000),
-    ...over,
-  };
-}
-
-type Summary = { cost: number; input: number; updatedAt: string; startedAt: string };
-async function summaryOf(traceId: string): Promise<Summary> {
-  const [row] = await chRows<Summary>(
-    clickHouse(),
-    ch`SELECT cost_usd AS cost, input_tokens AS input, toString(updated_at) AS updatedAt,
-        toString(started_at) AS startedAt
-      FROM traces FINAL WHERE project_id = ${PROJECT} AND trace_id = ${traceId}`,
-  );
-  assert.ok(row, traceId);
-  return row;
-}
-
-/** Sweeps the summaries of every stored span, also of the spans received just now. */
-const sweep = (db: Db) => refreshTraceSummaries({ visibilityLagMs: 0 }, db);
-
-/** Another process: outside the open ClickHouse writes of the run that is tested. */
-const elsewhere = AsyncLocalStorage.snapshot();
-
-/** `db`, with `during` run at each transaction: before it starts, or once it is committed. */
-function around(
-  db: Db,
-  when: "before" | "after",
-  during: (transaction: number) => Promise<void>,
-): Db {
-  let transaction = 0;
-  return new Proxy(db, {
-    get(target, name) {
-      if (name !== "transaction") return Reflect.get(target, name);
-      return async (work: Parameters<Db["transaction"]>[0]) => {
-        transaction += 1;
-        if (when === "before") await elsewhere(during, transaction);
-        const result = await target.transaction(work);
-        if (when === "after") await elsewhere(during, transaction);
-        return result;
-      };
-    },
-  });
-}
-
 test("a re-price keeps the time of the summary, so no reader takes the trace for a new one", async () => {
   const { client, db } = await setup();
   try {
@@ -848,41 +678,6 @@ test("a trace that grew over midnight in one batch, after the run read its days,
   }
 });
 
-test("each call is read once, whatever the size of a batch and the year of its clock", async () => {
-  const { client, db } = await setup();
-  try {
-    const days = ["1969-05-01", "2026-11-01", "2026-11-02", "2026-11-03", "2200-01-01"];
-    const calls = Array.from({ length: 40 }, (_, n) =>
-      call(`t${(n * 7) % 13}`, new Date(`${days[n % 9] ?? days[2]}T10:00:00Z`)),
-    );
-    await seedSpans(calls);
-    for (const { traceId, spanId, startedAt } of calls)
-      await client.query(
-        `insert into events (project_id, occurred_at, model, input_tokens, trace_id, span_id) values ($1, $2, 'gpt-4o', 1, $3, $4)`,
-        [PROJECT, startedAt, traceId === "t0" ? null : traceId, spanId],
-      );
-    const every = calls.map((row) => row.spanId).sort();
-    for (const size of [...Array.from({ length: 36 }, (_, n) => n + 1), 1_000]) {
-      const spans: string[] = [];
-      for await (const batch of spanCalls(clickHouse(), PROJECT, ch`cost_usd IS NULL`, size))
-        spans.push(...batch.map((row) => row.spanId));
-      assert.deepEqual(spans.sort(), every, `spans, ${size} at once`);
-      const found: (string | null | undefined)[] = [];
-      for await (const batch of eventCalls(clickHouse(), db, PROJECT, undefined, size))
-        found.push(...batch.map((row) => row.spanId));
-      assert.deepEqual(found.sort(), every, `events, ${size} at once`);
-    }
-    assert.equal((await repriceUnpriced(db)).spans, calls.length);
-    const [stored] = await chRows<{ input: number }>(
-      clickHouse(),
-      ch`SELECT sum(input_tokens) AS input FROM traces FINAL WHERE project_id = ${PROJECT}`,
-    );
-    assert.equal(stored?.input, calls.length * 1_000_000);
-  } finally {
-    await client.close();
-  }
-});
-
 test("a trace that goes over midnight keeps every span in its summary", async () => {
   const { client, db } = await setup();
   try {
@@ -903,42 +698,6 @@ test("a trace that goes over midnight keeps every span in its summary", async ()
     assert.equal(spans, 3);
     assert.deepEqual(await summaryOf("night"), { ...before, input: 2_000_005, cost: 5 });
     assert.equal((await summaryOf("day")).cost, 2.5);
-  } finally {
-    await client.close();
-  }
-});
-
-test("a run reads whole projects a fixed number of times; every other read of the spans has its days", async () => {
-  const { client, db } = await setup();
-  try {
-    const PAGES = 3;
-    const calls = Array.from({ length: PAGES * 1_000 }, (_, n) =>
-      call(n < 3 ? "trace" : `t${n}`, new Date(Date.UTC(2026, 10, 1 + (n % 2))), {
-        spanId: `r${n}`,
-        inputTokens: 1_000,
-      }),
-    );
-    await seedSpans(calls);
-    for (const { spanId, startedAt } of calls.slice(0, 3))
-      await event(client, PROJECT, "gpt-4o", 1_000, 0, spanId, null, startedAt);
-    await clickHouse().command({ query: "SYSTEM FLUSH LOGS" });
-    const [start] = await chRows<{ at: string }>(clickHouse(), ch`SELECT toString(now64(6)) AS at`);
-    assert.deepEqual(await repriceUnpriced(db, { projectId: PROJECT }), {
-      spans: calls.length,
-      events: 3,
-    });
-    await clickHouse().command({ query: "SYSTEM FLUSH LOGS" });
-    const reads = await chRows<{ query: string }>(
-      clickHouse(),
-      ch`SELECT query FROM system.query_log
-        WHERE type = 'QueryFinish' AND query_kind = 'Select' AND current_database = currentDatabase()
-          AND has(tables, concat(currentDatabase(), '.spans')) AND event_time_microseconds >= ${start!.at}`,
-    );
-    assert.ok(reads.length > PAGES);
-    for (const { query } of reads) assert.match(query, /project_id = /);
-    // The days that hold a call, and the traces over more than one day.
-    const whole = reads.filter(({ query }) => !query.includes("started_at >= "));
-    assert.equal(whole.length, 2);
   } finally {
     await client.close();
   }
@@ -1002,105 +761,6 @@ test("a sweep that writes the old cost during the run after a stopped one does n
     assert.equal((await summaryOf("t")).cost, 2.500018);
   } finally {
     await alter("DROP CONSTRAINT IF EXISTS stop");
-    await client.close();
-  }
-});
-
-test("the traces of a page share its reads: one long trace is one page, and traces over many days one read", async () => {
-  const { client, db } = await setup();
-  try {
-    const day = (n: number) => new Date(Date.UTC(2026, 9, n));
-    await seedSpans([
-      ...Array.from({ length: 1_500 }, () => call("long", day(1), { inputTokens: 1_000 })),
-      ...Array.from({ length: 20 }, (_, n) => [
-        call(`w${n}`, day(1)),
-        call(`w${n}`, day(2 + n), { model: null }),
-      ]).flat(),
-    ]);
-    let pages = 0;
-    const counted = around(db, "after", async () => {
-      pages += 1;
-    });
-    await clickHouse().command({ query: "SYSTEM FLUSH LOGS" });
-    const [start] = await chRows<{ at: string }>(clickHouse(), ch`SELECT toString(now64(6)) AS at`);
-    assert.equal((await repriceUnpriced(counted)).spans, 1_520);
-    assert.equal(pages, 2);
-    await clickHouse().command({ query: "SYSTEM FLUSH LOGS" });
-    const [stage] = await chRows<{ reads: number }>(
-      clickHouse(),
-      ch`SELECT count() AS reads FROM system.query_log
-        WHERE type = 'QueryFinish' AND query_kind = 'Select' AND current_database = currentDatabase()
-          AND has(tables, concat(currentDatabase(), '.spans')) AND query LIKE '%EXCEPT%'
-          AND event_time_microseconds >= ${start!.at}`,
-    );
-    assert.equal(stage?.reads, 2);
-    assert.equal((await summaryOf("w7")).input, 2_000_000);
-  } finally {
-    await client.close();
-  }
-});
-
-test("a page holds little content at once, also when large traces follow small ones", async () => {
-  const { client, db } = await setup();
-  try {
-    const at = new Date("2026-11-05T10:00:00Z");
-    const small = Array.from({ length: 100 }, (_, n) => call(`a${n}`, at));
-    const LARGE = 1024 * 1024;
-    const large = Array.from({ length: 80 }, (_, n) =>
-      call(`b${n}`, at, { attributes: { note: "x".repeat(LARGE) } }),
-    );
-    await seedSpans(small);
-    for (let n = 0; n < large.length; n += 20) await seedSpans(large.slice(n, n + 20));
-    await clickHouse().command({ query: "SYSTEM FLUSH LOGS" });
-    const [start] = await chRows<{ at: string }>(clickHouse(), ch`SELECT toString(now64(6)) AS at`);
-    assert.equal((await repriceUnpriced(db)).spans, 180);
-    await clickHouse().command({ query: "SYSTEM FLUSH LOGS" });
-    const [read] = await chRows<{ bytes: number }>(
-      clickHouse(),
-      ch`SELECT max(result_bytes) AS bytes FROM system.query_log
-        WHERE type = 'QueryFinish' AND query_kind = 'Select' AND current_database = currentDatabase()
-          AND has(tables, concat(currentDatabase(), '.spans')) AND query LIKE '%EXCEPT%'
-          AND event_time_microseconds >= ${start!.at}`,
-    );
-    // 32 MB of content, and what ClickHouse adds to it. All of it is 80 MB.
-    assert.ok(read!.bytes > LARGE && read!.bytes < 48 * LARGE, `${read!.bytes} bytes at once`);
-  } finally {
-    await client.close();
-  }
-});
-
-test("the batches of one large day read it about once, not from each batch to its end", async () => {
-  const { client } = await setup();
-  try {
-    const CALLS = 200_000;
-    // In four parts, as ingest leaves them.
-    for (let part = 0; part < 4; part += 1)
-      await clickHouse().command({
-        query: `INSERT INTO spans (project_id, trace_id, span_id, id, name, kind, span_class, started_at,
-            ended_at, duration_ms, status_code, model, input_tokens, attributes, attributes_json,
-            attrs_truncated, properties, received_at, version)
-          SELECT '${PROJECT}', lower(hex(sipHash128(number))), 's', toString(number), 'chat', 1, 'llm_call',
-            toDateTime64('2026-11-05 10:00:00', 6, 'UTC') AS at, at, 1, 0, 'gpt-4o', 1, map(), '{}',
-            false, map(), at, 1
-          FROM numbers(${(part * CALLS) / 4}, ${CALLS / 4})`,
-      });
-    await clickHouse().command({ query: "SYSTEM FLUSH LOGS" });
-    const [start] = await chRows<{ at: string }>(clickHouse(), ch`SELECT toString(now64(6)) AS at`);
-    let calls = 0;
-    for await (const batch of spanCalls(clickHouse(), PROJECT, ch`cost_usd IS NULL`))
-      calls += batch.length;
-    assert.equal(calls, CALLS);
-    await clickHouse().command({ query: "SYSTEM FLUSH LOGS" });
-    const [batches] = await chRows<{ rows: number }>(
-      clickHouse(),
-      ch`SELECT sum(read_rows) AS rows FROM system.query_log
-        WHERE type = 'QueryFinish' AND query_kind = 'Select' AND current_database = currentDatabase()
-          AND has(tables, concat(currentDatabase(), '.spans')) AND query LIKE '%LIMIT%'
-          AND event_time_microseconds >= ${start!.at}`,
-    );
-    // Each batch of 20,000 also reads a few index granules of 8,192 rows in each part.
-    assert.ok(batches!.rows < 6 * CALLS, `${batches!.rows} rows read of ${CALLS}`);
-  } finally {
     await client.close();
   }
 });
