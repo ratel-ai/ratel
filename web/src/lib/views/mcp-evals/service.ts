@@ -99,6 +99,8 @@ export type Refusal = {
     | "not_admin"
     | "no_content_access";
   message: string;
+  /** What a person does about it on the page of the server. Absent: an agent or a new run lifts it. */
+  personStep?: string;
 };
 /** Who changes a profile. A key and the project agent are no person, and no admin. */
 export type ProfileActor = { id: string; person: boolean; admin: boolean };
@@ -597,7 +599,12 @@ export async function planRun(
   const found = await find(projectId, serverId, deps);
   if (!found) return notFound();
   const problem = problemOf(found, deps);
-  if (problem) return refused("not_ready", `${problem.message} ${problem.next}`);
+  if (problem) {
+    // An agent reads the repository again, or links it again, with a tool.
+    const byAgent = problem.reason === "missing" || problem.reason === "unlinked";
+    const text = `${problem.message} ${problem.next}`;
+    return refused("not_ready", text, byAgent ? undefined : problem.next);
+  }
   const sandboxName = serverSandboxName(serverId);
   const version =
     asked === undefined || asked === "latest"
@@ -635,9 +642,12 @@ export async function planRun(
   }
   const permits = await deps.store.permits(projectId, serverId);
   const egress = await decideEgress(profile.hosts, production, permits, deps.dns);
-  if (!egress.ok) return refused("not_ready", egress.message);
+  if (!egress.ok) return refused("not_ready", egress.message, egress.personStep);
   const secrets = await openProfileSecrets(projectId, serverId, profile.secretNames, deps);
-  if (!secrets.ok) return refused("not_ready", secrets.message);
+  if (!secrets.ok) {
+    const step = `An admin of the organization sets ${secrets.missing.join(", ")} under Secrets on the page of the server. Never ask for a secret value or pass one to a tool.`;
+    return refused("not_ready", secrets.message, secrets.missing.length > 0 ? step : undefined);
+  }
   return {
     ok: true,
     version: summaryOf(version),
@@ -781,8 +791,8 @@ function summaryOf(version: SandboxVersion): SandboxVersionSummary {
   return { id, projectId, sandboxId, name, git, status, createdAt, tools: [], params: [] };
 }
 
-function refused(reason: Refusal["reason"], message: string): Refusal {
-  return { ok: false, reason, message };
+function refused(reason: Refusal["reason"], message: string, personStep?: string): Refusal {
+  return { ok: false, reason, message, ...(personStep ? { personStep } : {}) };
 }
 
 function notFound(): Refusal {

@@ -12,11 +12,17 @@ export function mcpServerPort(deps: () => McpEvalDeps): McpServerPort {
     async runtime(subject, target, asked) {
       const { agent } = deps();
       const problem = target.kind === "mcp_task" ? await agent.problem(subject) : null;
-      if (problem) return { ok: false, reason: "not_ready", message: problem };
+      const server = { id: target.serverId, personStep: null };
+      if (problem) return { ok: false, reason: "not_ready", message: problem, server };
       const plan = await planRun(subject.projectId, target.serverId, asked, deps());
       if (plan.ok) return { ok: true, version: plan.version };
       const reason = plan.reason === "not_found" ? "not_found" : "not_ready";
-      return { ok: false, reason, message: plan.message };
+      return {
+        ok: false,
+        reason,
+        message: plan.message,
+        server: { ...server, personStep: plan.personStep ?? null },
+      };
     },
     mayUseTraces: (projectId) => deps().traceConsent(projectId),
     hasTraceRows: (projectId, versionIds) => deps().hasTraceRows(projectId, versionIds),

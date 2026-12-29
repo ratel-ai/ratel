@@ -84,6 +84,16 @@ async function harness(role = "member", readable = true) {
 const put = (body: unknown) =>
   new Request("https://ratel.example.com", { method: "PUT", body: JSON.stringify(body) });
 
+test("a check that a host stops names the step of a person, and the page of the server", async () => {
+  const { call, db, serverId } = await harness();
+  await addVersion(db, serverId);
+  assert.ok((await call("evals_server_set_profile", { hosts: [PROD] }, PERSON_AUTH)).ok);
+  const stopped = await call("evals_server_check", {}, PERSON_AUTH);
+  assert.ok(!stopped.ok);
+  assert.match(stopped.personStep ?? "", /takes api\.prod\.example off .* or permits it/);
+  assert.match(stopped.consoleUrl ?? "", new RegExp(`/evals/servers/${serverId}$`));
+});
+
 test("over MCP only a signed-in person permits a production host or says that data is disposable", async () => {
   const { call, deps, serverId } = await harness();
   const permit = { host: PROD, permit: true };

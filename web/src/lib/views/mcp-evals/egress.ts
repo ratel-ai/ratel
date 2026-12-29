@@ -10,7 +10,13 @@ import type { EgressPolicy } from "./server/server-container";
  */
 export type EgressDecision =
   | { ok: true; policy: EgressPolicy }
-  | { ok: false; refused: string[]; message: string };
+  | {
+      ok: false;
+      refused: string[];
+      message: string;
+      /** What a person does about it. Absent: a new run can work. */
+      personStep?: string;
+    };
 
 /** DNS, one record type at a time: none for a name with no record. A lost answer throws. */
 export type HostDns = {
@@ -34,11 +40,12 @@ export async function decideEgress(
     .filter(({ state }) => state === "refused")
     .map(({ host }) => host);
   if (refused.length > 0) {
-    return {
-      ok: false,
+    const one = refused.length === 1;
+    return stopped(
+      `The production traces of the server show ${refused.join(", ")}, so Ratel does not open ${one ? "it" : "them"}. Take ${one ? "it" : "them"} off the eval profile, or let a person permit each host.`,
+      `A person ${takesOff(refused)}, or permits ${one ? "it" : "each one"}, ${IN_NETWORK}`,
       refused,
-      message: `The production traces of the server show ${refused.join(", ")}, so Ratel does not open ${refused.length === 1 ? "it" : "them"}. Take ${refused.length === 1 ? "it" : "them"} off the eval profile, or let a person permit each host.`,
-    };
+    );
   }
   const closed = refusedHosts(production, permits);
   // With no open host there is nothing that a refused host could hide behind.
@@ -60,10 +67,14 @@ export async function decideEgress(
   try {
     await inParallel(questions, (ask) => ask());
   } catch (error) {
+    if (error instanceof AliasesNotRead) {
+      return stopped(
+        `Ratel could not read the aliases of ${error.host}, so it opens no host. Start the run again. If it stops again, take ${error.host} off the eval profile.`,
+        `If the next run stops too, a person ${takesOff([error.host])}, ${IN_NETWORK}`,
+      );
+    }
     return stopped(
-      error instanceof AliasesNotRead
-        ? `Ratel could not read the aliases of ${error.host}, so it opens no host. Start the run again. If it stops again, take ${error.host} off the eval profile.`
-        : "Ratel could not read the addresses of the production hosts, so it opens no host. Start the run again.",
+      "Ratel could not read the addresses of the production hosts, so it opens no host. Start the run again.",
     );
   }
   const problem = aliasProblem(asked, chains, new Set(names));
@@ -136,6 +147,7 @@ function aliasProblem(
     const one = refused.length === 1;
     return stopped(
       `${pairs.join(", ")}. The production traces of the server show ${refused.join(", ")}, so Ratel does not open ${one ? "it" : "them"}. Take ${found.map(({ host }) => host).join(", ")} off the eval profile. Or add ${refused.join(", ")} to its hosts, and let a person permit ${one ? "it" : "each one"}.`,
+      `A person ${takesOff(found.map(({ host }) => host))}, or adds ${refused.join(", ")} to them and permits ${one ? "it" : "each one"}, ${IN_NETWORK}`,
       refused,
     );
   }
@@ -143,11 +155,18 @@ function aliasProblem(
   if (endless === undefined) return null;
   return stopped(
     `Ratel could not follow the aliases of ${endless}: they are more than ${MAX_ALIASES}, or they go in a circle. Take ${endless} off the eval profile.`,
+    `A person ${takesOff([endless])}, ${IN_NETWORK}`,
   );
 }
 
-function stopped(message: string, refused: string[] = []): EgressDecision {
-  return { ok: false, refused, message };
+const IN_NETWORK = "in the Network section of the page of the server.";
+
+function takesOff(hosts: readonly string[]): string {
+  return `takes ${hosts.join(", ")} off the hosts of the eval profile`;
+}
+
+function stopped(message: string, personStep?: string, refused: string[] = []): EgressDecision {
+  return { ok: false, refused, message, ...(personStep ? { personStep } : {}) };
 }
 
 async function inParallel<T>(items: readonly T[], work: (item: T) => Promise<void>) {
