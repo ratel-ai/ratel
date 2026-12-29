@@ -31,6 +31,8 @@ export interface FeatureRow {
   settings?: readonly ClaudeModelSetting[];
   /** On Claude: the model when no setting is. */
   claudeDefault?: string;
+  /** The most one call may cost, in dollars: the caller refuses a call that could cost more. */
+  maxCallUsd?: number;
   /** What the feature does, for the docs. */
   does: string;
   /**
@@ -173,6 +175,30 @@ export const FEATURES = [
     does: "Reads the sessions of a stored session issue and names its cause and fix",
   },
   {
+    id: "harness_gepa_reflect",
+    kind: "text",
+    tier: "standard",
+    claudeDefault: SONNET,
+    maxCallUsd: 0.25,
+    does: "Harness, GEPA: reads scored cases and rewrites the prompt, at most 0.25 USD a call",
+  },
+  {
+    id: "harness_ace_reflect",
+    kind: "text",
+    tier: "standard",
+    claudeDefault: SONNET,
+    maxCallUsd: 0.15,
+    does: "Harness, ACE: reads runs and writes lessons, at most 0.15 USD a call",
+  },
+  {
+    id: "harness_ace_curate",
+    kind: "text",
+    tier: "standard",
+    claudeDefault: SONNET,
+    maxCallUsd: 0.15,
+    does: "Harness, ACE: puts the lessons in the playbook, at most 0.15 USD a call",
+  },
+  {
     id: "model_check",
     kind: "text",
     tier: "fast",
@@ -212,6 +238,8 @@ type Row = (typeof FEATURES)[number];
 export type FeatureId = Row["id"];
 export type TextFeatureId = Extract<Row, { kind: "text" }>["id"];
 export type ChatFeatureId = Extract<Row, { kind: "chat" }>["id"];
+/** The model calls of the Harness methods (`views/harness`): each row has its cost cap. */
+export type HarnessFeatureId = Extract<Row, { maxCallUsd: number }>["id"];
 export type DecisionFeatureId = Extract<Row, { kind: "decision" }>["id"];
 
 /** The text and chat features, each with a model of its own and its own variable to name it. */

@@ -58,6 +58,7 @@ import { evalsRegistration } from "@/lib/views/evals/register";
 import { evalSandboxVersionHolds } from "@/lib/views/evals/version-holds";
 import { fixDraftsRegistration } from "@/lib/views/fix-drafts/register";
 import { fixTestsRegistration } from "@/lib/views/fix-tests/register";
+import { harnessRegistration } from "@/lib/views/harness/register";
 import { issueJudgeRegistration } from "@/lib/views/health/issue-judge/register";
 import { sessionIssuesRegistration } from "@/lib/views/health/session-issues/register";
 import { incidentsRegistration } from "@/lib/views/incidents/register";
@@ -191,6 +192,8 @@ const CORE: Registration[] = [
   // After the sandboxes: their sweep ends the runs that a trial waits for.
   evalsRegistration,
   mcpEvalsRegistration,
+  // After the evals: a harness run reads the eval runs that it started (behind `harness`).
+  harnessRegistration,
   // Last: the ClickHouse backfill, reconcile and deletes, after every module's copy step.
   clickHouseRegistration,
 ];

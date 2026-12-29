@@ -33,6 +33,8 @@ export type Variant = { index: number; params: Record<string, unknown> };
 /** What a run changed for itself only, as it was asked. The frozen fields have what it used. */
 export type RunChanges = {
   datasetId?: string;
+  /** How many rows of the dataset the run named, when it did not read them all. */
+  cases?: number;
   addedRows?: number;
   scorers?: boolean;
   sandboxVersionId?: string;

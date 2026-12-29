@@ -372,6 +372,7 @@ test("get_flag_status lists every live flag, and still answers when one cannot b
     "agentConnect",
     "fixRequests",
     "hallucinationDetection",
+    "harness",
     "mcpApps",
     "piiRedaction",
     "rankingCatalogDrift",

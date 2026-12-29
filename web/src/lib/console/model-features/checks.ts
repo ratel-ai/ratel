@@ -40,6 +40,7 @@ import {
   DRAFT_MAX_TOKENS,
   draftModelFromEnv,
 } from "@/lib/views/fix-drafts/model";
+import { HARNESS_METHODS } from "@/lib/views/harness/methods";
 import {
   checkAnswer,
   JUDGE_MAX_TOKENS,
@@ -233,6 +234,24 @@ const TEXT_CHECKS: Check[] = [
         : { ok: false, answer: applied.reason };
     },
   },
+  ...Object.values(HARNESS_METHODS).flatMap(({ calls }) =>
+    calls.map(
+      ({ feature, label, example }): Check => ({
+        id: feature,
+        label,
+        feature,
+        kind: "text",
+        async run(target) {
+          const { read, ...request } = example;
+          const reply = await textModel(feature, target).complete(request);
+          const answer = read(reply.text);
+          return answer
+            ? { ok: true, answer: short(answer) }
+            : { ok: false, answer: `not the schema's JSON: ${short(reply.text)}` };
+        },
+      }),
+    ),
+  ),
   ...(["eval_gate_replay", "eval_gate_what_if"] as const).map(
     (feature): Check => ({
       id: feature,

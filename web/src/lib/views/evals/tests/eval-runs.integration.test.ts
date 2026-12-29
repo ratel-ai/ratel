@@ -254,6 +254,21 @@ test("a run changes the dataset, the rows, the scorers, the params and the trial
   assert.equal(same?.versions.length, refunds.versions.length);
 });
 
+test("a run reads only the rows that it names, and is refused when one is not in the dataset", async () => {
+  const { datasets, refunds, start } = await setup();
+  const [row] = await datasets.rows(PROJECT_ID, datasetOf(refunds));
+  assert.ok(row);
+  const part = await start({ cases: [row.id] });
+  assert.ok(part.ok, part.ok ? "" : part.message);
+  assert.deepEqual(
+    part.experiment.caseVersions.map(({ caseId }) => caseId),
+    [row.id],
+  );
+  assert.deepEqual(part.experiment.changes, { cases: 1 });
+  const other = await start({ cases: [row.id, "88888888-8888-4888-8888-888888888888"] });
+  assert.equal(other.ok ? null : other.reason, "no_cases");
+});
+
 test("a matrix run stores one variant for each combination, and each trial gets the params of its variant", async () => {
   const { deps, start } = await setup();
   const result = await start({ matrix: { model: ["small", "large"], depth: [1, 2] }, trials: 1 });

@@ -149,6 +149,7 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
 | `FF_FIX_REQUESTS` | `flags.fixRequests` | unset | A fix that needs a person opens one request, with one card linked to the fix. Values: `true`, `1`, `false` or `0`. |
 | `FF_ALERT_INVESTIGATION` | `flags.alertInvestigation` | unset | The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. Values: `true`, `1`, `false` or `0`. |
+| `FF_HARNESS` | `flags.harness` | unset | The Harness optimizer learns prompts and playbooks from a project's traces, and scores them with the evals. Values: `true`, `1`, `false` or `0`. |
 
 ## Models: Claude
 
@@ -195,6 +196,9 @@ The vendor of the text and chat models (`lib/readings/models`); unset, Claude as
 | `MODEL_FEATURE_ALERT_DRAFT` | `modelVendor.features.alert_draft` | unset | The model of `alert_draft`: Drafts an alert from a sentence, on the project agent's model |
 | `MODEL_FEATURE_SCORER_DRAFT` | `modelVendor.features.scorer_draft` | unset | The model of `scorer_draft`: Drafts a scorer's criteria from a sentence, on the project agent's model |
 | `MODEL_FEATURE_SESSION_ISSUE_JUDGE` | `modelVendor.features.session_issue_judge` | unset | The model of `session_issue_judge`: Reads the sessions of a stored session issue and names its cause and fix |
+| `MODEL_FEATURE_HARNESS_GEPA_REFLECT` | `modelVendor.features.harness_gepa_reflect` | unset | The model of `harness_gepa_reflect`: Harness, GEPA: reads scored cases and rewrites the prompt, at most 0.25 USD a call |
+| `MODEL_FEATURE_HARNESS_ACE_REFLECT` | `modelVendor.features.harness_ace_reflect` | unset | The model of `harness_ace_reflect`: Harness, ACE: reads runs and writes lessons, at most 0.15 USD a call |
+| `MODEL_FEATURE_HARNESS_ACE_CURATE` | `modelVendor.features.harness_ace_curate` | unset | The model of `harness_ace_curate`: Harness, ACE: puts the lessons in the playbook, at most 0.15 USD a call |
 | `MODEL_REASONING_MODELS` | `modelVendor.reasoningModels` | unset | Comma-separated id prefixes of a server's models that think. |
 | `MODEL_MAX_OUTPUT_TOKENS` | `modelVendor.maxOutputTokens` | unset | The most any call may ask a model to generate. |
 | `MODEL_PRICES` | `modelVendor.prices` | unset | Model id to `{ input, output, cachedInput? }`, dollars per million tokens; JSON in the environment. |

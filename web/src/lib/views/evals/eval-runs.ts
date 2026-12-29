@@ -55,6 +55,8 @@ export type StartEvalRun = {
 export type EvalRunChanges = {
   /** Another dataset (its id or its name), for this run only. */
   dataset?: string;
+  /** Only these rows (case ids) of the dataset, for this run only. */
+  cases?: readonly string[];
   /** More rows, for this run only. They are not rows of the dataset. */
   rows?: NewRow[];
   /** Other scorers, for this run only. A reference is resolved as for the eval. */
@@ -132,13 +134,18 @@ export async function startEvalRun(
     deps,
   );
   if (!rows.ok) return rows;
+  const chosen = changes.cases ? new Set(changes.cases) : null;
+  const read = chosen ? rows.rows.filter(({ id }) => chosen.has(id)) : rows.rows;
+  if (chosen && read.length < chosen.size) {
+    return refused("no_cases", "The dataset of the run does not have each of the named rows.");
+  }
   const added = changes.rows ?? [];
-  if (!traces && (await fromTraces(projectId, rows.rows, added, deps))) {
+  if (!traces && (await fromTraces(projectId, read, added, deps))) {
     return refused("no_content_access", NO_TRACE_CONSENT);
   }
   const trials = changes.trials ?? version.trials;
-  const count = (rows.rows.length + added.length) * Math.max(1, variants.variants.length) * trials;
-  if (rows.rows.length + added.length === 0) {
+  const count = (read.length + added.length) * Math.max(1, variants.variants.length) * trials;
+  if (read.length + added.length === 0) {
     return refused("no_cases", "The dataset of the run has no row. Add a row first.");
   }
   if (count > MAX_EXPERIMENT_TRIALS) {
@@ -149,7 +156,7 @@ export async function startEvalRun(
       ? []
       : await deps.datasets.addRunRows(projectId, datasetId, added, startedBy);
   if (extra === "not_found") return refused("not_found", "There is no such dataset.");
-  const frozen = freezeEvalRun(definition, [...rows.rows, ...extra], scorers.scorers, {
+  const frozen = freezeEvalRun(definition, [...read, ...extra], scorers.scorers, {
     params,
     trials,
   });
@@ -190,7 +197,7 @@ export type StartEachEvalRun = {
   /** May the caller copy captured text into the runs? A query dataset needs it. */
   mayCopyContent: boolean;
   name?: string;
-  changes?: Omit<EvalRunChanges, "rows" | "scorers">;
+  changes?: Omit<EvalRunChanges, "cases" | "rows" | "scorers">;
 };
 
 /** One part of a start of each eval: its run, or why it did not start. */
@@ -402,6 +409,7 @@ async function findDatasetId(
 function changesOf(changes: EvalRunChanges, datasetId: string): RunChanges {
   return {
     ...(changes.dataset === undefined ? {} : { datasetId }),
+    ...(changes.cases === undefined ? {} : { cases: changes.cases.length }),
     ...(changes.rows === undefined ? {} : { addedRows: changes.rows.length }),
     ...(changes.scorers === undefined ? {} : { scorers: true }),
     ...(changes.sandboxVersion === undefined ? {} : { sandboxVersionId: changes.sandboxVersion }),

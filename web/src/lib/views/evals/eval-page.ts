@@ -208,6 +208,7 @@ export function paramsText(params: Readonly<Record<string, unknown>>): string {
 export function changedText(changes: RunChanges): string[] {
   const words: string[] = [];
   if (changes.datasetId !== undefined) words.push("dataset");
+  if (changes.cases !== undefined) words.push("a part of the rows");
   if (changes.addedRows) words.push(`${changes.addedRows} added rows`);
   if (changes.scorers) words.push("scorers");
   if (changes.sandboxVersionId !== undefined) words.push("runtime version");

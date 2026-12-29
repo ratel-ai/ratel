@@ -46,6 +46,10 @@ export const CORE_FLAGS = [
   // triage run is tied to the incident, its finding is stored on the incident and posted in the
   // Slack thread of the alert message. Remove once it is on for every organization.
   "alertInvestigation",
+  // Owner: bercaakbayir (RTL-2574). The Harness optimizer (ADR-0039): it learns prompts and
+  // playbooks from a project's traces and scores them with the evals. It runs sandboxes and calls
+  // models. Remove once it is on for every organization.
+  "harness",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

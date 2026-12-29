@@ -62,6 +62,11 @@ const CASES: Record<Kind, { payload: unknown; ask: string; hidden: readonly stri
     ask: "Propose prompt edits from failed runs (redraft true)",
     hidden: ["requestedBy", "user_2abcDEFghiJKL"],
   },
+  advance_harness_run: {
+    payload: { runId: "run-4" },
+    ask: "Advance a harness run (runId run-4)",
+    hidden: [],
+  },
   what_if_step: {
     payload: {
       runId: "run-3",
