@@ -12,7 +12,10 @@ import {
 } from "ai";
 import type { AgentModelConfig } from "@/lib/agents/config";
 import { aiSdkAgentModel } from "./model";
-import { agentCallCostUsd } from "./price";
+import { agentCallPricer } from "./price";
+
+/** The price of a call through the Claude API. */
+const agentCallCostUsd = agentCallPricer({ provider: "anthropic" });
 
 /**
  * The prompt cache of an agent run, on the bodies that the two real providers send and with

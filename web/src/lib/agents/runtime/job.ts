@@ -58,7 +58,7 @@ import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widge
 import { SETUP_CATALOG } from "@/lib/views/overview-layout/domain/layout";
 import { approvalWaitDeps, interactiveRunDeps, latestPage, uiWaitDeps } from "./interactive";
 import { aiSdkAgentModel } from "./model";
-import { agentCallCostUsd } from "./price";
+import { agentCallPricer } from "./price";
 import { projectAgentSystemPrompt } from "./prompt";
 import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
 
@@ -301,7 +301,7 @@ function sharedRunDeps(
     models: { cheap: config.cheapModel, strong: config.strongModel },
     budgetUsd,
     maxSteps: getConfig().agents.runMaxSteps,
-    price: agentCallCostUsd,
+    price: agentCallPricer(config),
     track: (model, call) =>
       trackModelCall(
         {
