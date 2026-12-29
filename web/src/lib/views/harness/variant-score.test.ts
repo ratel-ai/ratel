@@ -4,7 +4,7 @@ import { reasonsOf } from "./variant-score";
 
 test("a failed scorer reads as a rule that the run broke, also when its name says 'not'", () => {
   const why = "No, with a confidence of 60%. The agent's output goes against it.";
-  const scorer = { id: "s1", gating: true, reason: why } as const;
+  const scorer = { scorerId: "s1", kind: "judge", gating: true, reason: why } as const;
   const reasons = reasonsOf([
     {
       reason: null,
