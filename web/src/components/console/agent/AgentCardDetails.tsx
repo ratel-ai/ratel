@@ -17,18 +17,21 @@ export function AgentCardDetails({
   projectId,
   card,
   preview = false,
+  summary = true,
 }: {
   id: string;
   projectId: string;
   card: NeedsYouCard;
   /** A card that is not made yet: its trace and eval references are words, not links. */
   preview?: boolean;
+  /** The whole summary: false when the message beside it shows all of it. */
+  summary?: boolean;
 }) {
   const origin = originText(card.origin);
   return (
     <div id={id} className="flex flex-col gap-3 text-ui text-fg-muted" data-card-details>
       {origin ? <p className="text-fg-subtle">{origin}</p> : null}
-      <p className="text-pretty whitespace-pre-line text-fg">{card.summary}</p>
+      {summary ? <p className="text-pretty whitespace-pre-line text-fg">{card.summary}</p> : null}
       {card.why ? <p className="text-pretty whitespace-pre-line">{card.why}</p> : null}
       {card.evidence.length > 0 ? (
         <ul className="flex flex-col gap-1" aria-label="Evidence">

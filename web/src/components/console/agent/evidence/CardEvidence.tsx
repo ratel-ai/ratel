@@ -166,7 +166,13 @@ export function CardEvidence({
             EVIDENCE_HEIGHT,
           )}
         >
-          <AgentCardDetails id={id} projectId={projectId} card={card} preview={preview} />
+          <AgentCardDetails
+            id={id}
+            projectId={projectId}
+            card={card}
+            preview={preview}
+            summary={cut}
+          />
         </section>
       ) : (
         <Body projectId={projectId} card={card} view={view} data={data} />
