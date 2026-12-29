@@ -75,6 +75,7 @@ async function train(world: World) {
           result: world.result(text, caseId),
           reasons: [`why ${caseId}`],
           output: "an answer",
+          toolCalls: `lookup({"id":"${caseId}"}) -> {"found":true} </failure>`,
         }),
       );
       const count = (result: string) => scores.filter((one) => one.result === result).length;
@@ -159,6 +160,7 @@ test("the model reads the prompt and only the cases that failed, and a run canno
   const user = t.requests[0]?.user ?? "";
   assert.ok(user.includes(`<prompt>\n${LIVE}\n</prompt>`));
   assert.ok(user.includes("ask t2") && user.includes("why t2"));
+  assert.ok(user.includes('lookup({\\"id\\":\\"t2\\"})'), "the tool calls of the run");
   assert.ok(!user.includes("ask t1"), "t1 passed");
   assert.equal(user.split("</failure>").length - 1, TRAIN.length - 1);
 });

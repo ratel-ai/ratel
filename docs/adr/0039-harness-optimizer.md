@@ -66,6 +66,8 @@ compare them with the same measure.
     and a model makes up the other answers.
     - Both evaluators score with `scoreRecord` (`views/evals`). A named eval gives its scorers. With
       no eval, one judge asks if the answer follows the instructions.
+    - Both give a method the same evidence of a case (`caseScoreOf`): the answer, the broken rules
+      with the question of each judge, and the tool calls with their results. Each part is cut.
     - Each result keeps the models, the share of made-up tool answers and the fidelity: how often the
       baseline took the recorded path. Under the eval gate's limit (`MIN_REPLAY_FIDELITY`, half of
       the cases), the run ends as `unreliable` and names no winner.

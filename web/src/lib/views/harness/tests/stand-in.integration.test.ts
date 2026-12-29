@@ -20,6 +20,7 @@ import type { RecordedRun } from "../evaluators/stand-in";
 import { createHarnessDeps } from "../pipeline";
 import { armResultsOf, candidatesOf, getHarnessRun, harnessSpendSince } from "../queries";
 import { advanceHarnessRun } from "../run";
+import { harnessEvaluations } from "../schema";
 import { startHarnessRun } from "../start";
 import type { CandidateDraft } from "../trainer";
 import type { ArmName, HarnessMethodId } from "../types";
@@ -291,6 +292,12 @@ test("a project with traces and no sandbox gets one stand-in result for each arm
       notes: [],
     });
   }
+  const [batch] = await t.db.select().from(harnessEvaluations);
+  assert.match(
+    batch?.score?.cases[0]?.toolCalls ?? "",
+    /^lookup_order\(\{"order":"A1"\}\) -> \{"day":"Mon"\}/,
+    "a method reads the tool calls, as from a sandbox",
+  );
   const both = t.prompts.find((text) => text.includes(REWRITE) && text.includes(LESSON));
   assert.match(both ?? "", /^You are .* first\.\nToday is Sunday\.\n\n## Playbook\n/);
   assert.ok(t.prompts.includes(`${BASE_TEXT}\nToday is Sunday.`), "the baseline runs as recorded");

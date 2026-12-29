@@ -177,6 +177,7 @@ async function setupGepa() {
           result: passes ? ("pass" as const) : ("fail" as const),
           reasons: [],
           output: null,
+          toolCalls: null,
         })),
       },
     };

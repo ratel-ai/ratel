@@ -162,6 +162,7 @@ async function setup({ sandboxesOn = true, consent = true, limit = 5_000 }: Setu
           trial.id,
           unscored(index < passes ? "pass" : "fail", "scored", {
             sandboxRunId,
+            toolCalls: [{ name: "lookup", arguments: { id: 1 }, result: "found", source: "real" }],
             costUsd: index === 0 ? 0.02 : null,
             durationMs: 1_000 + index * 1_000,
           }),
@@ -201,6 +202,7 @@ test("a run splits the cases, keeps the candidates, and stores one result for ea
       ["completed", 2, 1],
     ],
   );
+  assert.equal(batches[0]?.score?.cases[0]?.toolCalls, 'lookup({"id":1}) -> found');
   assert.equal((await candidatesOf(runId, t.db)).length, 2);
   const arms = (await t.all()).filter(({ state }) => state === "running");
   assert.equal(arms.length, 4);

@@ -59,6 +59,8 @@ export type CaseScore = {
   reasons: string[];
   /** What the agent answered, cut. */
   output: string | null;
+  /** The tool calls of the same trial, cut (`toolCallsText`). Null: not known. */
+  toolCalls: string | null;
 };
 
 /** The result of a case in an arm. It has no text, so everyone may read it. */

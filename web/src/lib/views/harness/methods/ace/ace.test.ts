@@ -134,6 +134,7 @@ async function trainAce(world: World) {
           result: world.result?.(id, lessons) ?? "fail",
           reasons: [`why ${id}`],
           output: null,
+          toolCalls: `lookup({"id":"${id}"}) -> {"found":true}`,
         }),
       );
       const count = (result: string) => scores.filter((one) => one.result === result).length;
@@ -210,7 +211,9 @@ test("a project with no prompt text gets a playbook with ids and counters", asyn
   ]);
   assert.match(run.draft?.summary ?? "", /^1 lesson\. Passes 4 of 4 .* baseline passes 0 of 4\.$/);
   assert.ok(run.calls.every(({ request }) => !request.user.includes("<prompt>")));
-  assert.ok(run.calls[0]?.request.user.includes("why t"), "the Reflector reads the result");
+  const read = run.calls[0]?.request.user ?? "";
+  assert.ok(read.includes("why t"), "the Reflector reads the result");
+  assert.match(read, /<tool_calls>\nlookup\(\{"id":"t\d+"\}\) -> \{"found":true\}\n<\/tool_calls>/);
 });
 
 test("each step changes the playbook by single items: what stays is never rewritten", async () => {
