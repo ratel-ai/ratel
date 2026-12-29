@@ -260,11 +260,17 @@ async function profileSecrets(
   deps: ImageBuildDeps,
 ): Promise<string[]> {
   if (!isServerName(name)) return [];
-  const names = (await deps.secrets.list(projectId, name)).map((secret) => secret.name);
-  const opened = await openSecretValues({ projectId, sandboxName: name }, names, deps);
-  if (opened.ok) return Object.values(opened.values);
-  logger.warn({ project_id: projectId, reason: opened.reason }, "secrets of a server not opened");
-  return [];
+  const opened = await Promise.all(
+    (await deps.secrets.list(projectId, name)).map((secret) =>
+      // One by one: a secret that does not open must not leave the others in the output.
+      openSecretValues({ projectId, sandboxName: name }, [secret.name], deps),
+    ),
+  );
+  const refused = opened.filter(({ ok }) => !ok).length;
+  if (refused > 0) {
+    logger.warn({ project_id: projectId, refused }, "secrets of a server not opened");
+  }
+  return opened.flatMap((secret) => (secret.ok ? Object.values(secret.values) : []));
 }
 
 /**

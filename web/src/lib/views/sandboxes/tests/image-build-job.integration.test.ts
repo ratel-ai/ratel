@@ -125,7 +125,7 @@ async function setup(over: Setup = {}) {
   const limits = createInMemoryUsageLimits(
     over.vmStartsPerDay === undefined ? {} : { sandbox_vm_starts_per_day: over.vmStartsPerDay },
   );
-  const deps: ImageBuildDeps = {
+  const deps: ImageBuildDeps & { secrets: typeof secrets } = {
     builds,
     bundles,
     provider,
@@ -826,6 +826,8 @@ test("the output of the build of an MCP server hides the secrets of its eval pro
   // The config of a server names no secret: they are in the profile.
   const { secrets: _, ...config } = CONFIG;
   const t = await setup({ source: "ratel_build", config: { ...config, name }, secretsOf: name });
+  // A secret that does not open any more must not stop the redaction of the others.
+  await t.deps.secrets.set(PROJECT_ID, "BROKEN", "not-sealed", "user_1", name);
   t.provider.onExec = (_vm, request) =>
     request.command.includes("docker build")
       ? { exitCode: 1, stdout: "", stderr: `#7 0.5 token ${SECRET}\n`, timedOut: false }
