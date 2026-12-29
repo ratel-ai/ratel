@@ -35,6 +35,12 @@ The server listens on a port nobody publishes, which is also its health check.
 a drain otherwise, and a 3 s wait when a drain found nothing. On an `api` process,
 `GET /api/cron/drain` answers 202 `{ ok: true, skipped: "worker" }`.
 
+**A lane runs beside the loop, in the roles that it names.** A module gives lanes for work that
+must not wait for a sweep or hold one up (`Registration.workerLanes`). A lane runs in `worker` and
+`persist` unless its `roles` say otherwise. An `all` process has no worker loop, so it runs only the
+lanes that name `all`: today `eval_runs`, which moves the open eval runs every few seconds. The
+minute tick takes the same step, for a process that stopped.
+
 **Only the web process migrates.** The worker waits for a healthy web (`depends_on` in
 `docker-compose.yml`).
 

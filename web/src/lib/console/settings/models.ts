@@ -2,9 +2,9 @@ import { type Config, getConfig } from "@/config";
 import { embeddingProviderFromConfig } from "@/lib/adapters/oss/embedding-provider";
 import type { OrgRole } from "@/lib/contracts/session";
 import { deploymentEnvironment } from "@/lib/platform/environment";
-import { choiceClient } from "@/lib/readings/decisions/choice";
+import { engineClient } from "@/lib/readings/decisions/client";
 import { resolveDecisionEngine } from "@/lib/readings/decisions/engine";
-import { decisionClient, OPENAI_DECISIONS_MODEL } from "@/lib/readings/decisions/openai";
+import { OPENAI_DECISIONS_MODEL } from "@/lib/readings/decisions/openai";
 import { DECISION_VENDORS } from "@/lib/readings/decisions/vendors";
 import { models, providerFor } from "@/lib/readings/models";
 import {
@@ -183,28 +183,13 @@ async function checkDecision(config: Config, environment: string, fetchImpl?: ty
     const reason = explainDecisionSetup(config).reason ?? "No decision model.";
     return { kind: "decision", ok: null, message: reason } satisfies ModelCheck;
   }
-  const shared = {
-    ...(fetchImpl ? { fetchImpl } : {}),
+  const client = engineClient(resolved, {
+    fetchImpl,
     feature: CHECK_FEATURE,
     attempts: 1,
     retryRateLimit: false,
     timeoutMs: CHECK_TIMEOUT_MS,
-  };
-  const client =
-    resolved.name === "openai"
-      ? decisionClient({
-          apiKey: resolved.apiKey,
-          baseUrl: resolved.baseUrl,
-          ...(resolved.model ? { model: resolved.model } : {}),
-          ...shared,
-        })
-      : choiceClient({
-          vendor: resolved.name,
-          baseUrl: resolved.baseUrl,
-          model: resolved.model ?? "",
-          ...(resolved.apiKey ? { apiKey: resolved.apiKey } : {}),
-          ...shared,
-        });
+  });
   try {
     const { ms } = await timed(() =>
       client.decideChoice("I was charged twice, give me my money back", OPTIONS, FRAMING),

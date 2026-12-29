@@ -136,6 +136,11 @@ export type SandboxRun = {
   response: RunResponse | null;
   /** The contract error code, `infra_error`, `provider_refused` or `timeout`. Null when the run completed. */
   errorCode: string | null;
+  /**
+   * The sandbox service failed before the agent started, and the same run can work later. Its error
+   * code is `infra_error`.
+   */
+  notStarted?: true;
   /** Why the run failed. */
   reason: string | null;
   /** The container logs, redacted, the end only. */
@@ -155,6 +160,9 @@ export type SandboxRun = {
   startedAt: Date | null;
   finishedAt: Date | null;
 };
+
+/** The stored error code of a run with `notStarted`. The API and the console show `infra_error`. */
+export const NOT_STARTED = "not_started";
 
 /** The start of `requestedBy` of a run that a trial of an eval started: `eval_trial:<trial id>`. */
 export const EVAL_TRIAL_PREFIX = "eval_trial:";

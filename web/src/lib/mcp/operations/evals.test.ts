@@ -980,6 +980,30 @@ test("evals_get_trial: withholds the output and the scorer reasons without conte
   assert.equal(result.data.scorers[0]?.reason, null);
 });
 
+test("evals_get_trial: says what the judge did not see, also without content access", async () => {
+  const notSeen = "The judge did not see 9 characters of the output.";
+  const [scorer] = trial({}).scorers;
+  assert.ok(scorer);
+  const scorers = [{ ...scorer, reason: `No. ${notSeen}`, notSeen }];
+  const read = ok<{ scorers: unknown[] }>(
+    await call(
+      "evals_get_trial",
+      { runId: RUN, trialId: TRIAL },
+      { trials: async () => [trial({ scorers })], mayReadContent: async () => false },
+    ),
+  );
+  assert.deepEqual(read.data.scorers, [
+    {
+      name: scorer.name,
+      kind: scorer.kind,
+      gating: scorer.gating,
+      status: scorer.status,
+      reason: null,
+      notSeen,
+    },
+  ]);
+});
+
 test("evals_get_trial: withholds the agent error text without content access, keeps the reason of an invalid trial", async () => {
   const read = async (one: Trial, readable: boolean) =>
     ok<{ reason: unknown }>(

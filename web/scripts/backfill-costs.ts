@@ -1,7 +1,8 @@
 #!/usr/bin/env tsx
 /**
  * Give a cost to stored model calls that have none, or restate the stored
- * costs at the prices of now (RC-482).
+ * costs at the prices of the table now (RC-482). Each call gets the price of its
+ * own day: an earlier price in `MODEL_PRICES` applies up to its last day.
  *
  * Ingest prices each call once, with the prices of that moment. A call of a
  * model priced later (a new entry in `MODEL_PRICES`, or a project's own price)
@@ -11,7 +12,7 @@
  * model with no price stay null.
  *
  * `--reprice` restates the rows that already have a cost instead, after a
- * price correction: each gets the cost of now, and a row whose model has no
+ * price correction: each gets the cost that ingest would store now, and a row whose model has no
  * price now loses its cost. `--dry-run` writes nothing and prints, for each
  * organization, model and table, the rows that would change and their old and
  * new cost totals. `--exclude-organization` (repeatable) leaves an
@@ -31,6 +32,7 @@
 import "./load-env";
 import { parseArgs } from "node:util";
 
+import { checkClickHouseMigrations } from "@/lib/platform/clickhouse/readiness";
 import { getDb } from "@/lib/platform/db/client";
 import {
   type CostChange,
@@ -50,6 +52,9 @@ async function main() {
   const projectId = values.project;
   const scope = projectId ? ` in project ${projectId}` : "";
   const log = { info: (line: string) => console.log(line) };
+
+  // As the app at its start: the reads and writes of the spans refuse a ClickHouse not checked.
+  await checkClickHouseMigrations();
 
   if (!values.reprice) {
     if (values["dry-run"] || values["exclude-organization"].length > 0) {

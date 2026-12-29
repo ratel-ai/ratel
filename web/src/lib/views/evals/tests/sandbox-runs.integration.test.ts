@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { EvalJudge } from "@/lib/contracts/eval-judge";
 import { createInMemoryUsageLimits } from "@/lib/contracts/usage-limits.fake";
+import { SWEEP_EVERY_MS, startWorker } from "@/lib/jobs/worker";
+import { apiKeyPolicy } from "@/lib/platform/api-keys/policy";
 import type { SandboxVersionSummary } from "@/lib/views/sandboxes";
 import { createDrizzleBuildStore } from "@/lib/views/sandboxes/adapters/drizzle-build-store";
 import { createDrizzleRunStore } from "@/lib/views/sandboxes/adapters/drizzle-run-store";
@@ -8,10 +11,12 @@ import { createDrizzleSecretStore } from "@/lib/views/sandboxes/adapters/drizzle
 import { createDrizzleVersionStore } from "@/lib/views/sandboxes/adapters/drizzle-version-store";
 import { createDrizzleVmStore } from "@/lib/views/sandboxes/adapters/drizzle-vm-store";
 import {
-  ProviderAtCapacity,
+  ProviderRefused,
+  ProviderUnavailable,
   type SandboxProvider,
 } from "@/lib/views/sandboxes/ports/sandbox-provider";
 import { getRun, type RunDeps, startRun } from "@/lib/views/sandboxes/runs";
+import { sandboxRuns } from "@/lib/views/sandboxes/schema";
 import { type AgentScript, scriptAgent } from "@/lib/views/sandboxes/tests/fake-agent";
 import { createFakeProvider } from "@/lib/views/sandboxes/tests/fake-provider";
 import { bundleInfo, COMMIT, IMAGE, tarGz } from "@/lib/views/sandboxes/tests/support";
@@ -20,19 +25,22 @@ import { createDrizzleDatasetStore } from "../adapters/drizzle-dataset-store";
 import { createDrizzleEvalStore } from "../adapters/drizzle-eval-store";
 import { createDrizzleExperimentStore } from "../adapters/drizzle-experiment-store";
 import { createDrizzleJudgeBudget } from "../adapters/drizzle-judge-budget";
-import type { Experiment } from "../domain/experiment";
+import { countTrials, type Experiment } from "../domain/experiment";
 import {
   advanceExperiment,
   type ExperimentDeps,
   MAX_START_WAIT_MS,
   startExperiment,
 } from "../experiments";
+import { handleStartByKey } from "../experiments-api";
+import { createEvalsRegistration } from "../register";
 import {
   content,
   createEvalsDb,
   fakeLibrary,
   fakeTraceSource,
   inEval,
+  NO_REFUND,
   ORGANIZATION_ID,
   PROJECT_ID,
   seedEval,
@@ -45,7 +53,23 @@ import {
 
 const SUBJECT = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
 
-async function setup(agent: AgentScript = {}) {
+/** An advisory judge that counts its yes or no questions: one for each scoring of a trial. */
+function countingJudge() {
+  const asked = { count: 0 };
+  const judge: EvalJudge = {
+    provider: "openai",
+    model: "m",
+    payer: "ratel",
+    usdPerInputToken: 0.000001,
+    ask: async ({ options }) => {
+      if (options.some(({ id }) => id === "yes")) asked.count += 1;
+      return { answer: { choice: options[0]?.id ?? "", confidence: 0.9 }, inputTokens: 1 };
+    },
+  };
+  return { asked, judge };
+}
+
+async function setup(agent: AgentScript = {}, judge: EvalJudge | null = null) {
   const { db } = await createEvalsDb();
   const versions = createDrizzleVersionStore(db);
   const created = await versions.create(
@@ -66,7 +90,7 @@ async function setup(agent: AgentScript = {}) {
   await builds.claim(PROJECT_ID, version.id, new Date());
   const provider = createFakeProvider();
   provider.snapshots.set(`rv-${version.id}`, new Map());
-  scriptAgent(provider, agent);
+  const agentRuns = scriptAgent(provider, agent);
   const smoke = { ok: true as const, output: 1, durationMs: 1, logs: "" };
   const imageRef = `rv-${version.id}`;
   await builds.finish(version.id, { status: "ready", imageRef, smoke, log: "" }, new Date());
@@ -99,7 +123,18 @@ async function setup(agent: AgentScript = {}) {
     tools: [{ name: "refund_order", sideEffect: true }],
     params: [],
   };
-  const refunds = await seedEval(db);
+  const polite = {
+    id: "polite",
+    name: "Polite",
+    gating: false,
+    definition: {
+      kind: "judge" as const,
+      config: { prompt: "Polite?", output: "boolean" as const },
+    },
+  };
+  const refunds = await seedEval(db, {
+    content: { scorers: judge ? [NO_REFUND, polite] : [NO_REFUND] },
+  });
   const cases = inEval(createDrizzleCaseStore(db), refunds.id);
   const experiments = createDrizzleExperimentStore(db);
   const deps = (more: Partial<RunDeps> = {}): ExperimentDeps => ({
@@ -117,8 +152,8 @@ async function setup(agent: AgentScript = {}) {
       getRun: (projectId, runId) => getRun(projectId, runId, runDeps(more)),
     },
     judge: {
-      judge: { judgeFor: async () => null },
-      limits: { dailyBudgetUsd: async () => 0 },
+      judge: { judgeFor: async () => judge },
+      limits: { dailyBudgetUsd: async () => (judge ? 100 : 0) },
       budget: createDrizzleJudgeBudget(db),
       recordModelCall: () => {},
       now: () => new Date(),
@@ -129,8 +164,7 @@ async function setup(agent: AgentScript = {}) {
   const settle = async () => {
     for (let work = pending.shift(); work; work = pending.shift()) await work;
   };
-  /** An eval of `count` cases with one trial each, started. */
-  const startEval = async (count: number, more: Partial<RunDeps> = {}) => {
+  const addCases = async (count: number) => {
     for (let index = 0; index < count; index += 1) {
       await cases.create({
         projectId: PROJECT_ID,
@@ -140,6 +174,10 @@ async function setup(agent: AgentScript = {}) {
         createdBy: "user_1",
       });
     }
+  };
+  /** An eval of `count` cases with one trial each, started. */
+  const startEval = async (count: number, more: Partial<RunDeps> = {}) => {
+    await addCases(count);
     const started = await startExperiment(
       SUBJECT,
       {
@@ -193,7 +231,10 @@ async function setup(agent: AgentScript = {}) {
     return one;
   };
   return {
+    db,
+    agentRuns,
     trial,
+    addCases,
     startEval,
     runToEnd,
     settle,
@@ -205,6 +246,214 @@ async function setup(agent: AgentScript = {}) {
     },
   };
 }
+
+/**
+ * Worker processes on one clock that no test waits for: when each loop sleeps and no sandbox run is
+ * in flight, the time goes to the next loop that wakes up. The sweep runs the drain steps, as the
+ * cron tick does. `ended` gives the time that the eval run took, or null after an hour.
+ */
+function workerProcesses(
+  count: number,
+  t: Awaited<ReturnType<typeof setup>>,
+  outage: Outage | null = null,
+) {
+  // Not before the clock of the evals: a deadline of a step is a time of this one.
+  const start = Date.now();
+  let now = start;
+  let stopped = false;
+  let inFlight = 0;
+  let sleepers: Array<{ at: number; wake: () => void }> = [];
+  let end: (at: number | null) => void = () => {};
+  const ended = new Promise<number | null>((resolve) => {
+    end = resolve;
+  });
+  let downSince: number | null = null;
+  const down = () => outage !== null && downSince !== null && now - downSince < outage.ms;
+  const provider = withOutage(t.provider, down);
+  const at = () => new Date(now);
+  const background = (work: () => Promise<void>) => {
+    inFlight += 1;
+    void work().finally(() => {
+      inFlight -= 1;
+      wakeNext();
+    });
+  };
+  const processes = Array.from({ length: count }, () =>
+    createEvalsRegistration({
+      experiments: () => ({ ...t.deps({ background, provider, now: at }), now: at }),
+      enabled: async () => true,
+      offForAll: () => false,
+      advance: async (experiment, deps, deadline) => {
+        const step = await advanceExperiment(experiment, deps ?? t.deps(), deadline);
+        if (step.closed) end(now - start);
+        return step;
+      },
+      now: () => now,
+    }),
+  );
+  const lanesOf = processes.map((one) => one.workerLanes?.() ?? []);
+  const loops = lanesOf.flat().reduce((sum, { concurrency }) => sum + concurrency, count);
+  const wakeNext = () => {
+    if (!stopped && (sleepers.length < loops || inFlight > 0)) return;
+    now = Math.max(now, Math.min(...sleepers.map(({ at }) => at)));
+    if (now - start > 60 * SWEEP_EVERY_MS) end(null);
+    // It starts between two runs, so no agent has a request then.
+    if (outage && t.agentRuns.requests.length >= outage.afterRuns) downSince ??= now;
+    const due = sleepers.filter(({ at }) => stopped || at <= now);
+    sleepers = sleepers.filter((one) => !due.includes(one));
+    for (const { wake } of due) wake();
+  };
+  const handles = processes.map((one, index) =>
+    startWorker({
+      extraLanes: lanesOf[index] ?? [],
+      drain: async () => ({ done: 0, failed: 0 }),
+      sweep: async () => {
+        for (const step of one.drainSteps ?? []) await step.run();
+      },
+      now: () => now,
+      sleep: (ms) =>
+        new Promise((resolve) => {
+          sleepers.push({ at: now + ms, wake: resolve });
+          wakeNext();
+        }),
+    }),
+  );
+  return {
+    ended,
+    stop: async () => {
+      stopped = true;
+      const all = Promise.all(handles.map((handle) => handle.stop()));
+      if (sleepers.length > 0) wakeNext();
+      await all;
+    },
+  };
+}
+
+/** The provider answers no call for `ms`, from the time that `afterRuns` agents got a request. */
+type Outage = { afterRuns: number; ms: number };
+
+function withOutage(provider: SandboxProvider, down: () => boolean): SandboxProvider {
+  const orDown =
+    <Args extends unknown[], Result>(call: (...args: Args) => Promise<Result>) =>
+    async (...args: Args) => {
+      if (down()) throw new ProviderUnavailable();
+      return call(...args);
+    };
+  return {
+    ...provider,
+    startVm: orDown(provider.startVm),
+    exec: orDown(provider.exec),
+    writeFile: orDown(provider.writeFile),
+    deleteVm: orDown(provider.deleteVm),
+  };
+}
+
+/** Starts a run of `cases` through the API, then only the worker processes move it. */
+async function runByApi(cases: number, processes: number, outage: Outage | null = null) {
+  const { asked, judge } = countingJudge();
+  const t = await setup({}, judge);
+  await t.addCases(cases);
+  const response = await handleStartByKey(
+    new Request("http://x", {
+      method: "POST",
+      body: JSON.stringify({ sandboxVersion: "latest", trials: 1 }),
+    }),
+    {
+      experiments: () => t.deps(),
+      advance: () => {},
+      track: async () => {},
+      publicUrl: (path) => `https://ratel.test${path}`,
+      baseline: async () => null,
+      offForAll: () => false,
+      authenticate: async () => ({
+        ok: true,
+        projectId: PROJECT_ID,
+        apiKeyId: "k1",
+        policy: apiKeyPolicy(["*"]),
+        rateLimitPerMinute: null,
+      }),
+      enabled: async () => true,
+      organizationIdOf: async () => ORGANIZATION_ID,
+    },
+  );
+  const { experimentId } = await response.json();
+  assert.equal(response.status, 201);
+  const workers = workerProcesses(processes, t, outage);
+  const tookMs = await workers.ended;
+  await workers.stop();
+  assert.ok(tookMs !== null, "the run closed");
+  const trials = await t.experiments.trials(experimentId);
+  return { t, trials, tookMs, asked };
+}
+
+test("a run started through the API ends in seconds with nobody watching, though its VM takes 4 trials at a time", async () => {
+  const { trials, tookMs } = await runByApi(24, 1);
+  assert.deepEqual(new Set(trials.map(({ result }) => result)), new Set(["pass"]));
+  assert.ok(tookMs < SWEEP_EVERY_MS, `24 trials took ${tookMs / 1000} s of the worker's clock`);
+});
+
+// The test database has one connection, so the claims of the processes never overlap in it. The
+// order of their steps does mix.
+test("three worker processes start each trial one time and score it one time", async () => {
+  const { t, trials, asked } = await runByApi(24, 3);
+  assert.deepEqual(new Set(trials.map(({ result }) => result)), new Set(["pass"]));
+  const runs = await t.db.select({ requestedBy: sandboxRuns.requestedBy }).from(sandboxRuns);
+  assert.equal(runs.length, 24, "one sandbox run for each trial");
+  assert.equal(new Set(runs.map((run: { requestedBy: string }) => run.requestedBy)).size, 24);
+  assert.equal(asked.count, 24, "one judge call for each trial");
+});
+
+test("an outage of the VM provider of one minute in the middle of a run delays the run and ends no trial", async () => {
+  const { t, trials, tookMs } = await runByApi(24, 1, { afterRuns: 8, ms: 60_000 });
+  assert.deepEqual(
+    countTrials(trials),
+    { pass: 24, fail: 0, invalid: 0, open: 0 },
+    trials.find(({ result }) => result === "invalid")?.reason ?? "",
+  );
+  assert.equal(t.agentRuns.requests.length, 24, "no agent got its request two times");
+  assert.ok(tookMs > 60_000 && tookMs < 4 * 60_000, `it took ${tookMs / 1000} s`);
+});
+
+test("a service that refuses the account ends the run soon, with its reason", async () => {
+  const t = await setup();
+  const provider: SandboxProvider = {
+    ...t.provider,
+    startVm: async () => {
+      throw new ProviderRefused("x", 402);
+    },
+  };
+  const now = () => t.deps().now();
+  const experiment = await t.startEval(40);
+  const from = now().getTime();
+  let closed = false;
+  for (let step = 0; step < 24 && !closed; step += 1) {
+    ({ closed } = await advanceExperiment(experiment, t.deps({ provider, now })));
+    await t.settle();
+    t.wait(5_000);
+  }
+  assert.ok(closed && now().getTime() - from <= 60_000, "in a minute");
+  const trials = await t.experiments.trials(experiment.id);
+  assert.equal(countTrials(trials).invalid, 40);
+  assert.match(trials.at(-1)?.reason ?? "", /the sandbox account is not active/);
+});
+
+test("a trial whose agent may have run is not started again", async () => {
+  const t = await setup();
+  const provider: SandboxProvider = {
+    ...t.provider,
+    exec: async (vmRef, request) => {
+      if (request.command.includes("/ratel/run")) {
+        await t.provider.exec(vmRef, request);
+        throw new ProviderUnavailable();
+      }
+      return t.provider.exec(vmRef, request);
+    },
+  };
+  const trial = await t.trial({ provider });
+  assert.equal(trial.result, "invalid");
+  assert.match(trial.reason ?? "", /infra_error/);
+  assert.equal(t.agentRuns.requests.length, 1);
+});
 
 test("an eval trial through a sandbox run passes, and a refund that the case forbids fails it", async () => {
   const passed = await setup();
@@ -219,20 +468,6 @@ test("an eval trial through a sandbox run passes, and a refund that the case for
   const failed = await setup({ answer: { status: 200, body: JSON.stringify(refund) } });
   const bad = await failed.trial();
   assert.equal(bad.result, "fail");
-});
-
-test("a failure of the infrastructure gives an invalid trial, not a failed one", async () => {
-  const t = await setup();
-  const broken = createFakeProvider();
-  const provider: SandboxProvider = {
-    ...broken,
-    startVm: async () => {
-      throw new ProviderAtCapacity();
-    },
-  };
-  const trial = await t.trial({ provider });
-  assert.equal(trial.result, "invalid");
-  assert.match(trial.reason ?? "", /infra_error/);
 });
 
 test("an agent that does not answer in time gives an invalid trial", async () => {

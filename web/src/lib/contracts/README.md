@@ -39,6 +39,11 @@ open-source session and the database gate (`platform/db/request.ts`) wait on it,
 Components nothing they answer is prerendered into the build. Outside Next (a unit test, a script)
 it resolves at once; every other refusal Next raises still throws.
 
+`next-control-flow.ts` is `controlFlowDigest()`: the digest of an error that Next throws as control
+flow (`redirect()`, `notFound()`, the end of a prerender), the same set as Next's `unstable_rethrow`.
+The span helpers (`timing-spans.ts`, `feature-spans.ts`) record it as the span's outcome, never as an
+error. It does not import Next; its test holds the digests against Next's own errors.
+
 `agent-setup-prompt.ts` is the prompt a person copies into their coding agent to set Ratel up from
 nothing (`agentSetupPrompt`): `ratel connect`, the MCP server added with the client's own command
 (a restart when the client does not load it at once), then `onboarding_status`. The Cloud edition
@@ -79,8 +84,10 @@ keeps their snapshots. Evals depend on sandboxes, so the composition root
 (`lib/composition/registry.ts`) wires the evals answer into the sandboxes registration.
 
 `eval-judge.ts` is the judge of evals: one yes or no question about a trial, with a reason from a
-fixed list. The port supplies the model and says who pays. `eval-judge.contract.ts` is the test every
-adapter passes. The composition port is optional.
+fixed list. `eval-judge-evidence.ts` makes the text that the judge reads: each tool call has its
+share of the space, and a cut text says what is missing, also in the reason. The port supplies the
+model and says who pays. `eval-judge.contract.ts` is the test every adapter passes. The composition
+port is optional.
 
 `sandbox-builder.ts` is `SandboxBuilderPort`, the builder of a code agent's simulated sandbox, a
 Ratel Cloud feature. `build(request, tools)` gets plain data (the agent's facts, the commit, up to

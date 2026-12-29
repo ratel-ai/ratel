@@ -55,8 +55,10 @@ export function contract(
       assert.equal(piped.stdout, "from stdin");
     });
 
-    test("a written file is read back, small and large", async () => {
+    test("a written file is read back, empty, small and large", async () => {
       const vmRef = await start();
+      const empty = Buffer.alloc(0);
+      await provider.writeFile(vmRef, { path: "/tmp/empty", body: empty, size: 0 });
       const small = Buffer.from("A=1\n");
       await provider.writeFile(vmRef, { path: "/tmp/small", body: small, size: small.length });
       const large = Buffer.alloc(200, "x");
@@ -66,6 +68,8 @@ export function contract(
       })();
       await provider.writeFile(vmRef, { path: "/home/user/large", body, size: large.length });
       const read = (path: string) => provider.exec(vmRef, { command: `cat ${path}`, timeoutS: 30 });
+      const none = await read("/tmp/empty");
+      assert.deepEqual([none.exitCode, none.stdout], [0, ""]);
       assert.equal((await read("/tmp/small")).stdout, "A=1\n");
       assert.equal((await read("/home/user/large")).stdout, large.toString());
     });
