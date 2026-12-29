@@ -27,6 +27,8 @@ one candidate for each method, and scores the candidates in arms on the same tes
 | `methods/` | The registry (`index.ts`) and one file for each method: `gepa` (prompt) and `ace` (playbook). `trainer: null` is a method that is not built |
 | `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results` (migration 0170) |
 | `queries.ts` | The reads and writes of a run and its candidates, the claim of one job, the spend that counts in the shared daily budget |
+| `split.ts` | `splitCases` (pure): train, validation and test sets. A session is in one set, the test set is the newest sessions, and the seed picks the validation sessions |
+| `cases.ts` | The newest closed turns as cases, without the runs of a sandbox: frozen in an eval dataset when the project allows it, else without text. A run can use the split of an earlier run |
 | `playbook.ts` | What a playbook may hold |
 | `start.ts` | `startHarnessRun`: the refusals, the row and its job |
 | `run.ts` | `advanceHarnessRun`: the pipeline, as far as it can go in one job |

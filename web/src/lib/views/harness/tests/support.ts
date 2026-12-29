@@ -1,5 +1,7 @@
-import { createPrompt } from "@/lib/catalog/agent-config/queries";
-import { PROJECT_ID } from "@/lib/views/evals/tests/support";
+import { createPrompt, listPromptVersions } from "@/lib/catalog/agent-config/queries";
+import { traceTurns } from "@/lib/ledger/schema";
+import type { TraceSource } from "@/lib/views/evals/ports/trace-source";
+import { fakeTraceSource, PROJECT_ID } from "@/lib/views/evals/tests/support";
 import { HARNESS_METHODS, type HarnessMethod } from "../methods";
 import type { HarnessDb } from "../queries";
 import type { CandidateDraft, HarnessTrainer } from "../trainer";
@@ -9,13 +11,17 @@ import type { HarnessCase, HarnessMethodId } from "../types";
 
 export const BASE_TEXT = "You are a support agent.";
 
-export async function seedPrompt(db: HarnessDb): Promise<{ id: string; version: number }> {
+export async function seedPrompt(
+  db: HarnessDb,
+): Promise<{ id: string; version: number; versionId: string }> {
   const live = await createPrompt(
     { projectId: PROJECT_ID, name: "support", text: BASE_TEXT, status: "published" },
     db,
   );
   if (!live.ok) throw new Error(`the prompt is not made: ${live.reason}`);
-  return { id: live.row.id, version: live.row.version };
+  const [version] = await listPromptVersions(PROJECT_ID, live.row.id, db);
+  if (!version) throw new Error("the prompt has no version");
+  return { id: live.row.id, version: live.row.version, versionId: version.id };
 }
 
 export type DummyState = { proposed: boolean; scores: Array<number | null> };
@@ -62,4 +68,43 @@ export function methodsWith(
     return { ...HARNESS_METHODS[id], trainer: trainer ? () => trainer : null };
   };
   return { gepa: method("gepa"), ace: method("ace") };
+}
+
+export type SeedTurn = { session: string; minute: number; failed?: boolean; traceId?: string };
+
+/** Closed turns of the project, a minute apart. Returns their ids, in order. */
+export async function seedTurns(db: HarnessDb, turns: readonly SeedTurn[]): Promise<string[]> {
+  const rows = await db
+    .insert(traceTurns)
+    .values(
+      turns.map(({ session, minute, failed, traceId }) => {
+        const at = new Date(Date.UTC(2026, 10, 1, 0, minute));
+        return {
+          projectId: PROJECT_ID,
+          sessionId: session,
+          turnKey: `otlp:${traceId ?? `trace-${minute}`}`,
+          turnSource: "otlp",
+          lane: "otlp",
+          status: "closed",
+          errorCount: failed ? 1 : 0,
+          startedAt: at,
+          endedAt: at,
+          lastReceivedAt: at,
+        };
+      }),
+    )
+    .returning({ id: traceTurns.id });
+  return rows.map(({ id }) => id);
+}
+
+/** What the traces of the project hold: each turn asks for its own order. */
+export function harnessTraces(over: Partial<TraceSource> = {}): TraceSource {
+  return fakeTraceSource({
+    loadTurn: async (_projectId, turnId) => ({
+      ask: `Where is the order of ${turnId}?`,
+      messages: [],
+      toolCalls: [],
+    }),
+    ...over,
+  });
 }

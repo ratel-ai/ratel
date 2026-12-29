@@ -32,6 +32,11 @@ compare them with the same measure.
    latency; what nothing measured is null, never 0.
 5. **A method never sees the test cases.** The pipeline gives it the train and validation cases, and
    refuses an evaluation of another case.
+   The split is by session and by time: all turns of a session are in one set, and the test set is
+   the newest sessions (30% of the cases). The run stores the split, so a later run can use it. A
+   run with too few cases is refused and trains nothing. The runs of a sandbox are never cases. The
+   text of a case is frozen in an eval dataset only when the project lets Ratel read captured text
+   (`read_content`).
 6. **Short jobs, saved state.** An evaluation takes minutes and a run takes hours. The job
    `advance_harness_run` goes as far as it can in two minutes and saves the method's state after each
    step. A drain step queues the job again each minute while the run is open. A step can run again

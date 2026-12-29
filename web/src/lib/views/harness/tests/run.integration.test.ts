@@ -115,7 +115,10 @@ test("a run trains two methods, waits for a score, and keeps one candidate for e
   assert.equal(version?.version, null, "it is not served");
   assert.equal(version?.text, REWRITE.kind === "prompt" ? REWRITE.text : "");
   assert.deepEqual(playbook?.playbook, LESSONS.kind === "playbook" ? LESSONS.playbook : null);
-  assert.deepEqual(t.armsOf.map((kinds) => kinds.toSorted()), [["playbook", "prompt"]]);
+  assert.deepEqual(
+    t.armsOf.map((kinds) => kinds.toSorted()),
+    [["playbook", "prompt"]],
+  );
 });
 
 test("a method that asks for the test cases, or that keeps failing, ends alone", async () => {
