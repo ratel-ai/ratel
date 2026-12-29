@@ -17,7 +17,7 @@ import {
 } from "@/lib/views/evals/tests/support";
 import { insertHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
 import { harnessShipments } from "../schema";
-import { livePlaybook, shipHarnessCandidate, shipStatesOf } from "../ship";
+import { livePlaybook, shipHarnessCandidate, shipStatesOf, withdrawPlaybook } from "../ship";
 import { BASE_TEXT, seedPrompt } from "./test-support";
 
 const REWRITE = `${BASE_TEXT} Look up the order first.`;
@@ -63,6 +63,11 @@ async function setup() {
       { projectId, candidateId, actor: "user-1" },
       { db, enabled: async () => enabled, now: () => new Date() },
     );
+  const withdraw = (candidateId: string, { projectId = PROJECT_ID, enabled = true } = {}) =>
+    withdrawPlaybook(
+      { projectId, candidateId },
+      { db, enabled: async () => enabled, now: () => new Date() },
+    );
   /** What an SDK gets from `GET /v1/agent-config`. */
   const pull = async (projectId = PROJECT_ID, offForAll = false) => {
     const response = await handleAgentConfigPull(
@@ -86,7 +91,7 @@ async function setup() {
     const states = await shipStatesOf(row, [rewrite, playbook], db);
     return [rewrite, playbook].map(({ id }) => states.get(id)?.state);
   };
-  return { db, prompt, run, ship, pull, statesOf };
+  return { db, prompt, run, ship, withdraw, pull, statesOf };
 }
 
 test("an approved prompt candidate becomes the live version through its own prompt_versions row", async () => {
@@ -151,12 +156,58 @@ test("a second approval replaces the live playbook, and the first can come back"
   const now = await t.pull();
   assert.deepEqual([now.playbook.version, /price/.test(now.playbook.text)], [2, true]);
   assert.notEqual(now.configVersion, old.configVersion);
-  assert.deepEqual(await t.statesOf(first), ["ready", "replaced"]);
+  assert.deepEqual(await t.statesOf(first), ["ready", "ended"]);
   assert.deepEqual(await t.statesOf(second), ["ready", "live"]);
 
   assert.ok((await t.ship(first.playbook.id)).ok);
   const back = await t.pull();
   assert.deepEqual([back.playbook.version, /date/.test(back.playbook.text)], [3, true]);
+});
+
+test("a withdrawn playbook is not served, stays in the history, and can be live again", async () => {
+  const t = await setup();
+  const run = await t.run("Say the date.");
+  const none = await t.pull();
+  assert.ok((await t.ship(run.playbook.id)).ok);
+  const withdrawn = await t.withdraw(run.playbook.id);
+  assert.ok(withdrawn.ok);
+  assert.ok(withdrawn.shipment.endedAt);
+  const after = await t.pull();
+  assert.equal("playbook" in after, false);
+  assert.equal(after.configVersion, none.configVersion);
+  assert.deepEqual(await t.statesOf(run), ["ready", "ended"]);
+
+  assert.ok((await t.ship(run.playbook.id)).ok);
+  assert.equal((await t.pull()).playbook.version, 2);
+  const history = (await shipStatesOf(run.row, [run.playbook], t.db)).get(run.playbook.id)?.history;
+  assert.deepEqual(
+    history?.map(({ version, endedAt }) => [version, endedAt === null]),
+    [
+      [2, true],
+      [1, false],
+    ],
+  );
+});
+
+test("a withdrawal names the live playbook, or it changes nothing", async () => {
+  const t = await setup();
+  const [first, second] = [await t.run("Say the date."), await t.run("Say the price.")];
+  const code = async (result: ReturnType<typeof t.withdraw>) => {
+    const answer = await result;
+    return answer.ok ? "ok" : answer.code;
+  };
+  assert.equal(await code(t.withdraw(first.playbook.id)), "not_live");
+  assert.ok((await t.ship(first.playbook.id)).ok);
+  assert.ok((await t.ship(second.playbook.id)).ok);
+  assert.ok((await t.ship(second.rewrite.id)).ok);
+  assert.equal(await code(t.withdraw(first.playbook.id)), "not_live");
+  assert.equal(await code(t.withdraw(second.rewrite.id)), "not_live");
+  assert.equal(
+    await code(t.withdraw(second.playbook.id, { projectId: OTHER_PROJECT_ID })),
+    "not_live",
+  );
+  assert.equal(await code(t.withdraw(second.playbook.id, { enabled: false })), "off");
+  assert.match((await t.pull()).playbook.text, /price/);
 });
 
 test("an open run, another project and a project without the switch ship nothing", async () => {

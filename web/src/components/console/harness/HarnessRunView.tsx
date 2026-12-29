@@ -1,7 +1,7 @@
 "use client";
 
 import { StatusDot } from "@ratel/design-system/badge";
-import { CopyButton } from "@ratel/design-system/code";
+import { CodeBlock, CopyButton } from "@ratel/design-system/code";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
@@ -18,6 +18,7 @@ import type {
 } from "@/lib/views/harness/page-model";
 import type { PlaybookItem } from "@/lib/views/harness/types";
 import { ArmCard } from "./ArmCard";
+import { playbookSnippets } from "./playbook-snippets";
 import { ShipCandidate } from "./ShipCandidate";
 
 /**
@@ -28,11 +29,14 @@ export function HarnessRunView({
   model,
   projectId,
   canShip,
+  configUrl,
 }: {
   model: RunPageModel;
   projectId: string;
   /** False in a support session, which changes nothing. */
   canShip: boolean;
+  /** The address of `GET /v1/agent-config` on this deployment. */
+  configUrl: string;
 }) {
   useRefreshWhile(model.state.open);
   const learned = model.prompt || model.playbook;
@@ -83,6 +87,12 @@ export function HarnessRunView({
             {model.playbook ? (
               <Lessons {...model.playbook}>
                 <ShipCandidate projectId={projectId} ship={model.playbook.ship} allowed={canShip} />
+                <h4 className="mt-2 text-sm font-medium text-fg">Read it in your agent</h4>
+                <p className="text-ui text-fg-muted">
+                  The code adds the live playbook to the system prompt. With no live playbook, the
+                  prompt stays as it is. Put a key of this project in RATEL_API_KEY.
+                </p>
+                <CodeBlock samples={playbookSnippets(configUrl)} />
               </Lessons>
             ) : null}
           </div>

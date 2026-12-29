@@ -9,6 +9,7 @@ import {
   type ShipCandidateAnswer,
   type ShipCandidateInput,
   shipCandidateAsMember,
+  withdrawPlaybookAsMember,
 } from "@/lib/views/harness/ship-as-member";
 import {
   type StartHarnessAnswer,
@@ -61,5 +62,23 @@ export async function shipHarnessCandidateAction(
   } catch (err) {
     logger.error({ err, project_id: input?.projectId }, "harness_ship_failed");
     return { ok: false, message: "Nothing was shipped. Try again." };
+  }
+}
+
+/** Takes the live playbook back, as `withdraw_harness_playbook`. */
+export async function withdrawHarnessPlaybookAction(
+  input: ShipCandidateInput,
+): Promise<ShipCandidateAnswer> {
+  try {
+    const answer = await withdrawPlaybookAsMember(input, {
+      findScope: memberScope,
+      isRestricted: isRestrictedBySupportSession,
+      ship: liveShipDeps,
+    });
+    if (answer.ok) revalidatePath(harnessHref(input.projectId), "layout");
+    return answer;
+  } catch (err) {
+    logger.error({ err, project_id: input?.projectId }, "harness_withdraw_failed");
+    return { ok: false, message: "The playbook is still live. Try again." };
   }
 }

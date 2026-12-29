@@ -104,7 +104,9 @@ compare them with the same measure.
       candidate (decision 11), so there is no pull request.
     - A project has one live playbook. `GET /v1/agent-config` returns it as `playbook: { version,
       text }`, where `text` is the section to add at the end of the system prompt. The field is absent
-      when there is none. A new approval replaces the live one, and a replaced one can be approved again.
+      when there is none. A new approval replaces the live one, and one that ended can be approved again.
+    - A person can withdraw the live playbook with nothing in its place (`withdraw_harness_playbook`).
+      Its shipment stays, with the time it ended, so the measure on live traffic stops there.
     - A sandbox run with a pinned prompt gets no playbook: the pinned text is all that it tests.
     - The switch of one project does not take back an approved playbook. With Harness off for the
       whole deployment, the field is not served.

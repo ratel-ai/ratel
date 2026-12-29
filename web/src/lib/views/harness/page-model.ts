@@ -115,6 +115,8 @@ export type ShipView = {
   /** Null: it never went live. */
   version: number | null;
   shippedAt: string | null;
+  /** When a playbook stopped being live. */
+  endedAt: string | null;
 };
 
 export type StandInView = {
@@ -291,6 +293,7 @@ function shipView(
     reason: ship?.reason ?? null,
     version: ship?.shipment?.version ?? null,
     shippedAt: ship?.shipment?.shippedAt.toISOString() ?? null,
+    endedAt: ship?.shipment?.endedAt?.toISOString() ?? null,
   };
 }
 

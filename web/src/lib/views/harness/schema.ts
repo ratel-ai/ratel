@@ -234,8 +234,8 @@ export const harnessArmResults = pgTable(
 
 /**
  * What a person approved, one row for each time that a candidate went live. A prompt is live while the
- * live `prompts` row has `version`. A project has one live playbook: the row with no `replaced_at`,
- * which `GET /v1/agent-config` serves. `version` counts the playbooks of the project then.
+ * live `prompts` row has `version`. A project has one live playbook: the row with no
+ * `endedAt`, which `GET /v1/agent-config` serves. `version` counts the playbooks of the project then.
  */
 export const harnessShipments = pgTable(
   "harness_shipments",
@@ -251,8 +251,8 @@ export const harnessShipments = pgTable(
     version: integer("version").notNull(),
     shippedBy: text("shipped_by").notNull(),
     shippedAt: timestamp("shipped_at", { withTimezone: true }).notNull().defaultNow(),
-    /** When another playbook took its place; always null for a prompt. */
-    replacedAt: timestamp("replaced_at", { withTimezone: true }),
+    /** When it stopped: another playbook took its place, or a person withdrew it. Null for a prompt. */
+    endedAt: timestamp("replaced_at", { withTimezone: true }),
   },
   (t) => [
     index("harness_shipments_candidate_idx").on(t.candidateId, t.shippedAt),
@@ -261,7 +261,7 @@ export const harnessShipments = pgTable(
       .where(sql`${t.kind} = 'playbook'`),
     uniqueIndex("harness_shipments_live_playbook_idx")
       .on(t.projectId)
-      .where(sql`${t.kind} = 'playbook' and ${t.replacedAt} is null`),
+      .where(sql`${t.kind} = 'playbook' and ${t.endedAt} is null`),
     check("harness_shipments_kind_check", sql`${t.kind} in ('prompt', 'playbook')`),
   ],
 );

@@ -71,26 +71,36 @@ export type TrackPlan = {
   prompt: { name: string; before: number; after: number } | null;
 };
 
-/** Null: the run shipped nothing. */
+/** `shipments`: each one of the candidates of the run. Null: the run shipped nothing. */
 export function trackPlan(
   run: Pick<HarnessRunRow, "promptName" | "baseVersion">,
   shipments: readonly HarnessShipmentRow[],
   now: Date,
 ): TrackPlan | null {
-  const sorted = shipments.toSorted((a, b) => a.shippedAt.getTime() - b.shippedAt.getTime());
-  const last = sorted.at(-1);
+  const all = shipments.toSorted((a, b) => a.shippedAt.getTime() - b.shippedAt.getTime());
+  const last = all.at(-1);
   if (!last) return null;
-  // A playbook that was replaced before the prompt went live is not a part of the change.
-  const live = sorted.filter(
-    (one) => one === last || !one.replacedAt || one.replacedAt > last.shippedAt,
+  const sorted = all.filter(
+    (one, at) => !all.slice(at + 1).some(({ candidateId }) => candidateId === one.candidateId),
   );
+  // A playbook that ended before the prompt went live is not a part of the change.
+  const live = sorted.filter((one) => one === last || !one.endedAt || one.endedAt > last.shippedAt);
   const first = live[0] ?? last;
   const kinds = new Set<CandidateKind>(live.map(({ kind }) => kind));
-  const ends = live.flatMap(({ replacedAt }) => replacedAt?.getTime() ?? []);
+  // The time that the same playbook was live earlier is not "before".
+  const earlier = all.flatMap(({ candidateId, endedAt }) =>
+    endedAt && endedAt <= first.shippedAt && live.some((one) => one.candidateId === candidateId)
+      ? endedAt.getTime()
+      : [],
+  );
+  const ends = live.flatMap(({ endedAt }) => endedAt?.getTime() ?? []);
   const prompt = live.find(({ kind }) => kind === "prompt");
   return {
     arm: kinds.size === 2 ? "both" : last.kind,
-    before: { from: new Date(first.shippedAt.getTime() - WINDOW_MS), to: first.shippedAt },
+    before: {
+      from: new Date(Math.max(first.shippedAt.getTime() - WINDOW_MS, ...earlier)),
+      to: first.shippedAt,
+    },
     after: {
       from: last.shippedAt,
       to: new Date(Math.min(now.getTime(), last.shippedAt.getTime() + WINDOW_MS, ...ends)),
@@ -124,7 +134,7 @@ export function trackOf(
     message: `Not enough data. ${message}`,
     scorers: [],
   });
-  // Another playbook can end the time before its 7 days.
+  // A withdrawal or another playbook can end the time before its 7 days.
   const over = plan.after.to < now || now.getTime() - plan.after.from.getTime() >= WINDOW_MS;
   const named = plan.prompt ? " that name the version of this prompt" : "";
   if (after.runs === 0 && scores.afterAny > 0) {
@@ -138,7 +148,7 @@ export function trackOf(
     );
   }
   if (after.runs === 0)
-    return waiting(`There are no scored runs${named} from the 7 days after the ship.`);
+    return waiting(`There are no scored runs${named} from the time after the ship.`);
   const verdict = compared(before, after);
   return {
     ...base,

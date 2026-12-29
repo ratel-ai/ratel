@@ -200,6 +200,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   // The Harness optimizer (ADR-0039). A run spends model budget and sandbox runs.
   ["start_harness_run", true],
   ["approve_harness_candidate", true],
+  ["withdraw_harness_playbook", true],
   ["list_harness_runs", false],
   ["get_harness_run", false],
   ["list_description_rewrites", false],

@@ -12,12 +12,17 @@ import { HARNESS_METHODS } from "../methods";
 import { loadHarnessList, loadHarnessRunPage } from "../page-load";
 import { getHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
 import { harnessArmResults, harnessRuns } from "../schema";
-import { type ShipAsMemberDeps, shipCandidateAsMember } from "../ship-as-member";
+import {
+  type ShipAsMemberDeps,
+  shipCandidateAsMember,
+  withdrawPlaybookAsMember,
+} from "../ship-as-member";
 import { type StartAsMemberDeps, startHarnessRunAsMember } from "../start-as-member";
 import type { LiveScores } from "../track";
 import type { ArmName, CaseResult, StandInFacts } from "../types";
 import { BASE_TEXT, seedPrompt } from "./test-support";
 
+const CONFIG_URL = "https://ratel.example.com/v1/agent-config";
 const LESSON = { id: "ace-1", text: "Say the delivery date.", helpful: 16, harmful: 3 };
 const STAND_IN: StandInFacts = {
   models: ["claude-haiku-5-5"],
@@ -73,7 +78,12 @@ async function setup(over: Partial<StartAsMemberDeps> = {}, enabled = true) {
     });
     assert.ok(model);
     const html = render(
-      createElement(HarnessRunView, { model, projectId: PROJECT_ID, canShip: true }),
+      createElement(HarnessRunView, {
+        model,
+        projectId: PROJECT_ID,
+        canShip: true,
+        configUrl: CONFIG_URL,
+      }),
     );
     return { model, html, text: visibleText(html) };
   };
@@ -242,20 +252,26 @@ test("each candidate has Approve and ship until it is live, and a support sessio
   const before = await t.view(runId);
   assert.equal(before.text.match(/Approve and ship/g)?.length, 2);
   assert.match(before.html, /Copy as Markdown/);
+  assert.ok(before.html.includes(CONFIG_URL));
   const locked = visibleText(
     render(
       createElement(HarnessRunView, {
         model: before.model,
         projectId: PROJECT_ID,
         canShip: false,
+        configUrl: CONFIG_URL,
       }),
     ),
   );
   assert.doesNotMatch(locked, /Approve and ship/);
 
   const candidateId = before.model.playbook?.ship.candidateId;
-  const ship = (over: Partial<ShipAsMemberDeps> = {}, projectId = PROJECT_ID) =>
-    shipCandidateAsMember(
+  const ship = (
+    over: Partial<ShipAsMemberDeps> = {},
+    projectId = PROJECT_ID,
+    change = shipCandidateAsMember,
+  ) =>
+    change(
       { projectId, candidateId },
       {
         findScope: async (id) =>
@@ -280,6 +296,15 @@ test("each candidate has Approve and ship until it is live, and a support sessio
   const measured = await t.view(runId, liveScores([20, 50], [6, 40]));
   assert.match(measured.text, /Worse on live traffic than before the ship/);
   assert.match(measured.text, /Measured on live traffic 40% of 50 runs 15% of 40 runs/);
+
+  assert.doesNotMatch(before.text, /Withdraw/);
+  assert.match(text, /Withdraw/);
+  const restricted = { isRestricted: async () => true };
+  assert.equal((await ship(restricted, PROJECT_ID, withdrawPlaybookAsMember)).ok, false);
+  assert.equal((await ship({}, PROJECT_ID, withdrawPlaybookAsMember)).ok, true);
+  const away = await t.view(runId);
+  assert.match(away.text, /Not live now: version 1, shipped .*, ended .*Ship again/);
+  assert.doesNotMatch(away.text, /Withdraw/);
   assert.equal(text.match(/Approve and ship/g)?.length, 1);
 });
 

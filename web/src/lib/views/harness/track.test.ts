@@ -27,7 +27,7 @@ function shipment(
     version: kind === "prompt" ? 4 : 1,
     shippedBy: "user-1",
     shippedAt: later(days),
-    replacedAt: null,
+    endedAt: null,
     ...over,
   };
 }
@@ -94,19 +94,27 @@ test("the plan compares 7 days on each side, by prompt version only for a prompt
     after: { from: SHIPPED, to: later(7) },
     prompt: { name: "support", before: 3, after: 4 },
   });
-  const playbook = trackPlan(RUN, [shipment("playbook", 0, { replacedAt: later(2) })], later(30));
+  const playbook = trackPlan(RUN, [shipment("playbook", 0, { endedAt: later(2) })], later(30));
   assert.deepEqual([playbook?.prompt, playbook?.after.to], [null, later(2)]);
 });
 
-test("both candidates of a run live are one change, but not a playbook that was replaced first", () => {
+test("both candidates of a run live are one change, but not a playbook that ended first", () => {
   const both = trackPlan(RUN, [shipment("playbook", 1), shipment("prompt")], later(3));
   assert.deepEqual(
     [both?.arm, both?.before.to, both?.after.from, both?.after.to],
     ["both", SHIPPED, later(1), later(3)],
   );
-  const replaced = shipment("playbook", 0, { replacedAt: later(1) });
+  const replaced = shipment("playbook", 0, { endedAt: later(1) });
   const alone = trackPlan(RUN, [replaced, shipment("prompt", 2)], later(3));
   assert.deepEqual([alone?.arm, alone?.before.to], ["prompt", later(2)]);
+});
+
+test("a playbook that is approved again compares with the time that it was away", () => {
+  const first = shipment("playbook", 0, { endedAt: later(3) });
+  const again = shipment("playbook", 5, { id: "again", version: 2, endedAt: later(6) });
+  const plan = trackPlan(RUN, [again, first], later(30));
+  assert.deepEqual(plan?.before, { from: later(3), to: later(5) });
+  assert.deepEqual(plan?.after, { from: later(5), to: later(6) });
 });
 
 test("a failed read of the scores does not throw", async () => {

@@ -37,6 +37,7 @@ import {
   type ShipState,
   shipHarnessCandidate,
   shipStatesOf,
+  withdrawPlaybook,
 } from "@/lib/views/harness/ship";
 import { type StartHarnessDeps, startHarnessRun } from "@/lib/views/harness/start";
 import {
@@ -51,7 +52,8 @@ import { liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
 
 /**
  * The Harness optimizer as tools (ADR-0039, `harness`): start a run, list the runs, read one
- * with its candidates, its arms and what each candidate adds, and approve and ship a candidate. A candidate is learned from captured
+ * with its candidates, its arms and what each candidate adds, approve and ship a
+ * candidate, and take the live playbook back. A candidate is learned from captured
  * text, so its text follows `content-access.ts`.
  */
 
@@ -155,11 +157,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       }),
       async execute(ctx, { candidateId }) {
         await requireEnabled(deps, ctx);
-        if (ctx.auth.kind === "project-agent") {
-          throw new McpOperationError("forbidden", "A person must approve a harness candidate.", {
-            reason: "needs_person",
-          });
-        }
+        requirePerson(ctx, "approve a harness candidate");
         const shipped = await shipHarnessCandidate(
           { projectId: ctx.projectId, candidateId, actor: requester(ctx.auth) },
           deps.ship(),
@@ -178,6 +176,39 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
             shipment.kind === "playbook"
               ? "The agent must add playbook.text of GET /v1/agent-config to its system prompt."
               : "publish_prompt with the older version restores the prompt.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "withdraw_harness_playbook",
+      domain: "writes",
+      title: "Withdraw the live playbook",
+      description:
+        "Take the live playbook of the project back, with nothing in its place: GET /v1/agent-config then has no playbook. Its shipment stays in the history with the time it ended, and approve_harness_candidate can make it live again. It changes what the live agent reads: call it only after a person said yes. The project agent cannot withdraw.",
+      keywords: ["remove playbook", "stop playbook", "take back playbook", "roll back playbook"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        candidateId: uuidParam().describe("The candidate that is live, from get_harness_run."),
+      }),
+      async execute(ctx, { candidateId }) {
+        await requireEnabled(deps, ctx);
+        requirePerson(ctx, "withdraw a playbook");
+        const withdrawn = await withdrawPlaybook(
+          { projectId: ctx.projectId, candidateId },
+          deps.ship(),
+        );
+        if (!withdrawn.ok) throw shipRefusal(withdrawn);
+        const { version, shippedAt, endedAt } = withdrawn.shipment;
+        return {
+          data: {
+            candidateId,
+            version,
+            shippedAt: shippedAt.toISOString(),
+            endedAt: endedAt?.toISOString() ?? null,
+          },
+          hint: "approve_harness_candidate makes a playbook live again.",
         };
       },
     }),
@@ -238,7 +269,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         ]);
         const texts = readable ? await candidateTexts(candidates, db) : new Map<string, string>();
         const arms = rows.toSorted((a, b) => ARM_ORDER.indexOf(a.arm) - ARM_ORDER.indexOf(b.arm));
-        const shipments = [...ships.values()].flatMap(({ shipment }) => shipment ?? []);
+        const shipments = [...ships.values()].flatMap(({ history }) => history);
         const live = await loadLiveTrack(run, shipments, rows, deps.track());
         const contribution = contributionOf(arms, run.seed);
         return {
@@ -276,6 +307,11 @@ async function requireEnabled({ enabled }: HarnessOperationDeps, ctx: OperationC
   throw new McpOperationError("forbidden", "Harness is not on for this project (harness).", {
     reason: "harness_off",
   });
+}
+
+function requirePerson({ auth }: OperationContext, what: string): void {
+  if (auth.kind !== "project-agent") return;
+  throw new McpOperationError("forbidden", `A person must ${what}.`, { reason: "needs_person" });
 }
 
 function refusal({
@@ -338,6 +374,7 @@ function candidateView(
       state: ship.state,
       version: ship.shipment?.version ?? null,
       shippedAt: ship.shipment?.shippedAt.toISOString() ?? null,
+      endedAt: ship.shipment?.endedAt?.toISOString() ?? null,
       canShip: ship.canShip,
       reason: ship.reason,
     },

@@ -200,6 +200,7 @@ test("a start that cannot run says why, and with the switch off nothing answers"
     ["list_harness_runs", {}],
     ["get_harness_run", { runId: run.id }],
     ["approve_harness_candidate", { candidateId: run.id }],
+    ["withdraw_harness_playbook", { candidateId: run.id }],
   ] as const) {
     assert.equal((await errorOf(off.call(id, params))).error, "forbidden", id);
   }
@@ -244,6 +245,19 @@ test("a candidate is approved and shipped over MCP, but not by the project agent
   assert.deepEqual(
     [after.live.measured.before.passRate, after.live.measured.after.passRate],
     [0.4, 0.8],
+  );
+  const byAgent = await t.call("withdraw_harness_playbook", { candidateId: playbook.id }, agent);
+  assert.ok(!byAgent.ok);
+  assert.equal(byAgent.error, "forbidden");
+  const withdrawn = await t.read("withdraw_harness_playbook", { candidateId: playbook.id });
+  assert.ok(withdrawn.endedAt);
+  const again = await t.call("withdraw_harness_playbook", { candidateId: playbook.id });
+  assert.ok(!again.ok);
+  assert.equal(again.error, "conflict");
+  const ended = await t.read("get_harness_run", { runId: run.id });
+  assert.deepEqual(
+    [ended.candidates[1].ship.state, ended.candidates[1].ship.endedAt],
+    ["ended", withdrawn.endedAt],
   );
   const missing = await t.call("approve_harness_candidate", { candidateId: run.id });
   assert.ok(!missing.ok);

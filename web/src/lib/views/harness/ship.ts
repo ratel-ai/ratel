@@ -21,10 +21,13 @@ import {
  * becomes the one live playbook of the project, which `GET /v1/agent-config` serves.
  */
 
-export type ShipRefusal = "off" | "not_found" | "not_finished" | "stale" | "conflict";
+export type ShipRefusal = "off" | "not_found" | "not_finished" | "stale" | "conflict" | "not_live";
 export type ShipResult =
   | { ok: true; shipment: HarnessShipmentRow; already: boolean }
   | { ok: false; code: ShipRefusal; message: string };
+export type WithdrawResult =
+  | { ok: true; shipment: HarnessShipmentRow }
+  | Extract<ShipResult, { ok: false }>;
 
 export type ShipDeps = {
   db: HarnessDb;
@@ -44,10 +47,7 @@ export async function shipHarnessCandidate(
   }
   return deps.db.transaction(async (transaction): Promise<ShipResult> => {
     const tx = transaction as unknown as HarnessDb;
-    // One approval of the project at a time: a second one sees what the first one shipped.
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtextextended(${`harness-ship:${input.projectId}`}, 0))`,
-    );
+    await lockShipments(input.projectId, tx);
     const [candidate] = await tx
       .select()
       .from(harnessCandidates)
@@ -71,7 +71,7 @@ export async function shipHarnessCandidate(
       shippedAt: deps.now(),
     };
     if (candidate.kind === "playbook") {
-      if (last && !last.replacedAt) return { ok: true, shipment: last, already: true };
+      if (last && !last.endedAt) return { ok: true, shipment: last, already: true };
       return shipPlaybook(values, tx);
     }
     if (last) return { ok: true, shipment: last, already: true };
@@ -79,7 +79,46 @@ export async function shipHarnessCandidate(
   });
 }
 
-type NewShipment = Omit<HarnessShipmentRow, "id" | "version" | "replacedAt">;
+/**
+ * Takes the live playbook back, with nothing in its place. The caller names the candidate, so a page
+ * that is out of date never withdraws a newer playbook. The shipment stays, with the time it ended.
+ */
+export async function withdrawPlaybook(
+  input: { projectId: string; candidateId: string },
+  deps: ShipDeps,
+): Promise<WithdrawResult> {
+  if (!(await deps.enabled(input.projectId))) {
+    return refuse("off", "Harness is not on for this project.");
+  }
+  return deps.db.transaction(async (transaction): Promise<WithdrawResult> => {
+    const tx = transaction as unknown as HarnessDb;
+    await lockShipments(input.projectId, tx);
+    const [shipment] = await tx
+      .update(harnessShipments)
+      .set({ endedAt: deps.now() })
+      .where(
+        and(
+          eq(harnessShipments.projectId, input.projectId),
+          eq(harnessShipments.candidateId, input.candidateId),
+          eq(harnessShipments.kind, "playbook"),
+          isNull(harnessShipments.endedAt),
+        ),
+      )
+      .returning();
+    return shipment
+      ? { ok: true, shipment }
+      : refuse("not_live", "This is not the live playbook. Nothing was withdrawn.");
+  });
+}
+
+/** One change of what is live in the project at a time: a second one sees what the first one did. */
+async function lockShipments(projectId: string, tx: HarnessDb): Promise<void> {
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${`harness-ship:${projectId}`}, 0))`,
+  );
+}
+
+type NewShipment = Omit<HarnessShipmentRow, "id" | "version" | "endedAt">;
 
 async function shipPrompt(
   run: HarnessRunRow,
@@ -120,8 +159,8 @@ async function shipPlaybook(values: NewShipment, tx: HarnessDb): Promise<ShipRes
     .limit(1);
   await tx
     .update(harnessShipments)
-    .set({ replacedAt: values.shippedAt })
-    .where(and(ofProject, isNull(harnessShipments.replacedAt)));
+    .set({ endedAt: values.shippedAt })
+    .where(and(ofProject, isNull(harnessShipments.endedAt)));
   return keep({ ...values, version: (newest?.version ?? 0) + 1 }, tx);
 }
 
@@ -147,9 +186,11 @@ async function shipmentsOf(
 /** Where a candidate is on its way to the agent. */
 export type ShipState = {
   /** `closed`: it cannot go live, and `reason` says why. */
-  state: "ready" | "live" | "replaced" | "closed";
-  /** The newest shipment. A replaced playbook can be approved again; a replaced prompt cannot. */
+  state: "ready" | "live" | "ended" | "closed";
+  /** The newest shipment. A playbook that ended can be approved again; a prompt cannot. */
   shipment: HarnessShipmentRow | null;
+  /** Every shipment, the newest first. */
+  history: HarnessShipmentRow[];
   canShip: boolean;
   reason: string | null;
 };
@@ -169,16 +210,17 @@ export async function shipStatesOf(
   ]);
   return new Map(
     candidates.map(({ id, kind }): [string, ShipState] => {
-      const shipment = shipments.find(({ candidateId }) => candidateId === id) ?? null;
+      const history = shipments.filter(({ candidateId }) => candidateId === id);
+      const shipment = history[0] ?? null;
       const state = (
         name: ShipState["state"],
         { canShip = false, reason = null as string | null } = {},
-      ): [string, ShipState] => [id, { state: name, shipment, canShip, reason }];
+      ): [string, ShipState] => [id, { state: name, shipment, history, canShip, reason }];
       if (shipment) {
         if (kind === "playbook") {
-          return shipment.replacedAt ? state("replaced", { canShip: true }) : state("live");
+          return shipment.endedAt ? state("ended", { canShip: true }) : state("live");
         }
-        return state(shipment.version === live ? "live" : "replaced");
+        return state(shipment.version === live ? "live" : "ended");
       }
       if (run.status !== "completed") {
         return state("closed", { reason: "You can approve it when the run is done." });
@@ -225,7 +267,7 @@ export async function livePlaybook(
       and(
         eq(harnessShipments.projectId, projectId),
         eq(harnessShipments.kind, "playbook"),
-        isNull(harnessShipments.replacedAt),
+        isNull(harnessShipments.endedAt),
       ),
     );
   const text = row && playbookSection(row.playbook);

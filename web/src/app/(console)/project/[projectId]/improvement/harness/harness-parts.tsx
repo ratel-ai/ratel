@@ -5,6 +5,7 @@ import { HarnessRuns } from "@/components/console/harness/HarnessRuns";
 import { HarnessRunView } from "@/components/console/harness/HarnessRunView";
 import { StartRunDialog } from "@/components/console/harness/StartRunDialog";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
+import { BASE_URL } from "@/lib/platform/app-config";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { harnessEnabledForProject } from "@/lib/views/harness/gate";
@@ -55,5 +56,12 @@ export async function HarnessRunName({ projectId, runId }: RunIds) {
 
 export async function HarnessRunBody({ projectId, runId }: RunIds) {
   const run = await readRun(projectId, runId);
-  return <HarnessRunView model={run.model} projectId={run.projectId} canShip={run.canChange} />;
+  return (
+    <HarnessRunView
+      model={run.model}
+      projectId={run.projectId}
+      canShip={run.canChange}
+      configUrl={`${BASE_URL}/v1/agent-config`}
+    />
+  );
 }

@@ -58,7 +58,7 @@ export async function loadHarnessRunPage(
     arms.length > 0 ? asksOf(run, db) : new Map<string, string>(),
     shipStatesOf(run, candidates, db),
   ]);
-  const shipments = [...ships.values()].flatMap(({ shipment }) => shipment ?? []);
+  const shipments = [...ships.values()].flatMap(({ history }) => history);
   const track = await loadLiveTrack(run, shipments, arms, tracks);
   return runPageModel({ run, candidates, texts, arms, asks, ships, track });
 }
