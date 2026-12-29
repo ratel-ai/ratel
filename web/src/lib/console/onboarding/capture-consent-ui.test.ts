@@ -4,7 +4,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CaptureConsentPanel } from "@/components/console/onboarding/CaptureConsentPanel";
 import { SdkQuickstart } from "@/components/console/onboarding/SdkQuickstart";
-import { SetupPromptPanel } from "@/components/console/sandboxes/SandboxPromptPanel";
 import {
   CAPTURE_TOGGLE_LABEL,
   CAPTURE_TOGGLE_NOTE,
@@ -118,23 +117,4 @@ test("the Human view offers the send-your-first-trace snippets", () => {
   for (const label of QUICKSTART_LANGS.map((lang) => QUICKSTART_LANG_LABELS[lang])) {
     assert.ok(html.includes(`>${label}<`), `${label} is offered`);
   }
-});
-
-test("the Agent view previews the traces prompt and copies it as the main action", () => {
-  const html = renderToStaticMarkup(
-    createElement(SetupPromptPanel, {
-      target: {
-        variant: "traces",
-        projectName: "Support copilot",
-        projectId: "p_1",
-        ratelUrl: "https://cloud.ratel.sh",
-        serviceName: "support-copilot",
-        endpoint: "https://cloud.ratel.sh/api/v1/traces",
-      },
-    }),
-  );
-  assert.match(html, /Copy this prompt for your agent/);
-  assert.ok(html.includes("https://cloud.ratel.sh/api/v1/traces"), "the preview shows the prompt");
-  assert.ok(html.includes("https://cloud.ratel.sh/project/p_1/traces"), "and where to look");
-  assert.ok(!html.includes("rtl_"), "no key in the preview");
 });

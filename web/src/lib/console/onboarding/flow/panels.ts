@@ -1,134 +1,43 @@
 /**
- * The state of the GitHub and Slack connections that the setup cards show, from the data their features already
- * keep. Pure: the cards read the data, these decide.
+ * What the setup cards offer for GitHub and Slack, from the data that these features already keep.
+ * Pure: the cards read the data, these decide.
  */
 
 type Repository = { repositoryId: number; fullName: string };
 
-export type GitHubPanelInput = {
-  /** An organization admin: only one links a repository (`linkRepositoryAction`). */
+/**
+ * The repositories to pick from on the GitHub card; null while the card connects GitHub: only an
+ * admin of the organization links a repository, and the App must be installed first.
+ */
+export function repositoriesToLink(input: {
   isAdmin: boolean;
-  /** The GitHub App exists on this install, so it has an install link. */
+  /** The GitHub App exists on this deployment. */
   appReady: boolean;
   /** The installations granted to the project. */
   installations: number;
   linked: readonly Repository[];
-  /** Repositories the installations reach that the project does not link yet. */
+  /** Repositories that the installations reach and that the project does not link yet. */
   available: readonly Repository[];
-  agents: readonly {
-    id: string;
-    repositoryId: number;
-    repository: string | null;
-    folder: string;
-    name: string;
-    status: string;
-  }[];
-  /** A detection of code agents is queued or running. */
-  detecting: boolean;
-};
-
-export type FoundAgent = {
-  id: string;
-  name: string;
-  folder: string;
-  repository: string | null;
-  repositoryId: number;
-};
-
-export type GitHubPanel =
-  /** No GitHub App on this install: an admin creates it in Settings › Repositories. */
-  | { kind: "app_missing" }
-  /** Nothing installed: install the App. */
-  | { kind: "connect" }
-  /** Not an admin and nothing linked: an admin links, the person may skip. */
-  | { kind: "ask_admin" }
-  /** Installed, nothing linked: pick a repository. */
-  | { kind: "pick"; repositories: Repository[] }
-  /** Linked, the detection runs and found nothing yet. */
-  | { kind: "detecting"; repositories: string[] }
-  | { kind: "agents"; agents: FoundAgent[]; detecting: boolean }
-  /** Linked, the detection is over and found no agent. */
-  | { kind: "no_agents"; repositories: string[] };
-
-export function githubPanel(input: GitHubPanelInput): GitHubPanel {
-  const agents = input.agents
-    .filter((agent) => agent.status !== "missing")
-    .map(({ id, name, folder, repository, repositoryId }) => ({
-      id,
-      name,
-      folder,
-      repository,
-      repositoryId,
-    }));
-  if (input.linked.length > 0) {
-    const repositories = input.linked.map((repository) => repository.fullName);
-    if (agents.length > 0) return { kind: "agents", agents, detecting: input.detecting };
-    return input.detecting
-      ? { kind: "detecting", repositories }
-      : { kind: "no_agents", repositories };
-  }
-  if (!input.isAdmin) return { kind: "ask_admin" };
-  if (!input.appReady) return { kind: "app_missing" };
-  if (input.installations === 0) return { kind: "connect" };
-  return {
-    kind: "pick",
-    repositories: input.available.map(({ repositoryId, fullName }) => ({
-      repositoryId,
-      fullName,
-    })),
-  };
+}): Repository[] | null {
+  const { isAdmin, appReady, installations, linked, available } = input;
+  if (!isAdmin || !appReady || installations === 0 || linked.length > 0) return null;
+  return available.map(({ repositoryId, fullName }) => ({ repositoryId, fullName }));
 }
 
-export type SlackPanelInput = {
+/**
+ * What the watch card offers for Slack while the project has no channel: to pick one, to connect
+ * Slack, or nothing. Both are for an admin of the organization only.
+ */
+export function slackOffer(input: {
+  isAdmin: boolean;
+  /** The organization has a connection whose token still works. */
+  connected: boolean;
   /** This deployment can keep secrets. */
   canStore: boolean;
   /** There is an app to install. */
   configured: boolean;
-  /** The edition supplies the app: nobody configures one. */
-  editionOwned: boolean;
-  connection: { teamName: string; lost: boolean } | null;
-  /** An organization admin: only one installs the app or picks the cards' channel. */
-  isAdmin: boolean;
-  /** The project agent's card channel; undefined when the project has no agent. */
-  cardChannel: { channelId: string; channelName: string } | null | undefined;
-};
-
-export type SlackPanel =
-  | { kind: "cannot_store" }
-  /** The edition supplies the app and has none now. */
-  | { kind: "unavailable" }
-  /** No app: an admin configures it in the organization's Settings › Slack. */
-  | { kind: "configure" }
-  | { kind: "install"; again: boolean }
-  | { kind: "ask_admin"; what: "install" | "configure" }
-  | {
-      kind: "connected";
-      teamName: string;
-      /** The project agent's card channel, null without the agent. */
-      cards: {
-        channel: { channelId: string; channelName: string } | null;
-        canPick: boolean;
-      } | null;
-    };
-
-export function slackPanel(input: SlackPanelInput): SlackPanel {
-  const { connection } = input;
-  if (connection && !connection.lost) {
-    return {
-      kind: "connected",
-      teamName: connection.teamName,
-      cards:
-        input.cardChannel === undefined
-          ? null
-          : { channel: input.cardChannel, canPick: input.isAdmin },
-    };
-  }
-  if (!input.canStore) return { kind: "cannot_store" };
-  if (input.configured) {
-    return input.isAdmin
-      ? { kind: "install", again: connection !== null }
-      : { kind: "ask_admin", what: "install" };
-  }
-  if (input.editionOwned) return { kind: "unavailable" };
-  return input.isAdmin ? { kind: "configure" } : { kind: "ask_admin", what: "configure" };
+}): "pick" | "connect" | null {
+  if (!input.isAdmin) return null;
+  if (input.connected) return "pick";
+  return input.canStore && input.configured ? "connect" : null;
 }

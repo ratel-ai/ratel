@@ -27,6 +27,12 @@ const GATED_GROUPS = [
     gate: "readConnectAccess",
     redirectOnly: [],
   },
+  {
+    // The addresses of the pages before the setup cards: they only redirect into the console.
+    root: "onboarding/[projectId]",
+    gate: "withConsoleAccessGate",
+    redirectOnly: [""],
+  },
 ];
 
 function pagesUnder(dir: string): string[] {

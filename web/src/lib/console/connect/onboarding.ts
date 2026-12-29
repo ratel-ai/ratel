@@ -2,7 +2,7 @@ import type { SetupPromptTarget } from "@/lib/views/sandboxes/setup-prompt";
 import type { MintConnectCodeState } from "./console";
 
 /**
- * The onboarding "is ready" step: its Agent view mints a connect code and puts it in the traces
+ * The traces card of the setup: it mints a connect code and puts it in the traces
  * prompt, so the coding agent saves the key in `.env` with `ratel connect` and the key never
  * enters the prompt or the chat. With `agentConnect` off the mint is refused and the prompt is the
  * one without a code.

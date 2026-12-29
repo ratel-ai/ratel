@@ -7,17 +7,15 @@ export const FIRST_DATA_POLL_MS = 2_500;
 
 /**
  * Asks `changed` every few seconds and calls `onChange` once it answers true. A small read, not
- * the page; it pauses while the tab is hidden and stops when `enabled` turns false.
+ * the page; it pauses while the tab is hidden.
  */
 export function usePollChange(
   changed: () => Promise<boolean>,
   {
     onChange,
-    enabled = true,
     again = false,
   }: {
     onChange: () => void;
-    enabled?: boolean;
     /** Goes on after a true: the page may have read before all of it was stored. */
     again?: boolean;
   },
@@ -27,7 +25,6 @@ export function usePollChange(
   const told = useRef(onChange);
   told.current = onChange;
   useEffect(() => {
-    if (!enabled) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
@@ -46,5 +43,5 @@ export function usePollChange(
       stopped = true;
       clearTimeout(timer);
     };
-  }, [enabled, again]);
+  }, [again]);
 }

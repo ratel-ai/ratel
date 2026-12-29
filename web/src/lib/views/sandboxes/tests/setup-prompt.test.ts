@@ -161,7 +161,7 @@ test("the repository variant refuses a folder that could break out of a shell co
   assert.equal(setupPromptFor('a"b'), null);
 });
 
-// The traces variant: the onboarding's "is ready" step hands the trace setup to the coding agent.
+// The traces variant: the traces card of the setup hands the trace setup to the coding agent.
 
 const traces: TracesPromptTarget = {
   projectName: "Support copilot",

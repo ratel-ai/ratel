@@ -13,13 +13,13 @@ import { linkRepositoryAction } from "@/app/(console)/(repositories-gate)/projec
 import { githubInstallAction } from "@/app/onboarding/actions";
 import { AccountRow } from "@/components/console/onboarding/setup/AccountRow";
 import { GitHubLogo } from "@/components/console/onboarding/setup/brand-logos";
-import type { GitHubPanel } from "@/lib/console/onboarding/flow/panels";
 import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
 import { SETUP_BODY, SetupRow, SetupRows } from "./parts";
 import { SetupCardActions, SetupCardFrame, type SetupCardView } from "./SetupCardFrame";
 
 export type GitHubSetup = {
-  view: GitHubPanel;
+  /** The repositories to pick from; null while the card connects GitHub (`repositoriesToLink`). */
+  toLink: Repository[] | null;
   /** This install has its GitHub App: the link is made on the click, since it lives for minutes. */
   canInstall: boolean;
   account: { login: string; kind: string | null } | null;
@@ -27,7 +27,7 @@ export type GitHubSetup = {
   repositoriesHref: string;
 };
 
-type Repository = Extract<GitHubPanel, { kind: "pick" }>["repositories"][number];
+type Repository = { repositoryId: number; fullName: string };
 
 /**
  * Connect GitHub: what Ratel reads and what it can do, then, back from GitHub, the account and the
@@ -45,15 +45,8 @@ export function GitHubCard({
   /** Null while it loads. */
   setup: GitHubSetup | null;
 }) {
-  if (setup?.view.kind === "pick") {
-    return (
-      <PickCard
-        projectId={projectId}
-        card={card}
-        setup={setup}
-        repositories={setup.view.repositories}
-      />
-    );
+  if (setup?.toLink) {
+    return <PickCard projectId={projectId} card={card} setup={setup} repositories={setup.toLink} />;
   }
   return (
     <SetupCardFrame

@@ -18,14 +18,16 @@ export type WatchSignal = { id: string; name: string; detail: string } & (
 
 export type WatchFacts = {
   baseline: AlertBaseline;
-  /** The runs hold the request and the answer, and a model can judge them. */
-  readable: boolean;
+  /** The runs hold the request and the answer. */
+  content: boolean;
+  /** A model can judge a run: without one a judge would score nothing. */
+  judge: boolean;
 };
 
-export function watchSignals({ baseline, readable }: WatchFacts): WatchSignal[] {
+export function watchSignals({ baseline, content, judge }: WatchFacts): WatchSignal[] {
   return [
     ...suggestedAlerts(baseline).map((alert) => ({ ...alert, kind: "alert" as const })),
-    { ...suggestedScorer(readable), kind: "scorer" },
+    { ...suggestedScorer(content && judge), kind: "scorer" },
   ];
 }
 

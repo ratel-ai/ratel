@@ -23,7 +23,8 @@ export async function readWatchSignals(projectId: string): Promise<WatchSignal[]
   ]);
   return watchSignals({
     baseline,
-    readable: judge && (content === "text" || content === "partial"),
+    content: content === "text" || content === "partial",
+    judge,
   });
 }
 

@@ -6,11 +6,7 @@ import { SegmentedControl } from "@ratel/design-system/tabs";
 import { useCopyToClipboard } from "@ratel/design-system/use-copy-to-clipboard";
 import { Check, Copy } from "lucide-react";
 import { useId } from "react";
-import {
-  type SandboxPromptTarget,
-  type SetupPromptTarget,
-  setupPrompt,
-} from "@/lib/views/sandboxes/setup-prompt";
+import { buildSandboxPrompt, type SandboxPromptTarget } from "@/lib/views/sandboxes/setup-prompt";
 
 /** Who does the setup: the coding agent with a prompt, or a person with the steps. */
 export type SetupView = "agent" | "human";
@@ -42,19 +38,16 @@ export function SetupViewControl({
 }
 
 /**
- * Hand a setup to the coding agent that already works in the person's repository: any variant of
- * the setup prompt, built in lib/views/sandboxes/setup-prompt.ts (pure, tested). This shows it, so
+ * The quick way of the New sandbox dialog: it hands the setup to the coding agent that already
+ * works in the person's repository, with the `push` variant of the setup prompt, built in lib/views/sandboxes/setup-prompt.ts (pure, tested). This shows it, so
  * nobody pastes something they have not read, and copies it.
  */
-export function SetupPromptPanel({
-  target,
+export function SandboxPromptPanel({
   className,
-}: {
-  target: SetupPromptTarget;
-  className?: string;
-}) {
+  ...target
+}: SandboxPromptTarget & { className?: string }) {
   // A few string joins: cheap enough to build on each render.
-  const prompt = setupPrompt(target);
+  const prompt = buildSandboxPrompt(target);
   const { copyStatus, copyToClipboard } = useCopyToClipboard();
   const previewId = useId();
 
@@ -86,20 +79,5 @@ export function SetupPromptPanel({
         </span>
       </button>
     </div>
-  );
-}
-
-/** The quick way of the New sandbox dialog: the `push` variant of the setup prompt. */
-export function SandboxPromptPanel({
-  className,
-  projectName,
-  projectId,
-  ratelUrl,
-}: SandboxPromptTarget & { className?: string }) {
-  return (
-    <SetupPromptPanel
-      className={className}
-      target={{ variant: "push", projectName, projectId, ratelUrl }}
-    />
   );
 }

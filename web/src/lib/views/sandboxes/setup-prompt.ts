@@ -317,7 +317,7 @@ export function buildSandboxPrompt(target: SandboxPromptTarget): string {
   return setupPrompt({ variant: "push", ...target });
 }
 
-/** The prompt of the onboarding's "is ready" step: the `traces` variant. */
+/** The prompt of the traces card of the setup: the `traces` variant. */
 export function buildTracesPrompt(target: TracesPromptTarget): string {
   return setupPrompt({ variant: "traces", ...target });
 }

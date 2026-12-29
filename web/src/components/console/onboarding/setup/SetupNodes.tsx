@@ -5,7 +5,7 @@ import { alertTarget, readWatchSignals } from "@/lib/agents/cards/setup-watch";
 import { readFirstRun } from "@/lib/agents/cards/setup-wiring";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
-import { githubPanel, slackPanel } from "@/lib/console/onboarding/flow/panels";
+import { repositoriesToLink, slackOffer } from "@/lib/console/onboarding/flow/panels";
 import { readRepeatedToolNote } from "@/lib/console/onboarding/flow/repeated-tool";
 import type { Setup, SetupStep } from "@/lib/console/onboarding/plan/setup";
 import { QUICKSTART_KEY_ENV } from "@/lib/console/onboarding/quickstart";
@@ -190,7 +190,7 @@ async function GitHubLoaded({ scope, card }: { scope: ProjectScope; card: SetupC
     operation: "onboarding_github",
     distinctId: `project:${projectId}`,
     fallback: {
-      view: { kind: "connect" },
+      toLink: null,
       canInstall: false,
       account: null,
       repositoriesHref: `${projectSettingsRoot(projectId)}/repositories`,
@@ -202,14 +202,12 @@ async function GitHubLoaded({ scope, card }: { scope: ProjectScope; card: SetupC
       ]);
       const [installation] = repositories.installations;
       return {
-        view: githubPanel({
+        toLink: repositoriesToLink({
           isAdmin: scope.role === "admin",
           appReady: canInstall,
           installations: repositories.installations.length,
           linked: repositories.linked,
           available: repositories.available,
-          agents: [],
-          detecting: false,
         }),
         canInstall,
         account: installation
@@ -308,20 +306,13 @@ async function watchTarget({ project, organization, role }: ProjectScope): Promi
     slackAppStatus(organization.id),
     getSlackConnection(organization.id),
   ]);
-  const view = slackPanel({
+  const offer = slackOffer({
+    isAdmin: role === "admin",
+    connected: connection !== null && !connection.lost,
     canStore: secretBoxConfigured(),
     configured: app.kind === "edition" ? app.available : app.clientId !== null,
-    editionOwned: app.kind === "edition",
-    connection,
-    isAdmin: role === "admin",
-    cardChannel: null,
   });
-  if (view.kind === "connected")
-    return view.cards?.canPick ? { kind: "pick" } : { kind: "console" };
-  return view.kind === "install"
-    ? {
-        kind: "connect",
-        href: `/api/integrations/slack/start?${new URLSearchParams({ projectId: project.id, returnTo: "onboarding" })}`,
-      }
-    : { kind: "console" };
+  if (offer !== "connect") return { kind: offer ?? "console" };
+  const query = new URLSearchParams({ projectId: project.id, returnTo: "onboarding" });
+  return { kind: "connect", href: `/api/integrations/slack/start?${query}` };
 }
