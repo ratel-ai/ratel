@@ -85,8 +85,9 @@ export const INVESTIGATE = "INVESTIGATE";
  *
  * The cache is not a promise: an entry can go before its time, above all on Bedrock, where another
  * server may answer. That step then writes these tokens again, and it costs more than its reserve
- * by `tokens` × (write price − read price): $0.24 for each 100k tokens on Sonnet 5.5. A run passes
- * its budget with one step at most: the next check sees the real cost and stops the run.
+ * by `tokens` × (write price − read price): $0.24 for each 100k tokens on Sonnet 5.5 at the list
+ * price, and 10% more through a regional profile. A run passes its budget with one step at most:
+ * the next check sees the real cost and stops the run.
  * The run paid the write price for these tokens before, so the excess stays below what it had
  * already spent, and the run below twice its budget. Two cases can go a little above that: a prefix
  * that another run left in the cache, and a model whose price rises with the length of the prompt
