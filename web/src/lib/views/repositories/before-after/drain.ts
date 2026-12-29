@@ -4,6 +4,7 @@ import {
   type EvalRuns,
   noBuildReason,
   noImageReason,
+  notPreparedReason,
   short,
   type VersionFacts,
 } from "./check";
@@ -20,7 +21,7 @@ export type DrainDeps = {
   /** `update` with no change moves a check to the back of `active`. */
   checks: Pick<CheckStore, "active" | "update" | "timeOut">;
   runs: Pick<EvalRuns, "state">;
-  /** The version of a commit, when it has one. */
+  /** The version of the head commit that is the furthest, when it has one. */
   headVersion(check: Check): Promise<VersionFacts | null>;
   queue(check: Check): Promise<unknown>;
   /** Writes the PR comment of a check that changed. A failure never fails the step. */
@@ -47,10 +48,16 @@ export async function advanceChecks(deps: DrainDeps): Promise<DrainTotals> {
   for (const check of await deps.checks.active(LIMIT)) {
     if (check.state === "waiting_image") {
       const version = await deps.headVersion(check);
-      const extra = ARRIVED.includes(version?.status ?? "") ? ARRIVED_WAIT_MS : 0;
+      const arrived = ARRIVED.includes(version?.status ?? "");
+      const extra = arrived ? ARRIVED_WAIT_MS : 0;
       if (check.waitUntil && check.waitUntil.getTime() + extra <= now.getTime()) {
         const commit = short(check.headSha);
-        const reason = check.sourceBuildId ? noBuildReason(commit) : noImageReason(commit);
+        const why = check.sourceBuildId
+          ? noBuildReason
+          : arrived
+            ? notPreparedReason
+            : noImageReason;
+        const reason = why(commit);
         // Since the read, a job can have started the check, or a push can have renewed its wait.
         if (await deps.checks.timeOut(check.id, now, reason)) {
           totals.timedOut += 1;

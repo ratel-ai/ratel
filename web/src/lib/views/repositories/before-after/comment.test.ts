@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ComparedCase, Comparison } from "@/lib/views/evals/domain/compare";
-import type { Check, CheckSelection } from "./check";
+import { type Check, type CheckSelection, notPreparedReason } from "./check";
 import { renderComment } from "./comment";
 
 // Inline snapshots of the PR comment, one per state of a check.
@@ -203,7 +203,7 @@ test("skipped, timed out and failed say why", () => {
     [
       ...TOP,
       "",
-      "⌛ No image of `aaaaaaa` arrived in 30 minutes. This is normal when your CI sends images only for some files. The evals start when the image arrives.",
+      "⌛ No image of `aaaaaaa` arrived in 30 minutes. This is normal when your CI sends images only for some files. The evals start if one arrives while this is the newest commit.",
       "If your CI never runs `ratel push --ci`, [set it up](https://app.ratel.sh/project/p1/settings/repositories).",
       "",
       FOOTER,
@@ -223,6 +223,15 @@ test("skipped, timed out and failed say why", () => {
       FOOTER,
     ].join("\n"),
   );
+});
+
+test("an image that Ratel did not prepare in time is not a missing image", () => {
+  const reason = notPreparedReason("aaaaaaa");
+  const body = renderComment(check({ state: "timed_out", reason, runs: [] }), {}, LINKS);
+  assert.ok(
+    body.includes("⌛ Ratel did not prepare the image of `aaaaaaa` in time. Push it again"),
+  );
+  assert.doesNotMatch(body, /No image|ratel push --ci/);
 });
 
 test("names from the customer cannot add Markdown, HTML or a mention", () => {

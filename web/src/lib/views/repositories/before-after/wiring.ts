@@ -9,7 +9,7 @@ import { configuredGitHubApp } from "../github/app";
 import { projectClassifier } from "../selection/classify";
 import { sourceBuildFacts } from "../source-build/adapters/drizzle";
 import { listRepositoryLinks } from "../store";
-import type { BeforeAfterDeps, VersionFacts } from "./check";
+import { type BeforeAfterDeps, furthestVersion, type VersionFacts } from "./check";
 import type { DrainDeps } from "./drain";
 import { compareRun, evalRuns, evalTargets } from "./evals";
 import { type PostDeps, postComment } from "./post";
@@ -73,10 +73,7 @@ export function checkDrainDeps(): DrainDeps {
       organizationOf: async () => null,
       mayCopyContent: async () => false,
     }),
-    headVersion: async (check) => {
-      const head = await commits.find(check.projectId, check.repositoryId, check.headSha);
-      return head?.sandboxVersionId ? versionFacts(check.projectId, head.sandboxVersionId) : null;
-    },
+    headVersion: (check) => furthestVersion(check, { commits, versions: { get: versionFacts } }),
     queue: (check) => queueBeforeAfter(check, db, { replace: false }),
     post: (checkId) => postComment(checkId, postDeps()),
     now: () => new Date(),

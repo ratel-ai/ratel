@@ -1,7 +1,14 @@
 import type { CaseStatus, CompareRefusal, Comparison } from "@/lib/views/evals/domain/compare";
 import { runHref } from "@/lib/views/evals/paths";
 import type { AgentChange } from "./agents";
-import { type Check, type CheckRun, noBuildReason, noImageReason, short } from "./check";
+import {
+  type Check,
+  type CheckRun,
+  noBuildReason,
+  noImageReason,
+  notPreparedReason,
+  short,
+} from "./check";
 
 /**
  * The PR comment of a check, as Markdown: one per pull request, rewritten at each state (RTL-413).
@@ -136,6 +143,9 @@ function body(check: Check, comparisons: Comparisons, links: CommentLinks): stri
         return [
           `⌛ ${capital(noBuildReason(commit))}. [Read the build](${buildUrl(check, links)}).`,
         ];
+      }
+      if (check.reason === notPreparedReason(short(check.headSha))) {
+        return [`⌛ ${capital(notPreparedReason(commit))}.`];
       }
       return [
         `⌛ ${capital(noImageReason(commit))}.`,

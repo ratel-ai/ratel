@@ -382,6 +382,39 @@ test("with no eval of its sandbox, the check is skipped and the reason names the
   assert.deepEqual(deps.runs.started, []);
 });
 
+test("a commit with images of two sandboxes runs for the one with evals, in each order of the pushes", async () => {
+  for (const order of [
+    ["v-billing", "v-head"],
+    ["v-head", "v-billing"],
+  ]) {
+    const w = twoSandboxes([evalOn("own", "support")]);
+    const head = { diff: diffOf("tools/refund_order.py"), diffTruncated: false };
+    w.versions.set("v-billing", {
+      id: "v-billing",
+      sandbox: "billing",
+      status: "uploading",
+      tools: [],
+    });
+    w.commits.set(HEAD, { ...head, sandboxVersionId: order[0], versionIds: [order[0]] });
+    const deps = fakeDeps(w);
+    if (order[0] === "v-billing") {
+      await runBeforeAfter(PROJECT, payload(), deps);
+      assert.equal(deps.checks.all[0].state, "waiting_image", "the other image can still come");
+    }
+    // The row of the commit names the last push. Both images are ready.
+    w.versions.set("v-billing", {
+      id: "v-billing",
+      sandbox: "billing",
+      status: "ready",
+      tools: [],
+    });
+    w.commits.set(HEAD, { ...head, sandboxVersionId: order[1], versionIds: [order[1], order[0]] });
+    await runBeforeAfter(PROJECT, payload(), deps);
+    assert.equal(deps.checks.all[0].state, "running", order.join());
+    assert.equal(deps.checks.all[0].afterVersionId, "v-head");
+  }
+});
+
 test("a selection made before the sandbox is known is made again for that sandbox", async () => {
   const w = twoSandboxes([evalOn("own", "support"), evalOn("other", "billing")]);
   const head = w.commits.get(HEAD);
@@ -436,6 +469,10 @@ test("a check does not time out while Ratel prepares its image", async () => {
   // The limit for a build or a job that never ends.
   const over = drainDeps(deps, w, new Date(deps.now().getTime() + IMAGE_WAIT_MS + ARRIVED_WAIT_MS));
   assert.equal((await advanceChecks(over.drain)).timedOut, 1);
+  assert.equal(
+    deps.checks.all[0].reason,
+    "Ratel did not prepare the image of aaaaaaa in time. Push it again to start the evals",
+  );
   Object.assign(deps.checks.all[0], { state: "waiting_image", waitUntil: deps.now() });
   // An upload that stopped has no more time.
   w.versions.set("v-head", { ...version, status: "uploading" });

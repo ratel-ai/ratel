@@ -20,7 +20,7 @@ import { FakeGitHubApp } from "../github/fake";
 import { recordPush } from "../push";
 import { receiveWebhook } from "../receive";
 import * as store from "../store";
-import { type BeforeAfterDeps, runBeforeAfter } from "./check";
+import { type BeforeAfterDeps, furthestVersion, runBeforeAfter } from "./check";
 import { advanceChecks } from "./drain";
 import { compareRun, evalRuns, evalTargets } from "./evals";
 import { diffOf } from "./fakes";
@@ -145,10 +145,7 @@ function drain(now = new Date()) {
   return advanceChecks({
     checks: checkStore(db),
     runs: runs(),
-    headVersion: async (check) => {
-      const head = await commitFacts(db).find(check.projectId, check.repositoryId, check.headSha);
-      return head?.sandboxVersionId ? await deps().versions.get("", head.sandboxVersionId) : null;
-    },
+    headVersion: (check) => furthestVersion(check, deps()),
     queue: (check) => queueBeforeAfter(check, db, { replace: false }),
     post,
     now: () => now,
@@ -447,7 +444,7 @@ test("a check that waits past wait_until is timed out by the drain step", async 
   assert.equal(row.state, "timed_out");
   assert.equal(
     row.reason,
-    "no image of ccccccc arrived in 30 minutes. This is normal when your CI sends images only for some files. The evals start when the image arrives",
+    "no image of ccccccc arrived in 30 minutes. This is normal when your CI sends images only for some files. The evals start if one arrives while this is the newest commit",
   );
 });
 
@@ -497,13 +494,21 @@ test("an image that comes after the wait starts the timed-out check, one time fo
   await push();
   const waiting = await checkStore(db).get(id);
   assert.equal(waiting?.state, "waiting_image");
+  assert.equal(waiting?.reason, "waiting for the image of 7777777");
   const wait = (waiting?.waitUntil?.getTime() ?? 0) - Date.now();
   assert.ok(wait > 29 * 60_000 && wait <= 30 * 60_000, `waits ${wait} ms`);
   assert.equal((await jobsOf()).filter((one) => one.status === "queued").length, 1);
-  await runQueued();
-  assert.equal((await checkStore(db).get(id))?.state, "running");
+  // Two jobs of the check at the same time: one claims it, so its runs start one time.
+  const [job] = (await jobsOf()).filter((one) => one.status === "queued");
+  await client.query("update jobs set status = 'done' where id = $1", [job.id]);
+  const results = await Promise.all(
+    [1, 2].map(() => runBeforeAfter(PROJECT_ID, job.payload, deps())),
+  );
+  assert.equal(results.filter((one) => "state" in one && one.state === "running").length, 1);
+  const runs = (await checkStore(db).get(id))?.runs ?? [];
+  assert.equal(runs.length, 1);
   const runsOfOne = await started();
-  assert.ok(runsOfOne > 0);
+  assert.equal(runsOfOne, runs.filter((run) => !run.reused).length + runs.length);
 
   // A push while the runs go on, or after them, starts nothing.
   await push();
@@ -591,6 +596,9 @@ test("two sandboxes that push the same commits each find their own version befor
   for (const [s, name] of names.entries()) {
     const at = (sha: string) => commits.readyVersionAt(PROJECT_ID, REPOSITORY.id, sha, name);
     assert.equal(await at(shas[0]), versionOf(s, 0));
+    assert.ok(
+      (await commits.versionsAt(PROJECT_ID, REPOSITORY.id, shas[0])).includes(versionOf(s, 0)),
+    );
     assert.equal(
       await commits.newestReadyOnBranch(PROJECT_ID, REPOSITORY.id, "two", name),
       versionOf(s, 1),

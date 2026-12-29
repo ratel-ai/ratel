@@ -155,7 +155,8 @@ export function fakeRuns(): FakeRuns {
 }
 
 export type FakeWorld = {
-  commits: Map<string, CommitFacts & { branch?: string }>;
+  /** `versionIds`: each version of the commit, the newest first; `sandboxVersionId` when absent. */
+  commits: Map<string, CommitFacts & { branch?: string; versionIds?: string[] }>;
   versions: Map<string, VersionFacts>;
   evals: EvalTarget[];
   /** The repository's code agents; none when absent. */
@@ -179,6 +180,10 @@ export function fakeDeps(
     checks: fakeCheckStore(now),
     commits: {
       find: async (_p, _r, sha) => world.commits.get(sha) ?? null,
+      versionsAt: async (_p, _r, sha) => {
+        const commit = world.commits.get(sha);
+        return commit?.versionIds ?? (commit?.sandboxVersionId ? [commit.sandboxVersionId] : []);
+      },
       readyVersionAt: async (_p, _r, sha, sandbox) => {
         const version = world.versions.get(world.commits.get(sha)?.sandboxVersionId ?? "");
         return version?.status === "ready" && version.sandbox === sandbox ? version.id : null;

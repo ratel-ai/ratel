@@ -33,10 +33,14 @@ import {
   type CheckState,
   type CheckStore,
   IMAGE_WAIT_MS,
+  waitingReason,
 } from "./check";
 import { type PullRequestCheckRow, pullRequestChecks } from "./schema";
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "insert" | "update">;
+
+/** The versions of one commit that a check reads: more than the sandboxes that one push makes. */
+const MAX_VERSIONS_OF_COMMIT = 20;
 
 const UNFINISHED: CheckState[] = ["waiting_image", "running"];
 
@@ -124,7 +128,12 @@ export function checkStore(db: Db = getDb()): CheckStore {
         );
       const rows = await db
         .update(pullRequestChecks)
-        .set({ state: "waiting_image", waitUntil, updatedAt: new Date() })
+        .set({
+          state: "waiting_image",
+          reason: waitingReason(sha),
+          waitUntil,
+          updatedAt: new Date(),
+        })
         .where(
           and(
             eq(pullRequestChecks.projectId, projectId),
@@ -192,33 +201,54 @@ export function checkStore(db: Db = getDb()): CheckStore {
 /** The commits of linked repositories, as the before/after reads them. */
 export function commitFacts(db: Db = getDb()): BeforeAfterDeps["commits"] {
   /**
-   * The newest ready version of the sandbox for a commit that `where` keeps. The commit's row names
-   * only its last version, so with two sandboxes the version's own commit counts too.
+   * The versions of the commits that `where` keeps: the newest commit first, then the newest
+   * version. The row of a commit names only its last version, so with two sandboxes the commit that
+   * a version itself names counts too. Two queries: one join on both would read each version with
+   * each commit.
    */
+  const versionsWhere = async (where: SQL | undefined, limit: number): Promise<string[]> => {
+    const joins = [
+      eq(sandboxVersions.id, repositoryCommits.sandboxVersionId),
+      and(
+        eq(sandboxVersions.projectId, repositoryCommits.projectId),
+        eq(sandboxVersions.gitCommit, repositoryCommits.sha),
+        eq(sandboxVersions.gitDirty, false),
+      ),
+    ];
+    const found = await Promise.all(
+      joins.map((join) =>
+        db
+          .select({
+            id: sandboxVersions.id,
+            receivedAt: repositoryCommits.receivedAt,
+            createdAt: sandboxVersions.createdAt,
+          })
+          .from(repositoryCommits)
+          .innerJoin(sandboxVersions, join)
+          .innerJoin(
+            sandboxes,
+            and(
+              eq(sandboxes.id, sandboxVersions.sandboxId),
+              eq(sandboxes.projectId, repositoryCommits.projectId),
+            ),
+          )
+          .where(where)
+          .orderBy(desc(repositoryCommits.receivedAt), desc(sandboxVersions.createdAt))
+          .limit(limit),
+      ),
+    );
+    const newestFirst = found
+      .flat()
+      .sort(
+        (a, b) =>
+          b.receivedAt.getTime() - a.receivedAt.getTime() ||
+          b.createdAt.getTime() - a.createdAt.getTime(),
+      );
+    return [...new Set(newestFirst.map(({ id }) => id))].slice(0, limit);
+  };
   const newestReady = async (sandbox: string, where: SQL | undefined): Promise<string | null> => {
-    const [row] = await db
-      .select({ id: sandboxVersions.id })
-      .from(repositoryCommits)
-      .innerJoin(
-        sandboxVersions,
-        or(
-          eq(sandboxVersions.id, repositoryCommits.sandboxVersionId),
-          and(
-            eq(sandboxVersions.projectId, repositoryCommits.projectId),
-            eq(sandboxVersions.gitCommit, repositoryCommits.sha),
-            eq(sandboxVersions.gitDirty, false),
-          ),
-        ),
-      )
-      .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))
-      .where(and(where, eq(sandboxes.name, sandbox), eq(sandboxVersions.status, "ready")))
-      .orderBy(
-        desc(repositoryCommits.receivedAt),
-        desc(repositoryCommits.id),
-        desc(sandboxVersions.createdAt),
-      )
-      .limit(1);
-    return row?.id ?? null;
+    const ready = and(where, eq(sandboxes.name, sandbox), eq(sandboxVersions.status, "ready"));
+    return (await versionsWhere(ready, 1))[0] ?? null;
   };
   return {
     async find(projectId, repositoryId, sha) {
@@ -237,6 +267,16 @@ export function commitFacts(db: Db = getDb()): BeforeAfterDeps["commits"] {
           ),
         );
       return row ?? null;
+    },
+    versionsAt(projectId, repositoryId, sha) {
+      return versionsWhere(
+        and(
+          eq(repositoryCommits.projectId, projectId),
+          eq(repositoryCommits.repositoryId, repositoryId),
+          eq(repositoryCommits.sha, sha),
+        ),
+        MAX_VERSIONS_OF_COMMIT,
+      );
     },
     readyVersionAt(projectId, repositoryId, sha, sandbox) {
       return newestReady(
