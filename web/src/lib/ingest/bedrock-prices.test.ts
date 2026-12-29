@@ -104,6 +104,39 @@ test("Bedrock: OpenAI models cost 10% more in a region, and 35% more in GovCloud
   assert.equal(priceFor("us-gov.openai.gpt-5.4")?.input, 3.375);
 });
 
+// The model cards of AWS, and its price list for gpt-6-cyber (checked 2026-12-29): input, output,
+// cache read and cache write of an in-region or US call.
+for (const [model, input, output, cachedInput, cacheWrite] of [
+  ["gpt-6.3-astra", 8.8, 44, 0.44, 11],
+  ["gpt-6.2-astra", 8.8, 44, 0.44, 11],
+  ["gpt-6.2-sol", 2.2, 11, 0.11, 2.75],
+  ["gpt-6.2-cyber", 44, 220, 2.2, 55],
+  ["gpt-6-cyber", 22, 110, 2.2, 27.5],
+  ["gpt-5.6-cyber", 13.75, 82.5, 1.375, 17.1875],
+] as const) {
+  test(`Bedrock: ${model} has its official regional price`, () => {
+    for (const name of [`openai.${model}`, `us.openai.${model}`]) {
+      const { longContext, ...price } = priceFor(name) ?? {};
+      assert.deepEqual(price, { input, output, cachedInput, cacheWrite }, name);
+      // Over 272k prompt tokens: twice the input and the cache, 1.5 times the output.
+      if (model !== "gpt-5.6-cyber") {
+        assert.equal(longContext?.input, input * 2, name);
+        assert.equal(longContext?.output, output * 1.5, name);
+      }
+    }
+    assert.deepEqual(priceFor(`global.openai.${model}`), priceFor(model));
+  });
+}
+
+test("Bedrock: gpt-5.6-cyber costs 35% more in GovCloud", () => {
+  assert.deepEqual(priceFor("us-gov.openai.gpt-5.6-cyber"), {
+    input: 16.875,
+    output: 101.25,
+    cachedInput: 1.6875,
+    cacheWrite: 21.09375,
+  });
+});
+
 test("Bedrock: Grok has one price for each prompt length", () => {
   assert.deepEqual(priceFor("us.xai.grok-4.7"), { input: 2.2, output: 6.6, cachedInput: 0.55 });
   assert.deepEqual(priceFor("global.xai.grok-4.7"), { input: 2, output: 6, cachedInput: 0.5 });
