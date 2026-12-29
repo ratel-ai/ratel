@@ -114,60 +114,31 @@ export function OverviewSetupPanel({
   useSetupChanges(own, asks, { held: hold !== null, over: setupOver });
   const drawn = (card: NeedsYouCard) => nodes.get(card.id) ?? null;
 
-  if (!asks) {
-    // The agent's state comes after the page. A card of the setup does not wait for it.
-    const [first] = own;
-    if (!first?.setup?.progress || initial[0]?.id !== first.id) return null;
-    return (
-      <section
-        aria-label="The project agent"
-        className="flex w-full flex-1 flex-col"
-        data-overview-agent
-        data-overview-setup
-      >
-        {notice ? <div className="mb-4">{notice}</div> : null}
-        {/* The place of the done line below, so the card stays the same one when the agent's state comes. */}
-        {null}
-        <div className="mb-6">
-          <SetupStateContext.Provider value={state}>
-            <NeedsYouCards
-              key="stack"
-              projectId={projectId}
-              cards={[first]}
-              title={GETTING_STARTED}
-              notes={<SetupProgress progress={first.setup.progress} />}
-              live
-              actions={<AskAgentButton onClick={() => {}} />}
-              ownCard={drawn}
-            />
-          </SetupStateContext.Provider>
-        </div>
-        <RecentWork rows={recent} className="mb-8" />
-      </section>
-    );
-  }
-  const revisions = asks.revisions;
-  const read = asks.loaded
+  // The agent's state comes after the page. The cards that the page read show without it, as they
+  // are with it: a card that came later would push the widgets down.
+  const away = asks?.away ?? [];
+  const revisions = asks?.revisions;
+  const read = asks?.loaded
     ? asks.waiting
-    : initial.filter((card) => card.actions.length > 0 && !asks.away.includes(card.id));
+    : initial.filter((card) => card.actions.length > 0 && !away.includes(card.id));
   // An offer that the page did not draw is a card of the list.
   const listed = withSetup(
     read.filter((card) => !card.setup),
     [...own, ...read.filter((card) => card.setup && !card.setup.progress && !nodes.has(card.id))],
   );
   // A card's next version comes to the top, where the card it replaces was; so does an answer.
-  const top = revisions.pinned ?? asks.state.arrived;
+  const top = revisions?.pinned ?? asks?.state.arrived;
   const cards = top
     ? [...listed.filter((card) => card.id === top), ...listed.filter((card) => card.id !== top)]
     : listed;
-  const inFront = cards.find((card) => card.id === asks.pileFront) ?? cards[0];
+  const inFront = cards.find((card) => card.id === asks?.pileFront) ?? cards[0];
   const progress = inFront?.setup?.progress;
   const counted = countedCards(cards).length;
   // What waits, what the agent works on now (asks and next versions), and what it finished.
   const words = pileWords({
     waiting: counted,
     cards: cards.length,
-    working: asks.state.asks.length + Object.keys(revisions.working).length,
+    working: (asks?.state.asks.length ?? 0) + Object.keys(revisions?.working ?? {}).length,
     done: recent.length + doneHere,
     doneCapped: recent.length >= RECENT_LIMIT,
   });
@@ -180,10 +151,8 @@ export function OverviewSetupPanel({
   const ask = (
     <AskAgentButton
       onClick={() => {
-        if (asks.state.view === "closed") {
-          asks.dispatch({ type: "click", cards: asks.waiting.length });
-        }
-        focusHudBox();
+        if (!asks) return;
+        openHud(asks);
       }}
     />
   );
@@ -203,19 +172,23 @@ export function OverviewSetupPanel({
       ) : null}
       {/* With no card the stack says that all is quiet: an empty space reads as a page that did not load. */}
       {/* The tour's Needs you step lights up the cards, only while some wait (`tour-steps.ts`). */}
-      <div className="mb-6" data-tour={counted > 0 ? "needs-you" : undefined}>
+      <div
+        data-tour={counted > 0 ? "needs-you" : undefined}
+        // A card of the agent acts through the agent's state; one of the setup acts on its own.
+        inert={!asks && !progress}
+      >
         <SetupStateContext.Provider value={state}>
           <NeedsYouCards
             // A card that arrives, or a card's next version, opens the stack again at the top.
-            key={revisions.pinned ?? asks.state.arrived ?? "stack"}
+            key={top ?? "stack"}
             projectId={projectId}
             cards={cards}
             front={asks?.pileFront}
             onFront={asks?.setPileFront}
             onAct={actAndSay}
-            onDismiss={asks.dismiss}
+            onDismiss={asks?.dismiss ?? NO_DISMISS}
             linkedId={null}
-            dismissErrors={asks.dismissErrors}
+            dismissErrors={asks?.dismissErrors}
             title={progress ? GETTING_STARTED : words.title}
             live={progress ? true : undefined}
             ownCard={drawn}
@@ -225,20 +198,18 @@ export function OverviewSetupPanel({
             // Reply opens the HUD on this card: its box takes the reply, and the agent makes the
             // card's next version.
             onReply={(card) => {
+              if (!asks) return;
               asks.linkReply(card);
-              if (asks.state.view === "closed") {
-                asks.dispatch({ type: "click", cards: asks.waiting.length });
-              }
-              focusHudBox();
+              openHud(asks);
             }}
             revisionFor={(card) => ({
-              revising: card.id in revisions.working,
-              replaced: revisions.replaced.includes(card.id),
+              revising: card.id in (revisions?.working ?? {}),
+              replaced: revisions?.replaced.includes(card.id) ?? false,
             })}
           />
         </SetupStateContext.Provider>
       </div>
-      <RecentWork rows={recent} className="mb-8" />
+      <RecentWork rows={recent} className="mt-6" />
     </section>
   );
 }
@@ -263,6 +234,9 @@ function SetupUnread() {
     </div>
   );
 }
+
+/** Until the agent's state is there, a card keeps its buttons and they do nothing. */
+const NO_DISMISS = () => {};
 
 /** The title of the row over a card of the setup. */
 const GETTING_STARTED = "Getting started";
@@ -434,6 +408,12 @@ function flashWidgets(ids: readonly string[]) {
       window.setTimeout(() => delete cell.dataset.agentTouched, TOUCHED_MS);
     }
   }, 450);
+}
+
+/** Opens the HUD, when it is closed, and gives its box the focus. */
+function openHud(asks: AgentAsks) {
+  if (asks.state.view === "closed") asks.dispatch({ type: "click", cards: asks.waiting.length });
+  focusHudBox();
 }
 
 /** The HUD's box takes the focus once it shows. */

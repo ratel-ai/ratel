@@ -1,3 +1,4 @@
+import { budgetUsedLine } from "@/lib/agents/usage/meter";
 import type { AgentBudgetReachedInput } from "@/lib/contracts/console-hooks";
 import type { MessageDto } from "./dto";
 import type { LimitPart } from "./types";
@@ -30,10 +31,25 @@ export function refusedAsk(
   return { messageId: refusal.id, cap: limit.cap, resetsAt: limit.resetsAt, ask };
 }
 
+/** Why the thread's last run ended, for a person: one line when a budget is used, else its words. */
+export function failureWords(
+  messages: readonly MessageDto[],
+  lastError: string | null,
+): string | null {
+  const last = messages.at(-1);
+  return (last && refusalLine(last)) ?? lastError;
+}
+
+/** The line of a message that a used budget left, or null for any other message. */
+export function refusalLine(message: Pick<MessageDto, "parts">): string | null {
+  const limit = limitOf(message);
+  return limit && budgetUsedLine(limit);
+}
+
 function isAsk({ author }: MessageDto): boolean {
   return author === "human" || author === "routine" || author === "request";
 }
 
-function limitOf(message: MessageDto): LimitPart | null {
+function limitOf(message: Pick<MessageDto, "parts">): LimitPart | null {
   return message.parts.find((part): part is LimitPart => part.type === "limit") ?? null;
 }

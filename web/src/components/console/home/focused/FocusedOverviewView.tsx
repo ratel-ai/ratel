@@ -3,7 +3,7 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Callout } from "@ratel/design-system/states";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { type ReactNode, Suspense } from "react";
 import {
   AddWidgetDialog,
   EditBar,
@@ -22,6 +22,7 @@ import {
   OverviewLayoutProvider,
 } from "@/components/console/home/focused/OverviewLayout";
 import { type WidgetBodies, widgetBodies } from "@/components/console/home/focused/widget-bodies";
+import { OverviewSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { formatTimestamp } from "@/lib/synthesis/traces/format";
 import type { FocusedOverviewBase, FocusedOverviewData } from "@/lib/views/home/focused-load";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
@@ -208,12 +209,15 @@ export function OverviewSections({
 }) {
   return (
     <OverviewLayoutProvider initial={initial} actions={layoutActions} telemetry={telemetry}>
-      <OverviewContent
-        project={project}
-        onboarding={onboarding}
-        agentPanel={agentPanel}
-        body={body}
-      />
+      {/* The widgets under the panel wait for it: it is as tall as what it says. */}
+      <Suspense fallback={<OverviewSkeleton />}>
+        <OverviewContent
+          project={project}
+          onboarding={onboarding}
+          agentPanel={agentPanel}
+          body={body}
+        />
+      </Suspense>
       {contextPanel}
       <AddWidgetDialog />
       <HistoryDialog />

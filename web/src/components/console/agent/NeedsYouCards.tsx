@@ -211,7 +211,8 @@ export function NeedsYouCards({
   if (cards.length === 0) {
     return (
       <div
-        className="flex min-h-0 flex-1 flex-col outline-none"
+        // Its ring is inside: the cell of the Overview's grid cuts what is outside.
+        className="flex min-h-0 flex-1 flex-col rounded-2xl -outline-offset-2!"
         data-widget-empty="needs_you"
         tabIndex={-1}
         {...{ [HEADING]: "" }}
