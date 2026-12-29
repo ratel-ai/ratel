@@ -24,13 +24,19 @@ export interface ExperimentStore {
   caseVersions(versionIds: readonly string[]): Promise<CaseVersion[]>;
   /** Some of the running experiments. Each call mixes them, so none waits for an older one. */
   listRunning(limit: number): Promise<Experiment[]>;
+  /** The same, with the ids only: the lane reads them every few seconds. */
+  listRunningIds(limit: number): Promise<Array<Pick<Experiment, "id" | "projectId">>>;
   caseVersion(versionId: string): Promise<CaseVersion | null>;
 
-  /** `pending` to `starting`, while at most `open` trials of the project are open. */
+  /**
+   * `pending` to `starting`, while at most `open` trials of the project are open. At most `limit`
+   * trials in this claim.
+   */
   claimStarts(
     experiment: Pick<Experiment, "id" | "projectId">,
     open: number,
     now: Date,
+    limit?: number,
   ): Promise<Trial[]>;
   /** `starting` to `running`. */
   markRunning(trialId: string, sandboxRunId: string): Promise<void>;
@@ -39,6 +45,8 @@ export interface ExperimentStore {
    * holds the trial: its `startWaitingSince` becomes that time, when it has none.
    */
   releaseStart(trialId: string, waitingSince?: Date): Promise<void>;
+  /** A VM start budget holds the next `limit` pending trials: they wait since `since`, or longer. */
+  holdStarts(experimentId: string, limit: number, since: Date): Promise<void>;
   listRunningTrials(experimentId: string, limit: number): Promise<Trial[]>;
   /** `running` to `scoring`. False when another process has it. */
   claimScoring(trialId: string, now: Date): Promise<boolean>;
