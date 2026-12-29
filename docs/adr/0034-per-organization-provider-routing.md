@@ -79,7 +79,9 @@ timing, outcome), from a list of what may stay. Without a rule (the open-source 
 changes. The words of Ratel's own agents never leave where a rule exists: a User Agent carries words
 between the organizations of its user, and a Project Agent keeps what it was asked, so no id says
 whose they are (`withAgentText`: the calls of both agents, and the MCP tools that read or write
-their threads, cards, memory and routines). The guard runs after the call, in the batch exporter, so it cannot delay or fail the call.
+their threads, cards, memory and routines, or the improvement loop, where a finding is the title of a
+fix). Words that a member accepts into ordinary project data (a prompt, an alert, an eval) are that
+project's data. The guard runs after the call, in the batch exporter, so it cannot delay or fail the call.
 
 ### Inventory
 

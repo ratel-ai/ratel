@@ -138,17 +138,17 @@ export interface AssembleOptions {
 const SESSION_ISSUES_OPERATION = "get_session_issues";
 
 /**
- * Beside the agents' own tools: those whose answer can hold what an agent wrote (a finding, a
- * proof, a request), and `show`, which draws what any of them answers.
+ * Tools of other modules whose answer can hold what an agent wrote (a finding), and `show`, which
+ * draws what any tool answers. A module that is about the agents' work as a whole (their records,
+ * the improvement loop: a finding is the title of its fix, in each task, shipment and lineage) goes
+ * through `ofAgents` below.
  */
 const READ_AGENT_TEXT: ReadonlySet<string> = new Set([
   SESSION_ISSUES_OPERATION,
-  "get_fix",
-  "list_fixes",
   "list_incidents",
   "get_incident",
-  "list_fix_requests",
-  "decide_fix_request",
+  "list_shipments",
+  "get_lineage",
   "show",
 ]);
 
@@ -180,11 +180,13 @@ export function assembleOperations(
     ...healthOperations().filter(
       (operation) => options.sessionIssues || operation.id !== SESSION_ISSUES_OPERATION,
     ),
-    ...(options.issueArchive ? archiveOperations() : []),
-    ...(options.projectAgentToolset && options.sessionIssueAgent ? issueFindingOperations() : []),
+    ...(options.issueArchive ? ofAgents(archiveOperations()) : []),
+    ...(options.projectAgentToolset && options.sessionIssueAgent
+      ? ofAgents(issueFindingOperations())
+      : []),
     ...intentsOperations(),
     ...calibrationOperations(),
-    ...experimentOperations(),
+    ...ofAgents(experimentOperations()),
     ...improvementOperations(),
     ...qualityOperations(),
     ...rankingOperations(),
@@ -224,16 +226,16 @@ export function assembleOperations(
           ...overviewSetupOperations(),
         ])),
     ...ofAgents(agentRoutineOperations()),
-    ...loopReadOperations(),
-    ...loopTaskReadOperations(),
-    ...loopEvalSetReadOperations(),
+    ...ofAgents(loopReadOperations()),
+    ...ofAgents(loopTaskReadOperations()),
+    ...ofAgents(loopEvalSetReadOperations()),
     ...scorerReadOperations(),
     ...alertReadOperations(),
     ...dashboardReadOperations(),
     // A card of what the reads above answer, for a client that shows views.
     ...showOperations(),
     ...rqlOperations(),
-    ...askOperations(),
+    ...ofAgents(askOperations()),
     ...dashboardTemplateOperations(),
     ...locationReadOperations(),
     ...mapShapesOperations(),
@@ -243,10 +245,12 @@ export function assembleOperations(
     ...ofAgents(overviewWriteOperations()),
     ...runtimeWriteOperations(),
     ...toolCrafterWriteOperations(),
-    ...loopWriteOperations(),
-    ...(options.fixRequests ? [...fixRequestOperations(), ...promptEditOperations()] : []),
-    ...loopTaskWriteOperations(),
-    ...loopEvalSetWriteOperations(),
+    ...ofAgents(loopWriteOperations()),
+    ...(options.fixRequests
+      ? ofAgents([...fixRequestOperations(), ...promptEditOperations()])
+      : []),
+    ...ofAgents(loopTaskWriteOperations()),
+    ...ofAgents(loopEvalSetWriteOperations()),
     ...scorerWriteOperations(),
     ...alertWriteOperations(),
     ...dashboardWriteOperations(),

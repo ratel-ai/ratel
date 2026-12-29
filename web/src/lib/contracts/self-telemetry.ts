@@ -51,8 +51,12 @@ export type SubjectIds = {
  * instances of one process (Next bundles the instrumentation apart from the routes).
  */
 const SUBJECT = Symbol.for("ratel.self-telemetry.subject");
+const AGENT_TEXT = Symbol.for("ratel.self-telemetry.agent-text");
 const NOBODY: SpanSubject = { organizationIds: [], projectIds: [], agentText: false };
-const agentText = new AsyncLocalStorage<true>();
+/** One store for each module instance, as {@link SUBJECT}. */
+const shared = globalThis as { [AGENT_TEXT]?: AsyncLocalStorage<true> };
+shared[AGENT_TEXT] ??= new AsyncLocalStorage<true>();
+const agentText = shared[AGENT_TEXT];
 
 /**
  * Say whose text a self-telemetry span may hold. The text guard of the exports

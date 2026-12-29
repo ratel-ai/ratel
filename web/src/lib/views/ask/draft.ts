@@ -1,4 +1,5 @@
 import { getConfig } from "@/config";
+import { withAgentText } from "@/lib/contracts/self-telemetry";
 import { getDb } from "@/lib/platform/db/client";
 import { deploymentEnvironment } from "@/lib/platform/environment";
 import { getLogger } from "@/lib/platform/logger";
@@ -147,7 +148,11 @@ export async function draftWidgets(ask: DraftAsk, deps: DraftDeps = {}): Promise
   let failed = false;
   const call = async (sent: typeof request) => {
     try {
-      const answer = await withProjectLogContext(ask.projectId, () => model.complete(sent));
+      const complete = () => withProjectLogContext(ask.projectId, () => model.complete(sent));
+      // An earlier ask of the project's agent is in the request.
+      const answer = await (context.earlierAsks.some((earlier) => earlier.agentText)
+        ? withAgentText(complete)
+        : complete());
       usd += askCallUsd(model.model, answer.usage);
       tokens.inputTokens += answer.usage.inputTokens;
       tokens.outputTokens += answer.usage.outputTokens;

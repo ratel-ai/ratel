@@ -4,6 +4,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { QUERY_VERSION } from "@/lib/contracts/query";
+import { setSpanSubject, spanSubject } from "@/lib/contracts/self-telemetry";
 import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
@@ -382,6 +383,32 @@ test("the outcome of an ask is set to kept, edited or discarded, for its own pro
     .from(askRequests)
     .where(sql`${askRequests.outcome} is not null`);
   assert.equal(count, 3);
+});
+
+test("a request that holds an ask of the project's agent is an agent's text", async () => {
+  const marks: boolean[] = [];
+  const model = () => {
+    const fake = fakeModel({ widgets: [GOOD] });
+    return {
+      ...fake,
+      complete: (request: AskRequest) => {
+        const span = {};
+        setSpanSubject(span);
+        marks.push(spanSubject(span).agentText);
+        return fake.complete(request);
+      },
+    };
+  };
+  await draftWidgets(ask(), deps(model()));
+  const asked = await draftWidgets(
+    ask({ actor: `project:${PROJECT}`, surface: "mcp" }),
+    deps(fakeModel({ widgets: [GOOD] })),
+  );
+  assert.equal(asked.status, "drafted");
+  if (asked.status !== "drafted") return;
+  await setAskOutcome(PROJECT, asked.askId, "kept", NOW, db);
+  await draftWidgets(ask(), deps(model()));
+  assert.deepEqual(marks, [false, true]);
 });
 
 test("an earlier ask of another member enters a request only after it was kept", async () => {
