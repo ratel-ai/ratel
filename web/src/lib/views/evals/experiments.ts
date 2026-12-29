@@ -25,7 +25,14 @@ import {
   unscored,
 } from "./domain/experiment";
 import { MAX_PROVIDER_FAILURES, nextTryAt, withFailure } from "./domain/outage";
-import { type JudgeOutcome, scoreTrial, type TrialRecord } from "./domain/score";
+import { needsExpected } from "./domain/predefined-scorers";
+import {
+  hasExpectedAnswer,
+  type JudgeOutcome,
+  NO_EXPECTED_ANSWER,
+  scoreTrial,
+  type TrialRecord,
+} from "./domain/score";
 import { isMcpTarget, type McpTarget, SANDBOX_TARGET } from "./domain/target";
 import { type JudgeDeps, judgeTrial } from "./judge";
 import type { CaseStore } from "./ports/case-store";
@@ -372,8 +379,14 @@ export async function scoreRun(
   const scorers = experiment.scorerSnapshots[trial.caseVersionId] ?? [];
   const judged = new Map<string, JudgeOutcome>();
   // At the same time: a trial has a few judges, and each one can wait for its model.
-  const judges = scorers.map(async ({ id, definition }) => {
+  const judges = scorers.map(async ({ id, definition, ref }) => {
     if (definition.kind !== "judge") return;
+    const compares = ref?.source === "predefined" && needsExpected(ref.key);
+    if (compares && !hasExpectedAnswer(version.expectedOutput)) {
+      const reason = NO_EXPECTED_ANSWER;
+      judged.set(id, { status: "not_scored", code: "no_expected_answer", reason });
+      return;
+    }
     const outcome = await judgeTrial(
       experiment,
       {

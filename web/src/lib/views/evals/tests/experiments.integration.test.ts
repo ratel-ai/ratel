@@ -17,6 +17,7 @@ import { createDrizzleJudgeBudget } from "../adapters/drizzle-judge-budget";
 import type { CaseContent } from "../domain/case";
 import type { EvalScorer } from "../domain/eval";
 import { countTrials, unscored } from "../domain/experiment";
+import { buildPredefined } from "../domain/predefined-scorers";
 import {
   advanceExperiment,
   CLAIM_STOPPED_MS,
@@ -445,6 +446,54 @@ test("each trial compares with the expected answer of its row, and no judge runs
     },
   });
   assert.equal(asked, 0);
+});
+
+test("the judge of the expected answer is not asked for a row with none; an own judge is", async () => {
+  const t = await setup();
+  const judge = await t.deps.judge.judge.judgeFor(SUBJECT);
+  const asked: string[] = [];
+  t.deps.judge.judge = {
+    judgeFor: async () =>
+      judge && {
+        ...judge,
+        ask: async (request) => {
+          asked.push(request.instructions);
+          return judge.ask(request);
+        },
+      },
+  };
+  const matches = buildPredefined("matches_expected", {});
+  assert.ok(matches.ok);
+  const judged = await t.evalWith("judged", [
+    {
+      id: "matches",
+      name: "Matches",
+      gating: true,
+      definition: matches.definition,
+      ref: { source: "predefined", key: "matches_expected", settings: {} },
+    },
+    // An own judge scorer, also when it asks the same question.
+    { id: "own", name: "Own", gating: false, definition: matches.definition },
+  ]);
+  await t.addCase("with", { expectedOutput: "No." }, [], judged);
+  await t.addCase("without", {}, [], judged);
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  for (const run of t.runs.values()) t.end(run);
+  await t.step(experiment);
+  const names = new Map(experiment.caseVersions.map((one) => [one.versionId, one.name]));
+  const results = (await t.trials(experiment.id)).map(({ caseVersionId, result, scorers }) => [
+    names.get(caseVersionId),
+    [result, ...scorers.map(({ status }) => status)],
+  ]);
+  assert.deepEqual(Object.fromEntries(results), {
+    with: ["pass", "pass", "pass"],
+    without: ["invalid", "not_scored", "pass"],
+  });
+  const without = (await t.trials(experiment.id)).find(({ result }) => result === "invalid");
+  assert.equal(without?.scorers[0]?.reason, "The row has no expected answer.");
+  // Two questions for each judge that is asked: both judges of one row, one judge of the other.
+  assert.equal(asked.length, 6);
 });
 
 test("the row and its frozen lists do not change after the start", async () => {

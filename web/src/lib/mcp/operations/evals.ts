@@ -53,7 +53,7 @@ import {
   type EvalCase,
 } from "@/lib/views/evals/domain/case";
 import { type CompareRefusal, type Comparison, compare } from "@/lib/views/evals/domain/compare";
-import { datasetQuerySchema } from "@/lib/views/evals/domain/dataset";
+import { datasetQuerySchema, isQueryKind } from "@/lib/views/evals/domain/dataset";
 import {
   currentVersion,
   datasetOf,
@@ -98,6 +98,7 @@ import type { CaseStore, NewCase } from "@/lib/views/evals/ports/case-store";
 import type { EvalStore, NewEval } from "@/lib/views/evals/ports/eval-store";
 import { rowOfSandboxRun } from "@/lib/views/evals/sandbox-rows";
 import { type SaveOptions, type SaveSource, saveOptions } from "@/lib/views/evals/save-target";
+import { scorerNeedsExpected } from "@/lib/views/evals/scorer-library";
 import { EVALS_SETUP_GUIDE } from "@/lib/views/evals/setup-guide";
 import { suiteTable } from "@/lib/views/evals/suite-view";
 import { loadTurnContent } from "@/lib/views/evals/turn-content";
@@ -525,11 +526,14 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
         }
         if (created === "dataset_not_found") throw notFound("dataset");
         const problem = runProblem(currentVersion(created));
+        const unscored = await unscoredByTraceRows(deps, ctx.projectId, datasetId, scorers);
         return {
           data: { evalId: created.id, name: created.name, version: 1 },
           hint: problem
             ? `${problem} The eval is saved.`
-            : `Call evals_create_case with eval "${created.name}" to add cases.`,
+            : unscored
+              ? `The eval is saved. ${unscored}`
+              : `Call evals_create_case with eval "${created.name}" to add cases.`,
         };
       },
     }),
@@ -610,12 +614,13 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
           );
         }
         const now = currentVersion(saved);
+        const unscored = await unscoredByTraceRows(deps, ctx.projectId, now.datasetId, now.scorers);
         return {
           data: { evalId: saved.id, name: saved.name, version: now.number },
           hint:
             now.id === version.id
               ? "Nothing changed: the content is the same."
-              : `Version ${now.number} is saved. The next run uses it.`,
+              : `Version ${now.number} is saved. ${unscored ?? "The next run uses it."}`,
         };
       },
     }),
@@ -1799,6 +1804,25 @@ export async function scorersOf(
   return scorers.map((scorer) =>
     "ref" in scorer ? (resolved.scorers[next++] as EvalScorer) : (inline[own++] as EvalScorer),
   );
+}
+
+/**
+ * What an agent does when a scorer needs an expected answer and a query finds the rows in the
+ * traces, which have none. Null when the scorers and the rows go together.
+ */
+async function unscoredByTraceRows(
+  deps: Pick<EvalsOperationDeps, "actions">,
+  projectId: string,
+  datasetId: string | null,
+  scorers: readonly EvalScorer[],
+): Promise<string | null> {
+  const needing = scorers.filter(scorerNeedsExpected);
+  const scorer = needing.find(({ gating }) => gating) ?? needing[0];
+  if (!scorer || !datasetId) return null;
+  const dataset = await deps.actions().datasets.get(projectId, datasetId);
+  if (!dataset || !isQueryKind(dataset.query)) return null;
+  const result = scorer.gating ? "so each trial is invalid" : "so it does not score them";
+  return `The scorer "${scorer.name}" needs an expected answer, and rows from traces have none, ${result}. Use a fixed dataset whose rows have an expectedOutput, or a scorer such as follows_instructions.`;
 }
 
 /** The dataset of an eval: one named, a new query dataset, or none (null: its own fixed one). */

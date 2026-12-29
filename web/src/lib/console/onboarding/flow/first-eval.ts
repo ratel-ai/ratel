@@ -1,5 +1,4 @@
 import { MAX_EVAL_NAME_CHARS } from "@/lib/views/evals/domain/eval";
-import type { PredefinedKey } from "@/lib/views/evals/domain/predefined-scorers";
 import {
   checkEvalDraft,
   type FormContext,
@@ -10,9 +9,6 @@ import {
 /** How many recent traces the first eval runs on, unless the person types another number. */
 export const FIRST_EVAL_TRACES = 20;
 
-/** The first eval runs on traces, and a row from a trace has no expected answer to compare with. */
-const NEEDS_EXPECTED: PredefinedKey = "output_equals_expected";
-
 export type FirstEvalSetup =
   | { kind: "no_sandbox" }
   | { kind: "no_scorer" }
@@ -20,7 +16,8 @@ export type FirstEvalSetup =
 
 /**
  * What the evals step can offer (the "New eval" dialog's rules, cut to one choice each): an eval
- * needs a sandbox with a ready version and a scorer a trial can run with no settings to fill.
+ * needs a sandbox with a ready version and a scorer a trial can run with no settings to fill. Its
+ * rows come from traces, which have no expected answer, so no scorer that needs one is offered.
  */
 export function firstEvalSetup(ctx: FormContext): FirstEvalSetup {
   if (ctx.sandboxes.length === 0) return { kind: "no_sandbox" };
@@ -29,7 +26,7 @@ export function firstEvalSetup(ctx: FormContext): FirstEvalSetup {
       entry.source !== "eval" &&
       entry.usable &&
       entry.settings.length === 0 &&
-      !(entry.source === "predefined" && entry.id === NEEDS_EXPECTED),
+      !entry.needsExpected,
   );
   const scorers = [
     ...runnable.filter(({ source }) => source === "project"),
