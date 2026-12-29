@@ -187,6 +187,8 @@ test("the first step shows the agents and the servers of all repositories, with 
   const { html, text } = targetStep({}, [target({}), server], [found({})]);
   assert.match(text, /Agents\s+1.*support.*acme\/agents.*No sandbox yet\..*Needs setup/);
   assert.match(text, /MCP servers\s+1.*ratel-app.*platform in the code.*No Dockerfile.*Cannot run/);
+  assert.match(text, /MCP servers\s+1.*Agents\s+1/, "the servers come first");
+  assert.doesNotMatch(targetStep({}, [target({})], [found({})]).text, /MCP servers\s+\d/);
   assert.match(text, /Add a repository/);
   assert.match(html, new RegExp(`href="/project/p1/evals/servers/${SERVER}"`));
   assert.match(html, new RegExp(`href="/project/p1/sandbox-builds/new/sandbox[^"]*${AGENT}"`));
