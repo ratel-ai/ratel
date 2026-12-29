@@ -1,4 +1,6 @@
 import { composition } from "@/lib/composition/ports";
+import { resolvePlan } from "@/lib/console/onboarding/plan/resolve";
+import { statusOrder } from "@/lib/console/onboarding/plan/setup";
 import { type SampleCardState, sampleSeams } from "@/lib/console/onboarding/sample-seams";
 import { REPOSITORY_DETECT_JOB } from "@/lib/jobs/kinds";
 import { findInFlightJob } from "@/lib/jobs/queries";
@@ -6,7 +8,7 @@ import { featureEnabled } from "@/lib/platform/experimental-features";
 import { secretBoxConfigured } from "@/lib/platform/secret-box";
 import { countAlertRules } from "@/lib/views/alerts/store";
 import { countDashboards } from "@/lib/views/dashboards/store";
-import { readFirstData } from "@/lib/views/home/first-data";
+import { ownDataArrived } from "@/lib/views/home/first-data";
 import { listRepositoryLinks } from "@/lib/views/repositories/store";
 import { gitHubAppReady } from "@/lib/views/repositories/wiring";
 import { slackAppStatus } from "@/lib/views/slack/app";
@@ -25,6 +27,7 @@ import {
   isOnboardingStep,
   type OnboardingFacts,
   type OnboardingFlow,
+  type OnboardingStepId,
   type StepFact,
   sampleFact,
   sandboxFact,
@@ -52,7 +55,7 @@ export type OnboardingReadDeps = {
    */
   githubReady(): Promise<boolean>;
   slackReady(organizationId: string): Promise<boolean>;
-  /** The first event, span or SDK event arrived (the setup guide's `readFirstData`). */
+  /** A first event, span or SDK event arrived that is not the console's test trace (`ownDataArrived`). */
   firstData(projectId: string): Promise<boolean>;
   /** The edition's `backfillState`; absent in the open-source edition. */
   backfill?: (projectId: string) => Promise<StepFact | null>;
@@ -83,7 +86,7 @@ export const defaultOnboardingReadDeps = (): OnboardingReadDeps => ({
     const app = await slackAppStatus(organizationId);
     return app.kind === "edition" ? app.available : app.clientId !== null;
   },
-  firstData: async (projectId) => (await readFirstData(projectId)).arrived,
+  firstData: (projectId) => ownDataArrived(projectId),
   ...(composition.backfillState ? { backfill: composition.backfillState } : {}),
   sampleCard: async (organizationId) => (await sampleSeams.cardState?.(organizationId)) ?? null,
   scorers: (projectId) => countOwnScorers(projectId),
@@ -106,45 +109,46 @@ export async function readOnboardingFacts(
   deps: OnboardingReadDeps,
 ): Promise<OnboardingFacts> {
   const id = project.id;
-  const subject = { organizationId: project.organizationId, projectId: id };
-  const evalsOn = await deps.switchOn("evals", subject);
-  const [github, slack, traces, backfill, sample, scorer, alert, dashboards, sandbox, evals] =
-    await Promise.all([
-      Promise.all([
-        deps.linkedRepositories(id),
-        deps.codeAgents(id),
-        deps.detecting(id),
-        deps.githubReady(),
-      ]).then(([linkedRepositories, codeAgents, detecting, ready]) =>
-        doable(githubFact({ linkedRepositories, codeAgents, detecting }), ready),
-      ),
-      Promise.all([
-        deps.slackInstalled(project.organizationId),
-        deps.slackReady(project.organizationId),
-      ]).then(([on, ready]) => doable(on ? "done" : "todo", ready)),
-      deps.firstData(id).then((arrived): StepFact => (arrived ? "done" : "todo")),
-      deps.backfill ? deps.backfill(id).then((fact) => fact ?? undefined) : undefined,
-      deps.sampleCard(project.organizationId).then(sampleFact),
-      deps.scorers(id).then(some),
-      deps.alerts(id).then(some),
-      deps.dashboards(id).then(some),
-      evalsOn ? deps.sandboxVersionStatuses(id).then(sandboxFact) : undefined,
-      evalsOn ? deps.experimentStates(id).then(evalsFact) : undefined,
-    ]);
-  return {
-    // A project exists: its name step is done.
-    name: "done",
-    github,
-    slack,
-    traces,
-    backfill,
-    sample,
-    scorer,
-    alert,
-    dashboards,
-    sandbox,
-    evals,
-  };
+  const evalsOn = await deps.switchOn("evals", {
+    organizationId: project.organizationId,
+    projectId: id,
+  });
+  const [cards, slack, backfill, sample, sandbox, evals] = await Promise.all([
+    readCardFacts(project, deps),
+    Promise.all([
+      deps.slackInstalled(project.organizationId),
+      deps.slackReady(project.organizationId),
+    ]).then(([on, ready]) => doable(on ? "done" : "todo", ready)),
+    deps.backfill ? deps.backfill(id).then((fact) => fact ?? undefined) : undefined,
+    deps.sampleCard(project.organizationId).then(sampleFact),
+    evalsOn ? deps.sandboxVersionStatuses(id).then(sandboxFact) : undefined,
+    evalsOn ? deps.experimentStates(id).then(evalsFact) : undefined,
+  ]);
+  return { ...cards, slack, backfill, sample, sandbox, evals };
+}
+
+/** The steps that the setup cards settle (`plan/core.ts`, `STEPS_OF_CARD`), and no other read. */
+export async function readCardFacts(
+  project: { id: string; organizationId: string },
+  deps: OnboardingReadDeps,
+): Promise<OnboardingFacts> {
+  const id = project.id;
+  const [github, traces, scorer, alert, dashboards] = await Promise.all([
+    Promise.all([
+      deps.linkedRepositories(id),
+      deps.codeAgents(id),
+      deps.detecting(id),
+      deps.githubReady(),
+    ]).then(([linkedRepositories, codeAgents, detecting, ready]) =>
+      doable(githubFact({ linkedRepositories, codeAgents, detecting }), ready),
+    ),
+    deps.firstData(id).then((arrived): StepFact => (arrived ? "done" : "todo")),
+    deps.scorers(id).then(some),
+    deps.alerts(id).then(some),
+    deps.dashboards(id).then(some),
+  ]);
+  // A project exists: its name step is done.
+  return { name: "done", github, traces, scorer, alert, dashboards };
 }
 
 /** The flow of one project: its facts and its skips. */
@@ -156,7 +160,12 @@ export async function readOnboardingFlow(
     readOnboardingFacts(project, deps),
     deps.skipped(project.id),
   ]);
-  return deriveFlow(facts, new Set(skipped.filter(isOnboardingStep)));
+  return deriveFlow(facts, new Set(skipped.filter(isOnboardingStep)), coreOrder());
+}
+
+/** The steps in the order of the plan of this deployment; a card it leaves out has none. */
+function coreOrder(): OnboardingStepId[] {
+  return statusOrder(resolvePlan(composition.onboardingPlan).plan).filter(isOnboardingStep);
 }
 
 /**

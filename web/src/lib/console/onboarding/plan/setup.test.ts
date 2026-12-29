@@ -8,13 +8,13 @@ import type {
   OnboardingPlanPort,
   OnboardingStepReading,
 } from "@/lib/contracts/onboarding-plan";
+import { SETUP_COMPLETE, SETUP_ESTABLISHED } from "./marks";
 import {
   readBefore,
   readSetup,
-  SETUP_COMPLETE,
-  SETUP_ESTABLISHED,
   type SetupDeps,
   type SetupInput,
+  statusFlow,
   statusOrder,
 } from "./setup";
 
@@ -365,4 +365,30 @@ test("onboarding_status follows the plan, then lists the steps that no card has"
     cards: [item("our.team"), item("traces"), item("our.help", { role: "help" })],
   };
   assert.deepEqual(statusOrder(ours).slice(0, 4), ["name", "our.team", "traces", "sample"]);
+});
+
+test("an agent reads the edition's steps in their place, and the state that they give", async () => {
+  const port = edit(({ before, cards }) => ({ before, cards: [item("our.team"), ...cards] }), {
+    "our.team": step(() => "todo", "Your team"),
+    github: step(() => "done", "Our GitHub"),
+  });
+  const setup = await project({ port }).read();
+  const flow = {
+    steps: [
+      { id: "name", state: "done" as const },
+      { id: "github", state: "todo" as const },
+      { id: "traces", state: "todo" as const },
+    ],
+  };
+  const merged = statusFlow(flow, setup, ["name", "our.team", "github", "traces"]);
+  assert.deepEqual(
+    merged.steps.map(({ id, state, words }) => [id, state, words?.title]),
+    [
+      ["name", "done", undefined],
+      ["our.team", "todo", "Your team"],
+      ["github", "done", "Our GitHub"],
+      ["traces", "todo", undefined],
+    ],
+  );
+  assert.deepEqual([merged.next, merged.complete], ["our.team", false]);
 });

@@ -1,8 +1,9 @@
 /**
  * Where the GitHub setup callback may send the person back (`returnTo` of the install link). Only a
- * path of the same project on one of three pages passes: the repositories settings page (with an
- * optional query), the sandbox wizard (`/sandbox-builds/new` and its sub-paths) and the onboarding
- * flow (`/onboarding/<id>`, with an optional `?step=`). Anything else, an
+ * path of the same project on one of four pages passes: its Overview (where the setup cards are), the
+ * repositories settings page (with an optional query), the sandbox wizard (`/sandbox-builds/new` and
+ * its sub-paths) and the onboarding from before the cards (`/onboarding/<id>`, with an optional
+ * `?step=`: an install that started there). Anything else, an
  * absolute URL, `//`, a backslash, a dot segment, an encoded character or a fragment, is refused:
  * no open redirect.
  */
@@ -18,6 +19,7 @@ export function safeReturnTo(projectId: string, raw: unknown): string | null {
   if (!/^[A-Za-z0-9-]+$/.test(projectId)) return null;
   const root = `/project/${projectId}`;
   const allowed = [
+    new RegExp(`^${root}$`),
     new RegExp(`^${root}/settings/repositories${QUERY}$`),
     new RegExp(`^${root}/sandbox-builds/new(/${SEGMENT})*${QUERY}$`),
     new RegExp(`^/onboarding/${projectId}(\\?step=${SEGMENT})?$`),

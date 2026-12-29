@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CONNECT_COMMAND, ONBOARDING_SETUP_GUIDE } from "@/lib/console/onboarding/flow/guidance";
 import { deriveFlow } from "@/lib/console/onboarding/flow/steps";
+import { CORE_PLAN, CORE_WORDS } from "@/lib/console/onboarding/plan/core";
+import { NO_SETUP, statusFlow, statusOrder } from "@/lib/console/onboarding/plan/setup";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { type DispatchResult, dispatchOperation } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
@@ -36,6 +38,7 @@ function harness(overrides: Partial<OnboardingOperationDeps> = {}) {
   const created: unknown[] = [];
   const skips: unknown[] = [];
   const read: string[] = [];
+  const members: unknown[] = [];
   const deps: OnboardingOperationDeps = {
     createProject: async (input) => {
       created.push(input);
@@ -54,8 +57,9 @@ function harness(overrides: Partial<OnboardingOperationDeps> = {}) {
         : null;
     },
     organizationSlug: async (id) => (id === ORG.id ? ORG.slug : null),
-    readFlow: async () =>
-      deriveFlow(
+    readFlow: async (_project, member) => {
+      members.push(member);
+      const flow = deriveFlow(
         {
           name: "done",
           github: "todo",
@@ -65,7 +69,20 @@ function harness(overrides: Partial<OnboardingOperationDeps> = {}) {
           sandbox: "running",
         },
         new Set(["slack"]),
-      ),
+      );
+      const front = {
+        id: "github",
+        role: "step" as const,
+        state: "todo" as const,
+        words: CORE_WORDS.github,
+        covers: ["github"],
+        edition: false,
+      };
+      return {
+        flow: statusFlow(flow, null, statusOrder(CORE_PLAN)),
+        setup: { ...NO_SETUP, front, cards: [front], index: 1, total: 4 },
+      };
+    },
     skip: async (projectId, step, skipped) => {
       if (step === "name") return { ok: false, error: "The name step cannot be skipped." };
       skips.push([projectId, step, skipped]);
@@ -81,7 +98,7 @@ function harness(overrides: Partial<OnboardingOperationDeps> = {}) {
       projectOwner: async (projectId) =>
         projectId === PROJECT || projectId === NEW_PROJECT ? { organizationId: ORG.id } : null,
     });
-  return { call, created, skips, read };
+  return { call, created, skips, read, members };
 }
 
 function ok(result: DispatchResult) {
@@ -170,21 +187,21 @@ test("onboarding_status: each step's state, the next step, and a person's steps 
     complete: boolean;
     steps: Record<string, unknown>[];
   };
-  assert.equal(data.next, "traces", "the agent's own runs come first");
+  assert.equal(data.next, "github", "in the order of the plan");
   assert.equal(data.complete, false);
   assert.match(
     data.summary,
-    /^Support Copilot: 3 of 6 steps done or skipped\. Next: Connect your agent \(traces\)\. Running: sandbox\.$/,
+    /^Support Copilot: 3 of 6 steps done or skipped\. Next: Link the GitHub repository \(github\)\. Running: sandbox\.$/,
   );
   const byId = new Map(data.steps.map((step) => [step.id, step]));
   assert.deepEqual(
     data.steps.map((step) => [step.id, step.state]),
     [
       ["name", "done"],
+      ["github", "todo"],
       ["traces", "todo"],
       ["scorer", "done"],
       ["slack", "skipped"],
-      ["github", "todo"],
       ["sandbox", "running"],
     ],
   );
@@ -202,6 +219,21 @@ test("onboarding_status: each step's state, the next step, and a person's steps 
   assert.deepEqual(Object.keys(byId.get("scorer") ?? {}).sort(), ["id", "state", "title"]);
   // A skipped step says how to bring it back.
   assert.match(String(byId.get("slack")?.consoleUrl), /\/org\/acme\/settings\/slack$/);
+});
+
+test("onboarding_status says which setup card the person has in front of them", async () => {
+  const h = harness();
+  const { data } = ok(await h.call("onboarding_status", { projectId: PROJECT }));
+  assert.deepEqual(data.card, {
+    title: "Connect GitHub",
+    text: CORE_WORDS.github.text,
+    steps: ["github"],
+    index: 1,
+    total: 4,
+    consoleUrl: `https://console.example/project/${PROJECT}`,
+  });
+  ok(await h.call("onboarding_status", {}, apiKey));
+  assert.deepEqual(h.members, [{ externalId: "user_1", role: "admin" }, null]);
 });
 
 test("onboarding_status with a project key reads the key's project", async () => {

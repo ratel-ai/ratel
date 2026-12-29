@@ -1,8 +1,6 @@
 import {
   type OnboardingFacts as FlowFacts,
-  isOnboardingStep,
   ONBOARDING_STEPS,
-  type OnboardingStepId,
   type StepState,
 } from "@/lib/console/onboarding/flow/steps";
 import type {
@@ -17,6 +15,7 @@ import type {
 } from "@/lib/contracts/onboarding-plan";
 import type { Organization, OrgRole } from "@/lib/contracts/session";
 import { CORE_WORDS, isCoreStep, STEPS_OF_CARD } from "./core";
+import { SETUP_COMPLETE, SETUP_ESTABLISHED } from "./marks";
 import { resolvePlan } from "./resolve";
 
 /**
@@ -53,14 +52,9 @@ export type Setup = {
   hasRun: boolean;
   /** The setup is complete, now or before: its cards never come back. */
   over: boolean;
+  /** The project had runs before the setup had cards. */
+  established: boolean;
 };
-
-/**
- * What the project's table of skips also says: the setup was completed, or the project had runs
- * before the setup had cards. Beside the steps, so it needs no table of its own.
- */
-export const SETUP_COMPLETE = "setup:complete";
-export const SETUP_ESTABLISHED = "setup:established";
 
 export type SetupInput = {
   project: { id: string; name: string; createdAt: Date; isDemo: boolean };
@@ -99,6 +93,7 @@ export const NO_SETUP: Setup = {
   extras: [],
   hasRun: true,
   over: true,
+  established: false,
 };
 
 /** The setup of a project for one person. A sample project has none. */
@@ -110,6 +105,9 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
   const over = marks.has(SETUP_COMPLETE) || marks.has(SETUP_ESTABLISHED);
   const counted = over ? [] : plan.cards.filter(({ role = "step" }) => role === "step");
   const others = plan.cards.filter(({ role }) => role === "extra" || (role === "help" && !over));
+  if (over && others.length === 0) {
+    return { ...NO_SETUP, established: marks.has(SETUP_ESTABLISHED) };
+  }
   const core = counted.some(({ id }) => isCoreStep(id) && !deps.port?.steps?.[id]);
   // Together: a slow one does not wait for another.
   const [facts, hasRun, dismissed] = await Promise.all([
@@ -157,6 +155,7 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
     extras: rest.filter((step) => step.role === "extra" && todo(step)),
     hasRun,
     over: over || complete,
+    established: marks.has(SETUP_ESTABLISHED),
   };
 }
 
@@ -210,6 +209,38 @@ export function statusOrder(plan: OnboardingPlan): string[] {
     .filter(({ role = "step" }) => role === "step")
     .flatMap(({ id }): readonly string[] => (isCoreStep(id) ? STEPS_OF_CARD[id] : [id]));
   return [...planned, ...ONBOARDING_STEPS.filter((id) => !carded.includes(id))];
+}
+
+/** A step as `onboarding_status` lists it: the core's by its id, an edition's with its words. */
+export type StatusStep = { id: string; state: StepState; words?: OnboardingCardWords };
+export type StatusFlow = { steps: StatusStep[]; next: string | null; complete: boolean };
+
+/**
+ * The flow that an agent reads, with what the edition's plan changes: its own steps in their place,
+ * and the state that its step gives in the place of a core one.
+ */
+export function statusFlow(
+  flow: { steps: readonly { id: string; state: StepState }[] },
+  setup: Setup | null,
+  order: readonly string[],
+): StatusFlow {
+  const edition = new Map(
+    (setup?.cards ?? [])
+      .filter((step) => step.edition)
+      .flatMap((step) => step.covers.map((id) => [id, step] as const)),
+  );
+  const core = new Map(flow.steps.map((step) => [step.id, step]));
+  const steps = order.flatMap((id): StatusStep[] => {
+    const ours = edition.get(id);
+    if (ours) return [{ id, state: ours.state, words: ours.words }];
+    const step = core.get(id);
+    return step ? [{ id, state: step.state }] : [];
+  });
+  return {
+    steps,
+    next: steps.find(({ state }) => state === "todo")?.id ?? null,
+    complete: steps.every(({ state }) => state === "done" || state === "skipped"),
+  };
 }
 
 const settled = ({ state }: SetupStep) => state !== "todo";
@@ -309,9 +340,4 @@ function lend(
       return fix;
     },
   };
-}
-
-/** The core steps that a list of ids names. */
-export function coreStepsOf(ids: readonly string[]): OnboardingStepId[] {
-  return ids.filter(isOnboardingStep);
 }

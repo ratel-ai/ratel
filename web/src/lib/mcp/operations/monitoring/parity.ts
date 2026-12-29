@@ -64,7 +64,8 @@ export const ACTION_FILES = {
   ],
   // The Prompts and Models pages call session routes; these are their handlers.
   agentConfig: ["lib/views/agent-config/console-api.ts"],
-  // /onboarding: the project, and the steps a person skips.
+  // The welcome card and the setup cards: the project, the steps a person skips, the first dashboard
+  // and what to watch.
   onboarding: ["app/onboarding/actions.ts"],
   // `ratel connect`: minting a connect code and deciding a device are a person's consent to give a
   // machine a key, so neither has an operation.
@@ -125,6 +126,10 @@ const PRIVACY: Covered = {
   none: "what a project redacts decides what personal data is stored: a project admin changes it on the Privacy page, signed in, and no API key does (ADR-0024)",
 };
 
+const SETUP_EVENT: Covered = {
+  none: "a product event that a person saw or used a setup card in the browser; an agent's steps are counted by its own tool calls",
+};
+
 export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/members/actions.ts#listMembers": "list_members",
   "lib/views/members/actions.ts#createMemberInvite": {
@@ -152,11 +157,12 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     none: "the first admin is made in a browser with the token from the log, or by RATEL_ADMIN_EMAIL and RATEL_ADMIN_PASSWORD; no MCP client is signed in before it",
   },
   "app/onboarding/actions.ts#createProjectAction": "create_project",
-  "app/onboarding/actions.ts#skipOnboardingStepAction": "onboarding_skip_step",
+  "app/onboarding/actions.ts#skipOnboardingStepsAction": "onboarding_skip_step",
+  "app/onboarding/actions.ts#startWatchingAction": "change_alert",
+  "app/onboarding/actions.ts#addSetupDashboardAction": "change_dashboard",
   "app/onboarding/actions.ts#sandboxStepFactAction": "sandbox_list",
-  "app/onboarding/actions.ts#trackOnboardingStepAction": {
-    none: "a product event that a person saw a step of the flow in the browser; an agent's steps are counted by its own tool calls",
-  },
+  "app/onboarding/actions.ts#trackOnboardingStepAction": SETUP_EVENT,
+  "app/onboarding/actions.ts#trackOnboardingActionAction": SETUP_EVENT,
 
   "app/(console)/project/[projectId]/settings/api-keys/connect-actions.ts#createConnectCodeAction":
     { none: "the code is a credential, shown only to a person in the console" },

@@ -1,28 +1,37 @@
-import { setStepSkipped } from "./queries";
-import { isOnboardingStep, type OnboardingStepId, skippable } from "./steps";
+import { composition } from "@/lib/composition/ports";
+import { skippableSteps } from "@/lib/console/onboarding/plan/setup";
+import type { OnboardingPlanPort } from "@/lib/contracts/onboarding-plan";
+import { setStepsSkipped } from "./queries";
 
 export type SkipDeps = {
-  setSkipped(projectId: string, step: OnboardingStepId, skipped: boolean): Promise<void>;
+  setSkipped(projectId: string, steps: readonly string[], skipped: boolean): Promise<void>;
+  /** The edition's plan: its own steps are skipped the same way. */
+  port?: OnboardingPlanPort;
 };
 
-export const defaultSkipDeps: SkipDeps = {
-  setSkipped: (projectId, step, skipped) => setStepSkipped(projectId, step, skipped),
-};
+export const defaultSkipDeps = (): SkipDeps => ({
+  setSkipped: (projectId, steps, skipped) => setStepsSkipped(projectId, steps, skipped),
+  ...(composition.onboardingPlan ? { port: composition.onboardingPlan } : {}),
+});
 
 /**
- * Marks a step skipped, or brings it back: the console's `skipOnboardingStepAction` and the MCP
- * `onboarding_skip_step` both call this, after their own access checks.
+ * Marks steps skipped, or brings them back: "Not now" on a setup card (each step that the card
+ * settles) and the MCP `onboarding_skip_step` both call this, after their own access checks.
  */
-export async function skipOnboardingStep(
+export async function skipOnboardingSteps(
   projectId: string,
-  step: unknown,
+  steps: readonly unknown[],
   skipped: boolean,
-  deps: SkipDeps = defaultSkipDeps,
+  deps: SkipDeps = defaultSkipDeps(),
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  if (!isOnboardingStep(step)) return { ok: false, error: "No such onboarding step." };
-  if (!skippable(step)) {
+  if (steps.includes("name")) {
     return { ok: false, error: "The name step cannot be skipped: it is the project." };
   }
-  await deps.setSkipped(projectId, step, skipped);
+  const known = new Set<unknown>(skippableSteps(deps.port));
+  const named = steps.filter((step): step is string => known.has(step));
+  if (named.length === 0 || named.length !== steps.length) {
+    return { ok: false, error: "No such onboarding step." };
+  }
+  await deps.setSkipped(projectId, named, skipped);
   return { ok: true };
 }

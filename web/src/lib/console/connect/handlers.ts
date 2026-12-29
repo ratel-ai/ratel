@@ -1,4 +1,4 @@
-import { flowHref } from "@/lib/console/onboarding/flow/walk";
+import { projectRoot } from "@/lib/console/navigation";
 import type { ApiKeyRecord, IssueApiKeyInput } from "@/lib/platform/api-key-actions";
 import { clientAddress } from "@/lib/platform/http/client-address";
 import type { TokenBucketRateLimiter } from "@/lib/platform/rate-limit";
@@ -80,7 +80,7 @@ export type ConnectIssued = {
   tracesUrl: string;
   project: { id: string; name: string };
   traceUrlTemplate: string;
-  /** The project's onboarding: where the CLI says to continue. */
+  /** The project's Overview, with its setup cards: where the CLI says to continue. */
   onboardingUrl: string;
 };
 
@@ -135,7 +135,7 @@ export function connectedBody(
     tracesUrl: `${base}/v1/traces`,
     project: { id: project.id, name: project.name },
     traceUrlTemplate: `${base}/project/${project.id}/traces/{traceId}`,
-    onboardingUrl: `${base}${flowHref(project.id)}`,
+    onboardingUrl: `${base}${projectRoot(project.id)}`,
   };
 }
 

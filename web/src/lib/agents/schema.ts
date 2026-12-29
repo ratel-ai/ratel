@@ -270,7 +270,7 @@ export const agentUserSettings = pgTable("agent_user_settings", {
 });
 
 /**
- * A member's dismiss of a card that Ratel itself shows in "Needs you" (`cards/connect-github.ts`).
+ * A member's dismiss of a card that Ratel itself shows in "Needs you" (`cards/setup.ts`).
  * That card has no row in `agent_cards`, and what it asks for is the whole organization's, so the
  * dismiss is per member and organization. Migration 0162.
  */

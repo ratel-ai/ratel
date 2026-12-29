@@ -38,8 +38,27 @@ export type NeedsYouOrigin =
       at: string;
     };
 
-/** What a card of Ratel's own asks for: a page where the person does it, with the link's words. */
-export type NeedsYouSetup = { id: "connect_github"; label: string; href: string };
+/**
+ * What a card of Ratel's own asks for: a page where the person does it, with the link's words. The
+ * Overview draws the setup's cards in full; the other surfaces show their words and the link.
+ */
+export type NeedsYouSetup = {
+  /** The step's id; `connect_github` for GitHub. */
+  id: string;
+  label: string;
+  href: string;
+  /** The step of the onboarding plan. */
+  step: string;
+  /** The line over the title. */
+  topic: string[];
+  /** Its place among the setup's cards; absent on a card that is not in the count. */
+  progress?: {
+    index: number;
+    total: number;
+    /** Each card of the count, in order. */
+    states: ("done" | "running" | "todo" | "skipped")[];
+  };
+};
 
 /** A card as the browser and an MCP client get it: dates as ISO strings. */
 export type NeedsYouCard = {
@@ -86,8 +105,8 @@ export type NeedsYouCard = {
   /** The version that the card's "Approve & publish" made live; null for every other card. */
   published: { promptName: string; version: number } | null;
   /**
-   * Ratel's own card, an offer to set something up (`agents/cards/connect-github.ts`): its link is
-   * the primary button and Dismiss its only action. Null for every card of the agent.
+   * Ratel's own card, a step to set the project up or an offer (`agents/cards/setup.ts`): its link
+   * is the primary button and Dismiss its only action. Null for every card of the agent.
    */
   setup: NeedsYouSetup | null;
 };

@@ -1,4 +1,4 @@
-import type { NeedsYouSetup } from "@/lib/views/home/needs-you";
+import type { NeedsYouCard, NeedsYouSetup } from "@/lib/views/home/needs-you";
 import {
   type CardStatus,
   type MemberAction,
@@ -29,7 +29,7 @@ export type CardView = Omit<Card, "threadId"> & {
   actions: MemberAction[];
   links: CardLinkRow[];
   origin: CardOrigin | null;
-  /** Ratel's own card (`connect-github.ts`); null for a card of the agent. */
+  /** Ratel's own card (`setup.ts`); null for a card of the agent. */
   setup: NeedsYouSetup | null;
 };
 
@@ -38,8 +38,8 @@ export async function memberCards(
   projectId: string,
   actor: string,
   now: Date,
-  /** Reads Ratel's own card for the member; absent, the list has only the agent's. */
-  readSetup?: () => Promise<CardView | null>,
+  /** Reads Ratel's own cards for the member; absent, the list has only the agent's. */
+  readSetup?: () => Promise<CardView[]>,
 ): Promise<{ cards: CardView[]; settings: UserCardSettings }> {
   const [cards, setup] = await Promise.all([
     store.listCards(projectId, { statuses: LISTED, limit: LIST_LIMIT, viewer: actor }),
@@ -58,15 +58,31 @@ export async function memberCards(
     return settings.showResolvedByOthers || !byOther;
   });
   return {
-    cards: [
-      ...orderCards(listed, links).map((card) =>
+    cards: withSetup(
+      orderCards(listed, links).map((card) =>
         view(card, states.get(card.id), links, origins.get(card.id)),
       ),
-      // Last, whatever the others are: it is an offer, not a finding.
-      ...(setup && visibleTo(setup, setup.myState ?? undefined, now) ? [setup] : []),
-    ],
+      setup ?? [],
+    ),
     settings,
   };
+}
+
+/**
+ * The agent's cards with Ratel's own among them: the setup card in front comes first, but for the
+ * open cards of high or critical severity, which do not wait for a setup. An offer that is not in
+ * the setup's count comes last, whatever the others are: it is not a finding.
+ */
+export function withSetup<
+  T extends Pick<NeedsYouCard, "status" | "severity"> & { setup: NeedsYouSetup | null },
+>(cards: readonly T[], own: readonly T[]): T[] {
+  const steps = own.filter(({ setup }) => setup?.progress);
+  const offers = own.filter(({ setup }) => !setup?.progress);
+  const urgent = (card: T) =>
+    card.status === "open" && (card.severity === "high" || card.severity === "critical");
+  return steps.length === 0
+    ? [...cards, ...offers]
+    : [...cards.filter(urgent), ...steps, ...cards.filter((card) => !urgent(card)), ...offers];
 }
 
 /** A card with the member's state, its actions, its links and its origin. */

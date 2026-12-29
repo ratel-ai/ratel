@@ -70,8 +70,9 @@ const TEST_TRACE_KEY = "ratel.test_trace";
  */
 export async function firstTraceRead(
   projectId: string,
-  deps: TracePreviewDeps = defaultDeps,
+  given: Partial<TracePreviewDeps> = {},
 ): Promise<FirstTraceRead | null> {
+  const deps = { ...defaultDeps, ...given };
   const traceId = await deps.latestTraceId(projectId);
   if (!traceId) return null;
   const spans = await deps.spans(projectId, traceId);

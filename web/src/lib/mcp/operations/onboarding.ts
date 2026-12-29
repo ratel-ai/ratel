@@ -1,7 +1,9 @@
 import { z } from "zod";
 // Fills the onboarding's sample seams (`sample-seams.ts`): the flow then has its sample step.
 import "@/lib/agents/demo/sample";
+import { readProjectSetup } from "@/lib/agents/cards/setup-wiring";
 import { composition } from "@/lib/composition";
+import { projectRoot } from "@/lib/console/navigation";
 import { createProjectWithoutKey } from "@/lib/console/onboarding/create-first-project";
 import {
   CONNECT_COMMAND,
@@ -10,12 +12,19 @@ import {
   stepHref,
 } from "@/lib/console/onboarding/flow/guidance";
 import { readOnboardingFlow } from "@/lib/console/onboarding/flow/readers";
-import { skipOnboardingStep } from "@/lib/console/onboarding/flow/skip";
+import { skipOnboardingSteps } from "@/lib/console/onboarding/flow/skip";
+import { isOnboardingStep } from "@/lib/console/onboarding/flow/steps";
+import { resolvePlan } from "@/lib/console/onboarding/plan/resolve";
 import {
-  ONBOARDING_STEPS,
-  type OnboardingFlow,
-  type OnboardingStepId,
-} from "@/lib/console/onboarding/flow/steps";
+  type Setup,
+  type SetupInput,
+  type StatusFlow,
+  type StatusStep,
+  skippableSteps,
+  statusFlow,
+  statusOrder,
+} from "@/lib/console/onboarding/plan/setup";
+import type { McpAuthContext } from "@/lib/mcp/auth";
 import { forbidden, invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { type ConsoleLink, defaultConsoleLink } from "@/lib/mcp/operations/person-steps";
@@ -53,11 +62,15 @@ export interface OnboardingOperationDeps {
   }): Promise<ProjectCreation>;
   project(projectId: string): Promise<{ id: string; name: string; organizationId: string } | null>;
   organizationSlug(organizationId: string): Promise<string | null>;
-  readFlow(project: { id: string; organizationId: string }): Promise<OnboardingFlow>;
-  /** The console's skip (`skipOnboardingStep`): refuses the name step, then stores. */
+  /** The steps, and the setup as the caller sees it on the Overview (an API key: as an admin). */
+  readFlow(
+    project: { id: string; organizationId: string },
+    member: SetupInput["member"],
+  ): Promise<{ flow: StatusFlow; setup: Setup | null }>;
+  /** The console's skip (`skipOnboardingSteps`): refuses the name step, then stores. */
   skip(
     projectId: string,
-    step: OnboardingStepId,
+    step: string,
     skipped: boolean,
   ): Promise<{ ok: true } | { ok: false; error: string }>;
   link: ConsoleLink;
@@ -91,17 +104,39 @@ export const defaultOnboardingOperationDeps: OnboardingOperationDeps = {
   },
   organizationSlug: async (organizationId) =>
     (await getOrganizationById(organizationId))?.slug ?? null,
-  readFlow: (project) => readOnboardingFlow(project),
-  skip: (projectId, step, skipped) => skipOnboardingStep(projectId, step, skipped),
+  readFlow: async (project, member) => {
+    const [flow, setup] = await Promise.all([
+      readOnboardingFlow(project),
+      readProjectSetup({
+        projectId: project.id,
+        organizationId: project.organizationId,
+        member,
+        restricted: false,
+      }),
+    ]);
+    const { plan } = resolvePlan(composition.onboardingPlan);
+    return { flow: statusFlow(flow, setup, statusOrder(plan)), setup };
+  },
+  skip: (projectId, step, skipped) => skipOnboardingSteps(projectId, [step], skipped),
   link: defaultConsoleLink,
 };
 
 /** One step as an agent reads it: a person's step as `personStep` with its console link. */
 function stepView(
-  step: OnboardingFlow["steps"][number],
+  step: StatusStep,
   ids: { projectId: string; organizationSlug: string | null },
   link: ConsoleLink,
 ) {
+  // A step of the edition is a person's, on its card.
+  if (step.words || !isOnboardingStep(step.id)) {
+    const base = { id: step.id, title: step.words?.title ?? step.id, state: step.state };
+    const url = step.state === "done" ? null : link(projectRoot(ids.projectId));
+    return {
+      ...base,
+      ...(step.state === "todo" ? { personStep: step.words?.text ?? "" } : {}),
+      ...(url ? { consoleUrl: url } : {}),
+    };
+  }
   const guidance = STEP_GUIDANCE[step.id];
   const base = { id: step.id, title: guidance.title, state: step.state };
   if (step.state === "done") return base;
@@ -120,22 +155,44 @@ function stepView(
   };
 }
 
-function summaryOf(name: string, flow: OnboardingFlow): string {
+/** The setup card that a person sees in front on the Overview now; null when there is none. */
+function cardView(setup: Setup | null, projectId: string, link: ConsoleLink) {
+  if (!setup?.front) return null;
+  const { front, index, total } = setup;
+  const url = link(projectRoot(projectId));
+  return {
+    title: front.words.title,
+    text: front.words.text,
+    /** What onboarding_skip_step takes to skip it. */
+    steps: front.covers,
+    index,
+    total,
+    ...(url ? { consoleUrl: url } : {}),
+  };
+}
+
+const titleOf = (step: StatusStep | undefined): string =>
+  step?.words?.title ?? (isOnboardingStep(step?.id) ? STEP_GUIDANCE[step.id].title : "");
+
+function summaryOf(name: string, flow: StatusFlow): string {
   const passed = flow.steps.filter((s) => s.state === "done" || s.state === "skipped").length;
   const head = `${name}: ${passed} of ${flow.steps.length} steps done or skipped`;
   if (flow.complete) return `${head}. Onboarding is complete.`;
   const running = flow.steps.filter((s) => s.state === "running").map((s) => s.id);
   const waiting = running.length > 0 ? ` Running: ${running.join(", ")}.` : "";
   return flow.next
-    ? `${head}. Next: ${STEP_GUIDANCE[flow.next].title} (${flow.next}).${waiting}`
+    ? `${head}. Next: ${titleOf(flow.steps.find(({ id }) => id === flow.next))} (${flow.next}).${waiting}`
     : `${head}.${waiting}`;
 }
 
-async function flowResult(deps: OnboardingOperationDeps, projectId: string) {
+async function flowResult(
+  deps: OnboardingOperationDeps,
+  { projectId, auth }: { projectId: string; auth: McpAuthContext },
+) {
   const project = await deps.project(projectId);
   if (!project) throw notFound("project");
-  const [flow, organizationSlug] = await Promise.all([
-    deps.readFlow(project),
+  const [{ flow, setup }, organizationSlug] = await Promise.all([
+    deps.readFlow(project, memberOf(auth, project.organizationId)),
     deps.organizationSlug(project.organizationId),
   ]);
   return {
@@ -143,8 +200,15 @@ async function flowResult(deps: OnboardingOperationDeps, projectId: string) {
     project: { id: project.id, name: project.name },
     next: flow.next,
     complete: flow.complete,
+    card: cardView(setup, projectId, deps.link),
     steps: flow.steps.map((step) => stepView(step, { projectId, organizationSlug }, deps.link)),
   };
+}
+
+function memberOf(auth: McpAuthContext, organizationId: string): SetupInput["member"] {
+  if (auth.kind !== "oauth") return null;
+  const role = auth.memberships.find((m) => m.organizationId === organizationId)?.role;
+  return { externalId: auth.externalUserId, role: role === "admin" ? "admin" : "member" };
 }
 
 const STATUS_HINT =
@@ -241,13 +305,13 @@ export function onboardingOperations(
       domain: "onboarding",
       title: "Read a project's onboarding steps",
       description:
-        "The project's onboarding steps in order (name, the sample, traces, an import of past runs, dashboards and alert, then for later scorer, Slack, GitHub, sandbox and evals, as the project has them), each done, running, todo or skipped, and the next one. A step a person must do returns personStep and consoleUrl; a step for you returns its tools or its command.",
+        "The project's onboarding steps in order (name, GitHub, traces, dashboards, alert and scorer, then for later the sample, an import of past runs, Slack, sandbox and evals, as the project has them), each done, running, todo or skipped, and the next one. A step a person must do returns personStep and consoleUrl; a step for you returns its tools or its command. card is the setup card that the person has in front of them on the Overview now, with its place in the count, or null.",
       keywords: ["onboarding", "next step", "progress"],
       scope: "project",
       mutates: false,
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
-        return { data: await flowResult(deps, ctx.projectId), hint: STATUS_HINT };
+        return { data: await flowResult(deps, ctx), hint: STATUS_HINT };
       },
     }),
     defineOperation({
@@ -261,13 +325,15 @@ export function onboardingOperations(
       mutates: true,
       params: z.object({
         ...projectScoped,
-        step: z.enum(ONBOARDING_STEPS).describe("The step, as onboarding_status names it."),
+        step: z
+          .enum(["name", ...skippableSteps(composition.onboardingPlan)])
+          .describe("The step, as onboarding_status names it."),
         skipped: z.boolean().optional().describe("False brings the step back. Default true."),
       }),
       async execute(ctx, params) {
         const result = await deps.skip(ctx.projectId, params.step, params.skipped ?? true);
         if (!result.ok) throw invalidParams(result.error);
-        return { data: { flow: await flowResult(deps, ctx.projectId) }, hint: STATUS_HINT };
+        return { data: { flow: await flowResult(deps, ctx) }, hint: STATUS_HINT };
       },
     }),
   ];
