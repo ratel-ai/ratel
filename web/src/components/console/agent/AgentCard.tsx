@@ -56,13 +56,14 @@ import { FIX_STAGE_TONE } from "./FixCardFace";
  * agent asks no approval: its primary button copies the fix's prompt and records the hand-off (the
  * card's accept); Review fix is then secondary, and Dismiss is the member's own skip.
  *
- * Ratel's own card (`card.setup`) is an offer to set something up: its primary button is a link to
- * the page that does it, and a quiet Dismiss stands apart from it. No agent made it, so it has no
+ * Ratel's own card (`card.setup`) is a step to set the project up, or an offer: its primary button is
+ * a link to the page that does it (the Overview draws the steps itself, `SetupNodes`), and an offer has a quiet
+ * Dismiss that stands apart from it. No agent made it, so it has no
  * Copy prompt, no Reply and no time.
  */
 
 /** The mark of the service a card of Ratel's own connects, on its button. */
-const SETUP_ICON: Record<NeedsYouSetup["id"], ReactNode> = {
+const SETUP_ICON: Readonly<Record<NeedsYouSetup["id"], ReactNode>> = {
   connect_github: <GitHubLogo />,
 };
 
@@ -434,7 +435,7 @@ export function AgentCard({
     if (card.setup) {
       return (
         <footer key="setup" className="flex w-full flex-wrap items-center justify-between gap-2">
-          {face.dismiss ? (
+          {face.dismiss && !card.setup.progress ? (
             <Button
               size="sm"
               variant="ghost"
@@ -454,7 +455,8 @@ export function AgentCard({
             )}
             data-card-setup={card.setup.id}
           >
-            {SETUP_ICON[card.setup.id]}
+            {/* A step of the setup is done on the Overview: only the offer goes to GitHub's page. */}
+            {card.setup.progress ? null : SETUP_ICON[card.setup.id]}
             {card.setup.label}
           </Link>
         </footer>

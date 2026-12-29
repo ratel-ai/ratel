@@ -7,14 +7,24 @@ import { firstDataArrivedAction } from "@/app/(console)/project/[projectId]/setu
 /** How often a wait asks whether the first data is in: under the ~5 s a person waits. */
 export const FIRST_DATA_POLL_MS = 2_500;
 
-/**
- * Asks `changed` every few seconds and reads the page again once it answers true. A small read,
- * not the page; it pauses while the tab is hidden and stops when `enabled` turns false.
- */
+/** `usePollChange` that reads the page again. */
 export function usePollRefresh(changed: () => Promise<boolean>, enabled = true) {
   const router = useRouter();
+  usePollChange(changed, { onChange: () => router.refresh(), enabled });
+}
+
+/**
+ * Asks `changed` every few seconds and calls `onChange` once it answers true. A small read, not
+ * the page; it pauses while the tab is hidden and stops when `enabled` turns false.
+ */
+export function usePollChange(
+  changed: () => Promise<boolean>,
+  { onChange, enabled = true }: { onChange: () => void; enabled?: boolean },
+) {
   const check = useRef(changed);
   check.current = changed;
+  const told = useRef(onChange);
+  told.current = onChange;
   useEffect(() => {
     if (!enabled) return;
     let stopped = false;
@@ -24,7 +34,7 @@ export function usePollRefresh(changed: () => Promise<boolean>, enabled = true) 
       if (document.visibilityState === "visible") {
         const yes = await check.current().catch(() => false);
         if (yes && !stopped) {
-          router.refresh();
+          told.current();
           return;
         }
       }
@@ -35,7 +45,7 @@ export function usePollRefresh(changed: () => Promise<boolean>, enabled = true) 
       stopped = true;
       clearTimeout(timer);
     };
-  }, [enabled, router]);
+  }, [enabled]);
 }
 
 /**

@@ -16,12 +16,12 @@ import { getLogger } from "@/lib/platform/logger";
 import { createApiKey, revokeApiKey } from "@/lib/platform/projects/queries";
 import { supportSessionActingAs } from "@/lib/platform/support-session";
 import { SUPPORT_SESSION_RESTRICTED_MESSAGE } from "@/lib/platform/support-session-policy";
-import { readFirstData } from "@/lib/views/home/first-data";
+import { ownDataArrived } from "@/lib/views/home/first-data";
 
 const logger = getLogger("overview/setup");
 
 /**
- * The setup guide's "Send a test trace": one model-call span to `${BASE_URL}/v1/traces`, over
+ * The traces card's "Send a test": one model-call span to `${BASE_URL}/v1/traces`, over
  * HTTP, with an ingest-only key that lives for this request only (lib/console/onboarding/test-trace.ts).
  */
 export async function sendTestTraceAction(projectId: string): Promise<TestTraceResult> {
@@ -63,13 +63,13 @@ export async function sendTestTraceAction(projectId: string): Promise<TestTraceR
   }
 }
 
-/** What the setup guide polls: whether the project's first data is in. */
+/** What the traces card polls: whether data of the project's own agent is in, and not only a test. */
 export async function firstDataArrivedAction(projectId: string): Promise<{ arrived: boolean }> {
   if (!isDbConfigured()) return { arrived: false };
   const scope = typeof projectId === "string" ? await findProjectScope(projectId) : null;
   if (!scope) return { arrived: false };
   try {
-    return { arrived: (await readFirstData(scope.project.id)).arrived };
+    return { arrived: await ownDataArrived(scope.project.id) };
   } catch (err) {
     logger.warn({ err, project_id: scope.project.id }, "first data read failed");
     return { arrived: false };

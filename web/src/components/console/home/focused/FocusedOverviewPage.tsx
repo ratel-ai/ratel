@@ -1,5 +1,5 @@
 import { Skeleton } from "@ratel/design-system/states";
-import { cache, type ReactNode, Suspense } from "react";
+import { type ReactNode, Suspense } from "react";
 import {
   loadOverviewDashboardWidgets,
   loadOverviewHistory,
@@ -7,6 +7,7 @@ import {
   saveOverviewLayout,
   undoOverviewLayout,
 } from "@/app/(console)/project/[projectId]/overview-actions";
+import { readOverviewSetup } from "@/app/(console)/project/[projectId]/overview-reads";
 import { AgentBudgetMeter } from "@/components/console/agent/AgentBudgetMeter";
 import { OverviewSetupPanel } from "@/components/console/agent/OverviewSetupPanel";
 import { ContextBreakdown } from "@/components/console/home/ContextBreakdown";
@@ -26,23 +27,19 @@ import {
 } from "@/components/console/home/focused/widget-bodies";
 import { NoModelCallsNotice } from "@/components/console/home/NoModelCallsNotice";
 import { OverviewStatusSkeleton, WidgetSkeleton } from "@/components/console/home/OverviewSkeleton";
-import { SetupGuide } from "@/components/console/home/SetupGuide";
-import { OnboardingChecklist } from "@/components/console/onboarding/flow/OnboardingChecklist";
+import { setupNodes } from "@/components/console/onboarding/setup/SetupNodes";
 import { TourLauncher } from "@/components/console/onboarding/TourLauncher";
 import { cardDtos } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { type RecentWorkRow, recentWork } from "@/lib/agents/cards/recent-work";
+import { memberSetupCards } from "@/lib/agents/cards/setup-wiring";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
-import { memberSetupCard } from "@/lib/agents/cards/wiring";
 import { agentModelConfig } from "@/lib/agents/config";
 import { budgetMeter } from "@/lib/agents/usage/meter";
 import { composition } from "@/lib/composition";
-import { hasUsableApiKey } from "@/lib/console/has-api-key";
-import { readOnboardingFlow } from "@/lib/console/onboarding/flow/readers";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
 import { timed } from "@/lib/contracts/timing-spans";
-import { BASE_URL } from "@/lib/platform/app-config";
 import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -147,18 +144,6 @@ export async function FocusedOverviewPage({
               dashboardWidgets: loadOverviewDashboardWidgets.bind(null, project.id),
             }
       }
-      onboarding={
-        // No skeleton: the checklist shows only with steps left.
-        project.isDemo ? null : (
-          <Suspense fallback={null}>
-            <OnboardingSection
-              project={project}
-              organizationId={organization.id}
-              canDismiss={!inSupportSession}
-            />
-          </Suspense>
-        )
-      }
       agentPanel={inGrid ? undefined : agentPanel}
       body={
         // The person's widgets in their frames, each a skeleton until its own data lands.
@@ -251,58 +236,6 @@ async function StatusSection({ projectId, window, now }: At & { now: Date }) {
   return <OverviewStatus data={await getOverviewBase(projectId, window)} now={now} />;
 }
 
-/**
- * The setup steps left. A failed read shows nothing: the
- * checklist is a reminder, the Overview works without it.
- */
-async function OnboardingSection({
-  project,
-  organizationId,
-  canDismiss,
-}: {
-  project: OverviewProject;
-  organizationId: string;
-  canDismiss: boolean;
-}) {
-  const read = await loadOrFallback({
-    operation: "overview_onboarding_checklist",
-    distinctId: `project:${project.id}`,
-    fallback: null,
-    load: () =>
-      Promise.all([
-        readOnboardingFlow({ id: project.id, organizationId }),
-        readSetupCard(project.id),
-      ]),
-  });
-  if (!read) return null;
-  const [flow, setupCard] = read;
-  return (
-    <OnboardingChecklist
-      projectId={project.id}
-      flow={flow}
-      canDismiss={canDismiss}
-      // The agent's cards on this page ask this member to connect GitHub: one ask, not two. Also
-      // once they dismissed that card: they said no here already.
-      askedElsewhere={setupCard ? "github" : null}
-    />
-  );
-}
-
-/** Ratel's own card for this member, also one they dismissed: one read for the page's sections. */
-const readSetupCard = cache(async (projectId: string) => {
-  const scope = await findProjectScope(projectId);
-  if (!scope) return null;
-  const { project, organization, user, role } = scope;
-  return memberSetupCard(async () => ({ kind: "member", role }), isRestrictedBySupportSession).read(
-    {
-      projectId: project.id,
-      organizationId: organization.id,
-      actor: user.externalId,
-      name: user.name ?? user.externalId,
-    },
-  );
-});
-
 async function AgentPanelSection({
   agent,
   projectId,
@@ -315,8 +248,17 @@ async function AgentPanelSection({
   const [loaded, ui] = await agent;
   if (!loaded) return null;
   const Upsell = ui?.AgentLimitUpsell;
-  const [needsYou, recent] = await Promise.all([
+  const [needsYou, setup, recent] = await Promise.all([
     readNeedsYou(projectId, loaded.load),
+    loadOrFallback({
+      operation: "overview_setup",
+      distinctId: `project:${projectId}`,
+      fallback: [],
+      load: async () => {
+        const read = await readOverviewSetup(projectId);
+        return read ? setupNodes(read.scope, read.setup) : [];
+      },
+    }),
     loadOrFallback({
       operation: "overview_recent_work",
       distinctId: `project:${projectId}`,
@@ -327,7 +269,9 @@ async function AgentPanelSection({
   const initial = needsYou !== "failed" ? needsYou.cards : [];
   return (
     <OverviewSetupPanel
+      projectId={projectId}
       initial={initial}
+      setup={setup}
       recent={recent}
       notice={agentBudgetNotice(loaded.limit, Upsell, organizationId)}
     />
@@ -335,7 +279,7 @@ async function AgentPanelSection({
 }
 
 /**
- * The grid, once the base is in (the setup guide without telemetry). Each of the person's widgets
+ * The grid, once the base is in (nothing without telemetry: the setup card stands alone). Each of the person's widgets
  * streams in its own boundary; the dashboard widgets' frames need their read first.
  */
 async function BodySection({
@@ -351,9 +295,7 @@ async function BodySection({
   agentBlock?: ReactNode;
 }) {
   const base = await getOverviewBase(projectId, window);
-  // The setup guide shows until the first event, and points at the key onboarding made.
-  const [hasApiKey, noModelCalls, dashboards] = await Promise.all([
-    !base.hasTelemetry && hasUsableApiKey(projectId),
+  const [noModelCalls, dashboards] = await Promise.all([
     // Spans in, but no model call among them: say why cost, tokens and intents stay empty.
     spansCarryNoModelCall(projectId, base.tracesSeen),
     getOverviewDashboards(projectId, window),
@@ -384,14 +326,8 @@ async function BodySection({
       items={itemFrames(items)}
       notice={noModelCalls ? <NoModelCallsNotice /> : null}
       {...(agentBlock !== undefined ? { agentBlock } : {})}
-      setup={
-        <SetupGuide
-          projectId={project.id}
-          hasApiKey={Boolean(hasApiKey)}
-          endpoint={`${BASE_URL}/v1/traces`}
-          serviceName={project.slug}
-        />
-      }
+      // Before the first event the setup card is the page: no widget has anything to show.
+      setup={null}
     />
   );
 }
@@ -487,7 +423,15 @@ async function agentOnOverview(
       ),
     load: async () => {
       const listed = await memberCards(store, projectId, actor, now, () =>
-        readSetupCard(projectId),
+        memberSetupCards(
+          async () => ({ kind: "member", role: scope.role }),
+          isRestrictedBySupportSession,
+        ).list({
+          projectId,
+          organizationId: scope.organization.id,
+          actor,
+          name: scope.user.name ?? actor,
+        }),
       );
       return { cards: await cardDtos(projectId, listed.cards), settings: listed.settings, limit };
     },

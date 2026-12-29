@@ -33,6 +33,7 @@ export function SdkQuickstart({
   defaultLang = langs[0] ?? QUICKSTART_LANGS[0],
   maxHeight,
   captureContent = false,
+  onLangChange,
   className,
 }: {
   /** Absolute OTLP traces URL for this deployment. */
@@ -46,6 +47,8 @@ export function SdkQuickstart({
   maxHeight?: number | string;
   /** Include the content-capture switch in the TypeScript snippet. */
   captureContent?: boolean;
+  /** Told when the reader picks another way. */
+  onLangChange?: (lang: QuickstartLang) => void;
   className?: string;
 }) {
   const [picked, setLang] = useState<QuickstartLang>(defaultLang);
@@ -73,7 +76,15 @@ export function SdkQuickstart({
     // carry w-full.
     <div className={cn("flex flex-col items-start gap-3", className)}>
       {options.length > 1 ? (
-        <SegmentedControl options={options} value={lang} onValueChange={setLang} label="Language" />
+        <SegmentedControl
+          options={options}
+          value={lang}
+          onValueChange={(next) => {
+            setLang(next);
+            onLangChange?.(next);
+          }}
+          label="Language"
+        />
       ) : null}
       {/* The install line is its own copyable block: one command to paste in a
           shell, separate from the code that goes in a file. curl has none. */}

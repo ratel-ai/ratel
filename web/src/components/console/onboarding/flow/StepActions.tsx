@@ -7,14 +7,14 @@ import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useState, useTransition } from "react";
-import { skipOnboardingStepAction } from "@/app/onboarding/actions";
+import { skipOnboardingStepsAction } from "@/app/onboarding/actions";
 import type { OnboardingStepId, StepState } from "@/lib/console/onboarding/flow/steps";
 import { STEP_CTA_SLOT } from "./step-cta";
 
 /**
  * Under a step, one row: Back on the left, to the step before; on the right Skip for now (it moves
  * to the next step), then the step's own action (`StepCta`), or Continue once the step is done or
- * running. A skipped step shows as one to do: skipping is for now. A skip goes through `skipOnboardingStepAction`, as `onboarding_skip_step`
+ * running. A skipped step shows as one to do: skipping is for now. A skip goes through `skipOnboardingStepsAction`, as `onboarding_skip_step`
  * does over MCP.
  */
 export function StepActions({
@@ -43,7 +43,7 @@ export function StepActions({
   function skip() {
     setError(null);
     startTransition(async () => {
-      const result = await skipOnboardingStepAction(projectId, step, true);
+      const result = await skipOnboardingStepsAction(projectId, [step], true);
       if (!result.ok) {
         setError(result.error);
         return;

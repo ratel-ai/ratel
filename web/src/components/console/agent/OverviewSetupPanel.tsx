@@ -7,6 +7,9 @@ import {
   loadOverviewHistory,
   undoOverviewLayout,
 } from "@/app/(console)/project/[projectId]/overview-actions";
+import type { SetupNode } from "@/components/console/onboarding/setup/SetupNodes";
+import { SetupProgress } from "@/components/console/onboarding/setup/SetupProgress";
+import { withSetup } from "@/lib/agents/cards/list";
 import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/agents/cards/recent-work";
 import { AGENT_LAYOUT_CLIENT } from "@/lib/agents/overview/source";
 import { pileWords } from "@/lib/views/home/agent-recap";
@@ -14,7 +17,7 @@ import { type DoneNote, doneNote } from "@/lib/views/home/done-note";
 import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import type { LayoutHistoryEntry } from "@/lib/views/overview-layout/actions";
 import { type OverviewLayout, touchedItems } from "@/lib/views/overview-layout/domain/layout";
-import { useAgentAsks } from "./AgentAsks";
+import { type AgentAsks, useAgentAsks } from "./AgentAsks";
 import { AgentDoneLine } from "./AgentDoneLine";
 import { AllQuiet } from "./AllQuiet";
 import { NeedsYouCards } from "./NeedsYouCards";
@@ -38,12 +41,20 @@ const TOUCHED_MS = 2_600;
  */
 
 export function OverviewSetupPanel({
+  projectId,
   initial,
+  setup = [],
   notice,
   recent = [],
 }: {
+  projectId: string;
   /** The cards the server read, shown until the page reads them itself. */
   initial: NeedsYouCard[];
+  /**
+   * The cards of the setup that the page drew (`setupNodes`), by the ids they have in `initial`:
+   * the one in front, and the ones out of the count.
+   */
+  setup?: readonly SetupNode[];
   /** What the agent's cards came to lately, under the stack. */
   recent?: readonly RecentWorkRow[];
   /** The agent's limit state, when a cap warns or refused. */
@@ -82,18 +93,56 @@ export function OverviewSetupPanel({
     (asks?.state.asks.length ?? 0) > 0 || asks?.state.session?.working === true,
   );
 
-  if (!asks) return null;
+  // The setup is what the page read: its cards and what they draw always come together.
+  const nodes = new Map(setup.map((node) => [node.id, node]));
+  const own = initial.filter((card) => nodes.has(card.id) && !asks?.away.includes(card.id));
+  useSetupChanges(own, asks);
+  const drawn = (card: NeedsYouCard) => nodes.get(card.id) ?? null;
+
+  if (!asks) {
+    // The agent's state comes after the page. A card of the setup does not wait for it.
+    const [first] = own;
+    if (!first?.setup?.progress || initial[0]?.id !== first.id) return null;
+    return (
+      <section
+        aria-label="The project agent"
+        className="flex w-full flex-1 flex-col"
+        data-overview-agent
+        data-overview-setup
+      >
+        {notice ? <div className="mb-4">{notice}</div> : null}
+        <div className="mb-6">
+          <NeedsYouCards
+            key="stack"
+            projectId={projectId}
+            cards={[first]}
+            title={GETTING_STARTED}
+            notes={<SetupProgress progress={first.setup.progress} />}
+            live
+            actions={<AskAgentButton onClick={() => {}} />}
+            ownCard={drawn}
+          />
+        </div>
+        <RecentWork rows={recent} className="mb-8" />
+      </section>
+    );
+  }
   const revisions = asks.revisions;
-  const listed = asks.loaded
+  const read = asks.loaded
     ? asks.waiting
     : initial.filter((card) => card.actions.length > 0 && !asks.away.includes(card.id));
-  // A card's next version comes to the top, where the card it replaces was.
-  const cards = revisions.pinned
-    ? [
-        ...listed.filter((card) => card.id === revisions.pinned),
-        ...listed.filter((card) => card.id !== revisions.pinned),
-      ]
+  // An offer that the page did not draw is a card of the list.
+  const listed = withSetup(
+    read.filter((card) => !card.setup),
+    [...own, ...read.filter((card) => card.setup && !card.setup.progress && !nodes.has(card.id))],
+  );
+  // A card's next version comes to the top, where the card it replaces was; so does an answer.
+  const top = revisions.pinned ?? asks.state.arrived;
+  const cards = top
+    ? [...listed.filter((card) => card.id === top), ...listed.filter((card) => card.id !== top)]
     : listed;
+  const inFront = cards.find((card) => card.id === asks.pileFront) ?? cards[0];
+  const progress = inFront?.setup?.progress;
   const counted = countedCards(cards).length;
   // What waits, what the agent works on now (asks and next versions), and what it finished.
   const words = pileWords({
@@ -103,8 +152,11 @@ export function OverviewSetupPanel({
     done: recent.length + doneHere,
     doneCapped: recent.length >= RECENT_LIMIT,
   });
-  const notes =
-    words.notes.length > 0 ? words.notes.map((text) => <span key={text}>{text}</span>) : undefined;
+  const notes = progress ? (
+    <SetupProgress progress={progress} />
+  ) : words.notes.length > 0 ? (
+    words.notes.map((text) => <span key={text}>{text}</span>)
+  ) : undefined;
   // The way to the agent: the HUD, as Cmd+E opens it.
   const ask = (
     <AskAgentButton
@@ -136,7 +188,7 @@ export function OverviewSetupPanel({
         <NeedsYouCards
           // A card that arrives, or a card's next version, opens the stack again at the top.
           key={revisions.pinned ?? asks.state.arrived ?? "stack"}
-          projectId={asks.projectId}
+          projectId={projectId}
           cards={cards}
           front={asks?.pileFront}
           onFront={asks?.setPileFront}
@@ -144,7 +196,9 @@ export function OverviewSetupPanel({
           onDismiss={asks.dismiss}
           linkedId={null}
           dismissErrors={asks.dismissErrors}
-          title={words.title}
+          title={progress ? GETTING_STARTED : words.title}
+          live={progress ? true : undefined}
+          ownCard={drawn}
           notes={notes}
           actions={ask}
           empty={<AllQuiet>{ask}</AllQuiet>}
@@ -167,6 +221,49 @@ export function OverviewSetupPanel({
     </section>
   );
 }
+
+/** The title of the row over a card of the setup. */
+const GETTING_STARTED = "Getting started";
+
+/**
+ * Keeps the page's setup with the member's list, which is read again every half a minute: a step
+ * done elsewhere (by an agent over MCP, in another tab) brings the next card with no reload. A card
+ * that says what failed stays until the person goes on. The focus follows the card in front.
+ */
+function useSetupChanges(own: readonly NeedsYouCard[], asks: AgentAsks | null) {
+  const router = useRouter();
+  const asked = useRef<string | null>(null);
+  const mine = stepsOf(own);
+  const theirs = asks?.loaded ? stepsOf(asks.waiting) : mine;
+  useEffect(() => {
+    if (theirs === mine) {
+      asked.current = null;
+      return;
+    }
+    if (asked.current === theirs || document.querySelector("[data-setup-held]")) return;
+    asked.current = theirs;
+    router.refresh();
+  }, [theirs, mine, router]);
+  const shown = useRef(mine);
+  useEffect(() => {
+    if (shown.current === mine) return;
+    shown.current = mine;
+    // The button that was pressed is gone with its card: the next card takes the focus.
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const card =
+      document.querySelector<HTMLElement>("[data-top] [data-setup-card]") ??
+      document.querySelector<HTMLElement>("[data-card-stack-heading]");
+    card?.focus({ preventScroll: true });
+  }, [mine]);
+}
+
+/** The setup as one value: which card is in front, and how many there are. */
+const stepsOf = (cards: readonly NeedsYouCard[]) =>
+  cards
+    .flatMap(({ id, setup }) =>
+      setup?.progress ? [`${id}:${setup.progress.index}/${setup.progress.total}`] : [],
+    )
+    .join();
 
 /**
  * An ask or a chat may rearrange the member's own Overview (`lib/agents/overview/layout.ts`).

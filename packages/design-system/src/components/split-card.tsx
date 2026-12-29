@@ -32,6 +32,8 @@ const OPEN_UP_TO_PX = 280;
 export type SplitCardProps = Omit<ComponentProps<"article">, "children"> & {
   /** The message: its topic, title and text. */
   children: ReactNode;
+  /** Over the message, from edge to edge: the strip of a card of Ratel's own (DESIGN.md, Illustrations). */
+  art?: ReactNode;
   actions?: ReactNode;
   /** The right half; absent, the card is as wide as its message. */
   evidence?: ReactNode;
@@ -49,6 +51,7 @@ export type SplitCardProps = Omit<ComponentProps<"article">, "children"> & {
 
 export function SplitCard({
   children,
+  art,
   actions,
   evidence,
   compact = false,
@@ -93,15 +96,18 @@ export function SplitCard({
             "@min-[870px]/split:grid @min-[870px]/split:grid-cols-[clamp(370px,38%,460px)_minmax(0,1fr)] @min-[870px]/split:grid-rows-[1fr_auto]",
         )}
       >
-        <div
-          className={cn(
-            "flex min-w-0 flex-1 flex-col",
-            compact
-              ? "px-5 pt-4 pb-3"
-              : "px-5 pt-5 pb-5 @min-[440px]/split:px-7 @min-[440px]/split:pt-6",
-          )}
-        >
-          {children}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {art}
+          <div
+            className={cn(
+              "flex min-w-0 flex-1 flex-col",
+              compact
+                ? "px-5 pt-4 pb-3"
+                : "px-5 pt-5 pb-5 @min-[440px]/split:px-7 @min-[440px]/split:pt-6",
+            )}
+          >
+            {children}
+          </div>
         </div>
         {actions ? (
           <div
@@ -290,7 +296,7 @@ export function SplitCardEvidence({
 }: Omit<ComponentProps<"section">, "title"> & {
   icon?: ReactNode;
   title: string;
-  /** One fact, at the right of the title: a count, a window. */
+  /** One fact, at the right of the title: a count, a window. Or the switch of what the body shows. */
   fact?: ReactNode;
   footer?: ReactNode;
 }) {
@@ -308,7 +314,7 @@ export function SplitCardEvidence({
         <h4 className="min-w-0 flex-1 truncate text-sm font-medium text-fg" title={title}>
           {title}
         </h4>
-        {fact ? <p className="shrink-0 text-xs text-fg-subtle tabular-nums">{fact}</p> : null}
+        {fact ? <div className="shrink-0 text-xs text-fg-subtle tabular-nums">{fact}</div> : null}
       </header>
       <div className={cn("flex flex-1 flex-col justify-center pt-4", footer ? "pb-4" : "pb-6")}>
         {children}

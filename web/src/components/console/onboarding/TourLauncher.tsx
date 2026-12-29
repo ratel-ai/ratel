@@ -2,7 +2,7 @@
 
 import { Button } from "@ratel/design-system/button";
 import { Compass } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { finishOnboardingTourAction } from "@/app/(console)/tour-actions";
 import { GuidedTour } from "@/components/console/onboarding/GuidedTour";
 import type { OnboardingTourStatus } from "@/lib/console/onboarding/tour-state";
@@ -47,6 +47,15 @@ export function TourLauncher({
   const [runId, setRunId] = useState(autoStart ? 1 : 0);
   const [running, setRunning] = useState(autoStart);
   const [agentPrompt, setAgentPrompt] = useState<string | null>(null);
+
+  // The setup ended on this page: the offer comes now, not on the next load.
+  const offered = useRef(autoStart);
+  useEffect(() => {
+    if (!autoStart || offered.current) return;
+    offered.current = true;
+    setRunId((current) => current + 1);
+    setRunning(true);
+  }, [autoStart]);
 
   // After the tour unmounts, in the same commit: its focus hand-back has run.
   useEffect(() => {

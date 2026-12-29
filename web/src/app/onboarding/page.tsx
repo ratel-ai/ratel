@@ -2,9 +2,9 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 // Fills the onboarding's sample seams (`sample-seams.ts`): the sample then has its agent's cards.
 import "@/lib/agents/demo/sample";
+import { readBeforeProject } from "@/lib/agents/cards/setup-wiring";
 import { composition } from "@/lib/composition";
-import { readNamingFlow } from "@/lib/console/onboarding/flow/readers";
-import { firstRun } from "@/lib/console/onboarding/flow/steps";
+import { PASSED_PARAM } from "@/lib/console/onboarding/plan/address";
 import { ensureSampleProject } from "@/lib/console/onboarding/provision-sample";
 import { workspaceNameAsked } from "@/lib/console/onboarding/workspace-name";
 import { requireOrganizationScope } from "@/lib/console/scope/organization-scope";
@@ -33,9 +33,10 @@ export const metadata = {
 export default async function OnboardingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ organization?: string | string[] }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const requestedOrganization = (await searchParams).organization;
+  const query = await searchParams;
+  const requestedOrganization = query.organization;
   // No database or no session: nothing here can work, so the console entry (`/`) says why. The
   // proxy already sends a signed-out page load to the login; this covers a session it let through
   // that does not resolve.
@@ -52,7 +53,7 @@ export default async function OnboardingPage({
   //
   // Note: the create → API-key-reveal flow relies on this page NOT re-rendering
   // on the server after a project is created — the key is shown once, client-side,
-  // via `useActionState` (CreateProjectForm hands it to the flow's traces step in memory). So `createProjectAction`
+  // via `useActionState` (WelcomeCard keeps it in the tab for the traces card). So `createProjectAction`
   // must not revalidate this route: a re-render here would hit this guard (now at
   // cap) and redirect away before the key is ever displayed.
   // Upstream's: a requested organization is any the reader belongs to, else a 404.
@@ -73,17 +74,18 @@ export default async function OnboardingPage({
     );
   }
   // An organization with no project gets its sample project now, after this response: it is
-  // there when the person reaches the sample step, and the naming step never waits for it. The
+  // in the project switcher when the person is in the product, and this page never waits for it. The
   // provisioner claims the organization's one seed first, so a reload seeds nothing.
-  const sampleComing = projects.length === 0;
-  if (sampleComing) {
+  if (projects.length === 0) {
     const externalId = ctx.user.externalId;
     after(() => ensureSampleProject({ organization, externalId }));
   }
-  // The first run's steps beside the naming step, while the project does not exist yet.
-  const namingTotal = firstRun(
-    await readNamingFlow({ organizationId: organization.id, sampleComing }),
-  ).steps.length;
+  // The edition can put steps before the project; the core has the welcome card alone.
+  const passed = [query[PASSED_PARAM] ?? []].flat();
+  const { step, index, total } = await readBeforeProject(
+    { organization, member: { externalId: ctx.user.externalId, role } },
+    passed,
+  );
   const port = composition.workspaceName;
   // The workspace's name beside the project's, prefilled, when this person is the one to name it
   // (`workspaceNameAsked`); null otherwise.
@@ -95,16 +97,16 @@ export default async function OnboardingPage({
       : undefined,
     personName: ctx.user.name,
   });
-  const formOrganization = {
-    id: organization.id,
-    name: organization.name,
-    slug: organization.slug,
-    isFirstProject: projects.length === 0,
-  };
-
   return onboardingScreen({
-    organization: formOrganization,
-    total: namingTotal,
+    step,
+    place: index,
+    total,
+    organization: {
+      id: organization.id,
+      name: organization.name,
+      slug: organization.slug,
+      isFirstProject: !projects.some((project) => !project.isDemo),
+    },
     workspaceName,
   });
 }
