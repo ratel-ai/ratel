@@ -268,7 +268,7 @@ export function AgentCard({
       data-revising={revising ? "" : undefined}
       actions={actions()}
       away={!front}
-      tall={evidence ? evidence.plan.reads || rowsOf(evidence.plan) > ROWS_OPEN : false}
+      tall={evidence ? evidence.plan.reads || linesOf(card, evidence.plan) > LINES_OPEN : false}
       preview={evidence && !large ? <CardEvidencePreview card={card} view={evidence} /> : undefined}
       evidence={
         evidence ? (
@@ -733,11 +733,16 @@ function useClamped(
   return clamped;
 }
 
-/** The rows of facts or of a change that a one-column card shows at once: more wait to be opened. */
-const ROWS_OPEN = 3;
+/** The lines that a one-column card shows at once; with more, its first draw is closed already. */
+const LINES_OPEN = 3;
+/** The letters of a line on a phone. */
+const LINE_LETTERS = 38;
 
-function rowsOf({ body, facts }: EvidencePlan): number {
-  return body.kind === "facts" ? facts.length : body.kind === "change" ? body.rows.length : 0;
+function linesOf(card: NeedsYouCard, { body, facts }: EvidencePlan): number {
+  const lines = (text: string) => Math.max(1, Math.ceil(text.length / LINE_LETTERS));
+  if (body.kind === "reason") return lines(card.why ?? "");
+  const rows = body.kind === "facts" ? facts : body.kind === "change" ? body.rows : [];
+  return rows.reduce((sum, { label, value }) => sum + lines(`${label} ${value ?? ""}`), 0);
 }
 
 /** When the card was made, or when the member asked for it. */

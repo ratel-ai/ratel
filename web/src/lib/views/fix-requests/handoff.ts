@@ -13,8 +13,8 @@ export function isFixHandoff(
 
 /**
  * Whether a card's call approves and publishes a tested Catalog prompt edit: `decide_fix_request`
- * with the outcome `approved` and `publish: true`. Its button says "Approve & publish" on every
- * surface, so the person knows that the accept makes the candidate live. Pure, client-safe.
+ * with the outcome `approved` and `publish: true`. Its button says "Approve & publish" in Slack
+ * and on the fix's page, and "Apply fix" on a card of the console with the publication beside it, so the person knows that the accept makes the candidate live. Pure, client-safe.
  */
 export function isFixPublish(
   call: { operationId: string; params: Record<string, unknown> } | null | undefined,

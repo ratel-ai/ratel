@@ -198,7 +198,7 @@ export function planSiteCopilotAgent(
 
   if (facts.toolFailures > 0) {
     const alertThread = thread("alert", `Alert on ${FAILING_TOOL} failures`, 3, null);
-    const summary = `${facts.toolFailures} of ${facts.toolCalls} calls of ${FAILING_TOOL} failed in 30 days (${failureRate}). Accept to get an alert when more than 15% of the runs that call it have an error in an hour.`;
+    const summary = `${facts.toolFailures} of ${facts.toolCalls} calls of ${FAILING_TOOL} failed in 30 days (${failureRate}). The alert tells you when more than 15% of the runs that call it have an error in an hour.`;
     message(alertThread, "alert", "agent", [{ type: "text", text: summary }], 3);
     card(
       "alert",

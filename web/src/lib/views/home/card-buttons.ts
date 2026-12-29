@@ -103,13 +103,16 @@ export function acceptWords(call: {
   const place = PLACES[done.thing];
   return {
     verb: `${done.verb} ${done.thing}`,
-    next: !place
-      ? null
-      : done.verb === "Create" || done.verb === "Add"
-        ? `You find it in ${place}.`
-        : done.verb === "Delete"
-          ? `It leaves ${place}.`
-          : `You see it in ${place}.`,
+    next:
+      SERVED.has(done.thing) && AGENT_GETS[done.verb]
+        ? (AGENT_GETS[done.verb] ?? null)
+        : !place
+          ? null
+          : done.verb === "Create" || done.verb === "Add"
+            ? `You find it in ${place}.`
+            : done.verb === "Delete"
+              ? `It leaves ${place}.`
+              : `You see it in ${place}.`,
   };
 }
 
@@ -240,6 +243,16 @@ const PLACES: Readonly<Record<string, string>> = {
   memory: "Agent › Memory",
 };
 
+/** What the agent reads from the Catalog while it runs: a change of these can reach its users. */
+const SERVED: ReadonlySet<string> = new Set(["prompt", "model", "skill"]);
+
+const AGENT_GETS: Readonly<Record<string, string>> = {
+  Publish: "Your agent gets it on its next check.",
+  Restore: "Your agent gets that version on its next check.",
+  Update: "If it is published, your agent gets the change on its next check.",
+  Archive: "Your agent no longer gets it from Ratel.",
+};
+
 /** The longest thing a button names, in words: "trace property". */
 const THING_WORDS = 2;
 
@@ -255,7 +268,14 @@ function verbOf({
   const verb = first === "change" ? ACTION_VERBS[String(params.action)] : NAME_VERBS[first];
   if (!verb || words.length === 0 || words.length > THING_WORDS) return null;
   const thing = words.join(" ");
-  return { verb: verb === "Create" && thing === "scorer" ? "Add" : verb, thing };
+  if (thing === "scorer" && verb === "Create") return { verb: "Add", thing };
+  if (thing === "memory" && verb === "Delete") return { verb, thing: "memory item" };
+  if (SERVED.has(thing)) {
+    // A create can publish at once, and a publish can bring an old version back.
+    if (verb === "Create" && params.status === "published") return { verb: "Publish", thing };
+    if (verb === "Publish" && params.version !== undefined) return { verb: "Restore", thing };
+  }
+  return { verb, thing };
 }
 
 /** `change_attribute_mapping` (ADR-0026); null for params that it would refuse. */

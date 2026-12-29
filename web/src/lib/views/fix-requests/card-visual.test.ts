@@ -266,12 +266,3 @@ test("a live count of zero is no figure to show, and a figure with no series is"
   assert.equal(liveShown({ live: { ...live, points: null } })?.label, live.label);
   assert.equal(liveShown({ live: null }), null);
 });
-
-test("a fix that no eval has tested says so, and any other attention does not", () => {
-  const untested = (code: string) =>
-    fixCardVisual(withStage({ stage: "drafted", test: null, attention: [{ code, text: "why" }] }))
-      .untested;
-  assert.equal(untested("not_tested"), true);
-  assert.equal(untested("test_no_eval"), true);
-  assert.equal(untested("prompt_base_moved"), undefined);
-});

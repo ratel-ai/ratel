@@ -15,7 +15,7 @@ import {
  * two columns with a line between them, each labeled with its source. Left, what happens in the agent's runs now (a live metric with its
  * 7-day trend). Right, the fix tested on a set of cases (passes before and after, and one cell per
  * case). A blocked fix says what needs attention under them. A column with no data is left out:
- * no empty chart, no count of zero. A fix that no eval has tested says so, with the way to test it.
+ * no empty chart, no count of zero. A fix with no test says why in one line.
  */
 
 /** The stage word's color, at the end of the card's first line. */
@@ -39,14 +39,18 @@ const CELL: Record<FixCardCellState, { className: string; label: string }> = {
 
 export function FixCardFace({
   fix,
-  testHref,
+  fixPage,
+  zero = false,
 }: {
   fix: FixCardVisual;
-  /** Where a person starts a test of the fix; absent: the line has no link. */
-  testHref?: string;
+  /** The fix's page, which has the next step in full; absent: the line has no link. */
+  fixPage?: string;
+  /** Show a live count of zero too: on the fix's own page, it is news. */
+  zero?: boolean;
 }) {
-  const live = liveShown(fix);
-  const untested = fix.untested === true && !fix.eval;
+  const live = zero ? fix.live : liveShown(fix);
+  // With no test to show, one line says why, and the fix's page has the rest.
+  const next = !fix.eval && fix.stage.tone === "attention" ? fix.attention[0] : undefined;
   const columns = [live, fix.eval].filter(Boolean).length;
   return (
     <div className="@container/fix flex flex-col gap-2.5" data-fix-card-face={fix.stage.code}>
@@ -62,20 +66,20 @@ export function FixCardFace({
           {fix.eval ? <EvalColumn result={fix.eval} padded={columns === 2} /> : null}
         </div>
       ) : null}
-      {untested ? (
-        <p className="flex items-center gap-1.5 text-ui text-fg-muted" data-fix-card-untested>
-          Not tested yet.
-          {testHref ? (
+      {next ? (
+        <p className="text-ui text-fg-muted" data-fix-card-next>
+          {firstSentence(next)}{" "}
+          {fixPage ? (
             <Link
-              href={testHref}
-              className="rounded-sm font-medium text-fg outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+              href={fixPage}
+              className="rounded-sm font-medium whitespace-nowrap text-fg outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
             >
-              Start a test
+              See the next step
             </Link>
           ) : null}
         </p>
       ) : null}
-      {!untested && fix.attention.length > 0 && fix.stage.tone !== "ready" ? (
+      {!next && fix.attention.length > 0 && fix.stage.tone !== "ready" ? (
         <ul className="flex flex-col gap-0.5 text-xs text-fg-muted" data-fix-card-attention>
           {fix.attention.slice(0, 2).map((text) => (
             <li key={text} className="flex gap-1.5">
@@ -92,6 +96,10 @@ export function FixCardFace({
       ) : null}
     </div>
   );
+}
+
+function firstSentence(text: string): string {
+  return /^.*?[.!?](?=\s|$)/.exec(text)?.[0] ?? text;
 }
 
 /** Live runs: the figure, its label and source, and the trend when the fix has a series. */

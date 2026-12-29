@@ -275,7 +275,7 @@ function Body({
           </p>
         )}
         {card.fix ? (
-          <FixCardFace fix={card.fix} testHref={fixHref(projectId, { peek: card.fix.fixId })} />
+          <FixCardFace fix={card.fix} fixPage={fixHref(projectId, { peek: card.fix.fixId })} />
         ) : null}
         {card.fix ? null : <FactsLine plan={plan} />}
       </div>

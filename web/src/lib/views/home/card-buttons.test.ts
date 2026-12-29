@@ -321,8 +321,28 @@ test("the button says what an accept does, and the line under the evidence where
     next: "It leaves Monitoring › Alerts.",
   });
   assert.equal(words("create_agent_routine").verb, "Create routine");
-  assert.equal(words("edit_prompt").verb, "Update prompt");
+  assert.equal(words("delete_agent_memory").verb, "Delete memory item");
   assert.deepEqual(words("run_quality_analysis"), { verb: "Run quality analysis", next: null });
+});
+
+test("a call that can change what the agent does now says so", () => {
+  const words = (operationId: string, params: Record<string, unknown> = {}) =>
+    acceptWords({ operationId, params });
+  assert.deepEqual(words("create_prompt", { status: "draft" }), {
+    verb: "Create prompt",
+    next: "You find it in Context › Prompts.",
+  });
+  assert.deepEqual(words("create_model", { status: "published" }), {
+    verb: "Publish model",
+    next: "Your agent gets it on its next check.",
+  });
+  assert.equal(words("publish_prompt").verb, "Publish prompt");
+  assert.equal(words("publish_prompt", { version: 2 }).verb, "Restore prompt");
+  assert.deepEqual(words("edit_prompt"), {
+    verb: "Update prompt",
+    next: "If it is published, your agent gets the change on its next check.",
+  });
+  assert.equal(words("archive_skill").next, "Your agent no longer gets it from Ratel.");
 });
 
 test("a call with no short verb keeps Accept, and the line says what it runs", () => {
