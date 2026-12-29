@@ -42,6 +42,8 @@ export type SplitCardProps = Omit<ComponentProps<"article">, "children"> & {
   preview?: ReactNode;
   /** One column: whether tall evidence is expected, so the first draw is closed already. */
   tall?: boolean;
+  /** The card is behind another one now: its opened evidence closes. */
+  away?: boolean;
   /** Told when the reader opens or closes the evidence in one column. */
   onEvidenceOpenChange?: (open: boolean) => void;
 };
@@ -53,12 +55,14 @@ export function SplitCard({
   compact = false,
   preview,
   tall = false,
+  away = false,
   onEvidenceOpenChange,
   className,
   ...article
 }: SplitCardProps) {
   const evidenceId = useId();
   const [opened, setOpened] = useState(false);
+  if (away && opened) setOpened(false);
   const content = useRef<HTMLDivElement>(null);
   const isTall = useTall(content, tall);
   const previewed = preview !== undefined && preview !== null;

@@ -507,6 +507,7 @@ export function NeedsYouCards({
       revision={revisionFor?.(card)}
       ghost={ghost}
       // The front card and the next one: the others read their evidence when they come forward.
+      front={position === at}
       behind={(position - at + count) % count > 1}
     />
   );

@@ -126,7 +126,7 @@ async function cardsOf(projectId: string): Promise<Record<string, Card>> {
       severity: "critical",
       title: "A call failed in each of these runs",
       summary: "The agent tried again and gave an answer, but the person waited longer.",
-      evidence: [{ label: "Runs with a failed call", value: String(failed.length) }],
+      evidence: [],
       visual: [{ type: "traces", traceIds: failed.slice(0, 5).map((trace) => trace.traceId) }],
     },
     eval: {

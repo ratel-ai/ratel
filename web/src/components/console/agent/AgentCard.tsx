@@ -128,6 +128,7 @@ export function AgentCard({
   revision,
   nav,
   ghost = false,
+  front = true,
   behind = false,
   preview = false,
 }: {
@@ -155,6 +156,8 @@ export function AgentCard({
    * not a card of the page, so nothing that looks for cards finds it.
    */
   ghost?: boolean;
+  /** In front of its pile: behind, its opened evidence closes. */
+  front?: boolean;
   /** Further back in a pile, where its evidence does not show: it is not read yet. */
   behind?: boolean;
   /** A card that is not made yet: its buttons are drawn and disabled, and it has no link. */
@@ -264,6 +267,7 @@ export function AgentCard({
       data-lifted={linked}
       data-revising={revising ? "" : undefined}
       actions={actions()}
+      away={!front}
       tall={evidence ? evidence.plan.reads || rowsOf(evidence.plan) > ROWS_OPEN : false}
       preview={evidence && !large ? <CardEvidencePreview card={card} view={evidence} /> : undefined}
       evidence={
