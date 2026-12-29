@@ -489,6 +489,8 @@ for (const [model, base, cached, written, atThreshold, over] of [
   ["gpt-5.5-pro", 21, 3, 3, 9.96, 20.7],
   // $4/$20, cache $0.20; no long rate.
   ["gemini-4-argon", 2.4, 0.02, 0.4, 1.288, 1.4],
+  // The same prices as Argon; checked 2026-12-29.
+  ["gemini-4-carbon", 2.4, 0.02, 0.4, 1.288, 1.4],
 ] as const) {
   test(`${model} is priced at its official rates of December 2026`, () => {
     const input_tokens = 100_000;
@@ -526,6 +528,13 @@ test("a call has the price of its own day, up to the last UTC day of an earlier 
     // ai.google.dev/gemini-api/docs/changelog (2026-12-01) and /pricing.
     ["gemini-4-argon", "2026-11-30T23:59:59.999Z", 1.2],
     ["gemini-4-argon", "2026-12-01T00:00:00Z", 2.4],
+    ["gemini-4-carbon", "2026-11-30T23:59:59.999Z", 1.2],
+    ["gemini-4-carbon", "2026-12-01T00:00:00Z", 2.4],
+    // Google answers it with gemini-3.8-flash from 2026-12-01, at the price of that model.
+    ["gemini-2.5-pro", "2026-11-30T23:59:59.999Z", 1.125],
+    ["gemini-2.5-pro", "2026-12-01T00:00:00Z", 0.45],
+    ["gemini-2.5-pro", "2026-12-31T23:59:59.999Z", 0.45],
+    ["gemini-2.5-pro", "2027-01-01T00:00:00Z", 0.9],
     ["gemini-3.8-flash", "2026-12-31T23:59:59.999Z", 0.45],
     ["gemini-3.8-flash", "2027-01-01T00:00:00Z", 0.9],
     ["gemini-3.6-flash", "2026-12-31T23:59:59.999Z", 0.45],
@@ -556,6 +565,36 @@ test("an earlier price keeps its own cache and long-context rates", () => {
   const read = { input_tokens: 1_000_000, output_tokens: 0, cached_tokens: 1_000_000 };
   assert.equal(costFor("claude-sonnet-5-5", read, C, at("2026-10-06T23:59:59Z")), 0.2);
   assert.equal(costFor("claude-sonnet-5-5", read, C, at("2026-10-07T00:00:00Z")), 0.1);
+});
+
+test("gemini-2.5-pro has the prices of gemini-3.8-flash from the day that Google moved its calls", () => {
+  const long = { input_tokens: 300_000, output_tokens: 10_000, cached_tokens: 100_000 };
+  // 200k at $2.50, 100k read at $0.25 and 10k out at $15: the price of a long prompt.
+  assert.equal(costFor("gemini-2.5-pro", long, C, at("2026-11-30T12:00:00Z")), 0.675);
+  for (const day of ["2026-12-01T00:00:00Z", "2026-12-31T12:00:00Z", "2027-01-01T00:00:00Z"]) {
+    const flash = costFor("gemini-3.8-flash", long, C, at(day));
+    assert.ok(flash);
+    assert.equal(costFor("gemini-2.5-pro", long, C, at(day)), flash, day);
+  }
+});
+
+test("a model with the name of a JavaScript built-in has no price", () => {
+  const usage = { input_tokens: 1_000, output_tokens: 1_000 };
+  for (const name of ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"]) {
+    for (const model of [name, `vendor/${name}`, `eu.anthropic.${name}`]) {
+      assert.equal(resolvePrice(model, C), null, model);
+      assert.equal(costFor(model, usage, C), null, model);
+      assert.equal(ratelBudgetCostFor(model, usage), null, model);
+    }
+    // A project can still price a model of that name.
+    const own = { input: 1, output: 2 };
+    const overrides = Object.fromEntries([[name, own]]);
+    assert.deepEqual(resolvePrice(name, { overrides }), {
+      key: name,
+      price: own,
+      source: "custom",
+    });
+  }
 });
 
 test("a project's own price has no date", () => {
