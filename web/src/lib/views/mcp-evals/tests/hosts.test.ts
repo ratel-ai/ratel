@@ -115,6 +115,18 @@ test("each alias of a production host is in the message", async () => {
   assert.match(decision.message, /b\.example\.com is an alias of q\.example\.com/);
 });
 
+test("each production host of one chain is in the message", async () => {
+  const records = { [OPEN]: "p.example.com", "p.example.com": "q.example.com" };
+  const production = new Set(["p.example.com", "q.example.com"]);
+  const decision = await decideWith(records, { production });
+  assert.ok(!decision.ok);
+  assert.deepEqual(decision.refused, ["p.example.com", "q.example.com"]);
+  assert.match(
+    decision.message,
+    /open\.example\.com is an alias of p\.example\.com and q\.example\.com\. .*Take open\.example\.com off.* let a person permit each one/,
+  );
+});
+
 test("an alias of a production host that a person permitted opens", async () => {
   const production = new Set(["p.example.com", "q.example.com"]);
   const records = { [OPEN]: "p.example.com" };

@@ -125,12 +125,14 @@ function aliasProblem(
   closed: ReadonlySet<string>,
 ): EgressDecision | null {
   const found = asked.flatMap((host) => {
-    const production = chains.get(host)?.names.find((name) => closed.has(name));
-    return production ? [{ host, production }] : [];
+    const production = (chains.get(host)?.names ?? []).filter((name) => closed.has(name));
+    return production.length > 0 ? [{ host, production }] : [];
   });
   if (found.length > 0) {
-    const refused = [...new Set(found.map(({ production }) => production))];
-    const pairs = found.map(({ host, production }) => `${host} is an alias of ${production}`);
+    const refused = [...new Set(found.flatMap(({ production }) => production))];
+    const pairs = found.map(
+      ({ host, production }) => `${host} is an alias of ${production.join(" and ")}`,
+    );
     const one = refused.length === 1;
     return stopped(
       `${pairs.join(", ")}. The production traces of the server show ${refused.join(", ")}, so Ratel does not open ${one ? "it" : "them"}. Take ${found.map(({ host }) => host).join(", ")} off the eval profile. Or add ${refused.join(", ")} to its hosts, and let a person permit ${one ? "it" : "each one"}.`,
