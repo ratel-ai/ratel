@@ -25,12 +25,16 @@ export function variantScoreOf(
   };
 }
 
-/** Why the trials of a case have their result, in the words of the agent and of the scorers. */
+/**
+ * Why the trials of a case have their result, in the words of the agent and of the scorers. A
+ * method learns from this text, so it says that the rule was broken: a name such as "The reply does
+ * not mention X" alone reads as what was wrong, and the method learned the opposite of the rule.
+ */
 export function reasonsOf(trials: ReadonlyArray<Pick<Trial, "reason" | "scorers">>): string[] {
   const reasons = trials.flatMap(({ reason, scorers }) => [
     ...(reason ? [reason] : []),
     ...scorers.flatMap(({ name, status, reason: why }) =>
-      status === "fail" ? [`${name}: ${why}`] : [],
+      status === "fail" ? [`The run broke the rule "${name}". ${why}`] : [],
     ),
   ]);
   return [...new Set(reasons)];
