@@ -66,7 +66,7 @@ export const CORE_WORDS: Readonly<Record<CoreOnboardingStepId, OnboardingCardWor
     topic: ["Setup", "Monitoring"],
     title: "What should I watch for you?",
     text: "I suggest three signals from your runs. You can change them at any time.",
-    pose: null,
+    pose: "searching",
   },
 };
 

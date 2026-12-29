@@ -3,7 +3,7 @@ import {
   type RunTimeline,
   type RunTimelineSpan,
 } from "@/lib/views/traces/run-timeline";
-import { type TraceCheckItem, traceCheck } from "./trace-check";
+import { repeatedToolNote, type TraceCheckItem, traceCheck } from "./trace-check";
 
 /** What the preview reads: the newest trace, and its spans as the trace page reads them. */
 export type TracePreviewDeps = {
@@ -57,6 +57,8 @@ export type FirstTraceRead = {
   /** Null for a trace that is not a run: it has no timeline to draw. */
   timeline: RunTimeline | null;
   check: TraceCheckItem[];
+  /** The tool that ran more than one time with nothing to tell its calls apart (`repeatedToolNote`). */
+  repeated: string | null;
   /** The console's own test trace (`test-trace.ts`): it proves the address and the key only. */
   test: boolean;
 };
@@ -80,6 +82,7 @@ export async function firstTraceRead(
   return {
     timeline: buildRunTimeline(spans),
     check: traceCheck(spans),
+    repeated: repeatedToolNote(spans),
     test: spans.some((span) => span.attributes[TEST_TRACE_KEY] === true),
   };
 }

@@ -2,9 +2,10 @@
 
 import { Button } from "@ratel/design-system/button";
 import { Compass } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { finishOnboardingTourAction } from "@/app/(console)/tour-actions";
 import { GuidedTour } from "@/components/console/onboarding/GuidedTour";
+import { TOUR_EVENT } from "@/lib/console/onboarding/tour-request";
 import type { OnboardingTourStatus } from "@/lib/console/onboarding/tour-state";
 import { requestAgentAsk } from "@/lib/views/agent-widget/ask-request";
 
@@ -48,14 +49,16 @@ export function TourLauncher({
   const [running, setRunning] = useState(autoStart);
   const [agentPrompt, setAgentPrompt] = useState<string | null>(null);
 
-  // The setup ended on this page: the offer comes now, not on the next load.
-  const offered = useRef(autoStart);
+  // The setup's last card offers the tour. It never starts by itself there: `autoStart` counts at
+  // the first draw only, and a setup that ends on this page comes after it.
   useEffect(() => {
-    if (!autoStart || offered.current) return;
-    offered.current = true;
-    setRunId((current) => current + 1);
-    setRunning(true);
-  }, [autoStart]);
+    const onRequest = () => {
+      setRunId((current) => current + 1);
+      setRunning(true);
+    };
+    window.addEventListener(TOUR_EVENT, onRequest);
+    return () => window.removeEventListener(TOUR_EVENT, onRequest);
+  }, []);
 
   // After the tour unmounts, in the same commit: its focus hand-back has run.
   useEffect(() => {

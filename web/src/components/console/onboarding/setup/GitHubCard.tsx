@@ -3,7 +3,6 @@
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import { DotLoader } from "@ratel/design-system/dot-matrix";
 import { SplitCardEvidence } from "@ratel/design-system/split-card";
 import { toast } from "@ratel/design-system/toast";
 import { FolderGit2, GitPullRequest, ScanSearch } from "lucide-react";
@@ -15,7 +14,7 @@ import { GitHubLogo } from "@/components/console/onboarding/flow/steps/brand-log
 import { AccountRow } from "@/components/console/onboarding/flow/steps/panel-parts";
 import type { GitHubPanel } from "@/lib/console/onboarding/flow/panels";
 import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
-import { SETUP_BODY, SetupRow, SetupRows, SetupSkeleton } from "./parts";
+import { SETUP_BODY, SetupRow, SetupRows } from "./parts";
 import { SetupCardActions, SetupCardFrame, type SetupCardView } from "./SetupCardFrame";
 
 export type GitHubSetup = {
@@ -27,9 +26,12 @@ export type GitHubSetup = {
   repositoriesHref: string;
 };
 
+type Repository = Extract<GitHubPanel, { kind: "pick" }>["repositories"][number];
+
 /**
  * Connect GitHub: what Ratel reads and what it can do, then, back from GitHub, the account and the
- * repositories to link. The step is done with a repository linked; the agents in it are found in
+ * repositories to link: one repository with the card's own button, more with one on each row. The
+ * step is done with a repository linked; the agents in it are found in
  * the background.
  */
 export function GitHubCard({
@@ -42,41 +44,37 @@ export function GitHubCard({
   /** Null while it loads. */
   setup: GitHubSetup | null;
 }) {
-  const picking = setup?.view.kind === "pick";
+  if (setup?.view.kind === "pick") {
+    return (
+      <PickCard
+        projectId={projectId}
+        card={card}
+        setup={setup}
+        repositories={setup.view.repositories}
+      />
+    );
+  }
   return (
     <SetupCardFrame
       projectId={projectId}
-      card={
-        picking
-          ? {
-              ...card,
-              words: {
-                ...card.words,
-                title: "Link a repository",
-                text: "GitHub is connected. Pick the repository where your agent lives.",
-              },
-            }
-          : card
-      }
+      card={card}
       actions={
         <SetupCardActions words={card.words}>
-          <Primary setup={setup} />
+          <Connect setup={setup} />
         </SetupCardActions>
       }
       evidence={
         <SplitCardEvidence
           icon={<GitHubLogo />}
-          title={picking ? "Your repositories" : "What I do with your code"}
+          title="What I do with your code"
           footer={
             <p className="min-w-0 flex-1 text-pretty">
-              {picking
-                ? "I look for your agents in it as soon as you link it."
-                : "You choose the repositories on GitHub. You can remove them at any time."}
+              You choose the repositories on GitHub. You can remove them at any time.
             </p>
           }
         >
           <div className={cn("flex flex-col justify-center", SETUP_BODY)}>
-            {picking ? <Repositories projectId={projectId} setup={setup} /> : <WhatItDoes />}
+            <WhatItDoes />
           </div>
         </SplitCardEvidence>
       }
@@ -107,17 +105,9 @@ function WhatItDoes() {
   );
 }
 
-function Primary({ setup }: { setup: GitHubSetup | null }) {
+function Connect({ setup }: { setup: GitHubSetup | null }) {
   const { acted } = useOnboardingCard();
   const [leaving, setLeaving] = useState(false);
-  if (setup?.view.kind === "pick") {
-    // The rows have the action: this is the way to a repository that GitHub does not show yet.
-    return setup.installUrl ? (
-      <Button className="rounded-full" onClick={() => leave(setup.installUrl, setLeaving)}>
-        Add on GitHub
-      </Button>
-    ) : null;
-  }
   if (setup && !setup.installUrl) {
     return (
       <Link
@@ -135,8 +125,10 @@ function Primary({ setup }: { setup: GitHubSetup | null }) {
       disabled={!setup}
       loading={leaving}
       onClick={() => {
+        if (!setup?.installUrl) return;
         acted();
-        leave(setup?.installUrl ?? null, setLeaving);
+        setLeaving(true);
+        window.location.assign(setup.installUrl);
       }}
     >
       Connect GitHub
@@ -144,23 +136,166 @@ function Primary({ setup }: { setup: GitHubSetup | null }) {
   );
 }
 
-function leave(url: string | null, busy: (leaving: boolean) => void) {
-  if (!url) return;
-  busy(true);
-  window.location.assign(url);
+/** GitHub is connected: the repository where the agent lives is the only thing left to say. */
+function PickCard({
+  projectId,
+  card,
+  setup,
+  repositories,
+}: {
+  projectId: string;
+  card: SetupCardView;
+  setup: GitHubSetup;
+  repositories: readonly Repository[];
+}) {
+  const [linking, setLinking] = useState<number | null>(null);
+  const only = repositories.length === 1 ? repositories[0] : undefined;
+  const owner = setup.account?.login;
+  const nameOf = ({ fullName }: Repository) =>
+    owner && fullName.startsWith(`${owner}/`) ? fullName.slice(owner.length + 1) : fullName;
+  const link = { projectId, linking, setLinking, nameOf };
+  return (
+    <SetupCardFrame
+      projectId={projectId}
+      card={{
+        ...card,
+        words: {
+          ...card.words,
+          title: "Link a repository",
+          text: only
+            ? "GitHub is connected. I look for your agents in the repository that you link."
+            : "GitHub is connected. Pick the repository where your agent lives.",
+        },
+      }}
+      actions={
+        <SetupCardActions words={card.words}>
+          {only ? <LinkOnly {...link} repository={only} /> : null}
+        </SetupCardActions>
+      }
+      evidence={
+        <SplitCardEvidence
+          icon={<GitHubLogo />}
+          title="Your repositories"
+          footer={
+            setup.installUrl ? (
+              <p className="min-w-0 flex-1 text-pretty">
+                Not in the list?{" "}
+                <a
+                  href={setup.installUrl}
+                  className="text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg"
+                >
+                  Change the access on GitHub
+                </a>
+              </p>
+            ) : undefined
+          }
+        >
+          <div className={cn("flex flex-col", SETUP_BODY)}>
+            {setup.account ? (
+              <div className="border-b border-line">
+                <AccountRow
+                  avatar={`https://github.com/${encodeURIComponent(setup.account.login)}.png?size=64`}
+                  name={setup.account.login}
+                  detail={setup.account.kind === "User" ? "Personal account" : "Organization"}
+                />
+              </div>
+            ) : null}
+            {repositories.length === 0 ? (
+              <p className="py-4 text-ui text-pretty text-fg-muted">
+                GitHub shows no repository to link yet.
+              </p>
+            ) : (
+              <ul
+                aria-label="Repositories to link"
+                data-card-scroll
+                className="flex max-h-56 flex-col divide-y divide-line overflow-y-auto"
+              >
+                {repositories.map((repository) => (
+                  <li
+                    key={repository.repositoryId}
+                    className="flex min-h-12 items-center gap-3 py-2"
+                  >
+                    <FolderGit2
+                      aria-hidden
+                      strokeWidth={1.5}
+                      className="size-4 shrink-0 text-fg-subtle"
+                    />
+                    <span
+                      translate="no"
+                      title={repository.fullName}
+                      className="min-w-0 flex-1 truncate text-ui text-fg"
+                    >
+                      {nameOf(repository)}
+                    </span>
+                    {only ? null : <LinkRow {...link} repository={repository} />}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </SplitCardEvidence>
+      }
+    />
+  );
 }
 
-function Repositories({ projectId, setup }: { projectId: string; setup: GitHubSetup | null }) {
-  const { refresh, acted, busy } = useOnboardingCard();
-  const [linking, setLinking] = useState<number | null>(null);
-  const repositories = setup?.view.kind === "pick" ? setup.view.repositories : [];
-  const owner = setup?.account?.login;
-  const shown = (name: string) =>
-    owner && name.startsWith(`${owner}/`) ? name.slice(owner.length + 1) : name;
+type LinkProps = {
+  projectId: string;
+  repository: Repository;
+  /** The repository that is on its way, for all the buttons. */
+  linking: number | null;
+  setLinking: (repositoryId: number | null) => void;
+  nameOf: (repository: Repository) => string;
+};
 
-  async function link({ repositoryId, fullName }: (typeof repositories)[number]) {
-    setLinking(repositoryId);
-    const result = await linkRepositoryAction(projectId, repositoryId).catch(() => ({
+/** One repository: the card's own button. Back from GitHub nothing is left to choose: it links at once. */
+function LinkOnly(props: LinkProps) {
+  const { repository, linking, nameOf } = props;
+  const { busy } = useOnboardingCard();
+  const link = useLink(props);
+  const justInstalled = useSearchParams().has("installed");
+  const started = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the repository it came back with.
+  useEffect(() => {
+    if (!justInstalled || started.current) return;
+    started.current = true;
+    void link();
+  }, [justInstalled]);
+  return (
+    <Button
+      variant="primary"
+      className="min-w-0 rounded-full"
+      loading={linking !== null || busy}
+      onClick={() => void link()}
+    >
+      <span className="truncate">Link {nameOf(repository)}</span>
+    </Button>
+  );
+}
+
+function LinkRow(props: LinkProps) {
+  const { repository, linking } = props;
+  const { busy } = useOnboardingCard();
+  const link = useLink(props);
+  return (
+    <Button
+      size="sm"
+      className="rounded-full"
+      loading={linking === repository.repositoryId}
+      disabled={linking !== null || busy}
+      onClick={() => void link()}
+      aria-label={`Link ${repository.fullName}`}
+    >
+      Link
+    </Button>
+  );
+}
+
+function useLink({ projectId, repository, setLinking, nameOf }: LinkProps) {
+  const { refresh, acted } = useOnboardingCard();
+  return async () => {
+    setLinking(repository.repositoryId);
+    const result = await linkRepositoryAction(projectId, repository.repositoryId).catch(() => ({
       ok: false as const,
       error: "The network failed. Try again.",
     }));
@@ -171,77 +306,10 @@ function Repositories({ projectId, setup }: { projectId: string; setup: GitHubSe
     }
     acted();
     toast({
-      title: `${shown(fullName)} is linked`,
+      title: `${nameOf(repository)} is linked`,
       description: "I look for your agents in its code.",
       tone: "success",
     });
     refresh();
-  }
-
-  // Back from GitHub with one repository there is nothing to choose: it is linked at once.
-  const justInstalled = useSearchParams().has("installed");
-  const started = useRef(false);
-  const only = repositories.length === 1 ? repositories[0] : undefined;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once, for the repository it came back with.
-  useEffect(() => {
-    if (!justInstalled || !only || started.current) return;
-    started.current = true;
-    void link(only);
-  }, [justInstalled, only]);
-
-  if (!setup) return <SetupSkeleton />;
-  return (
-    <div className="flex h-full flex-col">
-      {setup.account ? (
-        <div className="border-b border-line">
-          <AccountRow
-            avatar={`https://github.com/${encodeURIComponent(setup.account.login)}.png?size=64`}
-            name={setup.account.login}
-            detail={setup.account.kind === "User" ? "Personal account" : "Organization"}
-          />
-        </div>
-      ) : null}
-      {repositories.length === 0 ? (
-        <p className="py-4 text-ui text-pretty text-fg-muted">
-          GitHub shows no repository to link yet. Add one on GitHub, then come back to this page.
-        </p>
-      ) : (
-        <ul
-          aria-label="Repositories to link"
-          data-card-scroll
-          className="flex max-h-56 flex-col divide-y divide-line overflow-y-auto"
-        >
-          {repositories.map((repository) => {
-            const here = linking === repository.repositoryId;
-            return (
-              <li key={repository.repositoryId} className="flex min-h-12 items-center gap-3 py-2">
-                <FolderGit2
-                  aria-hidden
-                  strokeWidth={1.5}
-                  className="size-4 shrink-0 text-fg-subtle"
-                />
-                <span
-                  translate="no"
-                  title={repository.fullName}
-                  className="min-w-0 flex-1 truncate text-ui text-fg"
-                >
-                  {shown(repository.fullName)}
-                </span>
-                {here ? <DotLoader label="Linking" size="sm" /> : null}
-                <Button
-                  size="sm"
-                  className="rounded-full"
-                  disabled={linking !== null || busy}
-                  onClick={() => void link(repository)}
-                  aria-label={`Link ${repository.fullName}`}
-                >
-                  Link
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
-  );
+  };
 }

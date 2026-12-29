@@ -7,6 +7,8 @@ import {
   loadOverviewHistory,
   undoOverviewLayout,
 } from "@/app/(console)/project/[projectId]/overview-actions";
+import { settleOnboardingTourAction } from "@/app/(console)/tour-actions";
+import { type SetupHold, SetupHoldContext } from "@/components/console/onboarding/setup/hold";
 import type { SetupNode } from "@/components/console/onboarding/setup/SetupNodes";
 import { SetupProgress } from "@/components/console/onboarding/setup/SetupProgress";
 import { withSetup } from "@/lib/agents/cards/list";
@@ -93,10 +95,15 @@ export function OverviewSetupPanel({
     (asks?.state.asks.length ?? 0) > 0 || asks?.state.session?.working === true,
   );
 
-  // The setup is what the page read: its cards and what they draw always come together.
-  const nodes = new Map(setup.map((node) => [node.id, node]));
-  const own = initial.filter((card) => nodes.has(card.id) && !asks?.away.includes(card.id));
-  useSetupChanges(own, asks);
+  // The setup is what the page read: its cards and what they draw always come together. A card that
+  // holds the page stays as it was read, until the person goes on.
+  const [hold, setHold] = useState<SetupHold | null>(null);
+  const kept = useRef({ initial, setup });
+  if (!hold) kept.current = { initial, setup };
+  const page = kept.current;
+  const nodes = new Map(page.setup.map((node) => [node.id, node]));
+  const own = page.initial.filter((card) => nodes.has(card.id) && !asks?.away.includes(card.id));
+  useSetupChanges(own, asks, hold !== null);
   const drawn = (card: NeedsYouCard) => nodes.get(card.id) ?? null;
 
   if (!asks) {
@@ -112,16 +119,18 @@ export function OverviewSetupPanel({
       >
         {notice ? <div className="mb-4">{notice}</div> : null}
         <div className="mb-6">
-          <NeedsYouCards
-            key="stack"
-            projectId={projectId}
-            cards={[first]}
-            title={GETTING_STARTED}
-            notes={<SetupProgress progress={first.setup.progress} />}
-            live
-            actions={<AskAgentButton onClick={() => {}} />}
-            ownCard={drawn}
-          />
+          <SetupHoldContext.Provider value={setHold}>
+            <NeedsYouCards
+              key="stack"
+              projectId={projectId}
+              cards={[first]}
+              title={GETTING_STARTED}
+              notes={<SetupProgress progress={first.setup.progress} />}
+              live
+              actions={<AskAgentButton onClick={() => {}} />}
+              ownCard={drawn}
+            />
+          </SetupHoldContext.Provider>
         </div>
         <RecentWork rows={recent} className="mb-8" />
       </section>
@@ -153,7 +162,7 @@ export function OverviewSetupPanel({
     doneCapped: recent.length >= RECENT_LIMIT,
   });
   const notes = progress ? (
-    <SetupProgress progress={progress} />
+    <SetupProgress progress={progress} complete={hold === "complete"} />
   ) : words.notes.length > 0 ? (
     words.notes.map((text) => <span key={text}>{text}</span>)
   ) : undefined;
@@ -185,37 +194,39 @@ export function OverviewSetupPanel({
       {/* With no card the stack says that all is quiet: an empty space reads as a page that did not load. */}
       {/* The tour's Needs you step lights up the cards, only while some wait (`tour-steps.ts`). */}
       <div className="mb-6" data-tour={counted > 0 ? "needs-you" : undefined}>
-        <NeedsYouCards
-          // A card that arrives, or a card's next version, opens the stack again at the top.
-          key={revisions.pinned ?? asks.state.arrived ?? "stack"}
-          projectId={projectId}
-          cards={cards}
-          front={asks?.pileFront}
-          onFront={asks?.setPileFront}
-          onAct={actAndSay}
-          onDismiss={asks.dismiss}
-          linkedId={null}
-          dismissErrors={asks.dismissErrors}
-          title={progress ? GETTING_STARTED : words.title}
-          live={progress ? true : undefined}
-          ownCard={drawn}
-          notes={notes}
-          actions={ask}
-          empty={<AllQuiet>{ask}</AllQuiet>}
-          // Reply opens the HUD on this card: its box takes the reply, and the agent makes the
-          // card's next version.
-          onReply={(card) => {
-            asks.linkReply(card);
-            if (asks.state.view === "closed") {
-              asks.dispatch({ type: "click", cards: asks.waiting.length });
-            }
-            focusHudBox();
-          }}
-          revisionFor={(card) => ({
-            revising: card.id in revisions.working,
-            replaced: revisions.replaced.includes(card.id),
-          })}
-        />
+        <SetupHoldContext.Provider value={setHold}>
+          <NeedsYouCards
+            // A card that arrives, or a card's next version, opens the stack again at the top.
+            key={revisions.pinned ?? asks.state.arrived ?? "stack"}
+            projectId={projectId}
+            cards={cards}
+            front={asks?.pileFront}
+            onFront={asks?.setPileFront}
+            onAct={actAndSay}
+            onDismiss={asks.dismiss}
+            linkedId={null}
+            dismissErrors={asks.dismissErrors}
+            title={progress ? GETTING_STARTED : words.title}
+            live={progress ? true : undefined}
+            ownCard={drawn}
+            notes={notes}
+            actions={ask}
+            empty={<AllQuiet>{ask}</AllQuiet>}
+            // Reply opens the HUD on this card: its box takes the reply, and the agent makes the
+            // card's next version.
+            onReply={(card) => {
+              asks.linkReply(card);
+              if (asks.state.view === "closed") {
+                asks.dispatch({ type: "click", cards: asks.waiting.length });
+              }
+              focusHudBox();
+            }}
+            revisionFor={(card) => ({
+              revising: card.id in revisions.working,
+              replaced: revisions.replaced.includes(card.id),
+            })}
+          />
+        </SetupHoldContext.Provider>
       </div>
       <RecentWork rows={recent} className="mb-8" />
     </section>
@@ -227,10 +238,10 @@ const GETTING_STARTED = "Getting started";
 
 /**
  * Keeps the page's setup with the member's list, which is read again every half a minute: a step
- * done elsewhere (by an agent over MCP, in another tab) brings the next card with no reload. A card
- * that says what failed stays until the person goes on. The focus follows the card in front.
+ * done elsewhere (by an agent over MCP, in another tab) brings the next card with no reload, but
+ * for a card that holds the page (`SetupHold`). The focus follows the card in front.
  */
-function useSetupChanges(own: readonly NeedsYouCard[], asks: AgentAsks | null) {
+function useSetupChanges(own: readonly NeedsYouCard[], asks: AgentAsks | null, held: boolean) {
   const router = useRouter();
   const asked = useRef<string | null>(null);
   const mine = stepsOf(own);
@@ -240,14 +251,16 @@ function useSetupChanges(own: readonly NeedsYouCard[], asks: AgentAsks | null) {
       asked.current = null;
       return;
     }
-    if (asked.current === theirs || document.querySelector("[data-setup-held]")) return;
+    if (asked.current === theirs || held) return;
     asked.current = theirs;
     router.refresh();
-  }, [theirs, mine, router]);
+  }, [theirs, mine, held, router]);
   const shown = useRef(mine);
   useEffect(() => {
     if (shown.current === mine) return;
     shown.current = mine;
+    // The person who sees the setup end knows their way: the tour does not open on the next load.
+    if (!mine) void settleOnboardingTourAction().catch(() => undefined);
     // The button that was pressed is gone with its card: the next card takes the focus.
     if (document.activeElement && document.activeElement !== document.body) return;
     const card =

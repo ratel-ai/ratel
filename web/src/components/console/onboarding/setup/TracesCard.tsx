@@ -12,6 +12,7 @@ import { useSearchParams } from "next/navigation";
 import {
   type ReactNode,
   useEffect,
+  useId,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -117,6 +118,10 @@ export function TracesCard({
       : buildQuickstartSet(target)[lang].code;
   }, [way, lang, content, connect.code, projectId, setup]);
 
+  // The sentence and its switch are for what the person copies: `ratel connect` only saves a key,
+  // and the curl call sends one fixed span.
+  const captures = way === "terminal" ? !connect.code : !(way === "manual" && lang === "curl");
+
   return (
     <SetupCardFrame
       projectId={projectId}
@@ -173,13 +178,48 @@ export function TracesCard({
                   onLang={setLang}
                   keyNote={keyNote}
                 />
-                <CaptureConsentPanel captureContent={content} onCaptureContentChange={setContent} />
+                {captures ? <Reading content={content} onContent={setContent} /> : null}
               </>
             )}
           </div>
         </SplitCardEvidence>
       }
     />
+  );
+}
+
+/** What Ratel reads of a run, in one line; "Change" opens the switch and the whole account. */
+function Reading({
+  content,
+  onContent,
+}: {
+  content: boolean;
+  onContent: (content: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-3 text-ui text-fg-subtle">
+      <p className="flex flex-wrap items-center gap-x-2">
+        <span role="status">
+          {content
+            ? "Ratel reads prompts, replies and tool data."
+            : "Ratel reads no prompts or replies."}
+        </span>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen(!open)}
+          className="rounded-sm text-fg-muted underline decoration-line-strong underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          {open ? "Close" : "Change"}
+        </button>
+      </p>
+      <div id={id} hidden={!open}>
+        <CaptureConsentPanel captureContent={content} onCaptureContentChange={onContent} />
+      </div>
+    </div>
   );
 }
 

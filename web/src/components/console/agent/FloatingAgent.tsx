@@ -938,7 +938,9 @@ function usePillWords(asks: ReturnType<typeof useAgentAsks>): { words: string; m
   const card = top ? { title: top.title, decide: top.kind === "proposal" } : null;
   // Idle, the pill takes turns between a few ways of saying so, slowly, while the tab shows.
   const step = asks?.waiting.find(({ setup }) => setup?.progress);
-  const setup = step?.setup?.progress ? { title: step.title, ...step.setup.progress } : null;
+  const setup = step?.setup?.progress
+    ? { title: step.title, here: asks?.overviewSetup === true, ...step.setup.progress }
+    : null;
   const still = approval === null && !busy && done === null && !chat && cards === 0 && !setup;
   const [idle, setIdle] = useState(0);
   useEffect(() => {

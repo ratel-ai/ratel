@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RunTimelineSpan } from "@/lib/views/traces/run-timeline";
-import { traceCheck } from "./trace-check";
+import { repeatedToolNote, traceCheck } from "./trace-check";
 
 const span = (over: Partial<RunTimelineSpan>): RunTimelineSpan => ({
   spanId: "s",
@@ -77,4 +77,17 @@ test("what the trace carries has no sentence; what it lacks has one, the thing t
     if (item.ok) continue;
     assert.ok(item.fix && item.fix.split(" ").length <= 14, `${item.id}: ${item.fix}`);
   }
+});
+
+test("content capture is worth words only for a tool that ran again with nothing to tell why", () => {
+  const search = { "gen_ai.tool.name": "search_kb" };
+  assert.match(
+    repeatedToolNote([chat, tool(search), tool(search)]) ?? "",
+    /^search_kb ran 2 times\. /,
+  );
+  assert.equal(repeatedToolNote([chat, tool(search), tool({ "gen_ai.tool.name": "pay" })]), null);
+  assert.equal(
+    repeatedToolNote([tool(search), tool({ ...search, "gen_ai.tool.call.arguments": "{}" })]),
+    null,
+  );
 });

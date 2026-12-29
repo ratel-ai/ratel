@@ -182,7 +182,8 @@ export type EditionUi = {
    * The components of the edition's onboarding steps, by step id (`onboardingPlan`). The core draws
    * the card, its art and its words; each part is optional. `Evidence` is the right half (a
    * `SplitCardEvidence` of the design system): without it the card is as wide as its message.
-   * `Actions` is the row of buttons, in place of the primary link and "Not now". `Provider` wraps
+   * `Actions` is the row of buttons, in place of the primary link and "Not now" (`skip`); a help
+   * card always has "Back to setup" in its corner. `Provider` wraps
    * the card, for state that both halves share. They act through `useOnboardingCard`
    * (`onboarding-card.ts`).
    */

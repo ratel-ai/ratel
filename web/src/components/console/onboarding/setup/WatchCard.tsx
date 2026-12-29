@@ -6,17 +6,34 @@ import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { SplitCardEvidence } from "@ratel/design-system/split-card";
 import { toast } from "@ratel/design-system/toast";
-import { BellRing, CircleAlert, CircleCheck, ShieldCheck } from "lucide-react";
+import {
+  Activity,
+  BellRing,
+  Check,
+  CircleAlert,
+  CircleCheck,
+  House,
+  ShieldCheck,
+} from "lucide-react";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
+import { settleOnboardingTourAction } from "@/app/(console)/tour-actions";
 import { startWatchingAction } from "@/app/onboarding/actions";
 import { SlackLogo } from "@/components/console/onboarding/flow/steps/brand-logos";
 import { CardChannelRow } from "@/components/console/onboarding/flow/steps/card-channel-row";
 import type { WatchChoice } from "@/lib/console/onboarding/plan/watch";
+import { requestTour } from "@/lib/console/onboarding/tour-request";
 import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
+import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
 import { INSTALL_NOTICES } from "@/lib/views/slack/types";
+import { useSetupHold } from "./hold";
 import { SETUP_BODY, SetupRow, SetupRows, SetupSkeleton, Switch } from "./parts";
-import { SetupCardActions, SetupCardFrame, type SetupCardView } from "./SetupCardFrame";
+import {
+  QuietButton,
+  SetupCardActions,
+  SetupCardFrame,
+  type SetupCardView,
+} from "./SetupCardFrame";
 
 /** Where the alerts go, and what the person can do about it. */
 export type WatchTarget =
@@ -33,18 +50,26 @@ export type WatchSetup = { signals: readonly WatchChoice[]; target: WatchTarget 
 
 /**
  * What should I watch for you: two alerts and one scorer as switches. "Start watching" makes the
- * chosen ones in one action; one that fails is named on its row, and the others stay.
+ * chosen ones in one action; one that fails is named on its row, and the others stay. When it was
+ * the last step, the card says in its place that the setup is complete, until the person goes on.
  */
 export function WatchCard({
   projectId,
   card,
+  projectName,
+  last,
   setup,
 }: {
   projectId: string;
   card: SetupCardView;
+  projectName: string;
+  /** No other step is to do: once it watches, the setup is complete. */
+  last: boolean;
   /** Null while it loads. */
   setup: WatchSetup | null;
 }) {
+  const hold = useSetupHold();
+  const [complete, setComplete] = useState(false);
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [made, setMade] = useState<ReadonlySet<string>>(new Set());
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
@@ -53,70 +78,93 @@ export function WatchCard({
   return (
     <SetupCardFrame
       projectId={projectId}
-      card={card}
-      held={Object.keys(failed).length > 0}
+      card={complete ? { ...card, words: completeWords(projectName) } : card}
       actions={
-        <SetupCardActions words={card.words}>
-          <Start
-            projectId={projectId}
-            card={card}
-            chosen={chosen.map(({ id }) => id)}
-            some={made.size > 0}
-            onResult={(done, problems) => {
-              setMade(new Set([...made, ...done]));
-              setFailed(problems);
-            }}
-          />
-        </SetupCardActions>
+        complete ? (
+          <Complete />
+        ) : (
+          <SetupCardActions words={card.words}>
+            <Start
+              projectId={projectId}
+              card={card}
+              chosen={chosen.map(({ id }) => id)}
+              some={made.size > 0}
+              last={last}
+              onResult={(done, problems) => {
+                setMade(new Set([...made, ...done]));
+                setFailed(problems);
+              }}
+              onComplete={() => {
+                hold("complete");
+                setComplete(true);
+                void settleOnboardingTourAction().catch(() => undefined);
+              }}
+            />
+          </SetupCardActions>
+        )
       }
       evidence={
         <SplitCardEvidence
           icon={<BellRing strokeWidth={1.5} />}
           title="Monitoring"
-          fact="Suggested"
+          fact={
+            complete ? (
+              <span className="flex items-center gap-1.5 text-success">
+                <CircleCheck aria-hidden className="size-3.5" />
+                Live
+              </span>
+            ) : (
+              "Suggested"
+            )
+          }
           footer={<Target projectId={projectId} target={setup?.target ?? { kind: "console" }} />}
         >
           {setup ? (
             <div className={cn("flex flex-col justify-center", SETUP_BODY)}>
               <SetupRows label="Signals to watch">
-                {signals.map(({ id, kind, name, detail }) => (
-                  <SetupRow
-                    key={id}
-                    icon={
-                      kind === "alert" ? (
-                        <BellRing strokeWidth={1.5} />
-                      ) : (
-                        <ShieldCheck strokeWidth={1.5} />
-                      )
-                    }
-                    name={name}
-                    detail={
-                      failed[id] ? (
-                        <span role="alert" className="text-danger">
-                          {`Not made: ${failed[id]}`}
+                {(complete ? signals.filter(({ id }) => made.has(id)) : signals).map(
+                  ({ id, kind, name, detail }) => (
+                    <SetupRow
+                      key={id}
+                      icon={
+                        kind === "alert" ? (
+                          <BellRing strokeWidth={1.5} />
+                        ) : (
+                          <ShieldCheck strokeWidth={1.5} />
+                        )
+                      }
+                      name={name}
+                      detail={
+                        failed[id] ? (
+                          <span role="alert" className="text-danger">
+                            {`Not made: ${failed[id]}`}
+                          </span>
+                        ) : (
+                          detail
+                        )
+                      }
+                    >
+                      <Badge>{kind === "alert" ? "Alert" : "Scorer"}</Badge>
+                      {made.has(id) ? (
+                        <span className="flex shrink-0 items-center gap-1.5 text-ui text-success">
+                          <Activity aria-hidden className="size-3.5" />
+                          Watching
                         </span>
                       ) : (
-                        detail
-                      )
-                    }
-                  >
-                    <Badge>{kind === "alert" ? "Alert" : "Scorer"}</Badge>
-                    {made.has(id) ? (
-                      <CircleCheck aria-label="Made" className="size-5 shrink-0 text-success" />
-                    ) : (
-                      <Switch
-                        label={name}
-                        checked={!off.has(id)}
-                        onChange={(on) => {
-                          const next = new Set(off);
-                          if (on) next.delete(id);
-                          else next.add(id);
-                          setOff(next);
-                        }}
-                      />
-                    )}
-                  </SetupRow>
-                ))}
+                        <Switch
+                          label={name}
+                          checked={!off.has(id)}
+                          onChange={(on) => {
+                            const next = new Set(off);
+                            if (on) next.delete(id);
+                            else next.add(id);
+                            setOff(next);
+                          }}
+                        />
+                      )}
+                    </SetupRow>
+                  ),
+                )}
               </SetupRows>
             </div>
           ) : (
@@ -133,18 +181,26 @@ function Start({
   card,
   chosen,
   some,
+  last,
   onResult,
+  onComplete,
 }: {
   projectId: string;
   card: SetupCardView;
   chosen: readonly string[];
   /** Some signals are made already: the rest failed, and the person can go on without them. */
   some: boolean;
+  last: boolean;
   onResult: (made: readonly string[], failed: Readonly<Record<string, string>>) => void;
+  /** The setup ends here. */
+  onComplete: () => void;
 }) {
+  const hold = useSetupHold();
   const { refresh, busy } = useOnboardingCard();
   const [starting, setStarting] = useState(false);
   const done = () => {
+    if (last) return onComplete();
+    hold(null);
     toast({
       title: "I'm watching",
       description: "I bring you a card when something needs you.",
@@ -155,6 +211,8 @@ function Start({
   async function start() {
     if (chosen.length === 0) return done();
     setStarting(true);
+    // What the action makes is a new state of the setup: the card stays to say what came of it.
+    hold("busy");
     const result = await startWatchingAction(projectId, chosen, {
       step: card.step,
       place: card.place,
@@ -162,6 +220,7 @@ function Start({
     }).catch(() => ({ ok: false as const, error: "The network failed. Try again." }));
     setStarting(false);
     if (!result.ok) {
+      hold(some ? "failed" : null);
       toast({ title: "Couldn't start", description: result.error, tone: "danger" });
       return;
     }
@@ -174,6 +233,7 @@ function Start({
     }
     onResult(result.made, Object.fromEntries(result.failed.map(({ id, error }) => [id, error])));
     if (result.failed.length === 0) done();
+    else hold("failed");
   }
   return (
     <Button
@@ -189,35 +249,57 @@ function Start({
   );
 }
 
-/** Where the alerts go. Slack is connected from here, and comes back to this card. */
+/** The words of the card once the setup is complete. */
+const completeWords = (projectName: string): OnboardingCardWords => ({
+  topic: ["Setup", "Complete"],
+  title: `I’m watching ${projectName}`,
+  text: "Setup is complete. I bring you a card when something needs you.",
+  pose: "waving",
+});
+
+/** "Got it" goes on to the agent's cards; the tour is an offer, and never opens by itself here. */
+function Complete() {
+  const { refresh, busy } = useOnboardingCard();
+  const hold = useSetupHold();
+  const leave = () => {
+    hold(null);
+    refresh();
+  };
+  return (
+    <div className="flex w-full items-center justify-between gap-2 py-2">
+      <span className="-ml-2.5">
+        <QuietButton
+          disabled={busy}
+          onClick={() => {
+            leave();
+            requestTour();
+          }}
+        >
+          Take the tour
+        </QuietButton>
+      </span>
+      {/* The button that was pressed is gone: the focus goes to the one in its place. */}
+      <Button variant="primary" className="rounded-full" loading={busy} autoFocus onClick={leave}>
+        Got it
+      </Button>
+    </div>
+  );
+}
+
+/** Where the alerts go: the console always, and Slack, which connects here and comes back here. */
 function Target({ projectId, target }: { projectId: string; target: WatchTarget }) {
   const notice = useSearchParams().get("slack");
   const problem =
     notice && notice !== "connected" && Object.hasOwn(INSTALL_NOTICES, notice)
       ? INSTALL_NOTICES[notice as keyof typeof INSTALL_NOTICES]
       : null;
-  if (target.kind === "pick") {
-    return (
-      <div className="min-w-0 flex-1">
-        <CardChannelRow projectId={projectId} channel={null} canPick />
-      </div>
-    );
-  }
   return (
-    <>
-      {problem ? (
-        <p role="alert" className="flex min-w-0 flex-1 items-center gap-2 text-danger">
-          <CircleAlert aria-hidden className="size-4 shrink-0" />
-          {problem}
-        </p>
-      ) : (
-        <p className="min-w-0 flex-1 truncate">
-          {target.kind === "slack"
-            ? `Alerts go to ${target.label} and show here.`
-            : "Alerts show here, in the console."}
-        </p>
-      )}
-      {target.kind === "connect" ? (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 py-2">
+      <span>Send alerts to</span>
+      <Place icon={<House strokeWidth={1.5} />}>Console</Place>
+      {target.kind === "slack" ? (
+        <Place icon={<SlackLogo />}>{target.label}</Place>
+      ) : target.kind === "connect" ? (
         // A route handler that leaves the site: not a client navigation.
         <a
           href={target.href}
@@ -226,7 +308,28 @@ function Target({ projectId, target }: { projectId: string; target: WatchTarget 
           <SlackLogo className="size-3.5" />
           Connect Slack
         </a>
+      ) : target.kind === "pick" ? (
+        <div className="min-w-56 flex-1">
+          <CardChannelRow projectId={projectId} channel={null} canPick />
+        </div>
       ) : null}
-    </>
+      {problem ? (
+        <p role="alert" className="flex basis-full items-center gap-2 text-danger">
+          <CircleAlert aria-hidden className="size-4 shrink-0" />
+          {problem}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** A place that gets the alerts. */
+function Place({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <span className="flex h-7 min-w-0 items-center gap-1.5 rounded-full border border-line px-2.5 text-fg [&_svg]:size-3.5 [&_svg]:shrink-0">
+      {icon}
+      <span className="truncate">{children}</span>
+      <Check aria-label="On" className="text-success" />
+    </span>
   );
 }

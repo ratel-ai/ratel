@@ -6,7 +6,6 @@ import { readFirstRun } from "@/lib/agents/cards/setup-wiring";
 import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { projectRoot } from "@/lib/console/navigation";
-import { firstLookLine, readFirstLook } from "@/lib/console/onboarding/flow/first-look";
 import { githubPanel, slackPanel } from "@/lib/console/onboarding/flow/panels";
 import { firstTraceRead } from "@/lib/console/onboarding/flow/trace-preview";
 import type { Setup, SetupStep } from "@/lib/console/onboarding/plan/setup";
@@ -83,6 +82,10 @@ async function coreNode(
   const projectId = scope.project.id;
   const at = { projectId, card };
   const node = (node: ReactNode, wide = true): SetupNode => ({ id: card.cardId, node, wide });
+  const end = {
+    projectName: scope.project.name,
+    last: setup.cards.every(({ id, state }) => id === step.id || state !== "todo"),
+  };
   switch (step.id) {
     case "github":
       return node(
@@ -133,8 +136,8 @@ async function coreNode(
     }
     default:
       return node(
-        <Suspense fallback={<WatchCard {...at} setup={null} />}>
-          <WatchLoaded scope={scope} card={card} />
+        <Suspense fallback={<WatchCard {...at} {...end} setup={null} />}>
+          <WatchLoaded scope={scope} card={card} last={end.last} />
         </Suspense>,
       );
   }
@@ -259,16 +262,23 @@ async function Importer({
   );
 }
 
-/** What the run lacks for Ratel to read it, else how far the first reading is. */
+/** What the run cannot say, when it matters for this run (`repeatedToolNote`). */
 async function firstRunNote(projectId: string, traceId: string): Promise<string | null> {
-  const [trace, look] = await Promise.all([
-    firstTraceRead(projectId, { latestTraceId: async () => traceId }).catch(() => null),
-    readFirstLook(projectId).catch(() => null),
-  ]);
-  return trace?.check.find(({ ok }) => !ok)?.fix ?? (look && firstLookLine(look));
+  const run = await firstTraceRead(projectId, { latestTraceId: async () => traceId }).catch(
+    () => null,
+  );
+  return run?.repeated ?? null;
 }
 
-async function WatchLoaded({ scope, card }: { scope: ProjectScope; card: SetupCardView }) {
+async function WatchLoaded({
+  scope,
+  card,
+  last,
+}: {
+  scope: ProjectScope;
+  card: SetupCardView;
+  last: boolean;
+}) {
   const projectId = scope.project.id;
   const [signals, target] = await Promise.all([
     readWatchSignals(projectId),
@@ -283,7 +293,15 @@ async function WatchLoaded({ scope, card }: { scope: ProjectScope; card: SetupCa
     signals: signals.map(({ id, kind, name, detail }) => ({ id, kind, name, detail })),
     target,
   };
-  return <WatchCard projectId={projectId} card={card} setup={setup} />;
+  return (
+    <WatchCard
+      projectId={projectId}
+      card={card}
+      projectName={scope.project.name}
+      last={last}
+      setup={setup}
+    />
+  );
 }
 
 async function watchTarget({ project, organization, role }: ProjectScope): Promise<WatchTarget> {

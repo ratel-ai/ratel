@@ -27,7 +27,7 @@ import {
 
 export type FirstRun = {
   run: Extract<CardEvidenceData, { kind: "run" }>;
-  /** What the run lacks, or how far the first reading is; null with nothing to say. */
+  /** What the run cannot say, when it matters for this run; null for most runs. */
   note: string | null;
 };
 
@@ -120,8 +120,8 @@ function AddDashboard({ projectId, card }: { projectId: string; card: SetupCardV
       return;
     }
     toast({
-      title: `The ${made.name} dashboard is ready`,
-      description: "It fills in as more runs arrive.",
+      title: "Dashboard added",
+      description: `${made.name}. It fills in as more runs arrive.`,
       tone: "success",
       action: {
         label: "Open",

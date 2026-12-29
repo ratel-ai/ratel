@@ -6,12 +6,14 @@ import { TOUR_STATUS_COOKIE } from "@/lib/console/onboarding/tour-cookie";
 import {
   isOnboardingTourStatus,
   type OnboardingTourStatus,
+  shouldOfferTour,
 } from "@/lib/console/onboarding/tour-state";
-import { saveTourStatus } from "@/lib/console/onboarding/tour-status";
+import { readTourStatus, saveTourStatus } from "@/lib/console/onboarding/tour-status";
 import { BASE_URL } from "@/lib/platform/app-config";
 import { isDbConfigured } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { getSessionContext } from "@/lib/platform/session";
+import { supportSessionActingAs } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 
 const logger = getLogger("onboarding/tour");
@@ -71,4 +73,18 @@ export async function finishOnboardingTourAction(
       steps_viewed: Number.isFinite(stepsViewed) ? stepsViewed : 0,
     },
   );
+}
+
+/**
+ * The person set the project up, so they know their way: the tour does not open by itself for them
+ * any more. It keeps how they left a tour before. An operator's look at the setup records nothing.
+ */
+export async function settleOnboardingTourAction(): Promise<void> {
+  if (await supportSessionActingAs()) return;
+  const cookieStore = await cookies();
+  const stored = await readTourStatus({
+    edition: composition.session.tourStatus,
+    cookie: () => cookieStore.get(TOUR_STATUS_COOKIE)?.value,
+  });
+  if (shouldOfferTour(stored)) await finishOnboardingTourAction("skipped", "setup", 0);
 }

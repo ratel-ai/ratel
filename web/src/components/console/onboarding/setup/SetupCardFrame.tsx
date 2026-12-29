@@ -52,7 +52,6 @@ export function SetupCardFrame({
   projectId,
   card,
   closable = false,
-  held = false,
   actions,
   evidence,
   children,
@@ -62,8 +61,6 @@ export function SetupCardFrame({
   card: SetupCardView;
   /** A close button on the strip, for a card whose quiet action is not "Not now". */
   closable?: boolean;
-  /** The card has something to say about its last action: no read of the setup takes it away. */
-  held?: boolean;
   /** The row of buttons; `SetupCardActions` when absent. */
   actions?: ReactNode;
   evidence?: ReactNode;
@@ -77,7 +74,6 @@ export function SetupCardFrame({
         aria-labelledby={`${card.cardId}-title`}
         data-card={card.cardId}
         data-setup-card={card.step}
-        data-setup-held={held ? "" : undefined}
         tabIndex={-1}
         foldable={false}
         art={
@@ -272,17 +268,18 @@ export function QuietButton({
   );
 }
 
+/** Closes the card: a help card back to the setup, any other as "Not now" does. */
 function CloseCard() {
-  const { skip, busy } = useOnboardingCard();
+  const { skip, closeHelp, busy } = useOnboardingCard();
   return (
     <IconButton
-      label="Close this card"
+      label={closeHelp ? "Back to setup" : "Close this card"}
       size="icon-sm"
       variant="ghost"
       className="-mr-1.5 ml-auto rounded-full text-art-cream hover:bg-art-cream/15 hover:text-art-cream"
       icon={<X aria-hidden />}
       disabled={busy}
-      onClick={() => void skip()}
+      onClick={() => (closeHelp ? closeHelp() : void skip())}
     />
   );
 }
