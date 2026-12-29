@@ -4,6 +4,7 @@ import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { requestNow } from "@/lib/console/request-now";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
+import { type TraceHistory, traceHistoryOf } from "@/lib/console/scope/trace-history";
 import { dbConfigured } from "@/lib/platform/db/request";
 import {
   supplementaryReadTimeoutMs,
@@ -33,6 +34,11 @@ import {
   presetCovering,
   searchFromParams,
 } from "@/lib/synthesis/traces/v2/filters";
+import {
+  limitTraceParams,
+  withHistory,
+  withinHistory,
+} from "@/lib/synthesis/traces/v2/history-limit";
 import { traceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import {
   resolveOperationsView,
@@ -64,10 +70,15 @@ export async function SpansPageV2({
   searchParams: TraceListSearchParams;
 }) {
   if (!(await dbConfigured())) return <TracesUnavailable />;
-  const { project } = await requireProjectScope(projectId);
+  const { project, organization } = await requireProjectScope(projectId);
 
   const now = requestNow();
-  const params: TraceListSearchParams = { ...searchParams, peek: undefined };
+  const history = traceHistoryOf(organization);
+  const { params, limited } = limitTraceParams(
+    { ...searchParams, peek: undefined },
+    history?.days ?? null,
+    now,
+  );
   // The exact dimension filters of a group's drill-down. Not part of the
   // cursor's context: the list links carry them beside it.
   const dimensions = agentDimensionFiltersOf(params);
@@ -128,7 +139,7 @@ export async function SpansPageV2({
       empty = "filtered";
     } else {
       const diagnostics = await getTracesIngestDiagnostics(project.id);
-      latestAt = diagnostics.latestSpanAt ? new Date(diagnostics.latestSpanAt).toISOString() : null;
+      latestAt = withinHistory(diagnostics.latestSpanAt, history?.days ?? null, now);
       empty = !diagnostics.hasSpans
         ? diagnostics.hasEvents
           ? "events-only"
@@ -154,7 +165,7 @@ export async function SpansPageV2({
     <SpansView
       projectId={project.id}
       now={now.toISOString()}
-      timeWindow={traceTimeWindow(params, view.range, now)}
+      timeWindow={withHistory(traceTimeWindow(params, view.range, now), history, limited, now)}
       facets={facets}
       groupBy={groupBy}
       noDimensionValue={noDimensionValue}
@@ -188,10 +199,24 @@ export async function SpansPageV2({
  * The Spans header's right side, from the address alone (no read): the tab's window for the time
  * range picker, and the same spans in Explore.
  */
-export function spansHeader(projectId: string, searchParams: TraceListSearchParams, now: Date) {
-  const params: TraceListSearchParams = { ...searchParams, peek: undefined };
+export function spansHeader(
+  projectId: string,
+  searchParams: TraceListSearchParams,
+  now: Date,
+  history: TraceHistory | null,
+) {
+  const { params, limited } = limitTraceParams(
+    { ...searchParams, peek: undefined },
+    history?.days ?? null,
+    now,
+  );
   return {
-    timeWindow: traceTimeWindow(params, resolveSpanListView(params, now).range, now),
+    timeWindow: withHistory(
+      traceTimeWindow(params, resolveSpanListView(params, now).range, now),
+      history,
+      limited,
+      now,
+    ),
     // Explore reads turn filters: only the filters that mean the same there carry over.
     exploreHref: exploreTracesHref(
       projectId,

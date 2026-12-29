@@ -216,6 +216,7 @@ function CoreSwitcher({
     <ProjectSwitcher
       organizationName={scope.organizationName}
       organizationSlug={scope.organizationSlug}
+      organization={scope.organization}
       projects={scope.projects}
       project={scope.project}
       collapsed={collapsed}

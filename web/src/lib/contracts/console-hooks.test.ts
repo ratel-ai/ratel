@@ -43,7 +43,7 @@ test("a hook gets the input, and its answer comes back", async () => {
   installConsoleHooks({
     beforeCreateProject: async (input) => {
       seen.push(input);
-      return "handled";
+      return "handled" as const;
     },
   });
   assert.equal(await runConsoleHook("beforeCreateProject", INPUT), "handled");

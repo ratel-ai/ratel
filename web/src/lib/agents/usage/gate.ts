@@ -4,14 +4,22 @@ import { checkAgentBudget } from "@/lib/platform/entitlements";
 
 /**
  * The run's question before each model call (ADR-0016): the edition's agent budget. A refusal
- * becomes the message the thread shows; it names the cap that is full and when it resets.
+ * becomes the message the thread shows; it names the cap that is full and when it resets, in words
+ * and as data (`limit`).
  */
 export function agentBudgetGate(
   check: (request: AgentBudgetRequest) => Promise<AgentBudgetAnswer> = checkAgentBudget,
 ): ModelCallGate {
   return async (request) => {
     const answer = await check(request);
-    return answer.allowed ? { allowed: true } : { allowed: false, message: limitMessage(answer) };
+    if (answer.allowed) return { allowed: true };
+    const { cap, resetsAt, unchecked } = answer;
+    // A budget that could not be read is not a budget that is used.
+    return {
+      allowed: false,
+      message: limitMessage(answer),
+      ...(unchecked ? {} : { limit: { cap, resetsAt } }),
+    };
   };
 }
 

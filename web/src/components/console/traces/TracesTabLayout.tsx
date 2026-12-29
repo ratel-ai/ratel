@@ -1,5 +1,7 @@
 import { PageBody } from "@ratel/design-system/page-header";
 import type { ReactNode } from "react";
+import { historyLine } from "@/lib/synthesis/traces/v2/history-limit";
+import type { TraceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 
 /**
  * The body every Traces tab shares (RTL-25), under the header its page draws (the title with the
@@ -9,6 +11,7 @@ import type { ReactNode } from "react";
  */
 export function TracesTabLayout({
   notice,
+  timeWindow,
   summary,
   filters,
   children,
@@ -16,6 +19,8 @@ export function TracesTabLayout({
 }: {
   /** A notice over the summary (a running experiment). */
   notice?: ReactNode;
+  /** The tab's window: says when the organization's history limited it. */
+  timeWindow: TraceTimeWindow;
   /** The summary card: time control and numbers left of the histogram. */
   summary: ReactNode;
   /** The filter row over the table. */
@@ -25,10 +30,12 @@ export function TracesTabLayout({
   /** What sits outside the page body: the side panel, the compare bar. */
   after?: ReactNode;
 }) {
+  const limit = historyLine(timeWindow);
   return (
     <>
       <PageBody wide className="gap-4">
         {notice}
+        {limit ? <p className="text-ui text-fg-muted">{limit}</p> : null}
         {summary ? <div data-traces-slot="summary">{summary}</div> : null}
         {filters ? (
           // The filter bar takes the row's free width, so its search and its Filter button stay on one line.

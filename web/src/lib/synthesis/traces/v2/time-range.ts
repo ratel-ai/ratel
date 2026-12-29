@@ -67,6 +67,13 @@ export interface TraceTimeWindow {
   fromText: string;
   /** The To field, the same way. */
   toText: string;
+  /** Set when the organization's trace history has a limit (`history-limit.ts`). */
+  history?: {
+    days: number;
+    organization: { id: string; slug: string };
+    /** The range asked for started before the history: this window is the part that can open. */
+    limited: boolean;
+  };
 }
 
 /** "Today" is the current UTC day; the picker names the time zone beside the range. */
@@ -200,6 +207,8 @@ export function traceTimeWindowLabel(window: TraceTimeWindow): string {
   if (window.preset === EXACT_RANGE)
     // The picker names the time zone beside the range.
     return `${instantLabel(window.since)} to ${instantLabel(window.until)}`;
+  if (window.preset === "relative" && window.history?.limited)
+    return `Last ${window.history.days === 1 ? "day" : `${window.history.days} days`}`;
   if (window.preset === "relative") return `${window.fromText} to ${window.toText}`;
   if (isTraceToday(window)) return TRACE_TODAY_LABEL;
   if (window.preset === "custom") return formatDayRange(window.from, window.to, window.today);

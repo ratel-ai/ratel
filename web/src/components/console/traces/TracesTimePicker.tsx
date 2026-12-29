@@ -1,6 +1,9 @@
 "use client";
 
 import { TimeRangePicker } from "@ratel/design-system/time-range-picker";
+import { useConsoleLocation } from "@/components/console/shell/console-location";
+import { runConsoleHook } from "@/lib/contracts/console-hooks";
+import { rangeBeforeHistory } from "@/lib/synthesis/traces/v2/history-limit";
 import {
   applyTimeFields,
   isQuickRangeOf,
@@ -30,12 +33,28 @@ export function TracesTimePicker({
   onSearchChange: (next: SearchUpdate) => void;
   anchor?: string;
 }) {
+  const { projectId } = useConsoleLocation();
   const selected = TRACE_QUICK_RANGES.find((range) => isQuickRangeOf(range, timeWindow));
   const quick = (range: TraceQuickRange) => ({
     key: quickKey(range),
     label: range.label,
     hint: range.preset ? undefined : `${range.from} to ${range.to}`,
   });
+  /** Applies a picked range. An edition's hook answers first when it starts before the history. */
+  async function pick(next: (current: string) => string) {
+    const { history } = timeWindow;
+    const older = history && rangeBeforeHistory(next(""), history.days, new Date());
+    if (older && projectId) {
+      const answer = await runConsoleHook("beforeOpenHistory", {
+        organization: history.organization,
+        project: { id: projectId },
+        historyDays: history.days,
+        range: { since: older.since.toISOString(), until: older.until.toISOString() },
+      });
+      if (answer === "handled") return;
+    }
+    onSearchChange(next);
+  }
   return (
     <TimeRangePicker
       label={traceTimeWindowLabel(timeWindow)}
@@ -48,13 +67,13 @@ export function TracesTimePicker({
       searchQuickRanges={(text) => searchQuickRanges(text).map(quick)}
       onQuickRange={(key) => {
         const range = TRACE_QUICK_RANGES.find((item) => quickKey(item) === key);
-        if (range) onSearchChange((current) => withQuickRange(current, range));
+        if (range) void pick((current) => withQuickRange(current, range));
       }}
       onApply={(from, to) => {
         // Checked once against now; the page reads the applied range again on its own clock.
         const checked = applyTimeFields("", from, to, new Date());
         if ("error" in checked) return checked.error;
-        onSearchChange((current) => {
+        void pick((current) => {
           const applied = applyTimeFields(current, from, to, new Date());
           return "search" in applied ? applied.search : current;
         });

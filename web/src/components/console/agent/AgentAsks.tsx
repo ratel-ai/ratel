@@ -30,7 +30,9 @@ import {
 import { askOverviewAction } from "@/app/(console)/project/[projectId]/agent/overview-actions";
 import { readStoredFlag, writeStoredFlag } from "@/components/console/health/use-stored-flag";
 import type { ApprovalDto, MessageDto } from "@/lib/agents/threads/dto";
+import { refusedAsk } from "@/lib/agents/threads/refused-ask";
 import { backgroundRead, orUnreachable, UNREACHABLE } from "@/lib/console/background-read";
+import { type ConsoleHookOrganization, runConsoleHook } from "@/lib/contracts/console-hooks";
 import { tuckedKey } from "@/lib/views/agent-widget/edge";
 import {
   askStatus,
@@ -59,6 +61,9 @@ const SESSION_POLL_MS = 1_500;
 
 /** After this many reads of a working thread that fail in a row, its work is given up. */
 const MAX_FAILED_READS = 5;
+
+/** The refusals that the edition's hook heard in this tab, by message id: two surfaces read a thread. */
+const toldRefusals = new Set<string>();
 
 /** No card is dismissed and no dismiss failed. */
 const NO_DISMISSAL: DismissSnapshot = { hidden: [], errors: {} };
@@ -134,6 +139,11 @@ export type AgentAsks = {
   setOverviewSetup(on: boolean): void;
   /** The Overview shows the cards itself: the floating agent opens on its box. */
   overviewSetup: boolean;
+  /**
+   * A run that this page watched ended. When a used budget refused the member's ask, the edition's
+   * hook hears it (`onAgentBudgetReached`), one time for each refused ask.
+   */
+  runEnded(messages: readonly MessageDto[]): void;
   /** Read the member's cards again now; the list read. */
   refresh(): Promise<NeedsYouCard[]>;
   /**
@@ -171,10 +181,13 @@ export function useAgentAsks(): AgentAsks | null {
 export function AgentAsksProvider({
   projectId,
   userId,
+  organization,
   enabled,
   children,
 }: {
   projectId: string;
+  /** The project's organization, for the edition's hook. */
+  organization: ConsoleHookOrganization | undefined;
   /** The member: a dismiss kept for the next page is theirs alone. Null: nothing is kept. */
   userId: string | null;
   /**
@@ -195,6 +208,7 @@ export function AgentAsksProvider({
           key={`${projectId}:${userId ?? ""}`}
           projectId={projectId}
           userId={userId}
+          organization={organization}
           onValue={setValue}
         />
       ) : null}
@@ -206,10 +220,12 @@ export function AgentAsksProvider({
 function AgentAsksEngine({
   projectId,
   userId,
+  organization,
   onValue,
 }: {
   projectId: string;
   userId: string | null;
+  organization: ConsoleHookOrganization | undefined;
   onValue: (value: AgentAsks | null) => void;
 }) {
   const router = useRouter();
@@ -237,8 +253,25 @@ function AgentAsksEngine({
     setCards(listed.cards);
     return listed.cards;
   }, [projectId]);
+  const organizationId = organization?.id;
+  const organizationSlug = organization?.slug;
+  const runEnded = useCallback(
+    (messages: readonly MessageDto[]) => {
+      const refused = refusedAsk(messages, userId);
+      if (!refused || !organizationId || !organizationSlug) return;
+      const { messageId, ...input } = refused;
+      if (toldRefusals.has(messageId)) return;
+      toldRefusals.add(messageId);
+      void runConsoleHook("onAgentBudgetReached", {
+        organization: { id: organizationId, slug: organizationSlug },
+        project: { id: projectId },
+        ...input,
+      });
+    },
+    [projectId, userId, organizationId, organizationSlug],
+  );
   // A Reply's card and its next version, on every page.
-  const revisions = useCardRevisions(projectId, loadCards);
+  const revisions = useCardRevisions(projectId, loadCards, runEnded);
 
   // The dismissed cards whose action waits for the Undo toast. Each action names its project, so
   // one queue serves the provider's whole life.
@@ -409,6 +442,7 @@ function AgentAsksEngine({
           dispatch({ type: "status", threadId, status });
           continue;
         }
+        runEnded(read.messages);
         // A reply's run that failed says so: a question's failure comes back as its card.
         const replied = asksNow.current.find((ask) => ask.threadId === threadId)?.cardIds?.length;
         await end(
@@ -420,7 +454,7 @@ function AgentAsksEngine({
       }
     };
     return whileVisible(() => void check(), ASK_POLL_MS);
-  }, [running, projectId, loadCards]);
+  }, [running, projectId, loadCards, runEnded]);
 
   // The interactive session: its thread while it works or its chat shows, and the agent's page
   // commands run on this page while it works.
@@ -450,7 +484,8 @@ function AgentAsksEngine({
       failure: read.thread.lastError,
     });
     dispatch({ type: "session", threadId: shownId, working: read.thread.open });
-  }, [projectId, shownId]);
+    if (sessionWorking && shownId === sessionId && !read.thread.open) runEnded(read.messages);
+  }, [projectId, shownId, sessionId, sessionWorking, runEnded]);
   useEffect(() => {
     if (!shownId || !watching) return;
     void readSession();
@@ -648,6 +683,7 @@ function AgentAsksEngine({
       work,
       setOverviewSetup,
       overviewSetup,
+      runEnded,
       refresh: loadCards,
       revisions,
       // The card the box answers, a card's next version or one that just arrived comes first.
@@ -676,6 +712,7 @@ function AgentAsksEngine({
       sendReply,
       work,
       overviewSetup,
+      runEnded,
       loadCards,
       revisions,
       pileFront,

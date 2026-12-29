@@ -11,6 +11,7 @@ import {
   TracesActionsSkeleton,
 } from "@/components/console/traces/TracesSkeletons";
 import { requestNow } from "@/lib/console/request-now";
+import { readTraceHistory } from "@/lib/console/scope/trace-history";
 import type { EventListSearchParams } from "@/lib/synthesis/traces/events-view";
 import { searchFromParams } from "@/lib/synthesis/traces/v2/filters";
 import { legacyWindowSearch } from "@/lib/synthesis/traces/v2/time-range";
@@ -38,8 +39,10 @@ export default function ScopedTraceLogsPage({ params, searchParams }: ScopedTrac
           tabs={<TracesTabs tab="logs" />}
           actions={
             <Suspense fallback={<TracesActionsSkeleton />}>
-              {address.then(([{ projectId }, query]) => (
-                <TracesHeaderActions {...logsHeader(projectId, query, requestNow())} />
+              {address.then(async ([{ projectId }, query]) => (
+                <TracesHeaderActions
+                  {...logsHeader(projectId, query, requestNow(), await readTraceHistory(projectId))}
+                />
               ))}
             </Suspense>
           }

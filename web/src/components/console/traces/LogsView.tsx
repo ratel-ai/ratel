@@ -131,6 +131,7 @@ export function LogsView(props: LogsViewProps) {
 
   return (
     <TracesTabLayout
+      timeWindow={timeWindow}
       summary={<TabSummary projectId={projectId} tab="logs" timeWindow={timeWindow} />}
       filters={
         <TraceFilterBar

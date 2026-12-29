@@ -131,6 +131,7 @@ export function SessionListView(props: SessionListViewProps) {
   );
   return (
     <TracesTabLayout
+      timeWindow={props.timeWindow}
       summary={<TabSummary projectId={projectId} tab="sessions" timeWindow={props.timeWindow} />}
       filters={
         <div className="contents" data-sessions-filters>
