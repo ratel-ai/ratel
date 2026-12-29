@@ -29,6 +29,8 @@ import {
   evalTrials,
 } from "@/lib/views/evals/schema";
 import { fixTests } from "@/lib/views/fix-tests/schema";
+import { testKeyOf } from "@/lib/views/fix-tests/start";
+import { promptFixFacts } from "@/lib/views/prompt-edits/fixes";
 import { promptEditProposals } from "@/lib/views/prompt-edits/schema";
 
 const CASES = 20;
@@ -232,13 +234,16 @@ async function seedFix(projectId: string) {
     })
     .returning();
   if (!proposal) throw new Error("no proposal");
-  const { evalId, runs } = await seedEval(projectId);
+  const { evalId, evalVersionId, runs } = await seedEval(projectId);
   const fixId = `prompt:${proposal.id}`;
+  // The keys the app computes, so the test counts for the fix as it is now.
+  const facts = (await promptFixFacts(projectId, new Date(), db)).get(fixId);
+  if (!facts) throw new Error("the fix has no facts");
   await db.insert(fixTests).values({
     projectId,
     fixId,
-    testKey: "verify",
-    versionKey: "verify",
+    testKey: testKeyOf({ fixId, versionKey: facts.versionKey, evalId, evalVersionId }),
+    versionKey: facts.versionKey,
     status: "completed",
     promptName: "refunds",
     evalId,
@@ -250,6 +255,8 @@ async function seedFix(projectId: string) {
     baselineExperimentId: runs[0],
     candidateExperimentId: runs[1],
     startedBy: "auto",
+    // The app also starts a test of its own, refused here (no sandbox runs): the newest one shows.
+    createdAt: new Date(Date.now() + 86_400_000),
     finishedAt: new Date(),
   });
   return { fixId, evalId, runId: runs[1] as string };
@@ -346,7 +353,7 @@ async function seedEval(projectId: string) {
       }) as never,
     );
   }
-  return { evalId, runs };
+  return { evalId, evalVersionId: versionId, runs };
 }
 
 main()

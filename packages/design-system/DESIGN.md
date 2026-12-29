@@ -136,6 +136,7 @@ Declared exception: screens in the Micro style (see Declared exceptions) are out
 | Control | 6 px (`rounded-md`) | none | Button, input, badge, nav item, row |
 | Surface | 8 px (`rounded-lg`) | 1 px `border-line` | Section, table frame, code block |
 | Floating | 10 px (`rounded-xl`) | `shadow-overlay` | Popover, menu, dialog, panel |
+| Split card | 20 px (`surface-split`) | a hairline and one shadow | `SplitCard`, the strip of an empty pile |
 | Fullscreen | 12 px (`rounded-2xl`) | `shadow-dialog` | Command menu, large dialog |
 
 Light cards and controls use subtle shadows. Dark cards use borders.
@@ -202,6 +203,7 @@ Built on Base UI where it has the part, styled with the tokens, merged with `cn`
 | `FilterBar`, `FilterChip`, `SearchInput` | Filtering a list |
 | `EmptyState` | No data, no match, not set up |
 | `Skeleton`, `TextPlaceholder`, `Spinner` | Loading; `TextPlaceholder` sits inside text (a title, a crumb); a spinner only inside a pending button |
+| `SplitCard` | A card that asks something: the message beside its evidence (see The split card) |
 | `Callout` | One important notice per page at most |
 | `Disclosure` | Detail on demand |
 | `Steps` | An ordered sequence: done, next, waiting, running, skipped or needing a change; `compact` for a stepper beside a page or a checklist in a card |
@@ -244,6 +246,28 @@ shown, never overwritten, and a toast says so. Focus goes from Edit to Done and 
 dialog to Add widget, and the page scrolls to a widget that was added out of view. Escape is Done when
 no layer, drag or text field takes it. Below `lg`, one column in reading order: add, remove and reset only. Without the
 right to edit there is no Edit.
+
+**The split card.** `SplitCard` is one card that asks a person something. The message is on the left
+and the real evidence on the right, on one surface with a thin line between them.
+
+- One idea per card: a topic line, a title of at most two lines, one or two sentences, then one row
+  of actions. The primary action is last. No box inside the card.
+- The keyboard and a screen reader go message, actions, evidence, at each width.
+- Two columns from 870 px of its own width. Below that: message, actions, evidence, and a tall
+  evidence opens with "Show the evidence". `compact` (the floating agent) has one column with a
+  small `preview` of the evidence that opens in place.
+- A card with no evidence is one narrow column (`SPLIT_CARD_NARROW`), never an empty half.
+
+**Evidence.** The right half shows what the card talks about, as the page behind it shows it: the
+chart, the changed lines, the steps of the run, the score. Never a drawing of it, and never a number that the data
+does not have. A small icon and a title say what it is, a muted fact says when, and the footer says what
+Accept does. While it loads, a `Skeleton` holds the height of the body. A read that fails, or finds
+nothing, shows the card's own facts, never an empty chart.
+
+**Illustrations.** The badger art is for Ratel's own words: a setup card and the empty pile ("All
+quiet"), as one flat `forest` strip with one badger and one disc (`BadgerStrip`). Cream is
+before the first run, coral after it. A card of the agent has evidence, never an illustration. One
+illustration per view, and none beside a chart.
 
 **Widgets.** A widget's body fills it with no frame of its own, keeps the lines between numbers or
 rows, scrolls inside, and is whole at the widget's minimum size.

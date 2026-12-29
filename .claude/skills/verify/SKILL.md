@@ -147,6 +147,12 @@ The seed is fixed: the project id, the trace id and the MCP figures are the same
 The Agent health figures can grow between runs, because `next dev` also drains jobs once it
 starts. To check a health figure, compare it with the same page in the same run.
 
+- The cards of the project agent: with `--keep`, `seed-cards.mts` adds one synthetic open card of each kind of
+  evidence (`chart`, `fix`, `trace`, `runs`, `eval`, `alert`, `facts`, `why`, `text`), on the runs of the seed. It takes
+  the project's slug, `--clear` to remove its earlier cards, and the kinds. It prints the card ids.
+  `cd web && pnpm exec tsx ../.claude/skills/verify/seed-cards.mts site-copilot --clear`, with the
+  `DATABASE_URL` of the run. The `eval` card needs `FF_EVALS=true` on the app.
+
 ## Local sandboxes (`--sandboxes`)
 
 Use it when the change touches sandboxes, evals or fix tests (`web/src/lib/views/sandboxes/`,

@@ -28,6 +28,7 @@ import {
   type CardActResult,
   type CardDismissAction,
   type CardRevision,
+  type StackSize,
 } from "./AgentCard";
 import { PileHeader } from "./PileHeader";
 
@@ -108,6 +109,7 @@ export function NeedsYouCards({
   empty,
   footer,
   revisionFor,
+  size = "large",
   bare = false,
   emptyDescription = "The agent puts its proposals and findings here. Ask it for one below.",
   front,
@@ -138,6 +140,8 @@ export function NeedsYouCards({
   footer?: ReactNode;
   /** The Overview's setup: Edit makes the open card's next version in place. */
   revisionFor?: (card: NeedsYouCard) => CardRevision;
+  /** `compact`: the page's pile with the floating agent's cards, where the height is short (an MCP App). */
+  size?: StackSize;
   /** No heading row, for a reader only: the pile's edges say there are more (the HUD). */
   bare?: boolean;
   /** With no card: where the cards come from, and how to ask for one. */
@@ -573,7 +577,7 @@ export function NeedsYouCards({
             <AgentCard
               projectId={projectId}
               card={open}
-              size="large"
+              size={size}
               onAct={
                 onAct
                   ? async (cardId, input) => {
@@ -624,7 +628,7 @@ export function NeedsYouCards({
                   <AgentCard
                     projectId={projectId}
                     card={card}
-                    size="large"
+                    size={size}
                     onAct={onAct}
                     onDismiss={onDismiss}
                     onReply={onReply}

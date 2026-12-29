@@ -92,11 +92,11 @@ export function topicWords(
   return [label];
 }
 
-/** The thing that a call changes, as a word: `change_alert` is about an alert. */
+/** The thing that a call changes, as a word: `change_alert` is about an alert. "Code" is its own topic. */
 function operationThing(operationId: string): string | null {
   const words = operationId.split("_").map((word) => word.replace(/s$/, ""));
-  const thing = OPERATION_WORDS.flatMap((group) => group.words).find((word) =>
-    words.includes(word),
+  const thing = OPERATION_WORDS.flatMap((group) => group.words).find(
+    (word) => word !== "code" && words.includes(word),
   );
   return thing ? `${thing.charAt(0).toUpperCase()}${thing.slice(1)}` : null;
 }
