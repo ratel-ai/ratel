@@ -218,6 +218,9 @@ export const evalExperiments = pgTable(
     state: text("state").notNull().default("running"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
+    // The failures of the VM provider in a row, and the last one (`domain/outage`). 0 and null: none.
+    providerFailures: integer("provider_failures").notNull().default(0),
+    providerFailedAt: timestamp("provider_failed_at", { withTimezone: true }),
   },
   (t) => [
     index("eval_experiments_project_created_idx").on(t.projectId, t.createdAt),
@@ -247,6 +250,8 @@ export const evalTrials = pgTable(
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     // The first time a VM start budget of a minute or an hour put the start back. Null: no wait.
     startWaitingSince: timestamp("start_waiting_since", { withTimezone: true }),
+    // The scorings that started. One that fails, or whose process ends, starts again a few times.
+    scoringTries: integer("scoring_tries").notNull().default(0),
     // "pass" | "fail" | "invalid"
     result: text("result"),
     reason: text("reason"),
