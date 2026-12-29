@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
+import type { McpAuthContext } from "@/lib/mcp/auth";
 import { McpOperationError, notFound } from "@/lib/mcp/errors";
 import {
   CONTENT_WITHHELD_HINT,
