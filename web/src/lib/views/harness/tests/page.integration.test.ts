@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { eq } from "drizzle-orm";
 import { createElement } from "react";
 import { HarnessRuns } from "@/components/console/harness/HarnessRuns";
 import { HarnessRunView } from "@/components/console/harness/HarnessRunView";
@@ -7,10 +8,11 @@ import { resolveConfig } from "@/config";
 import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
 import { render, visibleText } from "@/lib/views/tasks/test-support";
+import { contributionOf } from "../contribution";
 import { harnessEnabledForProject, harnessOrganizationIds } from "../gate";
 import { HARNESS_METHODS } from "../methods";
 import { loadHarnessList, loadHarnessRunPage } from "../page-load";
-import { getHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
+import { armResultsOf, getHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
 import { harnessArmResults, harnessRuns } from "../schema";
 import {
   type ShipAsMemberDeps,
@@ -233,6 +235,77 @@ test("a finished run shows four arms with interval, cost, time, and the cases th
   assert.match(text, /Prompt and Both are too close to separate\./);
 });
 
+test("a run with four arms shows the share of each candidate, as get_harness_run gives it", async () => {
+  const t = await setup();
+  const runId = await t.started();
+  await finish(t, runId, FOUR);
+  const { model, html, text } = await t.view(runId);
+  const run = await getHarnessRun(PROJECT_ID, runId, t.db);
+  // What the MCP operation returns: the same function, on the same rows, with the same seed.
+  const mcp = contributionOf(await armResultsOf(runId, t.db), run?.seed ?? "");
+  assert.ok(mcp && model.gain?.state === "shares");
+  assert.equal(model.gain.cases, 10);
+  assert.deepEqual(
+    model.gain.rows.map(({ share, low, high }) => ({ share, low, high })),
+    [mcp.prompt, mcp.playbook],
+  );
+  assert.match(html, /data-gain="shares"/);
+  // The ten valid cases: baseline 2, prompt 9, playbook 3, both 10.
+  assert.match(text, /Prompt from GEPA \+70 points \+\d+ to \+\d+/);
+  assert.match(text, /Playbook from ACE \+10 points -?\d+ to \+\d+/);
+  assert.match(text, /on the 10 cases with a result in all four arms/);
+});
+
+test("the page says in words what the playbook adds to the new prompt", async () => {
+  const words = async (prompt: string, both: string) => {
+    const t = await setup();
+    const runId = await t.started();
+    await finish(t, runId, { baseline: "ffffffff", prompt, playbook: "ppffffff", both });
+    return (await t.view(runId)).text;
+  };
+  assert.match(
+    await words("pppppppf", "pppppppf"),
+    /the playbook adds nothing: no case has another result/,
+  );
+  assert.match(
+    await words("ppppppff", "pppppfpf"),
+    /does not show that the playbook adds anything: 1 case improved and 1 regressed/,
+  );
+  assert.match(
+    await words("ppffffff", "pppppppp"),
+    /the playbook still helps: 6 cases improved and 0 regressed/,
+  );
+  assert.match(
+    await words("pppppppp", "ppffffff"),
+    /the playbook does harm: 0 cases improved and 6 regressed/,
+  );
+});
+
+test("a run without four scored arms shows no share and says why", async () => {
+  const t = await setup();
+  const runId = await t.started();
+  await finish(t, runId, { baseline: "ff", prompt: "pp" });
+  const { model, html, text } = await t.view(runId);
+  assert.equal(model.gain?.state, "none");
+  assert.match(
+    text,
+    /No share: a share needs the score of all four arms\. ACE gave no candidate\./,
+  );
+  assert.doesNotMatch(html, /Share of the gain/);
+
+  const failed = await setup();
+  const other = await failed.started();
+  await finish(failed, other, FOUR);
+  const both = eq(harnessArmResults.arm, "both");
+  await failed.db
+    .update(harnessArmResults)
+    .set({ status: "pending", caseResults: null })
+    .where(both);
+  assert.match((await failed.view(other)).text, /all four arms\. The scoring goes on\./);
+  await failed.db.update(harnessArmResults).set({ status: "failed" }).where(both);
+  assert.match((await failed.view(other)).text, /all four arms\. Both could not be scored\./);
+});
+
 test("the learned text is with the score, under a note that a person must read it", async () => {
   const t = await setup();
   const runId = await t.started();
@@ -325,6 +398,8 @@ test("a stand-in agent is named with its fidelity, and unreliable scores name no
   assert.match(text, /The scores are not reliable/);
   assert.ok(model.arms?.every(({ verdict }) => verdict === null));
   assert.equal(model.comparison, null);
+  assert.equal(model.gain?.state, "none");
+  assert.match(text, /No share: the scores of this run are not reliable\./);
 });
 
 test("an arm without a candidate says why it has no score", async () => {
@@ -336,7 +411,7 @@ test("an arm without a candidate says why it has no score", async () => {
     model.arms?.map(({ state }) => state),
     ["scored", "missing", "scored", "missing"],
   );
-  assert.match(text, /GEPA was not in this run\./);
+  assert.match(text, /No share: .* GEPA was not in this run\./);
   assert.equal(model.comparison, null);
 });
 

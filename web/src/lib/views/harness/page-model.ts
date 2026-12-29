@@ -1,7 +1,7 @@
 import { wilsonInterval } from "@/lib/readings/stats";
 import { experimentHref, turnHref } from "@/lib/views/evals/paths";
 import { type DiffRow, diffLines } from "@/lib/views/prompt-edits/domain/edit";
-import { changedCases, comparedCases } from "./contribution";
+import { changedCases, comparedCases, contributionOf, type Share } from "./contribution";
 import { harnessRunHref } from "./paths";
 import { playbookSection } from "./playbook";
 import type { HarnessArmResultRow, HarnessCandidateRow, HarnessRunRow } from "./schema";
@@ -79,6 +79,8 @@ export type RunPageModel = {
   arms: ArmView[] | null;
   /** The candidates against each other, in words. */
   comparison: string | null;
+  /** The part of the gain that each candidate brings. Null: no arm started. */
+  gain: GainView | null;
   evaluator: EvaluatorKind | null;
   standIn: StandInView | null;
   /** What it shipped, on live traffic. Null: nothing went live. */
@@ -87,6 +89,18 @@ export type RunPageModel = {
   /** `markdown`: the section that goes at the end of the system prompt. */
   playbook: { summary: string; items: PlaybookItem[]; markdown: string; ship: ShipView } | null;
 };
+
+/** The same numbers as `get_harness_run`, or the reason why there are none. */
+export type GainView =
+  | {
+      state: "shares";
+      /** The cases with a result in all four arms. */
+      cases: number;
+      rows: Array<{ kind: CandidateKind; name: string } & Share>;
+      /** What the playbook adds when the new prompt is there. A share alone can hide that it is nothing. */
+      onTop: string | null;
+    }
+  | { state: "none"; reason: string };
 
 export type LiveRow = {
   id: string;
@@ -206,6 +220,7 @@ export function runPageModel(input: {
         ? null
         : ARMS.map((shown) => armView(shown, { run, arms, unreliable, caseLink })),
     comparison: unreliable ? null : comparisonOf(arms),
+    gain: arms.length === 0 ? null : gainOf(run, arms, unreliable),
     evaluator: run.evaluator,
     standIn: standInOf(arms),
     live: track && liveView(track),
@@ -463,6 +478,53 @@ function comparisonOf(arms: readonly HarnessArmResultRow[]): string | null {
           : `${other} is better than ${one}.`,
     )
     .join(" ");
+}
+
+function gainOf(
+  run: HarnessRunRow,
+  arms: readonly HarnessArmResultRow[],
+  unreliable: boolean,
+): GainView {
+  const none = (why: string): GainView => ({ state: "none", reason: `No share: ${why}` });
+  if (unreliable) return none("the scores of this run are not reliable.");
+  const unscored = ARMS.flatMap(({ arm, title, needs }) => {
+    const row = arms.find((one) => one.arm === arm);
+    return row?.status === "completed" ? [] : [{ title, needs, row }];
+  });
+  if (unscored.length > 0) {
+    const needsAll = "a share needs the score of all four arms.";
+    const missing = missingText(run, ["gepa", "ace"], arms);
+    if (missing) return none(`${needsAll} ${missing}`);
+    if (unscored.some(({ row }) => row?.status === "pending")) {
+      return none(`${needsAll} The scoring goes on.`);
+    }
+    return none(`${needsAll} ${listOf(unscored.map(({ title }) => title))} could not be scored.`);
+  }
+  const contribution = contributionOf(arms, run.seed);
+  if (!contribution) return none("no test case has a result in all four arms.");
+  return {
+    state: "shares",
+    cases: contribution.cases,
+    rows: [
+      { kind: "prompt", name: "Prompt from GEPA", ...contribution.prompt },
+      { kind: "playbook", name: "Playbook from ACE", ...contribution.playbook },
+    ],
+    onTop: onTopText(comparedCases(arms, "prompt", "both")),
+  };
+}
+
+function onTopText(changed: ReturnType<typeof comparedCases>): string | null {
+  if (!changed) return null;
+  const [better, worse] = [changed.better.length, changed.worse.length];
+  if (better + worse === 0) {
+    return "With the new prompt in place, the playbook adds nothing: no case has another result.";
+  }
+  const counts = `${cases(better)} improved and ${worse} regressed`;
+  const kind = separation(better, worse);
+  if (kind === "better")
+    return `With the new prompt in place, the playbook still helps: ${counts}.`;
+  if (kind === "worse") return `With the new prompt in place, the playbook does harm: ${counts}.`;
+  return `With the new prompt in place, this test does not show that the playbook adds anything: ${counts}. Chance alone can do that.`;
 }
 
 function standInOf(arms: readonly HarnessArmResultRow[]): StandInView | null {
