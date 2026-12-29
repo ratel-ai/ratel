@@ -183,6 +183,7 @@ export function linkedFactOf(calls: readonly LinkCandidate[], prices?: PriceBook
       call.model,
       { input_tokens: call.inputTokens, output_tokens: call.outputTokens },
       prices,
+      new Date(call.atMs),
     );
     return usd === null ? [] : [usd];
   });
