@@ -18,9 +18,6 @@ export type WatchSignal = { id: string; name: string; detail: string } & (
   | { kind: "scorer"; draft: ScorerDraft }
 );
 
-/** A signal as the card shows it. */
-export type WatchChoice = Pick<WatchSignal, "id" | "kind" | "name" | "detail">;
-
 export type WatchFacts = {
   baseline: AlertBaseline;
   scorer: ScorerFacts;
@@ -51,7 +48,6 @@ export function watchSignals({ baseline, scorer, judge }: WatchFacts): WatchSign
 type Made = { ok: true } | { ok: false; error: string };
 
 export type WatchDeps = {
-  signals(): Promise<WatchSignal[]>;
   /** The names of the alerts and the scorers that the project has: a signal is made one time. */
   existing(): Promise<Record<WatchSignal["kind"], ReadonlySet<string>>>;
   /** Where the alerts post; an error leaves them in the console. */
@@ -71,10 +67,21 @@ export type WatchResult =
       problem?: string;
     };
 
-/** Makes the chosen signals. One that fails stops no other. */
-export async function startWatching(ids: readonly string[], deps: WatchDeps): Promise<WatchResult> {
-  const chosen = (await deps.signals()).filter(({ id }) => ids.includes(id));
+/** More than the card ever shows. */
+const MAX_SIGNALS = 10;
+
+/**
+ * Makes the signals that the person chose, as the card showed them: the suggestions of now can be
+ * others, when the project learned something while the card was open. They come from the browser,
+ * so the shape is checked here, and `createAlert` and `createScorer` check each draft as the forms
+ * of their own pages do. One that fails stops no other.
+ */
+export async function startWatching(given: unknown, deps: WatchDeps): Promise<WatchResult> {
+  const chosen = Array.isArray(given) ? given.filter(isSignal) : [];
   if (chosen.length === 0) return { ok: false, error: "Choose at least one signal." };
+  if (chosen.length !== (given as unknown[]).length || chosen.length > MAX_SIGNALS) {
+    return { ok: false, error: "These signals cannot be read. Reload the page." };
+  }
   const existing = await deps.existing();
   const { ids: destinationIds, problem } = chosen.some(({ kind }) => kind === "alert")
     ? await deps.destinations()
@@ -94,4 +101,17 @@ export async function startWatching(ids: readonly string[], deps: WatchDeps): Pr
     else failed.push({ id: signal.id, name: signal.name, error: result.error });
   }
   return { ok: true, made, failed, ...(problem ? { problem } : {}) };
+}
+
+function isSignal(value: unknown): value is WatchSignal {
+  const signal = value as Partial<WatchSignal> | null;
+  return (
+    typeof signal === "object" &&
+    signal !== null &&
+    typeof signal.id === "string" &&
+    typeof signal.name === "string" &&
+    (signal.kind === "alert" || signal.kind === "scorer") &&
+    typeof signal.draft === "object" &&
+    signal.draft !== null
+  );
 }

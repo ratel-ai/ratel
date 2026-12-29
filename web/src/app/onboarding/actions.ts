@@ -6,7 +6,8 @@ import {
 } from "@/app/(console)/project/[projectId]/alerts/actions";
 import { changeDashboardAction } from "@/app/(console)/project/[projectId]/dashboards/actions";
 import { changeScorerAction } from "@/app/(console)/project/[projectId]/scorers/actions";
-import { alertTarget, readWatchSignals } from "@/lib/agents/cards/setup-watch";
+import { settleOnboardingTourAction } from "@/app/(console)/tour-actions";
+import { alertTarget } from "@/lib/agents/cards/setup-watch";
 import { composition } from "@/lib/composition";
 import {
   createFirstProject,
@@ -19,7 +20,11 @@ import { skipOnboardingSteps } from "@/lib/console/onboarding/flow/skip";
 import { stepEventProperties } from "@/lib/console/onboarding/flow/step-events";
 import { ONBOARDING_STEPS, type StepFact, sandboxFact } from "@/lib/console/onboarding/flow/steps";
 import { skippableSteps } from "@/lib/console/onboarding/plan/setup";
-import { startWatching, type WatchResult } from "@/lib/console/onboarding/plan/watch";
+import {
+  startWatching,
+  type WatchResult,
+  type WatchSignal,
+} from "@/lib/console/onboarding/plan/watch";
 import { checkWelcomeFields, keepWelcomeFields } from "@/lib/console/onboarding/plan/welcome";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { CORE_ONBOARDING_STEPS } from "@/lib/contracts/onboarding-plan";
@@ -125,6 +130,7 @@ export async function skipOnboardingStepsAction(
     skipped !== false,
   );
   if (result.ok && skipped !== false) {
+    await settleTour();
     await sendCardEvent("onboarding_step_skipped", access.scope, card);
   }
   return result;
@@ -136,14 +142,13 @@ export async function skipOnboardingStepsAction(
  */
 export async function startWatchingAction(
   projectId: string,
-  signals: readonly string[],
+  signals: readonly WatchSignal[],
   card?: SetupCardPlace,
 ): Promise<WatchResult> {
   const access = await setupAccess(projectId);
   if (!access.ok) return access;
   const { project } = access.scope;
-  const result = await startWatching(Array.isArray(signals) ? signals : [], {
-    signals: () => readWatchSignals(project.id),
+  const result = await startWatching(signals, {
     existing: async () => {
       const [alerts, scorers] = await Promise.all([
         listAlertRules(project.id),
@@ -167,6 +172,7 @@ export async function startWatchingAction(
     createScorer: (draft) => changeScorerAction({ projectId: project.id, action: "create", draft }),
   });
   if (result.ok && result.made.length > 0) {
+    await settleTour();
     await sendCardEvent("onboarding_step_action", access.scope, card);
   }
   return result;
@@ -193,6 +199,7 @@ export async function addSetupDashboardAction(
     template: choice.id,
   });
   if (!made.ok) return { ok: false, error: made.error };
+  await settleTour();
   await sendCardEvent("onboarding_step_action", access.scope, card);
   return { ok: true, dashboardId: made.dashboardId, name: choice.name };
 }
@@ -203,7 +210,9 @@ export async function trackOnboardingActionAction(
   card: SetupCardPlace,
 ): Promise<void> {
   const access = await setupAccess(projectId);
-  if (access.ok) await sendCardEvent("onboarding_step_action", access.scope, card);
+  if (!access.ok) return;
+  await settleTour();
+  await sendCardEvent("onboarding_step_action", access.scope, card);
 }
 
 /**
@@ -220,6 +229,11 @@ export async function trackOnboardingStepAction(
   if (!access.ok) return;
   const sent = await cardEvent(access.scope, card, state);
   if (sent) await trackProductEvent("onboarding_step_viewed", sent.actor, sent.properties);
+}
+
+/** Who uses a setup card knows their way: the tour does not open by itself for them later. */
+async function settleTour(): Promise<void> {
+  await settleOnboardingTourAction().catch(() => undefined);
 }
 
 type ProjectAccess = NonNullable<Awaited<ReturnType<typeof findProjectScope>>>;

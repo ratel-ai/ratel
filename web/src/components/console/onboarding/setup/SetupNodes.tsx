@@ -84,7 +84,7 @@ async function coreNode(
   const node = (node: ReactNode, wide = true): SetupNode => ({ id: card.cardId, node, wide });
   const end = {
     projectName: scope.project.name,
-    last: setup.cards.every(({ id, state }) => id === step.id || state !== "todo"),
+    last: !setup.unread && setup.cards.every(({ id, state }) => id === step.id || state !== "todo"),
   };
   switch (step.id) {
     case "github":
@@ -290,7 +290,7 @@ async function WatchLoaded({
     }),
   ]);
   const setup: WatchSetup = {
-    signals: signals.map(({ id, kind, name, detail }) => ({ id, kind, name, detail })),
+    signals,
     target,
   };
   return (

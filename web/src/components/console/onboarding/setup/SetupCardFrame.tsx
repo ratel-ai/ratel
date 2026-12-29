@@ -239,9 +239,10 @@ export function SetupCardActions({
 /** "Not now", or the way back from a help card. None when the card has no way to be skipped. */
 export function SkipButton({ label = "Not now" }: { label?: string | null }) {
   const { skip, busy } = useOnboardingCard();
+  const { hold } = useSetupHold();
   if (label === null) return null;
   return (
-    <QuietButton disabled={busy} onClick={() => void skip()}>
+    <QuietButton disabled={busy || hold === "busy"} onClick={() => void skip()}>
       {label}
     </QuietButton>
   );

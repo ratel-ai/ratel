@@ -44,7 +44,6 @@ function project(given: Partial<WatchDeps> = {}) {
   const alerts: { name: string; destinationIds: readonly string[] }[] = [];
   const scorers: string[] = [];
   const deps: WatchDeps = {
-    signals: async () => watchSignals(NEW),
     existing: async () => ({
       alert: new Set(alerts.map(({ name }) => name)),
       scorer: new Set(scorers),
@@ -60,7 +59,16 @@ function project(given: Partial<WatchDeps> = {}) {
     },
     ...given,
   };
-  return { alerts, scorers, start: (...ids: string[]) => startWatching(ids, deps) };
+  return {
+    alerts,
+    scorers,
+    start: (...ids: string[]) =>
+      startWatching(
+        watchSignals(NEW).filter(({ id }) => ids.includes(id)),
+        deps,
+      ),
+    given: (signals: unknown) => startWatching(signals, deps),
+  };
 }
 
 test("only the chosen signals are made, with the project's destinations", async () => {
@@ -112,4 +120,23 @@ test("a signal that the project has already is not made again", async () => {
     ["Runs fail", "Runs get slow"],
   );
   assert.deepEqual(p.scorers, ["Runs without errors"]);
+});
+
+test("what the card showed is made, also when the project would now suggest another signal", async () => {
+  const p = project();
+  const shown = watchSignals(NEW);
+  const now = watchSignals({ ...NEW, scorer: { content: true, p95Ms: null }, judge: true });
+  assert.notDeepEqual(shown, now);
+  const result = await p.given(shown);
+  assert.ok(result.ok);
+  assert.deepEqual(result.made, ["errors", "latency", "no-errors"]);
+});
+
+test("signals that are not of this shape are refused, and none is made", async () => {
+  const p = project();
+  const [first] = watchSignals(NEW);
+  for (const signals of ["errors", ["errors"], [first, null], Array(11).fill(first)]) {
+    assert.equal((await p.given(signals)).ok, false);
+  }
+  assert.deepEqual(p.alerts, []);
 });

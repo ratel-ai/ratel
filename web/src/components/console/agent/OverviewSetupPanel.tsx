@@ -48,7 +48,6 @@ export function OverviewSetupPanel({
   initial,
   setup = [],
   setupOver = false,
-  setupCompleted = false,
   unread = false,
   notice,
   recent = [],
@@ -63,8 +62,6 @@ export function OverviewSetupPanel({
   setup?: readonly SetupNode[];
   /** The setup of the project is over: no card of it is left to come. */
   setupOver?: boolean;
-  /** This load of the page is the one that found the setup complete. */
-  setupCompleted?: boolean;
   /** The setup could not be read: the page cannot say that nothing waits. */
   unread?: boolean;
   /** What the agent's cards came to lately, under the stack. */
@@ -115,9 +112,6 @@ export function OverviewSetupPanel({
   const nodes = new Map(page.setup.map((node) => [node.id, node]));
   const own = page.initial.filter((card) => nodes.has(card.id) && !asks?.away.includes(card.id));
   useSetupChanges(own, asks, { held: hold !== null, over: setupOver });
-  useEffect(() => {
-    if (setupCompleted) void settleOnboardingTourAction().catch(() => undefined);
-  }, [setupCompleted]);
   const drawn = (card: NeedsYouCard) => nodes.get(card.id) ?? null;
 
   if (!asks) {

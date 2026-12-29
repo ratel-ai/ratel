@@ -413,6 +413,14 @@ test("a step that cannot be read does not complete the setup: it comes back", as
   assert.equal((await p.read()).front?.id, "ours");
 });
 
+test("an end that a member reaches is kept, once an admin put GitHub off", async () => {
+  const facts = { traces: "done", dashboards: "done", alert: "done" } as const;
+  const member = { member: { externalId: "ben", role: "member" as const } };
+  const p = project({ hasRun: true, facts, skipped: ["github"] }, member);
+  assert.equal((await p.read()).over, true);
+  assert.ok(p.skipped.has(SETUP_COMPLETE));
+});
+
 test("one admin's no to GitHub does not end the setup of the others", async () => {
   const facts = { traces: "done", dashboards: "done", alert: "done" } as const;
   const p = project({ hasRun: true, facts, githubDismissed: true });

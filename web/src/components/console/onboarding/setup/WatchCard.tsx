@@ -17,11 +17,10 @@ import {
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
-import { settleOnboardingTourAction } from "@/app/(console)/tour-actions";
 import { startWatchingAction } from "@/app/onboarding/actions";
 import { SlackLogo } from "@/components/console/onboarding/flow/steps/brand-logos";
 import { CardChannelRow } from "@/components/console/onboarding/flow/steps/card-channel-row";
-import type { WatchChoice } from "@/lib/console/onboarding/plan/watch";
+import type { WatchSignal } from "@/lib/console/onboarding/plan/watch";
 import { requestTour } from "@/lib/console/onboarding/tour-request";
 import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
@@ -46,7 +45,7 @@ export type WatchTarget =
   /** The console alone. */
   | { kind: "console" };
 
-export type WatchSetup = { signals: readonly WatchChoice[]; target: WatchTarget };
+export type WatchSetup = { signals: readonly WatchSignal[]; target: WatchTarget };
 
 const NO_SIGNALS: ReadonlySet<string> = new Set();
 const NO_FAILURES: Readonly<Record<string, string>> = {};
@@ -93,7 +92,7 @@ export function WatchCard({
             <Start
               projectId={projectId}
               card={card}
-              chosen={chosen.map(({ id }) => id)}
+              chosen={chosen}
               some={made.size > 0}
               last={last}
               onResult={(done, problems) => {
@@ -102,7 +101,6 @@ export function WatchCard({
               }}
               onComplete={() => {
                 setHold("complete");
-                void settleOnboardingTourAction().catch(() => undefined);
               }}
             />
           </SetupCardActions>
@@ -122,7 +120,13 @@ export function WatchCard({
               "Suggested"
             )
           }
-          footer={<Target projectId={projectId} target={setup?.target ?? { kind: "console" }} />}
+          footer={
+            <Target
+              projectId={projectId}
+              target={setup?.target ?? { kind: "console" }}
+              made={made.size > 0}
+            />
+          }
         >
           {setup ? (
             <div className={cn("flex flex-col justify-center", SETUP_BODY)}>
@@ -192,7 +196,7 @@ function Start({
 }: {
   projectId: string;
   card: SetupCardView;
-  chosen: readonly string[];
+  chosen: readonly WatchSignal[];
   /** Some signals are made already: the rest failed, and the person can go on without them. */
   some: boolean;
   last: boolean;
@@ -289,7 +293,16 @@ function Complete() {
 }
 
 /** Where the alerts go: the console always, and Slack, which connects here and comes back here. */
-function Target({ projectId, target }: { projectId: string; target: WatchTarget }) {
+function Target({
+  projectId,
+  target,
+  made,
+}: {
+  projectId: string;
+  target: WatchTarget;
+  /** The alerts are there: the row says where they go, and offers no place that they do not go to. */
+  made: boolean;
+}) {
   const notice = useSearchParams().get("slack");
   const problem =
     notice && notice !== "connected" && Object.hasOwn(INSTALL_NOTICES, notice)
@@ -301,7 +314,7 @@ function Target({ projectId, target }: { projectId: string; target: WatchTarget 
       <Place icon={<House strokeWidth={1.5} />}>Console</Place>
       {target.kind === "slack" ? (
         <Place icon={<SlackLogo />}>{target.label}</Place>
-      ) : target.kind === "connect" ? (
+      ) : made ? null : target.kind === "connect" ? (
         // A route handler that leaves the site: not a client navigation.
         <a
           href={target.href}

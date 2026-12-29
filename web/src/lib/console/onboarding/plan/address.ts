@@ -42,7 +42,7 @@ export function stepAddress(
   if (step === "backfill") {
     // The importer opens on the traces card; later it is on Agent health.
     if (front.includes("traces")) kept.set(IMPORT_PARAM, IMPORT_VALUE);
-    else path = `${overview}/health`;
+    else path = stepHref(step, ids);
   } else if (isOnboardingStep(step) && !ON_OVERVIEW.has(step) && !front.includes(step)) {
     path = stepHref(step, ids);
   }

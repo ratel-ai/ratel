@@ -889,6 +889,8 @@ const STEADY_MS = 2_500;
 const DONE_MS = 4_000;
 /** How long an idle pill keeps one way of saying so before the next. */
 const IDLE_TURN_MS = 20_000;
+/** Before the first read of the cards the pill cannot say that nothing waits. */
+const NOT_READ = { title: "", index: 0, total: 0, here: true };
 
 /**
  * What the pill says now (`pillText`): what the agent waits for, its work, what just ended, a
@@ -940,7 +942,9 @@ function usePillWords(asks: ReturnType<typeof useAgentAsks>): { words: string; m
   const step = asks?.waiting.find(({ setup }) => setup?.progress);
   const setup = step?.setup?.progress
     ? { title: step.title, here: asks?.overviewSetup === true, ...step.setup.progress }
-    : null;
+    : asks && !asks.loaded
+      ? NOT_READ
+      : null;
   const still = approval === null && !busy && done === null && !chat && cards === 0 && !setup;
   const [idle, setIdle] = useState(0);
   useEffect(() => {

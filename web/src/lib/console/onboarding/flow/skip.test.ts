@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { SETUP_COMPLETE } from "@/lib/console/onboarding/plan/marks";
 import { type SkipDeps, skipOnboardingSteps } from "./skip";
 
 function store(port?: SkipDeps["port"]) {
@@ -19,9 +20,12 @@ test("steps are skipped together, or brought back", async () => {
     ok: true,
   });
   assert.deepEqual(await skipOnboardingSteps("p-1", ["slack"], false, s.deps), { ok: true });
+  assert.deepEqual(await skipOnboardingSteps("p-1", ["alert"], false, s.deps), { ok: true });
   assert.deepEqual(s.writes, [
     ["p-1", "alert", "scorer", true],
     ["p-1", "slack", false],
+    // Its card is in the count: a setup that was complete opens again.
+    ["p-1", "alert", SETUP_COMPLETE, false],
   ]);
 });
 

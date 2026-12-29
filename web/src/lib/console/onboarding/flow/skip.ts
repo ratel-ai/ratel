@@ -1,5 +1,6 @@
 import { composition } from "@/lib/composition/ports";
-import { skippableSteps } from "@/lib/console/onboarding/plan/setup";
+import { SETUP_COMPLETE } from "@/lib/console/onboarding/plan/marks";
+import { countedSteps, skippableSteps } from "@/lib/console/onboarding/plan/setup";
 import type { OnboardingPlanPort } from "@/lib/contracts/onboarding-plan";
 import { setStepsSkipped } from "./queries";
 
@@ -32,6 +33,8 @@ export async function skipOnboardingSteps(
   if (named.length === 0 || named.length !== steps.length) {
     return { ok: false, error: "No such onboarding step." };
   }
-  await deps.setSkipped(projectId, named, skipped);
+  // A step of a counted card that comes back opens a setup that was complete again.
+  const reopens = !skipped && countedSteps(deps.port).some((step) => named.includes(step));
+  await deps.setSkipped(projectId, reopens ? [...named, SETUP_COMPLETE] : named, skipped);
   return { ok: true };
 }

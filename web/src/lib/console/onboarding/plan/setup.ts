@@ -52,8 +52,8 @@ export type Setup = {
   hasRun: boolean;
   /** The setup is complete, now or before: its cards never come back. */
   over: boolean;
-  /** This read is the one that found it complete. */
-  completed: boolean;
+  /** A counted step of the edition gave no answer: it can still be to do. */
+  unread: boolean;
   /** The project had runs before the setup had cards. */
   established: boolean;
 };
@@ -95,7 +95,7 @@ export const NO_SETUP: Setup = {
   extras: [],
   hasRun: true,
   over: true,
-  completed: false,
+  unread: false,
   established: false,
 };
 
@@ -149,9 +149,12 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
   const complete = !over && !unread && cards.length > 0 && cards.every(settled);
   // Complete for this person, but an admin still has GitHub to answer: it is kept only for all. A
   // "no" to GitHub is of one admin, so it does not answer for the others.
-  const askAdmin = !mayLink && facts.github === "todo" && !cards.some(({ id }) => id === "github");
-  const completed = complete && !askAdmin && !input.restricted;
-  if (completed) {
+  const askAdmin =
+    !mayLink &&
+    facts.github === "todo" &&
+    !marks.has("github") &&
+    !cards.some(({ id }) => id === "github");
+  if (complete && !askAdmin && !input.restricted) {
     await deps
       .complete(project.id)
       .catch(() => deps.report("The end of a setup could not be stored."));
@@ -170,7 +173,7 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
     extras: rest.filter((step) => step.role === "extra" && todo(step)),
     hasRun,
     over: over || complete,
-    completed,
+    unread,
     established: marks.has(SETUP_ESTABLISHED),
   };
 }
@@ -204,6 +207,13 @@ export async function readBefore(
   const steps = present(read.map((step) => (step === UNREAD ? null : step)));
   const step = steps.find(({ state }) => state === "todo") ?? NAME;
   return { step, index: steps.indexOf(step) + 1, total: steps.length };
+}
+
+/** The steps that the cards of the count settle: one that comes back opens the setup again. */
+export function countedSteps(port: OnboardingPlanPort | undefined): string[] {
+  return resolvePlan(port)
+    .plan.cards.filter(({ role = "step" }) => role === "step")
+    .flatMap(({ id }): readonly string[] => (isCoreStep(id) ? STEPS_OF_CARD[id] : [id]));
 }
 
 /** Whether a step of `onboarding_status`, or one that the edition adds, can be skipped. */

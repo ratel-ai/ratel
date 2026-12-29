@@ -124,7 +124,7 @@ export function stepHref(
     case "traces":
       return `${root}/traces`;
     case "backfill":
-      return root;
+      return `${root}/health`;
     case "sample":
       // It has no page of its own in the project: the welcome card shows it.
       return root;

@@ -92,7 +92,7 @@ export function TracesCard({
   importer: ReactNode;
 }) {
   const asked = useSearchParams().get(IMPORT_PARAM) === IMPORT_VALUE;
-  const [importing, setImporting] = useKept("traces.importing", asked);
+  const [importing, setImporting] = useKept("traces.importing", asked && importer !== null);
   const [way, setWay] = useKept<Way>("traces.way", "agent");
   const [lang, setLang] = useKept<QuickstartLang>("traces.lang", "otel");
   const [content, setContent] = useKept("traces.content", false);

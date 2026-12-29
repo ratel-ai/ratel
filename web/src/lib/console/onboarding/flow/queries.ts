@@ -1,5 +1,4 @@
 import { and, count, eq, inArray, ne, notLike } from "drizzle-orm";
-import { SETUP_COMPLETE } from "@/lib/console/onboarding/plan/marks";
 import { getDb } from "@/lib/platform/db/client";
 import { evalExperiments } from "@/lib/views/evals/schema";
 import { codeAgents } from "@/lib/views/repositories/code-agents/schema";
@@ -20,8 +19,7 @@ export async function listSkippedSteps(projectId: string, db: Db = getDb()): Pro
 }
 
 /**
- * Marks steps skipped, or (skipped false) takes the marks away. A step that comes back opens a
- * setup that was complete again. Both are idempotent.
+ * Marks steps skipped, or (skipped false) takes the marks away. Both are idempotent.
  */
 export async function setStepsSkipped(
   projectId: string,
@@ -42,7 +40,7 @@ export async function setStepsSkipped(
     .where(
       and(
         eq(onboardingSkippedSteps.projectId, projectId),
-        inArray(onboardingSkippedSteps.step, [...steps, SETUP_COMPLETE]),
+        inArray(onboardingSkippedSteps.step, [...steps]),
       ),
     );
 }
