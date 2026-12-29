@@ -71,7 +71,11 @@ export function wrongFigures(text: string, tools: readonly ToolFigures[], messag
       const lower = sentence.toLowerCase();
       const [tool, ...others] = tools.filter(({ name }) => indexOfName(lower, name) !== -1);
       if (!tool || others.length > 0) return false;
-      const claim = lower.replaceAll(tool.name, "TOOL").replace(DATE_RANGE, " ");
+      const claim = lower
+        .replaceAll(tool.name, "TOOL")
+        .replace(DATE_RANGE, " ")
+        // "9/30 errors" is 9 of 30 calls, not 30 errors.
+        .replace(/\b(\d+)\/(\d+) (?:errors?|failures?|failed)\b/g, "$1 of $2 calls failed");
       return !UNCLEAR.some((pattern) => pattern.test(claim)) && isWrong(claim, tool, asked);
     })
     .map((sentence) => sentence.trim());
