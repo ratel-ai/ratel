@@ -43,6 +43,9 @@ test("a range inside the history is not touched, the preset of the same length i
     assert.equal(changed, false);
     assert.equal(historyLine(window), null);
   }
+  // Exactly the whole history: a wider window shows no more.
+  assert.equal(limited({ from: "now-14d", to: "now" }).window.history?.atStart, true);
+  assert.equal(limited({ range: "7d" }).window.history?.atStart, false);
 });
 
 test("a range up to now that starts before the history reads the last days, and says so", () => {

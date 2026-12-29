@@ -82,12 +82,13 @@ export function historyDaysOf(limits: { traceHistoryDays?: number }): HistoryDay
 /** The picker's window with the history of the organization. */
 export function withHistory(
   window: TraceTimeWindow,
-  history: Omit<NonNullable<TraceTimeWindow["history"]>, "limited"> | null,
+  history: Omit<NonNullable<TraceTimeWindow["history"]>, "limited" | "atStart"> | null,
   limited: boolean,
   now: Date,
 ): TraceTimeWindow {
   if (!history) return window;
-  const own = { ...window, history: { ...history, limited } };
+  const atStart = Date.parse(window.since) <= now.getTime() - history.days * DAY_MS;
+  const own = { ...window, history: { ...history, limited, atStart: limited || atStart } };
   // Limited up to now is "the last N days", not two instants to the second.
   return limited && Date.parse(window.until) >= now.getTime() && Number.isInteger(history.days)
     ? { ...own, preset: "relative", fromText: `now-${history.days}d`, toText: "now" }
