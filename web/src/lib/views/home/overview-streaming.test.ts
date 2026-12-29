@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { createElement, type ReactNode, Suspense, use } from "react";
+import { createElement, type ReactElement, type ReactNode, Suspense, use } from "react";
+import {
+  PANEL_WAIT_MS,
+  panelInTime,
+  readPanel,
+} from "@/components/console/home/focused/agent-panel";
 import {
   FocusedOverviewView,
   OverviewFrame,
@@ -63,24 +68,65 @@ test("the Overview's header and widget frames render before any section's data",
   assert.match(text, /CONTEXT SKELETON/);
 });
 
+/** The Overview's body with this in the place of the agent's panel, above the widgets. */
+const sections = (agentPanel: ReactNode) =>
+  visibleText(
+    render(
+      createElement(OverviewSections, {
+        project: PROJECT,
+        initial: { layout: DEFAULT_LAYOUT, revision: "0.0", undo: null },
+        layoutActions: null,
+        telemetry: true,
+        agentPanel,
+        body: "WIDGETS",
+      }),
+    ),
+  );
+
 test("the widgets under the agent's panel come with it: they never move when it shows", () => {
-  const sections = (agentPanel: ReactNode) =>
-    visibleText(
-      render(
-        createElement(OverviewSections, {
-          project: PROJECT,
-          initial: { layout: DEFAULT_LAYOUT, revision: "0.0", undo: null },
-          layoutActions: null,
-          telemetry: true,
-          agentPanel,
-          body: "WIDGETS",
-        }),
-      ),
-    );
   assert.match(sections("PANEL"), /PANEL\s*WIDGETS/);
   const waiting = sections(new Promise<never>(() => {}));
   assert.doesNotMatch(waiting, /WIDGETS/);
   assert.match(waiting, /Loading page/);
+});
+
+const PANEL = createElement("p", null, "PANEL");
+
+test("a panel that is read in time comes together with the widgets, and leaves no timer", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const panel = Promise.withResolvers<ReactElement>();
+  const inTime = panelInTime(panel.promise);
+  t.mock.timers.tick(PANEL_WAIT_MS - 1);
+  panel.resolve(PANEL);
+  const shown = await inTime;
+  assert.equal(shown, PANEL);
+  const cleared = t.mock.method(globalThis, "clearTimeout");
+  await panelInTime(Promise.resolve(PANEL));
+  assert.equal(cleared.mock.callCount(), 1);
+  assert.match(sections(shown), /PANEL\s*WIDGETS/);
+});
+
+test("a slow panel holds the widgets for one second, then comes on its own", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let shown: ReactNode = "WAITING";
+  const inTime = panelInTime(new Promise<never>(() => {})).then((node) => {
+    shown = node;
+  });
+  t.mock.timers.tick(PANEL_WAIT_MS - 1);
+  await Promise.resolve();
+  assert.equal(shown, "WAITING");
+  t.mock.timers.tick(1);
+  await inTime;
+  const text = sections(shown);
+  assert.match(text, /WIDGETS/);
+  assert.doesNotMatch(text, /PANEL|Loading page/);
+});
+
+test("a panel that fails does not hold the widgets: it says so in its place", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const failed = readPanel(PROJECT_ID, () => Promise.reject(new Error("no database")));
+  const text = sections(await panelInTime(failed));
+  assert.match(text, /could not be read.*WIDGETS/);
 });
 
 test("the Overview page reads only the layout before its frame; the sections await the rest", () => {
@@ -93,8 +139,8 @@ test("the Overview page reads only the layout before its frame; the sections awa
   assert.deepEqual(body.match(/\bawait\b[^;]*/g), ["await layoutRead"]);
   for (const name of ["StatusSection", "BodySection", "ContextSection", "WidgetSection"])
     assert.match(page, new RegExp(`<Suspense[^>]*fallback=[\\s\\S]{0,200}?<${name}\\b`), name);
-  // On top of the grid the agent's panel has no boundary of its own: the grid awaits it.
-  assert.match(page, /agentBlock: leads \? \(\s*agentPanel\s*\) : \(/);
+  // On top of the grid, or above it, the widgets wait for the agent's panel, for a limited time.
+  assert.match(page, /inGrid && !leads \? [\s\S]{0,90}? : \(?\s*panelInTime\(agentPanel\)/);
   assert.match(page, /const \[agent, [^\]]*\] = await Promise\.all\(\[\s*agentBlock,/);
   // Each widget calls its own reads, never the whole Overview's.
   assert.doesNotMatch(page, /loadFocusedOverview/);

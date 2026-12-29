@@ -12,6 +12,7 @@ import { AgentBudgetMeter } from "@/components/console/agent/AgentBudgetMeter";
 import { OverviewSetupPanel } from "@/components/console/agent/OverviewSetupPanel";
 import { ContextBreakdown } from "@/components/console/home/ContextBreakdown";
 import { ContextPanel } from "@/components/console/home/ContextPanel";
+import { panelInTime, readPanel } from "@/components/console/home/focused/agent-panel";
 import {
   agentInGrid,
   OverviewSections,
@@ -88,8 +89,9 @@ type LoadOrganization = LimitOrganization;
  * (`OverviewLayoutHost`, with `OverviewHeaderStatus`); here only the layout is read before the
  * widgets' frames go out. Each section (the agent panel, each widget, the context Panel) then
  * calls its own reads and streams in behind its own Suspense boundary as soon as they are back: a
- * slow widget holds back only its own card, and the agent panel the widgets under it. The reads are cached per request
- * (`overview-page-reads`), so one that several sections call runs once.
+ * slow widget holds back only its own card, and a slow agent panel holds the widgets under it for
+ * one second at most (`panelInTime`). The reads are cached per request (`overview-page-reads`), so
+ * one that several sections call runs once.
  */
 export async function FocusedOverviewPage({
   project,
@@ -120,17 +122,17 @@ export async function FocusedOverviewPage({
       .filter(hasOwnRead),
     { context: contextOpen },
   );
-  const agentPanel = readAgentPanel({
-    agent: agentRead,
-    projectId: project.id,
-    organizationId: organization.id,
-  });
-  agentPanel.catch(() => {});
+  const agentPanel = readPanel(project.id, () =>
+    readAgentPanel({ agent: agentRead, projectId: project.id, organizationId: organization.id }),
+  );
   // With the agent's block in the layout, the agent's panel is a cell of the grid. On top of the
-  // grid, or above it, the panel is as tall as its content: the widgets wait for it, so that they
-  // do not move when it comes. In any other cell it has the cell's height, and comes on its own.
+  // grid, or above it, the panel is as tall as its content: the widgets wait a short time for it, so
+  // that they do not move when it comes. In any other cell it has the cell's height, and comes on
+  // its own.
   const inGrid = agentInGrid(layout);
   const leads = leadBlock(visibleWidgets(layout)).lead !== null;
+  const agentBlock =
+    inGrid && !leads ? <Suspense fallback={null}>{agentPanel}</Suspense> : panelInTime(agentPanel);
   return (
     <OverviewSections
       project={project}
@@ -148,7 +150,7 @@ export async function FocusedOverviewPage({
               dashboardWidgets: loadOverviewDashboardWidgets.bind(null, project.id),
             }
       }
-      agentPanel={inGrid ? undefined : agentPanel}
+      agentPanel={inGrid ? undefined : agentBlock}
       body={
         // The person's widgets in their frames, each a skeleton until its own data lands.
         <Suspense
@@ -158,15 +160,7 @@ export async function FocusedOverviewPage({
             {...at}
             project={project}
             layout={layout}
-            {...(inGrid
-              ? {
-                  agentBlock: leads ? (
-                    agentPanel
-                  ) : (
-                    <Suspense fallback={null}>{agentPanel}</Suspense>
-                  ),
-                }
-              : {})}
+            {...(inGrid ? { agentBlock } : {})}
           />
         </Suspense>
       }
@@ -309,7 +303,7 @@ async function BodySection({
 }: At & {
   project: OverviewProject;
   layout: OverviewLayout;
-  /** The agent's panel, for the grid's agent cell: the grid waits for one that is still read. */
+  /** The agent's panel, for the grid's agent cell: the grid waits for a promise. */
   agentBlock?: ReactNode | Promise<ReactElement | null>;
 }) {
   const base = await getOverviewBase(projectId, window);
