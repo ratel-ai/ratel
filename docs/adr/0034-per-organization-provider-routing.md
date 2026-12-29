@@ -80,7 +80,7 @@ Each outbound call of `web/src` that carries customer content to a third party.
 | Label gate of a signal run | `readings/trace-signals/signals/compute-job.ts` (`canLabel`) | both | yes (organization) | yes |
 | Topics: names, placement, sentiment | `readings/topics/job.ts`, job `assign_topics` | both | yes (project) | yes |
 | Intent names | `readings/intent-engine/names-job.ts`, `job.ts`, job `cluster_intents` | Claude | yes (project) | yes |
-| Outcome questions (Sentiment analysis) | `readings/trace-signals/outcomes/run-job.ts`, `views/traces/sentiment/page-load.ts` | decisions | yes (project) | yes: the core's engine. The edition's `closedQuestions` port is asked first and routes itself |
+| Outcome questions (Sentiment analysis) | `readings/trace-signals/outcomes/run-job.ts`, `views/traces/sentiment/page-load.ts` | decisions | yes (project) | yes: the edition's `closedQuestions` port names its vendor and is asked only for an organization with that vendor; else the core's engine |
 | Session issue judge, checks and reads | `views/health/issue-judge/job.ts` | both | yes (organization) | yes |
 | Eval judge | `views/evals/adapters/decision-judge.ts` (`judgeFor(subject)`) | decisions | yes (organization) | yes: the core's judge. The edition's `evalJudge` port wins and routes itself |
 | Change selection | `views/repositories/selection/classify.ts` via `before-after/check.ts` | decisions | yes (project) | yes |

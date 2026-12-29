@@ -137,7 +137,11 @@ function questionsConfigured(vendor?: DecisionVendorName | null): boolean {
 }
 
 function questionsPort(vendor: DecisionVendorName | null | undefined): ClosedQuestionsPort {
-  return closedQuestionsPort(composition.closedQuestions, decisionClosedQuestions({ vendor }));
+  return closedQuestionsPort(
+    composition.closedQuestions,
+    decisionClosedQuestions({ vendor }),
+    vendor,
+  );
 }
 
 async function organizationOf(projectId: string): Promise<Pick<Organization, "id"> | null> {

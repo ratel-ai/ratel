@@ -7,6 +7,7 @@ import {
   type ClosedQuestionsPort,
 } from "@/lib/contracts/closed-questions";
 import type { DecisionFraming, DecisionOption, DecisionResult } from "@/lib/contracts/models";
+import type { DecisionVendorName } from "@/lib/contracts/provider-routing";
 import {
   CLOSED_QUESTION_ABOUT,
   closedQuestionsOver,
@@ -156,21 +157,59 @@ test("the decision vendor answers when the deployment names one, and nothing doe
   assert.equal(server.client({ feature: "outcome_questions" })?.model, "decision-model");
 });
 
-test("an edition's own engine is asked while it is configured, else the decision vendor", () => {
-  const fake = (configured: boolean, model: string): ClosedQuestionsPort => ({
+/** A question engine that names its model, and the vendor it sends content to when it has one. */
+function engine(
+  model: string,
+  { configured = true, vendor }: { configured?: boolean; vendor?: DecisionVendorName } = {},
+): ClosedQuestionsPort {
+  return {
+    ...(vendor ? { vendor } : {}),
     configured: () => configured,
     client: () =>
       configured ? { ...chooser(() => ({ answer: null, inputTokens: 0 })).client, model } : null,
-  });
-  const core = fake(true, "core-model");
+  };
+}
+
+test("an edition's engine that names no vendor is asked while it is configured, else the decision vendor", () => {
+  const core = engine("core-model");
+  const edition = engine("edition-model");
+  assert.equal(closedQuestionsPort(edition, core).client()?.model, "edition-model");
+  assert.equal(closedQuestionsPort(edition, core, "openai").client()?.model, "edition-model");
   assert.equal(
-    closedQuestionsPort(fake(true, "edition-model"), core).client()?.model,
-    "edition-model",
-  );
-  assert.equal(
-    closedQuestionsPort(fake(false, "edition-model"), core).client()?.model,
+    closedQuestionsPort(engine("edition-model", { configured: false }), core).client()?.model,
     "core-model",
   );
   assert.equal(closedQuestionsPort(undefined, core).client()?.model, "core-model");
-  assert.equal(closedQuestionsPort(undefined, fake(false, "core-model")).configured(), false);
+  assert.equal(
+    closedQuestionsPort(undefined, engine("core-model", { configured: false })).configured(),
+    false,
+  );
+});
+
+test("an edition's engine that names its vendor answers only for an organization with that vendor", () => {
+  const core = engine("core-model");
+  const edition = engine("edition-model", { vendor: "levanto" });
+  assert.equal(closedQuestionsPort(edition, core, "levanto").client()?.model, "edition-model");
+  assert.equal(closedQuestionsPort(edition, core, "openai").client()?.model, "core-model");
+  const keyless = engine("edition-model", { vendor: "levanto", configured: false });
+  assert.equal(closedQuestionsPort(keyless, core, "levanto").client()?.model, "core-model");
+});
+
+test("an organization with no decision vendor is asked nothing, whatever the edition's engine", () => {
+  const port = closedQuestionsPort(
+    engine("edition-model", { vendor: "levanto" }),
+    decisionClosedQuestions({ vendor: null }),
+    null,
+  );
+  assert.equal(port.configured(), false);
+  assert.equal(port.client({ feature: "outcome_questions" }), null);
+});
+
+test("with no organization's vendor, the one the settings name decides", () => {
+  const core = engine("core-model");
+  const edition = engine("edition-model", { vendor: "levanto" });
+  const pick = (env: Record<string, string>) =>
+    closedQuestionsPort(edition, core, undefined, () => resolveConfig({ env })).client()?.model;
+  assert.equal(pick({}), "core-model");
+  assert.equal(pick({ DECISION_PROVIDER: "levanto" }), "edition-model");
 });
