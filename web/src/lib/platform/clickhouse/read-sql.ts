@@ -153,3 +153,15 @@ export async function chRows<T>(client: ClickHouseClient, query: ChSql): Promise
   });
   return result.json<T>();
 }
+
+/** The rows of a query one at a time, for a result that is too large to hold. */
+export async function* chStream<T>(client: ClickHouseClient, query: ChSql): AsyncGenerator<T> {
+  const { query: text, params } = render(query);
+  const result = await client.query({
+    query: text,
+    query_params: params,
+    format: "JSONEachRow",
+    clickhouse_settings: READ_SETTINGS,
+  });
+  for await (const rows of result.stream<T>()) for (const row of rows) yield row.json();
+}

@@ -3,7 +3,7 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { sql } from "drizzle-orm";
 import { spansReader } from "@/lib/ingest/otlp/clickhouse-write";
 import { onlyClient, writeVersion } from "@/lib/platform/clickhouse/only";
-import { ch, chRows } from "@/lib/platform/clickhouse/read-sql";
+import { type ChSql, ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import {
   type CopyRow,
   chMap,
@@ -16,6 +16,7 @@ import {
   writeClickHouseRows,
 } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
+import { type DayRange, startedOn } from "./clickhouse/day-range";
 import { tracesReader } from "./clickhouse-write";
 
 /**
@@ -30,7 +31,15 @@ import { tracesReader } from "./clickhouse-write";
  */
 
 export type StageDb = Pick<ReturnType<typeof getDb>, "execute">;
-export type StagedTrace = { projectId: string; traceId: string };
+/**
+ * A trace to stage. `days` are the days its spans started on, as the caller last saw them: the read
+ * of its spans is then limited to them. A trace whose summary already holds a later span than those
+ * days give has grown since, and is read whole.
+ */
+export type StagedTrace = { projectId: string; traceId: string; days?: DayRange };
+
+/** The version of each `traces` row a correction wrote, by {@link stagedKey}. */
+export type Corrected = Map<string, number>;
 
 type Stage = {
   tx: StageDb;
@@ -39,6 +48,9 @@ type Stage = {
   traces: Map<string, Set<string>>;
   /** Each staged row as ClickHouse held it, less its version: what tells a changed row. */
   before: Map<string, string>;
+  /** The version of each staged row, by the keys of `before`. */
+  versions: Map<string, number>;
+  corrected?: Corrected;
 };
 
 const stages = new AsyncLocalStorage<Stage>();
@@ -143,12 +155,28 @@ const TRACES: OnlyWriter = { ...tracesReader, table: "traces" };
 /**
  * Runs `work` on a stage. `tx` must be a transaction: the stage lives until its commit. A stage
  * inside a stage of the same `tx` is the outer one.
+ *
+ * With `corrected`, the work corrects a value of rows that are right otherwise (a re-price): each
+ * changed row is written as the next version of the row that was read. So every other write since
+ * that read wins (a sweep that added new spans to a summary), and the caller finds the rows that
+ * lost by the versions in `corrected`. A correction never changes the start of a span.
  */
-export async function withClickHouseStage<T>(tx: StageDb, work: () => Promise<T>): Promise<T> {
+export async function withClickHouseStage<T>(
+  tx: StageDb,
+  work: () => Promise<T>,
+  { corrected }: { corrected?: Corrected } = {},
+): Promise<T> {
   if (stages.getStore()?.tx === tx) return work();
   const client = await onlyClient();
   for (const statement of STAGE_TABLES) await tx.execute(sql.raw(statement));
-  const stage: Stage = { tx, client, traces: new Map(), before: new Map() };
+  const stage: Stage = {
+    tx,
+    client,
+    traces: new Map(),
+    before: new Map(),
+    versions: new Map(),
+    corrected,
+  };
   try {
     const result = await stages.run(stage, () =>
       runWithStagedTables(new Set(["spans", "traces"]), work),
@@ -169,29 +197,61 @@ export async function withClickHouseStage<T>(tx: StageDb, work: () => Promise<T>
 export async function stageTraces(traces: ReadonlyArray<StagedTrace>): Promise<void> {
   const stage = stages.getStore();
   if (!stage) throw new Error("stored spans are changed on a stage (withClickHouseStage)");
-  const fresh = new Map<string, string[]>();
-  for (const { projectId, traceId } of traces) {
+  const fresh = new Map<string, { projectId: string; days?: DayRange; traceIds: string[] }>();
+  for (const { projectId, traceId, days } of traces) {
     const staged = stage.traces.get(projectId) ?? new Set<string>();
     stage.traces.set(projectId, staged);
     if (staged.has(traceId)) continue;
     staged.add(traceId);
-    fresh.set(projectId, [...(fresh.get(projectId) ?? []), traceId]);
+    const key = `${projectId}:${days?.from}:${days?.to}`;
+    const group = fresh.get(key) ?? { projectId, days, traceIds: [] };
+    group.traceIds.push(traceId);
+    fresh.set(key, group);
   }
-  for (const [projectId, traceIds] of fresh) {
+  for (const { projectId, days, traceIds } of fresh.values()) {
     for (let offset = 0; offset < traceIds.length; offset += CHUNK) {
       const chunk = traceIds.slice(offset, offset + CHUNK);
-      await copyRows(stage, "otel_spans", await spanRows(stage.client, projectId, chunk));
-      await copyRows(
-        stage,
-        "otel_trace_summaries",
-        await summaryRows(stage.client, projectId, chunk),
-      );
+      const summaries = await summaryRows(stage.client, projectId, chunk);
+      let spans = await spanRows(stage.client, projectId, chunk, days);
+      const grown = days ? grownTraces(summaries, spans) : [];
+      if (grown.length > 0) {
+        const whole = new Set(grown);
+        spans = [
+          ...spans.filter((row) => !whole.has(row.trace_id as string)),
+          ...(await spanRows(stage.client, projectId, grown)),
+        ];
+      }
+      await copyRows(stage, SPANS, projectId, spans);
+      await copyRows(stage, TRACES, projectId, summaries);
       for (const writer of [SPANS, TRACES]) {
         for (const row of await readStaged(stage.tx, writer, projectId, chunk))
-          stage.before.set(`${writer.table}:${projectId}:${row._key}`, comparable(row));
+          stage.before.set(stagedKey(writer.table, projectId, row._key), comparable(row));
       }
     }
   }
+}
+
+/** The key of a row in the maps of a stage. */
+export function stagedKey(table: string, projectId: string, key: string): string {
+  return `${table}:${projectId}:${key}`;
+}
+
+/** The traces whose summary holds a span received after each of `spans`. */
+function grownTraces(
+  summaries: readonly Record<string, unknown>[],
+  spans: readonly Record<string, unknown>[],
+): string[] {
+  const newest = new Map<string, string>();
+  for (const row of spans) {
+    const traceId = row.trace_id as string;
+    const receivedAt = row.received_at as string;
+    if (receivedAt > (newest.get(traceId) ?? "")) newest.set(traceId, receivedAt);
+  }
+  return summaries.flatMap((row) => {
+    const traceId = row.trace_id as string;
+    const receivedAt = row.spans_max_received_at as string | null;
+    return receivedAt !== null && receivedAt > (newest.get(traceId) ?? "") ? [traceId] : [];
+  });
 }
 
 const CHUNK = 500;
@@ -204,16 +264,24 @@ async function writeChanged(stage: Stage): Promise<void> {
       const chunk = traces.slice(offset, offset + CHUNK);
       for (const writer of [SPANS, TRACES]) {
         const changed = (await readStaged(stage.tx, writer, projectId, chunk)).filter(
-          (row) => stage.before.get(`${writer.table}:${projectId}:${row._key}`) !== comparable(row),
+          (row) =>
+            stage.before.get(stagedKey(writer.table, projectId, row._key)) !== comparable(row),
         );
-        const version = writeVersion();
+        const now = writeVersion();
+        const versionOf = ({ _key }: CopyRow) => {
+          if (!stage.corrected) return now;
+          const key = stagedKey(writer.table, projectId, _key);
+          const next = (stage.versions.get(key) ?? 0) + 1;
+          if (writer.table === "traces") stage.corrected.set(key, next);
+          return next;
+        };
         await writeClickHouseRows(
           stage.tx,
           writer,
           projectId,
-          changed.map((row) => ({ ...row, version })),
-          // A span whose start changed is deleted under its old one.
-          { moved: writer.table === "spans" },
+          changed.map((row) => ({ ...row, version: versionOf(row) })),
+          // A span whose start changed is deleted under its old one. A correction changes none.
+          { moved: writer.table === "spans" && !stage.corrected },
         );
       }
     }
@@ -270,13 +338,23 @@ function comparable(row: CopyRow): string {
   return JSON.stringify(rest);
 }
 
-/** Inserts ClickHouse rows into a staged table: the columns by name, the types of the table. */
+/**
+ * Inserts ClickHouse rows into the staged table of `writer`: the columns by name, the types of the
+ * table. The version of each row stays on the stage.
+ */
 async function copyRows(
   stage: Stage,
-  table: "otel_spans" | "otel_trace_summaries",
-  rows: readonly Record<string, unknown>[],
+  writer: OnlyWriter,
+  projectId: string,
+  versioned: readonly Record<string, unknown>[],
 ): Promise<void> {
-  if (rows.length === 0) return;
+  if (versioned.length === 0) return;
+  const table = writer.table === "spans" ? "otel_spans" : "otel_trace_summaries";
+  const rows = versioned.map(({ version, ...row }) => {
+    const key = String(writer.table === "spans" ? row.id : row.trace_id);
+    stage.versions.set(stagedKey(writer.table, projectId, key), Number(version));
+    return row;
+  });
   const columns = Object.keys(rows[0] ?? {})
     .map((name) => `"${name}"`)
     .join(", ");
@@ -301,18 +379,22 @@ function mapOrNull(value: unknown): Record<string, string> | null {
     : null;
 }
 
-/** The `spans` rows of these traces, as `otel_spans` columns. */
+const EVERY_DAY: ChSql = raw("1");
+
+/** The `spans` rows of these traces (those of `days` only, when given), as `otel_spans` columns. */
 async function spanRows(
   client: ClickHouseClient,
   projectId: string,
   traceIds: readonly string[],
+  days?: DayRange,
 ): Promise<Record<string, unknown>[]> {
   const rows = await chRows<Record<string, unknown>>(
     client,
-    ch`SELECT * EXCEPT (version, is_deleted, attributes, cost_usd),
+    ch`SELECT * EXCEPT (is_deleted, attributes, cost_usd),
         if(cost_usd IS NULL, NULL, toDecimalString(cost_usd, 6)) AS cost_usd
       FROM spans FINAL
-      WHERE project_id = ${projectId} AND trace_id IN ${[...traceIds]} AND is_deleted = 0`,
+      WHERE project_id = ${projectId} AND ${days ? startedOn(days) : EVERY_DAY}
+        AND trace_id IN ${[...traceIds]} AND is_deleted = 0`,
   );
   return rows.map(({ attributes_json, ...row }) => ({
     ...row,
@@ -335,7 +417,7 @@ async function summaryRows(
 ): Promise<Record<string, unknown>[]> {
   const rows = await chRows<Record<string, unknown>>(
     client,
-    ch`SELECT * EXCEPT (version, is_deleted, cost_usd), toDecimalString(cost_usd, 6) AS cost_usd
+    ch`SELECT * EXCEPT (is_deleted, cost_usd), toDecimalString(cost_usd, 6) AS cost_usd
       FROM traces FINAL
       WHERE project_id = ${projectId} AND trace_id IN ${[...traceIds]} AND is_deleted = 0`,
   );
