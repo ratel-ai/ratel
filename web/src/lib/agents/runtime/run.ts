@@ -7,6 +7,7 @@ import type { AgentRunPayload, ThreadStore } from "@/lib/agents/threads/store";
 import {
   type AgentMessage,
   type AgentThread,
+  type LimitPart,
   type MessagePart,
   messagePage,
   messageText,
@@ -48,7 +49,10 @@ export type ModelCallGate = (call: {
   userId: string | null;
   /** The call's worst-case cost in USD: a cap refuses a call that may pass it. */
   reserveUsd: number;
-}) => Promise<{ allowed: true } | { allowed: false; message: string }>;
+}) => Promise<{ allowed: true } | ({ allowed: false } & RunStop)>;
+
+/** Why a run stops: the words of the thread, and the cap when a budget of the edition is used. */
+export type RunStop = { message: string; limit?: Omit<LimitPart, "type"> };
 
 /**
  * The triage of a routine's run (spec 6.3): facts computed before any model call, an answer
@@ -244,7 +248,9 @@ class Run {
       );
       if (stop) return this.finish("stopped", stop);
       if (this.steps >= this.deps.maxSteps) {
-        return this.finish("stopped", `The run stopped after ${this.deps.maxSteps} steps.`);
+        return this.finish("stopped", {
+          message: `The run stopped after ${this.deps.maxSteps} steps.`,
+        });
       }
       const sent = { at: this.now(), messages: conversation.length };
       const step = await this.call(this.deps.models.strong, () =>
@@ -408,7 +414,7 @@ class Run {
     model: string,
     estimate: { inputTokens: number; outputTokens: number },
     cached: Pick<StepUsage, "inputTokens" | "cachedTokens"> | null = null,
-  ): Promise<string | null> {
+  ): Promise<RunStop | null> {
     const worstUsd = this.deps.price(model, {
       ...estimate,
       cachedTokens: 0,
@@ -424,14 +430,14 @@ class Run {
       : worstUsd;
     const { budgetUsd } = this.deps;
     if (this.costUsd >= budgetUsd || this.costUsd + nextUsd > budgetUsd) {
-      return budgetText(this.costUsd, budgetUsd);
+      return { message: budgetText(this.costUsd, budgetUsd) };
     }
     const gate = await this.deps.beforeModelCall?.({
       organizationId: this.billedTo().organizationId,
       userId: this.userId,
       reserveUsd: worstUsd,
     });
-    return gate && !gate.allowed ? gate.message : null;
+    return gate && !gate.allowed ? gate : null;
   }
 
   private async decide(work: string, message: AgentMessage): Promise<SteerDecision> {
@@ -567,12 +573,15 @@ class Run {
     return taken;
   }
 
-  private async finish(status: "stopped", message: string): Promise<RunSummary> {
+  private async finish(status: "stopped", { message, limit }: RunStop): Promise<RunSummary> {
     await this.deps.store.appendMessage({
       threadId: this.thread.id,
       projectId: this.thread.projectId,
       author: "system",
-      parts: [{ type: "text", text: message }],
+      parts: [
+        { type: "text", text: message },
+        ...(limit ? [{ type: "limit" as const, ...limit }] : []),
+      ],
       runJobId: this.runJobId,
     });
     await this.deps.store.finishRun(this.thread.id, this.runJobId, { status, error: message });

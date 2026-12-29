@@ -1,7 +1,9 @@
 import { cache } from "react";
+import { type ProjectUse, projectUse } from "@/lib/console/new-project";
 import { timed } from "@/lib/contracts/timing-spans";
 import { dbConfigured } from "@/lib/platform/db/request";
 import type { OrgRole } from "@/lib/platform/organization";
+import { projectCapacity } from "@/lib/platform/projects/capacity";
 import {
   listProjectsForOrganization,
   listProjectsForOrganizations,
@@ -29,7 +31,14 @@ export type ConsoleAccount = {
 };
 
 /** An organization the reader belongs to, with their role there. */
-export type ConsoleOrganization = { id: string; name: string; slug: string; role: OrgRole };
+export type ConsoleOrganization = {
+  id: string;
+  name: string;
+  slug: string;
+  role: OrgRole;
+  /** What "New project" tells an edition's hook (`contracts/console-hooks.ts`). */
+  projectUse?: ProjectUse;
+};
 
 export type ConsoleScope = {
   organizationName: string;
@@ -115,6 +124,14 @@ export async function loadConsoleScope(
       name: organization.name,
       slug: organization.slug,
       role,
+      projectUse: projectUse(
+        projectCapacity(
+          organization,
+          organization.id === active
+            ? projects
+            : otherProjects.filter((project) => project.organizationId === organization.id),
+        ),
+      ),
     })),
     memberProjects: context.memberships.flatMap(({ organization }) =>
       byOrganization(organization.id),

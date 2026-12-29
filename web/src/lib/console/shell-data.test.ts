@@ -41,6 +41,13 @@ function deps() {
   return { reads, d };
 }
 
+/** No limit in the open-source edition. */
+const openSource = (projectsInUse: number) => ({
+  projectsInUse,
+  projectLimit: null,
+  atLimit: false,
+});
+
 test("the shell gets every organization the reader belongs to, with their role, and all their projects", async () => {
   const session: Session = {
     user,
@@ -54,8 +61,8 @@ test("the shell gets every organization the reader belongs to, with their role, 
   const { reads, d } = deps();
   const scope = await loadConsoleScope(session, d);
   assert.deepEqual(scope.organizations, [
-    { ...acme, role: "admin" },
-    { ...beta, role: "member" },
+    { ...acme, role: "admin", projectUse: openSource(1) },
+    { ...beta, role: "member", projectUse: openSource(2) },
   ]);
   assert.deepEqual(
     scope.projects.map((p) => p.id),
@@ -82,7 +89,9 @@ test("open source: one membership reads its projects once, and the shell's lists
   const scope = await loadConsoleScope(session, d);
   assert.deepEqual(reads, ["one:o-acme"]);
   assert.deepEqual(scope.memberProjects, scope.projects);
-  assert.deepEqual(scope.organizations, [{ ...acme, role: "admin" }]);
+  assert.deepEqual(scope.organizations, [
+    { ...acme, role: "admin", projectUse: openSource(scope.projects.length) },
+  ]);
   assert.deepEqual(
     { name: scope.organizationName, slug: scope.organizationSlug, role: scope.role },
     { name: "Acme", slug: "acme", role: "admin" },

@@ -2,6 +2,7 @@ import { LogsView } from "@/components/console/traces/LogsView";
 import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable";
 import { requestNow } from "@/lib/console/request-now";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
+import { type TraceHistory, traceHistoryOf } from "@/lib/console/scope/trace-history";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { listProjectEvents } from "@/lib/synthesis/traces/events-queries";
@@ -12,6 +13,7 @@ import {
 } from "@/lib/synthesis/traces/events-view";
 import type { TraceFacetValue } from "@/lib/synthesis/traces/queries";
 import { hasFilters, searchFromParams } from "@/lib/synthesis/traces/v2/filters";
+import { limitTraceParams, withHistory } from "@/lib/synthesis/traces/v2/history-limit";
 import { traceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import { exploreTracesHref } from "@/lib/views/explore/links";
@@ -29,10 +31,15 @@ export async function LogsPageV2({
   searchParams: EventListSearchParams;
 }) {
   if (!(await dbConfigured())) return <TracesUnavailable />;
-  const { project } = await requireProjectScope(projectId);
+  const { project, organization } = await requireProjectScope(projectId);
 
   const now = requestNow();
-  const params: EventListSearchParams = { ...searchParams, peek: undefined };
+  const history = traceHistoryOf(organization);
+  const { params, limited } = limitTraceParams<EventListSearchParams>(
+    { ...searchParams, peek: undefined },
+    history?.days ?? null,
+    now,
+  );
   const name = params.name ?? params.eventName;
   const view = resolveEventListView({ ...params, eventName: name }, now);
   const page = await withStatementTimeout(
@@ -46,7 +53,7 @@ export async function LogsPageV2({
     <LogsView
       projectId={project.id}
       now={now.toISOString()}
-      timeWindow={traceTimeWindow(params, view.range, now)}
+      timeWindow={withHistory(traceTimeWindow(params, view.range, now), history, limited, now)}
       logs={page.items.map((item) => ({ ...item, occurredAt: item.occurredAt.toISOString() }))}
       experiments={experimentValues(
         page.items.flatMap((item) => (item.experimentName ? [item.experimentName] : [])),
@@ -64,11 +71,20 @@ export async function LogsPageV2({
  * The Logs header's right side, from the address alone (no read): the tab's window for the time
  * range picker, and Explore.
  */
-export function logsHeader(projectId: string, searchParams: EventListSearchParams, now: Date) {
-  const params: EventListSearchParams = { ...searchParams, peek: undefined };
+export function logsHeader(
+  projectId: string,
+  searchParams: EventListSearchParams,
+  now: Date,
+  history: TraceHistory | null,
+) {
+  const { params, limited } = limitTraceParams<EventListSearchParams>(
+    { ...searchParams, peek: undefined },
+    history?.days ?? null,
+    now,
+  );
   const view = resolveEventListView({ ...params, eventName: params.name ?? params.eventName }, now);
   return {
-    timeWindow: traceTimeWindow(params, view.range, now),
+    timeWindow: withHistory(traceTimeWindow(params, view.range, now), history, limited, now),
     // Explore reads spans: the logs' filters are not span filters, so only the window carries over.
     exploreHref: exploreTracesHref(projectId, "", resolveWidgetRange(params, now)),
   };

@@ -229,6 +229,7 @@ export function RunsView(props: RunsViewProps) {
 
   return (
     <TracesTabLayout
+      timeWindow={timeWindow}
       notice={
         props.experiment ? (
           <Callout

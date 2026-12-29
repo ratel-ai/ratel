@@ -114,6 +114,7 @@ export function SpansView(props: SpansViewProps) {
 
   return (
     <TracesTabLayout
+      timeWindow={timeWindow}
       summary={<TabSummary projectId={projectId} tab="spans" timeWindow={timeWindow} />}
       filters={
         <TraceFilterBar

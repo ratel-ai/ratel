@@ -4,6 +4,7 @@ import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { requestNow } from "@/lib/console/request-now";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
+import { type TraceHistory, traceHistoryOf } from "@/lib/console/scope/trace-history";
 import { dbConfigured } from "@/lib/platform/db/request";
 import {
   supplementaryReadTimeoutMs,
@@ -32,6 +33,11 @@ import {
   traceFilterFromSearch,
   withoutRollupFilters,
 } from "@/lib/synthesis/traces/v2/filters";
+import {
+  limitTraceParams,
+  withHistory,
+  withinHistory,
+} from "@/lib/synthesis/traces/v2/history-limit";
 import { runStats } from "@/lib/synthesis/traces/v2/runs";
 import { traceTimeWindow } from "@/lib/synthesis/traces/v2/time-range";
 import {
@@ -65,12 +71,21 @@ const FILTER_OPTIONS = { entities: true };
  * The Turns header's right side, from the address alone (no read): the tab's window for the time
  * range picker, and the same turns in Explore.
  */
-export function runsHeader(projectId: string, searchParams: TraceListSearchParams, now: Date) {
-  const params: TraceListSearchParams = { ...searchParams, peek: undefined };
+export function runsHeader(
+  projectId: string,
+  searchParams: TraceListSearchParams,
+  now: Date,
+  history: TraceHistory | null,
+) {
+  const { params, limited } = limitTraceParams(
+    { ...searchParams, peek: undefined },
+    history?.days ?? null,
+    now,
+  );
   const search = searchFromParams(params);
   const view = resolveTraceListView(paramsOf(withoutRollupFilters(search, FILTER_OPTIONS)), now);
   return {
-    timeWindow: traceTimeWindow(params, view.range, now),
+    timeWindow: withHistory(traceTimeWindow(params, view.range, now), history, limited, now),
     exploreHref: exploreTracesHref(projectId, search, resolveWidgetRange(params, now)),
   };
 }
@@ -93,7 +108,12 @@ export async function RunsPageV2({
   const { project, organization } = await getProjectScope(projectId);
 
   const now = requestNow();
-  const params: TraceListSearchParams = { ...searchParams, peek: undefined };
+  const history = traceHistoryOf(organization);
+  const { params, limited } = limitTraceParams(
+    { ...searchParams, peek: undefined },
+    history?.days ?? null,
+    now,
+  );
   const search = searchFromParams(params);
   // RC-506: Turns filters on the per-trace rollup. Its parameters never reach
   // the span-scan options.
@@ -197,9 +217,7 @@ export async function RunsPageV2({
       empty = "filtered";
     } else {
       const diagnostics = await getTracesIngestDiagnostics(project.id);
-      latestRunAt = diagnostics.latestSpanAt
-        ? new Date(diagnostics.latestSpanAt).toISOString()
-        : null;
+      latestRunAt = withinHistory(diagnostics.latestSpanAt, history?.days ?? null, now);
       empty = !diagnostics.hasSpans
         ? diagnostics.hasEvents
           ? "events-only"
@@ -229,7 +247,7 @@ export async function RunsPageV2({
       projectId={project.id}
       profile={profile}
       now={now.toISOString()}
-      timeWindow={traceTimeWindow(params, view.range, now)}
+      timeWindow={withHistory(traceTimeWindow(params, view.range, now), history, limited, now)}
       rows={rows}
       stats={aggregate ? runStats(aggregate) : null}
       volume={

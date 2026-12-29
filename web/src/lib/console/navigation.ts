@@ -585,6 +585,9 @@ function entityItems(root: string): NavItem[] {
   ];
 }
 
+/** The "New project" entry of ⌘K: an edition's hook can answer it. */
+export const NEW_PROJECT_ENTRY = "org:new-project";
+
 export type CommandEntry = {
   id: string;
   label: string;
@@ -671,7 +674,7 @@ export function commandEntries({
             href: organizationRoot(organizationSlug),
           },
           {
-            id: "org:new-project",
+            id: NEW_PROJECT_ENTRY,
             label: "New project",
             group: "Projects",
             href: newProjectHref(organizationSlug),

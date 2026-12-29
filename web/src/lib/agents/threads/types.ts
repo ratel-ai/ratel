@@ -1,4 +1,5 @@
 import type { PageContext } from "@/lib/agents/page/context";
+import type { AgentBudgetCap } from "@/lib/contracts/entitlements";
 
 /**
  * Threads and messages as the agents' code sees them (ADR-0016), independent of the tables.
@@ -38,6 +39,7 @@ export type MessagePart =
   | { type: "ack"; messageId: string; decision: "steer" | "queue" }
   | RequestPart
   | ApprovalPart
+  | LimitPart
   /** The page the member looked at when they sent an interactive message (`page/context.ts`). */
   | { type: "page"; context: PageContext };
 
@@ -52,6 +54,12 @@ export type ApprovalPart = {
   /** The call's args, secrets redacted. */
   args: Record<string, unknown>;
 };
+
+/**
+ * On the system message of a run that a budget stopped: the cap that is used (organization or user)
+ * and when it resets. The browser reads it to tell an edition (`contracts/console-hooks.ts`).
+ */
+export type LimitPart = { type: "limit"; cap: AgentBudgetCap; resetsAt: string | null };
 
 /**
  * An agent-to-agent request in a thread (`requests/`): `sent` in its origin thread, `received` in
