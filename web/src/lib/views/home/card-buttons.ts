@@ -112,7 +112,7 @@ export function acceptWords(call: {
             ? `You find it in ${place}.`
             : done.verb === "Delete"
               ? `It leaves ${place}.`
-              : `You see it in ${place}.`,
+              : `You see ${done.thing.endsWith("s") ? "them" : "it"} in ${place}.`,
   };
 }
 
@@ -238,15 +238,17 @@ const PLACES: Readonly<Record<string, string>> = {
   dashboard: "Dashboards",
   prompt: "Context › Prompts",
   skill: "Context › Tools & Skills",
+  skills: "Context › Tools & Skills",
   model: "Context › Models",
   routine: "Agent › Routines",
-  memory: "Agent › Memory",
+  "memory item": "Agent › Memory",
 };
 
 /** What the agent reads from the Catalog while it runs: a change of these can reach its users. */
-const SERVED: ReadonlySet<string> = new Set(["prompt", "model", "skill"]);
+const SERVED: ReadonlySet<string> = new Set(["prompt", "model", "skill", "skills"]);
 
 const AGENT_GETS: Readonly<Record<string, string>> = {
+  "Import and publish": "Your agent gets the published ones on its next check.",
   Publish: "Your agent gets it on its next check.",
   Restore: "Your agent gets that version on its next check.",
   Update: "If it is published, your agent gets the change on its next check.",
@@ -272,10 +274,23 @@ function verbOf({
   if (thing === "memory" && verb === "Delete") return { verb, thing: "memory item" };
   if (SERVED.has(thing)) {
     // A create can publish at once, and a publish can bring an old version back.
-    if (verb === "Create" && params.status === "published") return { verb: "Publish", thing };
+    if (verb === "Create" && publishes(params)) return { verb: "Publish", thing };
     if (verb === "Publish" && params.version !== undefined) return { verb: "Restore", thing };
   }
+  // An import publishes the skills that say so, and leaves the others as drafts.
+  if (thing === "skills" && Array.isArray(params.skills) && params.skills.some(isPublished)) {
+    return { verb: "Import and publish", thing };
+  }
   return { verb, thing };
+}
+
+/** A create that publishes at once: `create_skill` holds its status in `skill`. */
+function publishes(params: Record<string, unknown>): boolean {
+  return isPublished(params) || isPublished(params.skill);
+}
+
+function isPublished(value: unknown): boolean {
+  return (value as { status?: unknown } | null | undefined)?.status === "published";
 }
 
 /** `change_attribute_mapping` (ADR-0026); null for params that it would refuse. */

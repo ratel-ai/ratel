@@ -321,7 +321,10 @@ test("the button says what an accept does, and the line under the evidence where
     next: "It leaves Monitoring › Alerts.",
   });
   assert.equal(words("create_agent_routine").verb, "Create routine");
-  assert.equal(words("delete_agent_memory").verb, "Delete memory item");
+  assert.deepEqual(words("delete_agent_memory"), {
+    verb: "Delete memory item",
+    next: "It leaves Agent › Memory.",
+  });
   assert.deepEqual(words("run_quality_analysis"), { verb: "Run quality analysis", next: null });
 });
 
@@ -341,6 +344,16 @@ test("a call that can change what the agent does now says so", () => {
   assert.deepEqual(words("edit_prompt"), {
     verb: "Update prompt",
     next: "If it is published, your agent gets the change on its next check.",
+  });
+  assert.equal(words("create_skill", { skill: { status: "published" } }).verb, "Publish skill");
+  assert.equal(words("create_skill", { skill: { name: "a" } }).verb, "Create skill");
+  assert.deepEqual(words("import_skills", { skills: [{ name: "a" }, { status: "published" }] }), {
+    verb: "Import and publish skills",
+    next: "Your agent gets the published ones on its next check.",
+  });
+  assert.deepEqual(words("import_skills", { skills: [{ name: "a" }] }), {
+    verb: "Import skills",
+    next: "You see them in Context › Tools & Skills.",
   });
   assert.equal(words("archive_skill").next, "Your agent no longer gets it from Ratel.");
 });

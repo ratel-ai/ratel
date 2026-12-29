@@ -4,7 +4,6 @@ import { ChevronDown, Maximize2, Minus } from "lucide-react";
 import {
   type ComponentProps,
   type ReactNode,
-  useCallback,
   useId,
   useLayoutEffect,
   useRef,
@@ -64,8 +63,11 @@ export function SplitCard({
   const [opened, setOpened] = useState(false);
   if (away && opened) setOpened(false);
   const content = useRef<HTMLDivElement>(null);
-  const isTall = useTall(content, tall);
   const previewed = preview !== undefined && preview !== null;
+  // What grows in view was asked for (such as more details in it): it stays open.
+  const { isTall, measured } = useTall(content, tall, () => {
+    if (!previewed) setOpened(true);
+  });
   // Two columns always show it: the classes that close it stop at that width.
   const closed = !opened && (previewed || isTall);
   const change = (open: boolean) => {
@@ -143,7 +145,7 @@ export function SplitCard({
                   aria-controls={evidenceId}
                   onClick={() => change(!opened)}
                 />
-                <Fold open={!opened} wide={false}>
+                <Fold open={!opened} wide={false} still={!measured}>
                   <div className="flex min-h-18 flex-col justify-center py-3 pr-11">{preview}</div>
                 </Fold>
               </>
@@ -165,7 +167,13 @@ export function SplitCard({
                 />
               </button>
             ) : null}
-            <Fold id={evidenceId} open={!closed} wide={!compact} className="flex-1">
+            <Fold
+              id={evidenceId}
+              open={!closed}
+              wide={!compact}
+              still={!measured}
+              className="flex-1"
+            >
               <div
                 ref={content}
                 className={cn(
@@ -319,6 +327,7 @@ function Fold({
   id,
   open,
   wide,
+  still,
   className,
   children,
 }: {
@@ -326,6 +335,8 @@ function Fold({
   open: boolean;
   /** Always open in two columns. */
   wide: boolean;
+  /** Not measured yet: it takes its place with no movement. */
+  still: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -333,7 +344,9 @@ function Fold({
     <div
       id={id}
       className={cn(
-        "grid min-w-0 transition-[grid-template-rows,visibility] duration-200 ease-enter motion-reduce:transition-none",
+        "grid min-w-0",
+        !still &&
+          "transition-[grid-template-rows,visibility] duration-200 ease-enter motion-reduce:transition-none",
         open ? "visible grid-rows-[1fr]" : "invisible grid-rows-[0fr]",
         wide && "@min-[870px]/split:visible @min-[870px]/split:grid-rows-[1fr]",
         className,
@@ -344,20 +357,37 @@ function Fold({
   );
 }
 
-/** Whether the evidence is taller than what a one-column card shows at once. */
-function useTall(content: React.RefObject<HTMLElement | null>, first: boolean): boolean {
+/**
+ * Whether the evidence is taller than what a one-column card shows at once. `measured` is true from
+ * the frame after the first measure. `onGrow` runs when evidence that was short gets tall later.
+ */
+function useTall(
+  content: React.RefObject<HTMLElement | null>,
+  first: boolean,
+  onGrow: () => void,
+): { isTall: boolean; measured: boolean } {
   const [isTall, setTall] = useState(first);
-  const measure = useCallback(() => {
-    const node = content.current;
-    if (node) setTall(node.scrollHeight > OPEN_UP_TO_PX);
-  }, [content]);
+  const [measured, setMeasured] = useState(false);
+  const last = useRef<boolean | null>(null);
+  const grow = useRef(onGrow);
+  grow.current = onGrow;
   useLayoutEffect(() => {
     const node = content.current;
     if (!node) return;
+    const measure = () => {
+      const next = node.scrollHeight > OPEN_UP_TO_PX;
+      if (next && last.current === false) grow.current();
+      last.current = next;
+      setTall(next);
+    };
     measure();
+    const frame = requestAnimationFrame(() => setMeasured(true));
     const observer = new ResizeObserver(measure);
     observer.observe(node);
-    return () => observer.disconnect();
-  }, [content, measure]);
-  return isTall;
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [content]);
+  return { isTall, measured };
 }

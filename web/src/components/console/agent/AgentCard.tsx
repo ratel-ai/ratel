@@ -29,7 +29,6 @@ import { GitHubLogo } from "@/components/console/onboarding/flow/steps/brand-log
 import { cardPrompt } from "@/lib/agents/cards/prompt";
 import { fixHref } from "@/lib/views/fixes/href";
 import { type CardBadgeTone, cardFace, resolutionWord } from "@/lib/views/home/card-buttons";
-import type { EvidencePlan } from "@/lib/views/home/card-evidence";
 import { cardTopic, topicWords } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard, NeedsYouSetup } from "@/lib/views/home/needs-you";
 import { AgentCardDetails, cardFixId, hasMore } from "./AgentCardDetails";
@@ -268,7 +267,7 @@ export function AgentCard({
       data-revising={revising ? "" : undefined}
       actions={actions()}
       away={!front}
-      tall={evidence ? evidence.plan.reads || linesOf(card, evidence.plan) > LINES_OPEN : false}
+      tall={evidence?.plan.reads}
       preview={evidence && !large ? <CardEvidencePreview card={card} view={evidence} /> : undefined}
       evidence={
         evidence ? (
@@ -466,8 +465,8 @@ export function AgentCard({
     if (!face.notNow && !face.dismiss && !reply && !face.handoff && !face.primary && !review) {
       return null;
     }
-    // Four buttons in the width of a message: Reply is its icon.
-    const crowded = Boolean(review && face.primary);
+    // Four buttons, or long words, in the width of a message: Reply is its icon.
+    const crowded = Boolean(face.primary && (review || face.primary.label.length > LONG_LABEL));
     return (
       <footer
         key="actions"
@@ -707,6 +706,9 @@ function VersionLine() {
   );
 }
 
+/** The letters of a primary button that leave no room for the word Reply. */
+const LONG_LABEL = 18;
+
 /** A tight line's glyphs reach this far past their box: no line is hidden for it. */
 const GLYPH_PX = 8;
 
@@ -731,18 +733,6 @@ function useClamped(
     return () => observer.disconnect();
   }, [target, open, text]);
   return clamped;
-}
-
-/** The lines that a one-column card shows at once; with more, its first draw is closed already. */
-const LINES_OPEN = 3;
-/** The letters of a line on a phone. */
-const LINE_LETTERS = 38;
-
-function linesOf(card: NeedsYouCard, { body, facts }: EvidencePlan): number {
-  const lines = (text: string) => Math.max(1, Math.ceil(text.length / LINE_LETTERS));
-  if (body.kind === "reason") return lines(card.why ?? "");
-  const rows = body.kind === "facts" ? facts : body.kind === "change" ? body.rows : [];
-  return rows.reduce((sum, { label, value }) => sum + lines(`${label} ${value ?? ""}`), 0);
 }
 
 /** When the card was made, or when the member asked for it. */
