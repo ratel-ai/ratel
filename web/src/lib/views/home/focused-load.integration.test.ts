@@ -257,7 +257,7 @@ async function storeCall(
     cached_tokens: call.cached ?? null,
     cache_write_tokens: call.written ?? null,
   };
-  const cost = costFor(call.model, usage)?.toFixed(6) ?? null;
+  const cost = costFor(call.model, usage, undefined, startedAt)?.toFixed(6) ?? null;
   const ids = { traceId: hex(call.trace, 32), spanId: hex(call.id, 16) };
   const tokens = {
     model: call.model,
@@ -349,7 +349,9 @@ test("get_overview splits the spend of the same runs, and counts the calls with 
     Object.values(split).reduce<number>((sum, part) => sum + (part ?? 0), 0);
 
   const day = 24 * 60;
-  const sonnet = "claude-sonnet-5"; // input 2, output 10, cache read 0.2, cache write 2.5 ($/Mtok)
+  // On NOW: input 2, output 10, cache read 0.2, cache write 2.5 ($/Mtok). Its cache read got cheaper
+  // later, so the split must use the prices of the day of the call.
+  const sonnet = "claude-sonnet-5-5";
   // Only a model with no price: no spend to split, and no cache reported.
   await storeCall(db, {
     id: 900,

@@ -864,7 +864,7 @@ export async function getTraceAggregates(
 }
 
 /**
- * The priced calls of the runs that `getTraceAggregates` counts, summed per model: what
+ * The priced calls of the runs that `getTraceAggregates` counts, summed per day and model: what
  * `splitCosts` splits, so its parts add up to `costUsd` there. A span holds no cache writes: they
  * come from its row of `model_calls`. The day before the window is read too, for a call that is
  * stamped before its run.
@@ -873,10 +873,11 @@ export async function getTraceCostGroups(
   db: Db,
   projectId: string,
   window: TraceWindow,
-): Promise<CostSplitGroup[]> {
+): Promise<(CostSplitGroup & { day: string })[]> {
   const inRuns = ch`trace_id IN (SELECT trace_id FROM (${representatives(projectId, window)}))`;
   const callsSince = new Date(window.since.getTime() - 86_400_000);
   const rows = await chRows<{
+    day: string;
     model: string | null;
     input: number;
     cached: number;
@@ -888,7 +889,7 @@ export async function getTraceCostGroups(
     tokenless_cost: number;
   }>(
     db,
-    ch`SELECT s.model AS model,
+    ch`SELECT formatDateTime(s.started_at, '%F', 'UTC') AS day, s.model AS model,
         toFloat64(coalesce(sum(s.input_tokens), 0)) AS input,
         toFloat64(coalesce(sum(s.cached_tokens), 0)) AS cached,
         toFloat64(coalesce(sum(m.written), 0)) AS written,
@@ -898,7 +899,7 @@ export async function getTraceCostGroups(
         toFloat64(coalesce(sumIf(s.cost_usd,
           coalesce(s.input_tokens, 0) + coalesce(s.output_tokens, 0) = 0), 0)) AS tokenless_cost
       FROM (
-        SELECT trace_id, span_id, model, input_tokens, output_tokens, cached_tokens, cost_usd
+        SELECT trace_id, span_id, started_at, model, input_tokens, output_tokens, cached_tokens, cost_usd
         FROM spans FINAL
         WHERE project_id = ${projectId} AND cost_usd IS NOT NULL AND ${inRuns}
       ) AS s
@@ -911,9 +912,10 @@ export async function getTraceCostGroups(
           AND occurred_at >= ${callsSince}
         GROUP BY trace_id, span_id
       ) AS m ON s.trace_id = m.trace_id AND s.span_id = m.span_id
-      GROUP BY model`,
+      GROUP BY day, model`,
   );
   return rows.map((row) => ({
+    day: row.day,
     model: row.model,
     inputTokens: row.input,
     cachedTokens: row.cached,

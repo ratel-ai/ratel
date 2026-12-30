@@ -100,9 +100,14 @@ export function addCostSplits(a: CostSplit, b: CostSplit): CostSplit {
   };
 }
 
-/** The split of several models' calls together. */
-export function splitCosts(groups: readonly CostSplitGroup[], book: PriceBook): CostSplit {
-  return groups.map((group) => splitCost(group, book)).reduce(addCostSplits, NO_COST_SPLIT);
+/** The split of several groups together, each at the prices of its own UTC day (YYYY-MM-DD). */
+export function splitCosts(
+  groups: readonly (CostSplitGroup & { day: string })[],
+  book: PriceBook,
+): CostSplit {
+  return groups
+    .map(({ day, ...group }) => splitCost(group, book, new Date(day)))
+    .reduce(addCostSplits, NO_COST_SPLIT);
 }
 
 /** A split at the stored cost precision (6 places); a null cache figure stays null. */
