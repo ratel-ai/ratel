@@ -14,9 +14,10 @@ export type LineMode = "tone" | "cover" | "rule";
 
 /**
  * The ink of a line. `tone`: dark or bright, from the light at each point. `clear`: the light ink, or
- * the ink of the lines where the light one hardly shows. `bare` takes ink away: the paper shows.
+ * the ink of the lines where the light one hardly shows. `plain`: data beside the data in the accent.
+ * `bare` takes ink away: the paper shows.
  */
-export type LineInk = "tone" | "ink" | "accent" | "clear" | "bare";
+export type LineInk = "tone" | "ink" | "accent" | "clear" | "plain" | "bare";
 
 export type LineStyle = {
   /** When the line leaves a picture with little room: 0 goes first. */

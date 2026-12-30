@@ -36,6 +36,8 @@ const ROOM = 6;
 const FLANK = 0.14;
 /** It is there before the next time, so a missing one is a break in the line. */
 const BEFORE = 0.86;
+/** Times that are close together: a reading alone is a hill of at least this half width, in px. */
+const FOOT = 13;
 /** The length of a step along the curve between two readings, in px. */
 const STEP = 1.6;
 
@@ -81,7 +83,7 @@ export function seriesOf(
       // Two stretches share the room between them, and the next time has no value already.
       const reach = Math.min(
         FLANK * width,
-        last > 0 ? ((size * width) / last) * BEFORE : width,
+        last > 0 ? Math.max(FOOT, ((size * width) / last) * BEFORE) : width,
         other ? Math.abs(other.x - from.x) / 2 : width,
       );
       const steps = Math.max(5, Math.ceil(reach / STEP));

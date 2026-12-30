@@ -1,3 +1,4 @@
+import { calmPlate } from "./calm";
 import type { PlateFrame } from "./frame";
 import { inksOf, type PlateColors } from "./inks";
 import { mountainsPlate } from "./mountains";
@@ -5,21 +6,30 @@ import { clamp } from "./noise";
 import type { Plate, PlateState, Region } from "./plate";
 import type { PlatePicture } from "./points";
 import { engrave } from "./press";
+import { reedsPlate } from "./reeds";
 import { ringPlate } from "./ring";
+import { rosettePlate } from "./rosette";
 import { seaPlate } from "./sea";
+import { tunnelsPlate } from "./tunnels";
 
 /** The engraved pictures: one plate for each kind of data. This is what loads after the page. */
 
 export type { Plate, PlateState } from "./plate";
 
-export function plateOf(picture: PlatePicture, frame: PlateFrame): Plate | null {
+export function plateOf(picture: PlatePicture, frame: PlateFrame): Plate {
   switch (picture.kind) {
     case "ring":
       return ringPlate(picture, frame);
     case "hills":
       return picture.limit ? seaPlate(picture, frame) : mountainsPlate(picture, frame);
-    default:
-      return null;
+    case "tunnel":
+      return tunnelsPlate(picture, frame);
+    case "stems":
+      return reedsPlate(picture, frame);
+    case "plain":
+      return calmPlate(picture, frame);
+    case "rosette":
+      return rosettePlate(picture, frame);
   }
 }
 

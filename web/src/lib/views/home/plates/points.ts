@@ -1,5 +1,13 @@
 import type { CardPicture } from "../pictures/choose";
-import { mountainsForm, ringForm, type SeriesForm, seaForm } from "./forms";
+import {
+  calmForm,
+  mountainsForm,
+  type RosettePicture,
+  ringForm,
+  rosetteForm,
+  type SeriesForm,
+  seaForm,
+} from "./forms";
 import type { PlateFrame } from "./frame";
 import { clamp } from "./noise";
 
@@ -10,7 +18,7 @@ import { clamp } from "./noise";
  */
 
 /** A card with only text has no data to draw: an ornament, as on the back of a card. */
-export type PlatePicture = CardPicture | { kind: "rosette" };
+export type PlatePicture = CardPicture | RosettePicture;
 
 export type PlatePoint = { x: number; y: number };
 
@@ -44,6 +52,14 @@ export function platePoints(picture: PlatePicture, frame: PlateFrame): PlatePoin
     }
     case "hills":
       return onSeries(picture.limit ? seaForm(picture, frame) : mountainsForm(picture, frame));
+    case "plain": {
+      const { limitY } = calmForm(picture, frame);
+      return { ...NONE, limit: limitY === null ? null : { y: limitY } };
+    }
+    case "rosette": {
+      const { centre, radius } = rosetteForm(frame);
+      return { ...NONE, centre: { ...centre, r: radius * 0.31 } };
+    }
     default:
       return NONE;
   }

@@ -3,7 +3,8 @@
  * the disc stands at the time of the run, from zero.
  */
 
-export type StemsRun = { durationMs: number; failed: boolean };
+/** `startedAt` is an ISO time; without it, the order of the runs is all that is known. */
+export type StemsRun = { durationMs: number; failed: boolean; startedAt?: string };
 export type StemsBox = { w: number; top: number; base: number; left: number; right: number };
 
 export type Stem = {

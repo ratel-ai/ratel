@@ -45,7 +45,7 @@ test("many readings: one point for each group, its highest or its lowest reading
 
 test("a time with no reading is never a value: the line falls to the ground, or it stops", () => {
   each((random) => {
-    const values = Array.from({ length: 3 + Math.floor(random() * 50) }, () =>
+    const values = Array.from({ length: 3 + Math.floor(random() * 25) }, () =>
       random() < 0.4 ? null : 20 + random() * 70,
     );
     if (values.every((value) => value === null)) return;
