@@ -94,7 +94,7 @@ export function timeText(figures: FigureComparison): string {
   return `${side(baseline)} → ${side(candidate)}${note}`;
 }
 
-/** ` (no cost: 2 of 8 runs after)`; null when each trial has the figure. */
+/** ` (no cost: 2 of 8 trials after)`; null when each trial has the figure. */
 function missingNote(
   { baseline, candidate }: FigureComparison,
   missing: "noCost" | "noTime",
@@ -103,7 +103,7 @@ function missingNote(
     { figures: baseline, when: "before" },
     { figures: candidate, when: "after" },
   ].flatMap(({ figures, when }) =>
-    figures[missing] > 0 ? [`${figures[missing]} of ${figures.trials} runs ${when}`] : [],
+    figures[missing] > 0 ? [`${figures[missing]} of ${figures.trials} trials ${when}`] : [],
   );
   if (sides.length === 0) return null;
   return ` (${missing === "noCost" ? "no cost" : "no time"}: ${sides.join(", ")})`;

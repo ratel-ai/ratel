@@ -105,8 +105,6 @@ const REGRESSED: RunComparison = {
   ),
 };
 
-const FIGURES =
-  "<sub>Cost: the mean cost of one run of the agent, as the agent reports it. Time: the median time of one run.</sub>";
 const FOOTER = "<sub>Ratel comments on PRs that change an agent · PR #12 · check `check-1`</sub>";
 const NEXT =
   "🚢 **A merge is not a deploy.** Once a release or deploy runs this code, Ratel compares it with the previous version (errors, cost, quality) in [Agent health](https://app.ratel.sh/project/p1/health).";
@@ -150,11 +148,9 @@ test("running links each eval to its comparison", () => {
       "",
       "▶️ Ratel runs 1 eval on `bbbbbbb` (before) and `aaaaaaa` (after).",
       "",
-      "| Eval | Before | After | Cost | Time | Why it runs |",
+      "| Eval | Before | After | Mean cost | Median time | Why it runs |",
       "|---|---|---|---|---|---|",
       `| [Refunds](${LINK}) | … | … | … | … | the change touches the tool refund\\_order |`,
-      "",
-      FIGURES,
       "",
       FOOTER,
     ].join("\n"),
@@ -169,11 +165,9 @@ test("done gives the verdict, the scores, the changed cases and the untested too
       "",
       "**Verdict: regressed** · 1 eval on this change, `bbbbbbb` → `aaaaaaa`",
       "",
-      "| Eval | Before | After | Cost | Time | Why it runs |",
+      "| Eval | Before | After | Mean cost | Median time | Why it runs |",
       "|---|---|---|---|---|---|",
       `| [Refunds](${LINK}) | 2/2 | 1/2 | $0.032 → $0.045 (+41%) | 4.2 s → 3.9 s (−7%) | the change touches the tool refund\\_order |`,
-      "",
-      FIGURES,
       "",
       "**Changed cases**",
       "",
@@ -196,7 +190,7 @@ test("the cost cell counts the trials with no cost, and with no cost it says so"
   };
   assert.match(
     row(trials([0.02, 1_000]), trials([0.04, 2_000], [null, 2_000])) ?? "",
-    / \| \$0\.020 → \$0\.040 \(no cost: 1 of 2 runs after\) \| 1\.0 s → 2\.0 s \(\+100%\) \| /,
+    / \| \$0\.020 → \$0\.040 \(no cost: 1 of 2 trials after\) \| 1\.0 s → 2\.0 s \(\+100%\) \| /,
   );
   assert.match(
     row(trials([null, 1_000]), trials([null, 1_000])) ?? "",
@@ -204,15 +198,10 @@ test("the cost cell counts the trials with no cost, and with no cost it says so"
   );
 });
 
-test("an eval with variants shows no one cost or time, and points to its run page", () => {
+test("an eval with variants shows how many it has, with a link to its run page", () => {
   const e1: RunComparison = { ...REGRESSED, figures: { variants: 2 } };
   const body = renderComment(check({ state: "done" }), { e1 }, LINKS);
   assert.ok(body.includes(`| 2/2 | 1/2 | [2 variants](${LINK}) | [2 variants](${LINK}) | `), body);
-  assert.match(
-    body,
-    /An eval with variants has no one cost or time: its run page shows each variant\./,
-  );
-  assert.doesNotMatch(renderComment(check(), { e1: REGRESSED }, LINKS), /variants/);
 });
 
 test("a check that named evals and ends with none says why", () => {
@@ -259,11 +248,7 @@ test("with an image and no changed agent, the comment has the evals and no part 
     const body = renderComment(check({ selection }), { e1: null }, LINKS);
     assert.ok(body.startsWith("### Ratel · `aaaaaaa`\n\n#### 🧪 Evals\n\n▶️ Ratel runs 1 eval"));
     assert.doesNotMatch(body, /changed|Agent health/);
-    assert.ok(
-      body.endsWith(
-        "<sub>Ratel comments on PRs that send an image with evals to run · PR #12 · check `check-1`</sub>",
-      ),
-    );
+    assert.ok(body.endsWith("\n\n<sub>PR #12 · check `check-1`</sub>"));
   }
 });
 

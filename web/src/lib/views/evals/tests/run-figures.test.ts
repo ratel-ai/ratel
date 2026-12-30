@@ -131,9 +131,12 @@ test("a time rounds before it takes its unit", () => {
 test("with a trial that reports no cost, the text says how many and gives no difference", () => {
   const after = figures([trial(0.02, 1), trial(0.02, 1)], [trial(0.04, 1), trial(null, 1)]);
   assert.equal(after.costChange, null);
-  assert.equal(costText(after), "$0.020 → $0.040 (no cost: 1 of 2 runs after)");
+  assert.equal(costText(after), "$0.020 → $0.040 (no cost: 1 of 2 trials after)");
   const each = figures([trial(null, 1), trial(0.02, 1)], [trial(null, 1)]);
-  assert.equal(costText(each), "$0.020 → none (no cost: 1 of 2 runs before, 1 of 1 runs after)");
+  assert.equal(
+    costText(each),
+    "$0.020 → none (no cost: 1 of 2 trials before, 1 of 1 trials after)",
+  );
 });
 
 test("with no cost at all, the text says so", () => {
@@ -149,7 +152,7 @@ test("runs with no trial that ran, or with no case in both, show no figure", () 
   assert.equal(costText(figures([trial(1, 1)], [trial(1, 1)], [compared("a", "added")])), "—");
   assert.equal(
     timeText(figures([trial(1, 1_000)], [trial(1, null)])),
-    "1.0 s → — (no time: 1 of 1 runs after)",
+    "1.0 s → — (no time: 1 of 1 trials after)",
   );
 });
 
@@ -164,7 +167,7 @@ test("with a trial that has no time, the text says how many and gives no differe
     [trial(1, 4_200), trial(null, null), trial(null, 0)],
   );
   assert.equal(slower.timeChange, null);
-  assert.equal(timeText(slower), "4.2 s → 4.2 s (no time: 2 of 3 runs after)");
+  assert.equal(timeText(slower), "4.2 s → 4.2 s (no time: 2 of 3 trials after)");
 });
 
 test("an agent that ends with an error is not a fast one, and a failed score keeps its time", async () => {

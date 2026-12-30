@@ -514,7 +514,7 @@ test("a check whose image has no eval to run ends its comment with the reason", 
   assert.equal(ended.state, "skipped");
   const [comment, ...others] = comments(14);
   assert.deepEqual(others, []);
-  assert.doesNotMatch(comment.body, /The evals start when it is ready/);
+  assert.doesNotMatch(comment.body, /prepares the image/);
   assert.match(comment.body, /⏭️ Skipped: No eval runs: .*send\\_email/);
   headTools.pop();
   await client.exec("update code_agents set status = 'detected' where name = 'Support agent'");

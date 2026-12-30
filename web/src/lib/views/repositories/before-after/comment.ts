@@ -128,10 +128,7 @@ function body(check: Check, comparisons: Comparisons, links: CommentLinks): stri
         ];
       }
       if (check.reason === preparingReason(short(check.headSha))) {
-        return [
-          `⏳ ${preparingReason(commit)}. The evals start when it is ready.`,
-          ...selected(check),
-        ];
+        return [`⏳ ${preparingReason(commit)}.`, ...selected(check)];
       }
       return [
         `⏳ Ratel waits for the image of \`${short(check.headSha)}\`. It runs the evals when \`ratel push --ci\` sends that commit.`,
@@ -234,7 +231,7 @@ function selected(check: Check): string[] {
 function evalTable(check: Check, comparisons: Comparisons, links: CommentLinks): string[] {
   const reasons = new Map((check.selection?.evals ?? []).map((one) => [one.id, one.reasons]));
   return [
-    "| Eval | Before | After | Cost | Time | Why it runs |",
+    "| Eval | Before | After | Mean cost | Median time | Why it runs |",
     "|---|---|---|---|---|---|",
     ...check.runs.map((run) => {
       const comparison = comparisons[run.evalId] ?? null;
@@ -245,11 +242,6 @@ function evalTable(check: Check, comparisons: Comparisons, links: CommentLinks):
       const why = run.error ? `not run: ${run.error}` : (reasons.get(run.evalId) ?? []).join("; ");
       return `| ${name} | ${before} | ${after} | ${cost} | ${time} | ${cell(why)} |`;
     }),
-    "",
-    ...(Object.values(comparisons).some((one) => one?.ok && "variants" in one.figures)
-      ? ["An eval with variants has no one cost or time: its run page shows each variant.", ""]
-      : []),
-    "<sub>Cost: the mean cost of one run of the agent, as the agent reports it. Time: the median time of one run.</sub>",
   ];
 }
 
@@ -321,8 +313,8 @@ const status = (value: CaseStatus | undefined) => (value ? STATUS[value] : "—"
 
 function footer(check: Check): string {
   const agents = check.selection?.agents ?? [];
-  const when = agents.length > 0 ? "change an agent" : "send an image with evals to run";
-  return `<sub>Ratel comments on PRs that ${when} · PR #${check.pullRequest} · check \`${check.id}\`</sub>`;
+  const when = agents.length > 0 ? "Ratel comments on PRs that change an agent · " : "";
+  return `<sub>${when}PR #${check.pullRequest} · check \`${check.id}\`</sub>`;
 }
 
 /**

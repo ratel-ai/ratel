@@ -286,10 +286,7 @@ test("an image with evals to run gets a comment in a repository where Ratel foun
   assert.match(comment.body, /\| Refunds \| /);
   assert.doesNotMatch(comment.body, /agents? changed/);
   // The image arrived: the comment must not ask for a push.
-  assert.match(
-    comment.body,
-    /Ratel prepares the image of `aaaaaaa`\. The evals start when it is ready\./,
-  );
+  assert.match(comment.body, /Ratel prepares the image of `aaaaaaa`\.\n/);
 });
 
 test("the comment says that Ratel prepares an image once a push sends it, and asks for a push of a retired one", async () => {
