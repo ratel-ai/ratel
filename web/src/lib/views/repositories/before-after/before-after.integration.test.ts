@@ -82,7 +82,15 @@ function summary(id: string): SandboxVersionSummary {
     status: ready.has(id) ? "ready" : "preparing",
     createdAt: new Date(),
     tools: headTools.map((name) => ({ name, sideEffect: true })),
-    params: [],
+    params: [
+      {
+        name: "model",
+        type: "enum",
+        default: "small",
+        description: null,
+        options: ["small", "large"],
+      },
+    ],
   } as SandboxVersionSummary;
 }
 
@@ -612,6 +620,23 @@ test("a time-out never ends a check that a job took, or whose wait is renewed", 
   assert.equal((await checks.get(id))?.state, "timed_out");
 });
 
+test("a newer commit skips the check that waits, and leaves the one that runs", async () => {
+  const checks = checkStore(db);
+  await seedCheck(26, "1".repeat(40), "running", 30);
+  const waiting = await seedCheck(26, "2".repeat(40), "waiting_image", 20);
+  const newest = await checks.get(await seedCheck(26, "3".repeat(40), "waiting_image", 10));
+  assert.ok(newest);
+  assert.equal(await checks.supersede(newest), "current");
+  assert.deepEqual(
+    (await checks.ofPullRequest(PROJECT_ID, REPOSITORY.id, 26)).map((one) => one.state),
+    ["waiting_image", "skipped", "running"],
+  );
+  const skipped = await checks.get(waiting);
+  assert.ok(skipped);
+  assert.equal(skipped.reason, "a newer commit (3333333) supersedes it");
+  assert.equal(await checks.supersede(skipped), "stale");
+});
+
 test("two sandboxes that push the same commits each find their own version before", async () => {
   const shas = ["31", "32"].map((one) => one.padEnd(40, "0"));
   const versionOf = (sandbox: number, commit: number) =>
@@ -707,4 +732,46 @@ test("an eval of another sandbox starts no run", async () => {
   ]);
   const after = (await client.query("select count(*)::int as n from eval_experiments")).rows[0];
   assert.deepEqual(after, before);
+});
+
+test("the comparison of an eval with two models has no single cost, with one model it has", async () => {
+  ready.add(V_HEAD);
+  const experimentStore = createDrizzleExperimentStore(db);
+  /** The comparison of the same eval on both versions: the large model costs ten times the small. */
+  const compared = async (name: string, model: string[]) => {
+    const { id: evalId } = await seedEval(db, { name, content: { matrix: { model } } });
+    await createDrizzleCaseStore(db).create({
+      projectId: PROJECT_ID,
+      evalId,
+      name: "a",
+      labels: [],
+      content: content(),
+      createdBy: "user_1",
+    });
+    const ended: string[] = [];
+    for (const [version, cost] of [
+      [V_BASE, 0.01],
+      [V_HEAD, 0.02],
+    ] as const) {
+      const [{ experimentId, error }] = await runs().start(PROJECT_ID, [evalId], version, name);
+      assert.ok(experimentId, error ?? "no run");
+      await client.query(
+        `update eval_trials set state = 'done', result = 'pass', duration_ms = 1000,
+           cost_usd = $2::float8 * (1 + 9 * variant) where experiment_id = $1`,
+        [experimentId, cost],
+      );
+      await experimentStore.close(experimentId, new Date());
+      ended.push(experimentId);
+    }
+    const [before, after] = ended;
+    const run = { evalId, eval: name, before, after, reused: false, error: null };
+    const comparison = await compareRun(experiments())(PROJECT_ID, run);
+    assert.ok(comparison?.ok);
+    return comparison.figures;
+  };
+  assert.deepEqual(await compared("Two models", ["small", "large"]), { variants: 2 });
+  const one = await compared("One model", ["large"]);
+  assert.ok("costChange" in one);
+  assert.equal(one.baseline.meanCostUsd, 0.01);
+  assert.equal(one.costChange, 1);
 });

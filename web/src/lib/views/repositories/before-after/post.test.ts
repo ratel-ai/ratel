@@ -41,8 +41,16 @@ function pullRequest(options: {
   image?: string;
   /** Where that image stands. */
   status?: string;
+  /** The tools that it declares. */
+  tools?: string[];
 }) {
   const app = githubApp();
+  const version = {
+    id: "v-head",
+    sandbox: options.image ?? "",
+    status: options.status ?? "preparing",
+    tools: options.tools ?? [],
+  };
   const deps = fakeDeps({
     commits: new Map(
       Object.entries(options.diffs).map(([sha, diff]) => [
@@ -50,21 +58,7 @@ function pullRequest(options: {
         { sandboxVersionId: options.image ? "v-head" : null, diff, diffTruncated: false },
       ]),
     ),
-    versions: new Map(
-      options.image
-        ? [
-            [
-              "v-head",
-              {
-                id: "v-head",
-                sandbox: options.image,
-                status: options.status ?? "preparing",
-                tools: [],
-              },
-            ],
-          ]
-        : [],
-    ),
+    versions: new Map(options.image ? [["v-head", version]] : []),
     evals: options.evals ?? [REFUNDS],
     agents: options.agents ?? [SUPPORT],
   });
@@ -80,6 +74,9 @@ function pullRequest(options: {
   return {
     app,
     comments: () => app.comments.get("acme/agents") ?? [],
+    imageReady: () => {
+      version.status = "ready";
+    },
     push: (headSha: string) =>
       runBeforeAfter("p1", { repositoryId: 4242, pullRequest: 12, headSha, baseSha: BASE }, deps),
   };
@@ -256,6 +253,27 @@ test("a newer check that writes at the same time as an older one has the last wo
   };
   await pr.post(older.id);
   assert.match(pr.body(), /### Ratel · `ccccccc`/);
+});
+
+test("a check that ends while its first comment is on its way still says why no eval runs", async () => {
+  const pr = pullRequest({
+    diffs: { [HEAD]: diffOf("tools/send_email.py") },
+    agents: [],
+    image: "support",
+    tools: ["refund_order", "send_email"],
+  });
+  const upsert = pr.app.upsertIssueComment.bind(pr.app);
+  // A second job of the check finds that no eval runs, before the first one knows its comment.
+  pr.app.upsertIssueComment = async (...input) => {
+    pr.app.upsertIssueComment = upsert;
+    pr.imageReady();
+    await pr.push(HEAD);
+    return upsert(...input);
+  };
+  await pr.push(HEAD);
+  const [comment, ...others] = pr.comments();
+  assert.deepEqual(others, []);
+  assert.match(comment.body, /⏭️ Skipped: No eval runs: .*send\\_email/);
 });
 
 test("an image with evals to run gets a comment in a repository where Ratel found no agent", async () => {

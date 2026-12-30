@@ -90,7 +90,7 @@ export type CheckSelection = Selection & {
   agents?: AgentChange[];
   /** Ratel found no agent at all in the repository. */
   noAgentFound?: true;
-  /** An earlier selection of this check had evals, and its comment named them. */
+  /** An earlier selection of this check had evals: its comment can have named them. */
   evalsBefore?: true;
 };
 
@@ -310,11 +310,12 @@ async function advance(
   const failed =
     source.mode === "ratel_build" && source.build?.state === "failed" ? source.build : null;
   const { failedBuildId: _, ...read } = chosen.selection;
-  const named = check.commentId !== null && (check.selection?.evals ?? []).length > 0;
+  // `commentId` cannot say that the comment named them: it is stored after the write to GitHub ends.
+  const hadEvals = (check.selection?.evals ?? []).length > 0;
   const selection: CheckSelection = {
     ...read,
     ...(failed ? { failedBuildId: failed.id } : {}),
-    ...(named || check.selection?.evalsBefore ? { evalsBefore: true } : {}),
+    ...(hadEvals || check.selection?.evalsBefore ? { evalsBefore: true } : {}),
   };
   if (selection.mode === "none") {
     // Until each image is ready, an image for another sandbox with evals can still come.
