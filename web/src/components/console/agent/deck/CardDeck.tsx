@@ -53,6 +53,7 @@ export function CardDeck({
   front,
   onFront,
   ownCard,
+  onLeaving,
 }: NeedsYouCardsProps) {
   const { at, open, count, waiting, go } = usePile(cards, { front, onFront });
   const headingId = useId();
@@ -174,13 +175,28 @@ export function CardDeck({
     if (count < 2) setSpread(false);
   }, [count]);
 
-  if (!open) return null;
+  const isIdle = kept.length === 0;
+  useEffect(() => {
+    if (isIdle) onLeaving?.(false);
+  }, [isIdle, onLeaving]);
+
+  if (!open && isIdle) return null;
 
   const leaves = (id: string) => setDeciding((now) => (now === id ? null : now));
+  const toggleSpread = () => {
+    setTurned(null);
+    setSpread((now) => !now);
+  };
   const letGo = (id: string) => {
     table.current?.giveBack(id);
     leaves(id);
     setKept((now) => now.filter((card) => card.id !== id));
+    // The last card has left: the deck goes, and the focus goes to what stands in its place.
+    if (listed.current.length === 0) focusAfterRemoval(null, id);
+  };
+  const keep = (card: NeedsYouCard) => {
+    setKept((now) => [...now.filter(({ id }) => id !== card.id), card]);
+    onLeaving?.(true);
   };
   /** The card stays over the pile until its decision is there; then it goes its way. */
   const decide = async (card: NeedsYouCard, input: CardActInput) => {
@@ -188,7 +204,7 @@ export function CardDeck({
     table.current?.keep(card.id);
     setTurned(null);
     setDeciding(card.id);
-    setKept((now) => [...now.filter(({ id }) => id !== card.id), card]);
+    keep(card);
     const result = await onAct(card.id, input).catch((error: unknown) => {
       letGo(card.id);
       throw error;
@@ -217,7 +233,7 @@ export function CardDeck({
   const dismiss = async (card: NeedsYouCard, action: CardDismissAction) => {
     table.current?.keep(card.id);
     setTurned(null);
-    setKept((now) => [...now.filter(({ id }) => id !== card.id), card]);
+    keep(card);
     dismissed.current.add(card.id);
     onDismiss?.(card, action);
     focusAfterRemoval(deck.current, card.id);
@@ -267,7 +283,7 @@ export function CardDeck({
   }));
   // In the spread the cards read two at a time, from the left.
   const reads = wide ? shown.filter((id) => !read.includes(id)).slice(0, READS) : [];
-  const lit = byId.get((wide && up !== null && shown[up]) || (staged ?? "")) ?? open;
+  const lit = byId.get((wide && up !== null && shown[up]) || (staged ?? "")) ?? open ?? kept[0];
   const words = pileWords({ waiting, cards: count, working: 0, done: 0, doneCapped: false });
   return (
     <section
@@ -280,7 +296,10 @@ export function CardDeck({
       onKeyDown={onKeyDown}
       data-card-stack="large"
     >
-      <Light papers={[...new Set(cards.map(cardPaper))]} lit={cardPaper(lit)} />
+      <Light
+        papers={[...new Set([...cards, ...kept].map(cardPaper))]}
+        lit={lit ? cardPaper(lit) : null}
+      />
       <div className="card-deck-room">
         <DeckHeader
           title={title ?? words.title}
@@ -291,7 +310,7 @@ export function CardDeck({
           at={at}
           count={count}
           spread={wide}
-          onSpread={own ? undefined : () => setSpread((now) => !now)}
+          onSpread={own ? undefined : toggleSpread}
           onPrevious={() => show(at - 1)}
           onNext={() => (spread ? show(at + 1) : send())}
         />
@@ -374,7 +393,7 @@ export function CardDeck({
 }
 
 /** One light for each paper of the deck. The one of the front card is lit, and the others go out. */
-function Light({ papers, lit }: { papers: readonly Paper[]; lit: Paper }) {
+function Light({ papers, lit }: { papers: readonly Paper[]; lit: Paper | null }) {
   return (
     <div aria-hidden className="card-deck-light">
       {papers.map((paper) => (

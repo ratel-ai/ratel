@@ -164,7 +164,9 @@ export function OverviewSetupPanel({
     doneCapped: recent.length >= RECENT_LIMIT,
   });
   // The deck has what was done in its header line, so nothing stands over it or under it.
-  const deck = inDeck(look ?? "plain", cards);
+  // It stays while its last card gets a seal and leaves; then the page says that all is quiet.
+  const [leaving, setLeaving] = useState(false);
+  const deck = inDeck(look ?? "plain", cards) || (look === "deck" && leaving);
   const pinned = deck ? top : undefined;
   const setPileFront = asks?.setPileFront;
   useEffect(() => {
@@ -215,6 +217,8 @@ export function OverviewSetupPanel({
               key={deck ? "deck" : (top ?? "stack")}
               projectId={projectId}
               cards={cards}
+              asDeck={deck}
+              onLeaving={setLeaving}
               front={asks?.pileFront}
               onFront={asks?.setPileFront}
               onAct={actAndSay}

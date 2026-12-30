@@ -149,6 +149,13 @@ export type NeedsYouCardsProps = {
   ) => { node: ReactNode; face: ReactNode; wide: boolean; paper: Paper } | null;
   /** The deck: what was done lately, which its header line opens. The pile has it under the cards. */
   done?: DoneLately;
+  /** The cards lie as a deck: the page says it. Without it, `inDeck` decides. */
+  asDeck?: boolean;
+  /**
+   * A card of the deck is on its way out, also when the list is empty by then: the page keeps the
+   * deck until it has left.
+   */
+  onLeaving?: (isLeaving: boolean) => void;
 };
 
 /** On the page with the look `deck` the pile is a deck of tall cards, in a chunk of its own. */
@@ -157,7 +164,11 @@ const CardDeck = dynamic(() => import("./deck/CardDeck").then((module) => module
 export function NeedsYouCards(props: NeedsYouCardsProps) {
   const look = useCardLook();
   const page = props.size !== "compact" && !props.bare;
-  return page && inDeck(look, props.cards) ? <CardDeck {...props} /> : <CardPile {...props} />;
+  return page && (props.asDeck ?? inDeck(look, props.cards)) ? (
+    <CardDeck {...props} />
+  ) : (
+    <CardPile {...props} />
+  );
 }
 
 function CardPile({

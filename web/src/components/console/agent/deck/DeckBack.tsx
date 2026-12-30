@@ -3,7 +3,7 @@
 import { BadgerMark } from "@ratel/design-system/badger-mark";
 import type { DeckCardRoom } from "@ratel/design-system/deck-card";
 import { Pictogram } from "@ratel/design-system/dot-matrix";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
 import { topicWords } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
@@ -31,8 +31,15 @@ export default function DeckBack({
 }) {
   const reason = card.why ?? card.title;
   const sign = <Pictogram rows={cardPictogram(card)} />;
+  const corner = useRef<HTMLButtonElement>(null);
   const words = useRef<HTMLDivElement>(null);
   const room = useRoom(words);
+  // The first back of the page can load after its card has turned: the button that had the focus is
+  // hidden by then, so the focus is lost.
+  useEffect(() => {
+    if (document.activeElement !== document.body) return;
+    if (corner.current?.closest("[data-over]")) corner.current.focus({ preventScroll: true });
+  }, []);
   const picture = useMemo<PlatePicture>(
     () => ({ kind: "rosette", border: true, seed: seedOf(card.id) }),
     [card.id],
@@ -48,6 +55,7 @@ export default function DeckBack({
         <BadgerMark className="deck-back-mark" style={{ left: centre.x, top: centre.y }} />
       ) : null}
       <button
+        ref={corner}
         type="button"
         className="deck-card-suit deck-back-corner"
         aria-label="Turn the card back"
