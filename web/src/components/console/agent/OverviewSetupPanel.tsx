@@ -2,6 +2,7 @@
 
 import { Button } from "@ratel/design-system/button";
 import { toast } from "@ratel/design-system/toast";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
@@ -10,7 +11,6 @@ import {
 } from "@/app/(console)/project/[projectId]/overview-actions";
 import { settleOnboardingTourAction } from "@/app/(console)/tour-actions";
 import { SetupStateContext, useSetupState } from "@/components/console/onboarding/setup/hold";
-import { SetupArc } from "@/components/console/onboarding/setup/SetupArc";
 import type { SetupNode } from "@/components/console/onboarding/setup/SetupNodes";
 import { SetupProgress } from "@/components/console/onboarding/setup/SetupProgress";
 import { withSetup } from "@/lib/agents/cards/list";
@@ -28,10 +28,16 @@ import { type AgentAsks, useAgentAsks } from "./AgentAsks";
 import { AgentDoneLine } from "./AgentDoneLine";
 import { AllQuiet } from "./AllQuiet";
 import { CardLookProvider } from "./CardLook";
-import { DeckQuiet } from "./deck/DeckQuiet";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { RecentWork } from "./OverviewBriefing";
 import { AskAgentButton } from "./PileHeader";
+
+/* Only the look `deck` loads these, with their styles. */
+const SetupArc = dynamic(() =>
+  import("@/components/console/onboarding/setup/SetupArc").then((module) => module.SetupArc),
+);
+const getQuiet = () => import("./deck/DeckQuiet");
+const DeckQuiet = dynamic(() => getQuiet().then((module) => module.DeckQuiet));
 
 /** While the agent works, how often the page looks for its changes of the layout. */
 const LIVE_POLL_MS = 2_000;
@@ -189,6 +195,10 @@ export function OverviewSetupPanel({
     ) : said.length > 0 ? (
       said.map((text) => <span key={text}>{text}</span>)
     ) : undefined;
+  // It is here before the last card leaves.
+  useEffect(() => {
+    if (look === "deck") void getQuiet();
+  }, [look]);
   // With the look of the deck and no card left, the quiet state has all of that.
   const quiet = look === "deck" && !deck && !unread;
   const doneSaid = note ? (

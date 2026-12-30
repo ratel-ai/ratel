@@ -12,6 +12,7 @@ import {
   SplitCardTitle,
 } from "@ratel/design-system/split-card";
 import { X } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -32,7 +33,11 @@ import { projectRoot } from "@/lib/console/navigation";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
 import { foldInto } from "./fold";
-import { WelcomeLandscape } from "./WelcomeLandscape";
+
+/** Only the look `deck` loads it, with its styles. */
+const WelcomeLandscape = dynamic(() =>
+  import("./WelcomeLandscape").then((module) => module.WelcomeLandscape),
+);
 
 /** No password manager fills these: they are names, not a sign-in. */
 const NO_FILL = {
