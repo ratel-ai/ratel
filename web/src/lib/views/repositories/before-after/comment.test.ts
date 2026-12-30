@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ComparedCase, Comparison } from "@/lib/views/evals/domain/compare";
+import type { ComparedCase, CompareRefusal } from "@/lib/views/evals/domain/compare";
+import { compareFigures, type FigureTrial } from "@/lib/views/evals/domain/run-figures";
 import { type Check, type CheckSelection, notPreparedReason } from "./check";
-import { renderComment } from "./comment";
+import { type RunComparison, renderComment } from "./comment";
 
 // Inline snapshots of the PR comment, one per state of a check.
 const LINKS = { origin: "https://app.ratel.sh" };
@@ -78,15 +79,28 @@ function compared(name: string, before: "pass" | "fail", after: "pass" | "fail")
   return { caseId: name, name, change, baseline: side(before), candidate: side(after) };
 }
 
-const REGRESSED: Comparison = {
+/** One trial of the compared case for each `[cost, milliseconds]`. */
+function trials(...all: Array<[number | null, number | null]>): FigureTrial[] {
+  return all.map(([costUsd, durationMs]) => ({ caseVersionId: "cv", costUsd, durationMs }));
+}
+const COMPARED = [compared("refund once", "pass", "pass")];
+
+const REGRESSED: RunComparison = {
   ok: true,
   verdict: "regressed",
   rule: "",
   cases: [compared("refund twice", "pass", "fail"), compared("refund once", "pass", "pass")],
   excluded: [],
   excludedMessage: null,
+  figures: compareFigures(
+    trials([0.03, 4_000], [0.034, 4_400]),
+    trials([0.04, 3_800], [0.05, 4_000]),
+    COMPARED,
+  ),
 };
 
+const FIGURES =
+  "<sub>Cost: the mean cost of one run of the agent, as the agent reports it. Time: the median time of one run.</sub>";
 const FOOTER = "<sub>Ratel comments on PRs that change an agent · PR #12 · check `check-1`</sub>";
 const NEXT =
   "🚢 **A merge is not a deploy.** Once a release or deploy runs this code, Ratel compares it with the previous version (errors, cost, quality) in [Agent health](https://app.ratel.sh/project/p1/health).";
@@ -130,9 +144,11 @@ test("running links each eval to its comparison", () => {
       "",
       "▶️ Ratel runs 1 eval on `bbbbbbb` (before) and `aaaaaaa` (after).",
       "",
-      "| Eval | Before | After | Why it runs |",
-      "|---|---|---|---|",
-      `| [Refunds](${LINK}) | … | … | the change touches the tool refund\\_order |`,
+      "| Eval | Before | After | Cost | Time | Why it runs |",
+      "|---|---|---|---|---|---|",
+      `| [Refunds](${LINK}) | … | … | … | … | the change touches the tool refund\\_order |`,
+      "",
+      FIGURES,
       "",
       FOOTER,
     ].join("\n"),
@@ -147,9 +163,11 @@ test("done gives the verdict, the scores, the changed cases and the untested too
       "",
       "**Verdict: regressed** · 1 eval on this change, `bbbbbbb` → `aaaaaaa`",
       "",
-      "| Eval | Before | After | Why it runs |",
-      "|---|---|---|---|",
-      `| [Refunds](${LINK}) | 2/2 | 1/2 | the change touches the tool refund\\_order |`,
+      "| Eval | Before | After | Cost | Time | Why it runs |",
+      "|---|---|---|---|---|---|",
+      `| [Refunds](${LINK}) | 2/2 | 1/2 | $0.032 → $0.045 (+41%) | 4.2 s → 3.9 s (−7%) | the change touches the tool refund\\_order |`,
+      "",
+      FIGURES,
       "",
       "**Changed cases**",
       "",
@@ -164,8 +182,63 @@ test("done gives the verdict, the scores, the changed cases and the untested too
   );
 });
 
+test("the cost cell counts the trials with no cost, and an agent that reports none says so", () => {
+  const row = (before: FigureTrial[], after: FigureTrial[]) => {
+    const e1 = { ...REGRESSED, figures: compareFigures(before, after, COMPARED) };
+    const body = renderComment(check({ state: "done" }), { e1 }, LINKS);
+    return body.split("\n").find((line) => line.startsWith("| [Refunds]"));
+  };
+  assert.match(
+    row(trials([0.02, 1_000]), trials([0.04, 2_000], [null, 2_000])) ?? "",
+    / \| \$0\.020 → \$0\.040 \(no cost: 1 of 2 runs after\) \| 1\.0 s → 2\.0 s \(\+100%\) \| /,
+  );
+  assert.match(
+    row(trials([null, 1_000]), trials([null, 1_000])) ?? "",
+    / \| the agent reports none \| 1\.0 s → 1\.0 s \(0%\) \| /,
+  );
+});
+
+test("the cost and the time never change the verdict", () => {
+  const e1: RunComparison = {
+    ...REGRESSED,
+    verdict: "unchanged",
+    cases: COMPARED,
+    figures: compareFigures(trials([0.01, 100]), trials([9, 90_000]), COMPARED),
+  };
+  const body = renderComment(check({ state: "done" }), { e1 }, LINKS);
+  assert.match(body, /\*\*Verdict: unchanged\*\*/);
+});
+
+test("runs that did not start or do not compare show no figures", () => {
+  const [run] = check().runs;
+  const failed = check({ state: "done", runs: [{ ...run, after: null, error: "no sandbox" }] });
+  assert.match(renderComment(failed, {}, LINKS), /\| Refunds \| — \| — \| — \| — \| not run: /);
+  const refusal: CompareRefusal = {
+    ok: false,
+    reason: "scorers_differ",
+    message: "",
+    scorers: [],
+  };
+  const refused = renderComment(check({ state: "done" }), { e1: refusal }, LINKS);
+  assert.match(refused, /\) \| — \| — \| — \| — \| the change/);
+});
+
+test("with an image and no changed agent, the comment has the evals and no part about agents", () => {
+  const { agents: _, ...unknown } = SELECTION;
+  for (const selection of [unknown, { ...SELECTION, agents: [] }]) {
+    const body = renderComment(check({ selection }), { e1: null }, LINKS);
+    assert.ok(body.startsWith("### Ratel · `aaaaaaa`\n\n#### 🧪 Evals\n\n▶️ Ratel runs 1 eval"));
+    assert.doesNotMatch(body, /changed|Agent health/);
+    assert.ok(
+      body.endsWith(
+        "<sub>Ratel comments on PRs that send an image with evals to run · PR #12 · check `check-1`</sub>",
+      ),
+    );
+  }
+});
+
 test("done lists at most 10 changed cases", () => {
-  const many: Comparison = {
+  const many: RunComparison = {
     ...REGRESSED,
     cases: Array.from({ length: 12 }, (_, i) => compared(`case ${i}`, "pass", "fail")),
   };
@@ -235,7 +308,7 @@ test("an image that Ratel did not prepare in time is not a missing image", () =>
 });
 
 test("names from the customer cannot add Markdown, HTML or a mention", () => {
-  const sneaky: Comparison = {
+  const sneaky: RunComparison = {
     ...REGRESSED,
     cases: [compared("<img src=x> @octo | [x](https://evil)\nnext", "pass", "fail")],
   };
@@ -246,7 +319,7 @@ test("names from the customer cannot add Markdown, HTML or a mention", () => {
 });
 
 test("entities, cross-references and newlines in names stay plain text", () => {
-  const sneaky: Comparison = {
+  const sneaky: RunComparison = {
     ...REGRESSED,
     cases: [compared("&commat;octo fixes acme/repo#1", "pass", "fail")],
   };

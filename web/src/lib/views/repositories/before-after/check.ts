@@ -20,8 +20,8 @@ import { type AgentChange, type AgentFacts, changedAgents } from "./agents";
  * 1. the change: the diff that `ratel push --ci` sent with the head commit, else GitHub's
  *    comparison of the base and the head (paths only);
  * 2. the agents it changes (`agents.ts`, RAT-2216) and the evals it touches (`selectForCommit`);
- *    `none` ends the check as `skipped`. Only a check whose change changes an agent gets a PR
- *    comment (`post.ts`);
+ *    `none` ends the check as `skipped`. Only a check whose change changes an agent, or
+ *    whose image has evals to run, gets a PR comment (`post.ts`);
  *    With a version, only the evals of its sandbox and the evals with no sandbox count;
  * 3. the after version: the version of the head commit. Without a ready one the check waits
  *    (`waiting_image`) until `wait_until` (decision image-wait); a push of that commit renews the

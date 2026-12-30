@@ -338,9 +338,15 @@ test("a pull request goes from the webhook to done with a run before and after",
   // Both runs end: the drain step closes the check.
   assert.deepEqual(await drain(), { timedOut: 0, requeued: 0, done: 0, failed: 0 });
   // The sandbox ran each trial: they are done.
-  await client.query("update eval_trials set state = 'done' where experiment_id = any($1)", [
-    [run.before, run.after],
-  ]);
+  for (const [id, cost, ms] of [
+    [run.before, 0.032, 4_200],
+    [run.after, 0.045, 3_900],
+  ]) {
+    await client.query(
+      "update eval_trials set state = 'done', result = 'pass', cost_usd = $2, duration_ms = $3 where experiment_id = $1",
+      [id, cost, ms],
+    );
+  }
   await store_.close(run.before, new Date());
   assert.equal((await drain()).done, 0, "the run on the new version still runs");
   await store_.close(run.after, new Date());
@@ -364,6 +370,7 @@ test("a pull request goes from the webhook to done with a run before and after",
   const [done] = comments(12);
   assert.match(done.body, new RegExp(`^<!-- ratel:before-after:${PROJECT_ID} -->`));
   assert.match(done.body, /\*\*Verdict: /);
+  assert.ok(done.body.includes("| $0.032 → $0.045 (+41%) | 4.2 s → 3.9 s (−7%) |"), done.body);
   assert.ok(
     done.body.includes(
       `/project/${PROJECT_ID}/evals/${afterRun?.evalId}/runs/${run.after}?against=${run.before}`,

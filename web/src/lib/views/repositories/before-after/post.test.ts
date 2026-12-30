@@ -36,16 +36,22 @@ function pullRequest(options: {
   diffs: Record<string, string>;
   agents?: AgentFacts[];
   evals?: EvalTarget[];
+  /** The sandbox whose image each head commit has; none when absent. */
+  image?: string;
 }) {
   const app = githubApp();
   const deps = fakeDeps({
     commits: new Map(
       Object.entries(options.diffs).map(([sha, diff]) => [
         sha,
-        { sandboxVersionId: null, diff, diffTruncated: false },
+        { sandboxVersionId: options.image ? "v-head" : null, diff, diffTruncated: false },
       ]),
     ),
-    versions: new Map(),
+    versions: new Map(
+      options.image
+        ? [["v-head", { id: "v-head", sandbox: options.image, status: "preparing", tools: [] }]]
+        : [],
+    ),
     evals: options.evals ?? [REFUNDS],
     agents: options.agents ?? [SUPPORT],
   });
@@ -142,6 +148,31 @@ test("a pull request that commented, then turns docs-only, keeps its old comment
   assert.equal(pr.comments().length, 1);
   assert.equal(pr.comments()[0].body, before);
   assert.doesNotMatch(pr.comments()[0].body, /ccccccc/);
+});
+
+test("an image with evals to run gets a comment in a repository where Ratel found no agent", async () => {
+  const diffs = { [HEAD]: diffOf("src/chat/route.ts") };
+  const pr = pullRequest({ diffs, agents: [], image: "support" });
+  await pr.push(HEAD);
+  const [comment] = pr.comments();
+  assert.ok(comment, "a comment is written");
+  assert.match(comment.body, /#### 🧪 Evals/);
+  assert.match(comment.body, /\| Refunds \| /);
+  assert.doesNotMatch(comment.body, /agents? changed/);
+});
+
+test("with no changed agent, no image or no eval to run gets no comment", async () => {
+  const diffs = { [HEAD]: diffOf("src/chat/route.ts") };
+  const billing = { ...REFUNDS, sandbox: "billing" };
+  for (const pr of [
+    pullRequest({ diffs, agents: [] }),
+    pullRequest({ diffs, agents: [], image: "support", evals: [] }),
+    pullRequest({ diffs, agents: [], image: "support", evals: [billing] }),
+    pullRequest({ diffs: { [HEAD]: diffOf("README.md") }, agents: [], image: "support" }),
+  ]) {
+    await pr.push(HEAD);
+    assert.deepEqual(pr.comments(), []);
+  }
 });
 
 test("two projects that link one repository write a comment each", async () => {

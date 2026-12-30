@@ -1,12 +1,14 @@
 import { currentVersion as currentCase } from "@/lib/views/evals/domain/case";
-import { type CompareRefusal, type Comparison, compare } from "@/lib/views/evals/domain/compare";
+import { type CompareRefusal, compare } from "@/lib/views/evals/domain/compare";
 import { currentVersion, datasetOf, type EvalScorer } from "@/lib/views/evals/domain/eval";
 import type { Counts } from "@/lib/views/evals/domain/experiment";
+import { compareFigures } from "@/lib/views/evals/domain/run-figures";
 import { isMcpTarget } from "@/lib/views/evals/domain/target";
 import { startEachEvalRun } from "@/lib/views/evals/eval-runs";
 import type { ExperimentDeps } from "@/lib/views/evals/experiments";
 import type { EvalTarget } from "../selection/select";
 import type { CheckRun, EvalRuns } from "./check";
+import type { RunComparison } from "./comment";
 
 /**
  * The evals of a project as the selection reads them, and their runs, over the eval core. A run of
@@ -131,9 +133,12 @@ export function evalRuns(
   };
 }
 
-/** The comparison of a run's before and after experiments; null while one of them runs. */
+/** The comparison of a run's before and after experiments, with its figures; null while one of them runs. */
 export function compareRun(deps: Pick<ExperimentDeps, "experiments">) {
-  return async (projectId: string, run: CheckRun): Promise<Comparison | CompareRefusal | null> => {
+  return async (
+    projectId: string,
+    run: CheckRun,
+  ): Promise<RunComparison | CompareRefusal | null> => {
     if (!run.before || !run.after) return null;
     const [before, after] = await Promise.all([
       deps.experiments.get(projectId, run.before),
@@ -145,10 +150,15 @@ export function compareRun(deps: Pick<ExperimentDeps, "experiments">) {
       deps.experiments.trials(before.id),
       deps.experiments.trials(after.id),
     ]);
-    return compare(
+    const comparison = compare(
       { experiment: before, trials: beforeTrials },
       { experiment: after, trials: afterTrials },
     );
+    if (!comparison.ok) return comparison;
+    return {
+      ...comparison,
+      figures: compareFigures(beforeTrials, afterTrials, comparison.cases),
+    };
   };
 }
 
