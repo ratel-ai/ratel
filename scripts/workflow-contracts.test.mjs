@@ -128,7 +128,7 @@ test("a failed night on main tells Slack, also when the report itself fails", ()
     body,
     /if: always\(\) && github\.ref == 'refs\/heads\/main' && \(needs\.test\.result != 'success' \|\| failure\(\)\)\n/,
   );
-  assert.match(body, /SLACK_WEBHOOK_URL: \$\{\{ secrets\.SLACK_ALERTS_CLOUD_WEBHOOK_URL \}\}\n/);
+  assert.match(body, /SLACK_WEBHOOK_URL: \$\{\{ secrets\.NIGHTLY_SLACK_WEBHOOK_URL \}\}\n/);
 });
 
 // Without the preload, a test file can lose the end of its report, and its tests are in no count.
