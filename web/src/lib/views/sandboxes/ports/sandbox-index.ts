@@ -5,6 +5,8 @@ export type SandboxSummary = {
   name: string;
   /** The newest version, of any status. */
   newest: SandboxVersion;
+  /** The newest version that is not `onlyById`, of any status, when `newest` is one of those. */
+  newestMerged: SandboxVersion | null;
   versions: number;
   /** The newest run of any version of the sandbox, eval trials too. Null: no run yet. */
   lastRunAt: Date | null;

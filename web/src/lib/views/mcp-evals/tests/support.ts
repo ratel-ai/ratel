@@ -47,7 +47,10 @@ export async function setup(over: Partial<McpEvalDeps> = {}) {
     secrets: createDrizzleSecretStore(db),
     sealingKey: () => ({ ok: true, key: KEY }),
     productionHosts: async () => new Set(["api.prod.example", "db.prod.example"]),
-    resolveHost: async (host) => (host === "api.prod.example" ? ["93.184.215.99"] : []),
+    dns: {
+      addresses: async (host) => (host === "api.prod.example" ? ["93.184.215.99"] : []),
+      aliases: async (host) => (host === "alias.example.com" ? ["api.prod.example"] : []),
+    },
     providerProblem: () => null,
     traceCases: {
       serverTraces: async () => [],

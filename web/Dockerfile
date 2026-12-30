@@ -165,7 +165,7 @@ CMD ["node", "web/server.js"]
 # network. The page of the server in Ratel chooses the stage `evals` by itself. No release
 # publishes it.
 FROM base AS evals-base
-RUN apt-get update && apt-get install -y --no-install-recommends postgresql \
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql libfaketime \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=clickhouse/clickhouse-server:25.8 /usr/bin/clickhouse /usr/bin/clickhouse
 RUN mkdir /data && chown node:node /data
@@ -185,6 +185,10 @@ RUN node web/scripts/check-rql-parser.mjs web/.next/standalone/web
 FROM evals-base AS evals-seed
 WORKDIR /app/web
 USER node
+# The time of the data (an ISO time), and the number of turns (optional). See seed.sh. The default time
+# is fixed: Ratel builds `evals` with no build argument, and the expected answers of its evals have dates.
+ARG EVAL_NOW=2026-12-29T10:15:00Z
+ARG SEED_TURNS=
 RUN --mount=type=bind,from=source,source=/app,target=/app scripts/mcp-eval-image/seed.sh
 
 FROM evals-base AS evals
@@ -196,6 +200,25 @@ USER node
 ENV PORT=3000
 EXPOSE 3000
 CMD ["/app/web/scripts/mcp-eval-image/serve.sh"]
+
+# --- evals-agent: the project agent for its evals (web/sandbox/project-agent/) --
+# The databases of `evals`, with the agent in place of the server. Its build sets its own EVAL_NOW.
+# No release publishes it.
+FROM source AS evals-agent-bundle
+RUN node web/sandbox/project-agent/bundle.mjs /app/agent
+
+FROM evals-base AS evals-agent
+COPY LICENSE NOTICE ./
+COPY web/scripts/mcp-eval-image web/scripts/mcp-eval-image
+COPY --from=evals-seed --chown=node:node /data /data
+COPY --from=evals-agent-bundle /app/agent agent
+COPY web/sandbox/project-agent/start.sh agent/start.sh
+WORKDIR /app/agent
+USER node
+ENV NODE_ENV=production PORT=8080
+EXPOSE 8080
+ENTRYPOINT ["./start.sh"]
+CMD []
 
 # One-shot demo data: the source tree with its dev tools, so the runtime targets stay without them.
 FROM source AS demo

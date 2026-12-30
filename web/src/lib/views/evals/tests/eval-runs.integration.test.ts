@@ -172,6 +172,33 @@ test("the eval can pin a runtime version, and a run can choose another one of it
   assert.equal(wrong.ok ? null : wrong.reason, "wrong_sandbox");
 });
 
+test("a run by name never takes a version of a pull request; its id does", async () => {
+  const { deps, start } = await setup();
+  const pullRequest = {
+    ...NEWEST,
+    id: "99999999-9999-4999-8999-999999999991",
+    origin: { branch: "fix/refund", pullRequest: 12, pullRequestTitle: null },
+    onlyById: true,
+  };
+  const all = [pullRequest, NEWEST, OLDER, OTHER];
+  deps.sandboxes.listVersions = async () => all;
+  deps.sandboxes.getVersion = async (_, id) => all.find((one) => one.id === id) ?? null;
+  for (const changes of [{}, { sandboxVersion: "latest" }]) {
+    const run = await start(changes);
+    assert.equal(run.ok ? run.experiment.sandboxVersionId : run.message, NEWEST.id);
+  }
+  const named = await start({ sandboxVersion: pullRequest.id });
+  assert.equal(named.ok ? named.experiment.sandboxVersionId : named.message, pullRequest.id);
+
+  deps.sandboxes.listVersions = async () => [pullRequest, OTHER];
+  const refused = await start();
+  assert.ok(!refused.ok);
+  assert.equal(refused.reason, "not_ready");
+  assert.equal(refused.onlyById, true);
+  assert.match(refused.message, /has no ready version of the default branch/);
+  assert.match(refused.message, /99999999-9999-4999-8999-999999999991 \(pull request #12\)/);
+});
+
 test("a pinned or building version that is not ready says its status: a push does not help it", async () => {
   const { db, deps, refunds, start } = await setup();
   const preparing = { ...OLDER, status: "preparing" as const };

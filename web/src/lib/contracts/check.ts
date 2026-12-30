@@ -79,8 +79,27 @@ export const TRIAL_FIELDS = [
 export function isTrialCheckPath(path: string): boolean {
   return (
     TRIAL_FIELDS.some((field) => field === path) ||
-    path === OUTPUT_PATH ||
-    (path.startsWith(OUTPUT_PREFIX) && path.length > OUTPUT_PREFIX.length) ||
+    isOutputPath(path) ||
     /^tool_arguments\..+\..+$/.test(path)
   );
 }
+
+/** Whether the path reads the answer of a trial, or one field of it. */
+export function isOutputPath(path: string): boolean {
+  return (
+    path === OUTPUT_PATH || (path.startsWith(OUTPUT_PREFIX) && path.length > OUTPUT_PREFIX.length)
+  );
+}
+
+/**
+ * Compares the output of an eval trial with the expected answer of its row, so the check has no
+ * value of its own. A trace has no expected answer: `CHECK_OPERATORS`, which scorers of traces and
+ * steps of funnels take, does not have it.
+ */
+export const EQUALS_EXPECTED = "equals_expected";
+/** The operators of a check of an eval. */
+export const TRIAL_CHECK_OPERATORS = [...CHECK_OPERATORS, EQUALS_EXPECTED] as const;
+export type TrialCheckOperator = (typeof TRIAL_CHECK_OPERATORS)[number];
+
+/** `value` is absent for `exists` and `equals_expected` only. */
+export type TrialCheckConfig = Omit<CheckConfig, "op"> & { op: TrialCheckOperator };

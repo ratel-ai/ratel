@@ -44,7 +44,10 @@ export type SimulatedAgentView = {
   folder: string;
   sandboxPath: string | null;
   latest: SandboxBuildView | null;
-  /** The version of the newest ready build: what `Open sandbox` opens. */
+  /**
+   * The version of the newest ready build of the default branch: what `Open sandbox` opens. With
+   * none, the one of the newest ready build of a pull request.
+   */
   active: { versionId: string; sandboxName: string; faithfulness: number | null } | null;
   tools: Array<{ name: string; source: string; exampleCount: number }>;
 };
@@ -108,7 +111,8 @@ export async function listSandboxBuilds(
     agents.map(async (agent) => {
       const own = builds.filter((build) => build.codeAgentId === agent.id);
       const latest = own[0] ?? null;
-      const ready = own.find((build) => build.state === "ready" && build.sandboxVersionId);
+      const made = own.filter((build) => build.state === "ready" && build.sandboxVersionId);
+      const ready = made.find((build) => build.pullRequest === null) ?? made[0];
       const version = ready ? names.find((v) => v.id === ready.sandboxVersionId) : undefined;
       let waiting: string | null = null;
       if (latest?.state === "waiting_for_traces") {

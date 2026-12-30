@@ -135,6 +135,31 @@ export function toolErrorText(span: DecodedSpan): string | null {
   return text ? text.slice(0, MAX_ERROR_TEXT) : null;
 }
 
+const CLAUDE_CODE_TOOL = "claude_code.tool";
+const CLAUDE_CODE_EXECUTION = "claude_code.tool.execution";
+
+/**
+ * How a Claude Code tool call failed, or null. Claude Code always ends its
+ * `claude_code.tool` span UNSET and reports a failure on the direct child that
+ * ran the tool (#850): error status, and the class in `error_class` (2.1.268
+ * and later). The child's `error` is not read: it can hold the whole message.
+ * Only spans of one export are joined, as in `attr-resolve.ts`.
+ */
+function claudeCodeFailure(
+  span: DecodedSpan,
+  childrenOf: ReadonlyMap<string, readonly DecodedSpan[]>,
+): { type: string; text: string | null } | null {
+  if (span.name !== CLAUDE_CODE_TOOL) return null;
+  for (const child of childrenOf.get(span.spanId) ?? []) {
+    if (child.name !== CLAUDE_CODE_EXECUTION) continue;
+    const type = toolErrorType(child);
+    if (!type) continue;
+    const named = attrString(child.attributes, "error_class")?.trim();
+    return { type: cutText(named || type, MAX_ERROR_TYPE), text: toolErrorText(child) };
+  }
+  return null;
+}
+
 /** A result cut short (an import keeps a few kilobytes) still opens like this when it failed. */
 const FAILED_PREFIX = /^\s*\{\s*"(?:ok|success)"\s*:\s*false\b|^\s*\{\s*"isError"\s*:\s*true\b/;
 /** The innermost error code a failed result names, as `"error":"tool_not_declared"`. */
@@ -416,6 +441,7 @@ export function deriveToolInvocations(
     const row = toolRow(
       span,
       byId,
+      childrenOf,
       dialect,
       toolId,
       callSpan,
@@ -436,6 +462,7 @@ export function deriveToolInvocations(
 function toolRow(
   span: DecodedSpan,
   byId: ReadonlyMap<string, DecodedSpan>,
+  childrenOf: ReadonlyMap<string, readonly DecodedSpan[]>,
   dialect: ToolDialect,
   toolId: string,
   callSpan: string,
@@ -445,7 +472,9 @@ function toolRow(
   sessionKeys: readonly string[],
 ): ParsedTraceEvent {
   // A call can fail without saying so on the span: its result says it instead.
-  const errorType = toolErrorType(span) ?? resultFailure(span);
+  // Claude Code says it on the child span that ran the tool.
+  const executionFailure = claudeCodeFailure(span, childrenOf);
+  const errorType = toolErrorType(span) ?? executionFailure?.type ?? resultFailure(span);
   const type = errorType ? "invoke_error" : "invoke_end";
   const session = sessionOfSpan(span, byId, sessionKeys)?.id;
   // The trace's root is this tool call: the trace holds no other one (a
@@ -459,7 +488,7 @@ function toolRow(
   const tookMs = startOk ? Math.max(0, Math.round(span.endUnixMs - span.startUnixMs)) : null;
   const empty = errorType ? null : resultEmpty(span);
   const hiddenError = errorType ? null : resultError(span);
-  const errorText = errorType ? toolErrorText(span) : null;
+  const errorText = errorType ? (toolErrorText(span) ?? executionFailure?.text ?? null) : null;
   const argHash = argumentHash(span);
   const sentArgHash = sentArgumentHash(span);
   const ask = importedAsk(span, byId);

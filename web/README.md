@@ -24,7 +24,8 @@ src/              the app's code (Next.js src folder)
   instrumentation.ts, proxy.ts (Cloud, copied from the edition folder)  Next.js hooks; they sit beside app/
 public/           static files
 scripts/          dev, seed, migration and build scripts
-Dockerfile        targets `oss`, `cloud` and `evals`; build context is the repository root
+sandbox/          the agents' eval entries for Ratel's sandbox evals (`project-agent/`, on the target `evals-agent` of the Dockerfile)
+Dockerfile        targets `oss`, `cloud`, `evals` and `evals-agent`; build context is the repository root
 next.config.ts    Cache Components (Partial Prefetching off), the edition folder (the #ee-composition alias, the build root, the TypeScript project), the browser's `@/config`, /v1 and /v2 rewrites, the default security headers (no page can be framed; set HSTS where you terminate TLS), standalone output
 config.example.json  a sample config file (see Configuration)
 ```
@@ -318,7 +319,12 @@ The stage `build-evals` builds the app of this image with no type check and no s
 (`SKIP_TYPECHECK=1`, `SKIP_SOURCE_MAPS=1`), because a VM that builds it has little memory: with
 the provider `boat`, 4 CPUs and 8 GB (`BOAT_BUILD_VM_TYPE`). CI checks the types, and the release images do not use this stage.
 
-The times of the data count back from the build. Build the image again when a case needs recent data.
+The data has a fixed time: `EVAL_NOW` of the stage `evals-seed`, 2026-12-29T10:15:00Z by default. The
+build keeps the time at the end of the seed in `/data/now`, and each container starts at that time. So
+"the last 30 days" has the same answer on each day and after each build. The settings need no variable
+for this. `EVAL_NOW` in the environment of the container sets another start time. When you change the
+default, also change the expected answers that have dates. The build of the target `evals-agent`
+gives its own time and number of turns (`sandbox/project-agent/README.md`).
 
 ## API keys and scopes
 

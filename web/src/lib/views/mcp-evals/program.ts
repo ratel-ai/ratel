@@ -136,7 +136,7 @@ export function directCall(
 /** Gives the request of the row to the reference agent, with the tools of the server. */
 export function agentTask(
   input: unknown,
-  profile: Pick<EvalProfile, "disposableData">,
+  profile: Pick<EvalProfile, "disposableData" | "agentDate">,
   subject: UsageSubject,
   agent: ReferenceAgent,
 ): ServerWork {
@@ -144,6 +144,7 @@ export function agentTask(
     agent.run({
       subject,
       input,
+      date: profile.agentDate,
       tools: await client.tools(signal),
       refusal: (tool) => toolRefusal(tool, profile.disposableData),
       call: (name, args, callSignal) => client.call(name, args, callSignal),

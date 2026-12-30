@@ -33,6 +33,8 @@ export type SandboxVersion = {
   git: { commit: string; dirty: boolean } | null;
   /** The branch and pull request of the commit, as its push or build recorded them. */
   origin?: VersionOrigin | null;
+  /** A run by name never takes it: its code is not on the default branch (`by-name.ts`). */
+  onlyById?: boolean;
   /** The tarball: of the image (gzip of `docker save`), or of the source for `ratel_build`. */
   bundle: { sha256: string; bytes: number };
   /** `push` when not set. */

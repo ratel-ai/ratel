@@ -17,6 +17,7 @@ import { createDrizzleJudgeBudget } from "../adapters/drizzle-judge-budget";
 import type { CaseContent } from "../domain/case";
 import type { EvalScorer } from "../domain/eval";
 import { countTrials, unscored } from "../domain/experiment";
+import { buildPredefined } from "../domain/predefined-scorers";
 import {
   advanceExperiment,
   CLAIM_STOPPED_MS,
@@ -398,6 +399,103 @@ test("the results: pass with an advisory judge, fail of a check, fail of the age
   assert.deepEqual([stored?.state, stored?.finishedAt !== null], ["completed", true]);
 });
 
+test("each trial compares with the expected answer of its row, and no judge runs", async () => {
+  const t = await setup();
+  let asked = 0;
+  t.deps.judge.judge = {
+    judgeFor: async () => {
+      asked += 1;
+      return null;
+    },
+  };
+  const exact = await t.evalWith("exact", [
+    {
+      id: "route",
+      name: "Right route",
+      gating: true,
+      definition: { kind: "check", config: { path: "output.route", op: "equals_expected" } },
+    },
+  ]);
+  await t.addCase("right", { expectedOutput: "refund" }, [], exact);
+  await t.addCase("wrong", { expectedOutput: "reject" }, [], exact);
+  await t.addCase("no answer", {}, [], exact);
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  for (const run of t.runs.values()) t.end(run, {}, { route: "refund" });
+  await t.step(experiment);
+  const names = new Map(experiment.caseVersions.map((one) => [one.versionId, one.name]));
+  const results = (await t.trials(experiment.id)).map(({ caseVersionId, result, scorers }) => [
+    names.get(caseVersionId),
+    { result, status: scorers[0]?.status, reason: scorers[0]?.reason },
+  ]);
+  assert.deepEqual(Object.fromEntries(results), {
+    right: {
+      result: "pass",
+      status: "pass",
+      reason: 'The expected answer is "refund". The value of output.route is "refund".',
+    },
+    wrong: {
+      result: "fail",
+      status: "fail",
+      reason: 'The expected answer is "reject". The value of output.route is "refund".',
+    },
+    "no answer": {
+      result: "invalid",
+      status: "not_scored",
+      reason: "The row has no expected answer.",
+    },
+  });
+  assert.equal(asked, 0);
+});
+
+test("the judge of the expected answer is not asked for a row with none; an own judge is", async () => {
+  const t = await setup();
+  const judge = await t.deps.judge.judge.judgeFor(SUBJECT);
+  const asked: string[] = [];
+  t.deps.judge.judge = {
+    judgeFor: async () =>
+      judge && {
+        ...judge,
+        ask: async (request) => {
+          asked.push(request.instructions);
+          return judge.ask(request);
+        },
+      },
+  };
+  const matches = buildPredefined("matches_expected", {});
+  assert.ok(matches.ok);
+  const judged = await t.evalWith("judged", [
+    {
+      id: "matches",
+      name: "Matches",
+      gating: true,
+      definition: matches.definition,
+      ref: { source: "predefined", key: "matches_expected", settings: {} },
+    },
+    // An own judge scorer, also when it asks the same question.
+    { id: "own", name: "Own", gating: false, definition: matches.definition },
+  ]);
+  await t.addCase("with", { expectedOutput: "No." }, [], judged);
+  await t.addCase("without", {}, [], judged);
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  for (const run of t.runs.values()) t.end(run);
+  await t.step(experiment);
+  const names = new Map(experiment.caseVersions.map((one) => [one.versionId, one.name]));
+  const results = (await t.trials(experiment.id)).map(({ caseVersionId, result, scorers }) => [
+    names.get(caseVersionId),
+    [result, ...scorers.map(({ status }) => status)],
+  ]);
+  assert.deepEqual(Object.fromEntries(results), {
+    with: ["pass", "pass", "pass"],
+    without: ["invalid", "not_scored", "pass"],
+  });
+  const without = (await t.trials(experiment.id)).find(({ result }) => result === "invalid");
+  assert.equal(without?.scorers[0]?.reason, "The row has no expected answer.");
+  // Two questions for each judge that is asked: both judges of one row, one judge of the other.
+  assert.equal(asked.length, 6);
+});
+
 test("the row and its frozen lists do not change after the start", async () => {
   const t = await setup();
   const made = await t.addCase("one");
@@ -732,6 +830,58 @@ test("a scoring that fails one time is tried again, and its trial gets its resul
   assert.equal((await t.trials(experiment.id))[0]?.result, "pass");
 });
 
+test("an exact scorer follows the limits: 3 scorings, and a failure of the provider is no result", async () => {
+  const t = await setup();
+  const definition = { kind: "check", config: { path: "output.route", op: "equals_expected" } };
+  const scorer = { id: "route", name: "Right route", gating: true, definition } as EvalScorer;
+  const exact = await t.evalWith("exact", [scorer]);
+  await t.addCase("one", { expectedOutput: "refund" }, [], exact);
+  const experiment = await t.start({ trialsPerCase: 2 });
+  await t.step(experiment);
+  failOpen(t);
+  await t.step(experiment);
+  const waiting = await t.trials(experiment.id);
+  assert.deepEqual(countTrials(waiting), { pass: 0, fail: 0, invalid: 0, open: 2 });
+  t.pass(15_000);
+  // One trial tries the provider, and the other one starts when it has a VM.
+  for (const _ of [1, 2]) {
+    await t.step(experiment);
+    for (const run of t.runs.values()) {
+      if (run.status === "running") Object.assign(run, { startedAt: t.deps.now() });
+    }
+  }
+  await t.step(experiment);
+  for (const run of t.runs.values()) {
+    if (run.status === "running") t.end(run, { startedAt: t.deps.now() }, { route: "refund" });
+  }
+  const broken = waiting[0]?.id;
+  const { finish } = t.deps.experiments;
+  const scored: unknown[] = [];
+  t.deps.experiments.finish = async (id, outcome) => {
+    if (id !== broken || !outcome.scorers.length) return finish(id, outcome);
+    scored.push(outcome.scorers[0]?.status);
+    throw new Error("database gone");
+  };
+  for (let step = 0; step < MAX_SCORING_TRIES; step += 1) {
+    await t.step(experiment).catch(() => {});
+    t.pass(CLAIM_STOPPED_MS + 1000);
+  }
+  assert.deepEqual(scored, ["pass", "pass", "pass"]);
+  const ended = (await t.trials(experiment.id)).map(({ id, result, reason, scorers }) => [
+    id === broken,
+    result,
+    reason,
+    scorers.map(({ status }) => status),
+  ]);
+  assert.deepEqual(
+    new Map(ended.map(([key, ...rest]) => [key, rest])),
+    new Map<unknown, unknown>([
+      [true, ["invalid", "The scoring failed 3 times (Error).", []]],
+      [false, ["pass", null, ["pass"]]],
+    ]),
+  );
+});
+
 test("a trial that is scored again gives the judge each tool call again", async () => {
   const t = await setup();
   t.deps.judge.limits = { dailyBudgetUsd: async () => null };
@@ -826,6 +976,33 @@ test("two processes start each trial one time", async () => {
   const experiment = await t.start();
   await Promise.all([t.step(experiment), t.step(experiment)]);
   assert.equal(t.started.length, 3);
+});
+
+test("the newest ready version of a start is never one of a pull request", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const pullRequest = {
+    ...VERSION,
+    id: OTHER_PROJECT_ID,
+    origin: { branch: "fix/refund", pullRequest: 12, pullRequestTitle: null },
+    onlyById: true,
+  };
+  t.setVersions([pullRequest, VERSION]);
+  assert.equal((await t.start()).sandboxVersionId, VERSION.id);
+  t.setVersions([pullRequest]);
+  const refused = await startExperiment(
+    SUBJECT,
+    {
+      mayCopyContent: true,
+      sandboxVersion: "latest",
+      trialsPerCase: 1,
+      params: {},
+      startedBy: "u",
+    },
+    t.deps,
+  );
+  assert.ok(!refused.ok);
+  assert.match(refused.message, /No sandbox has a ready version of the default branch/);
 });
 
 test("refusals of a start", async () => {

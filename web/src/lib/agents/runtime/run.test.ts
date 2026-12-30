@@ -15,8 +15,11 @@ import {
   type StepResult,
   type StepUsage,
 } from "./model";
-import { agentCallCostUsd } from "./price";
+import { agentCallPricer } from "./price";
 import { ACK_TEXT, FAILED_TEXT, type RunDeps, runAgentTurn } from "./run";
+
+/** The price of a call through the Claude API. */
+const agentCallCostUsd = agentCallPricer({ provider: "anthropic" });
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -576,6 +579,27 @@ test("a strict budget and the edition's caps keep the worst case, cache or not",
     assert.ok((reserved[index] ?? 0) >= worst, `step ${index + 1}`);
   }
 });
+
+for (const area of ["eu", "us"] as const) {
+  test(`a run through the ${area} profile of Bedrock counts and keeps its budget at the regional price`, async () => {
+    const price = agentCallPricer({ provider: "bedrock", area });
+    const work = { steps: 13, grow: 24_000 };
+    const api = await runCaching(work, { budgetUsd: 5 });
+    const regional = await runCaching(work, { budgetUsd: 5, price });
+    assert.equal(regional.summary.steps, api.summary.steps);
+    // The list has the regional price at 10% more, for each type of token.
+    const ratio = regional.summary.costUsd / api.summary.costUsd;
+    assert.ok(Math.abs(ratio - 1.1) < 1e-4, `ratio ${ratio}`);
+
+    // A budget that the run fits in at the list price only, with room for its last reserve.
+    const budgetUsd = api.summary.costUsd + 0.045;
+    const fits = await runCaching(work, { budgetUsd });
+    assert.equal(fits.last, "Done.");
+    const stopped = await runCaching(work, { budgetUsd, price });
+    assert.equal(stopped.summary.status, "stopped");
+    assert.ok(stopped.summary.costUsd <= budgetUsd, `spent ${stopped.summary.costUsd}`);
+  });
+}
 
 test("a run that stops before its budget says what it used and why it stops", async () => {
   const { last } = await runCaching({ steps: 13, grow: 24_000 }, { strictBudget: true });
