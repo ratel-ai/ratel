@@ -200,6 +200,11 @@ export const TOOL_STAGES: Readonly<Record<string, LineageStage | null>> = {
   list_harness_runs: "improve",
   get_harness_run: "improve",
   get_harness_shares: "improve",
+  get_harness_settings: "improve",
+  change_harness_settings: "improve",
+  list_harness_decisions: "improve",
+  mark_harness_live: "improve",
+  take_back_harness_text: "improve",
   list_fix_requests: "improve",
   decide_fix_request: "improve",
   // RTL-2303: proposed prompt edits.

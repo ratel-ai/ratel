@@ -338,6 +338,7 @@ describe("registry root", () => {
         "before:eval_experiments",
         "before:mcp_server_builds",
         "before:harness_runs",
+        "before:harness_round_costs",
         "after:runtime_event_rejects_prune:retention",
         "after:ingest_batches_drain",
         "after:ingest_batches_prune",
@@ -364,6 +365,10 @@ describe("registry root", () => {
         "after:scorers_sweep",
         "after:alert_events_prune",
         "after:alert_incidents_prune",
+        // RTL-2685: self-healing scores live tasks, finds the live texts, then judges the day.
+        "after:harness_live_scores",
+        "after:harness_live_texts",
+        "after:harness_watch",
         "after:clickhouse_project_deletes",
         "after:clickhouse_agent_run_rollup",
         "after:clickhouse_agent_run_prune",

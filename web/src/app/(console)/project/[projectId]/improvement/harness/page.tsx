@@ -1,4 +1,5 @@
-import { harnessScreen } from "./harness-parts";
+import { Page } from "@ratel/design-system/page-header";
+import { HarnessContent, HarnessHeader } from "./harness-parts";
 
 export const metadata = { title: "Harness" };
 
@@ -8,5 +9,10 @@ export const metadata = { title: "Harness" };
  * unless `harness` (`FF_HARNESS`) is on for the project.
  */
 export default function HarnessPage({ params }: { params: Promise<{ projectId: string }> }) {
-  return harnessScreen(params);
+  return (
+    <Page>
+      <HarnessHeader params={params} />
+      <HarnessContent params={params} />
+    </Page>
+  );
 }
