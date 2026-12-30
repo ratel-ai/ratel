@@ -1,5 +1,5 @@
 import { Page, PageBody } from "@ratel/design-system/page-header";
-import { TextPlaceholder } from "@ratel/design-system/states";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
 import { HarnessResultSkeleton } from "@/components/console/harness/HarnessSkeletons";
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
@@ -25,7 +25,7 @@ export default function HarnessPartPage({ params }: HarnessPartPageProps) {
         }
         crumbs={harnessCrumbs()}
         actions={
-          <Suspense>
+          <Suspense fallback={<Skeleton className="h-8 w-36" />}>
             {params.then((ids) => (
               <HarnessPartActions {...ids} />
             ))}
