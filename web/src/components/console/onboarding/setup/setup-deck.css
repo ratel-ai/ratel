@@ -53,6 +53,13 @@
   transition-duration: 300ms;
 }
 
+/* A picture that the browser has already comes as slowly as one that it reads, with the paper. */
+@starting-style {
+  .setup-landscape picture + picture > img[data-here] {
+    opacity: 0;
+  }
+}
+
 /* The buttons of a step are its own words, and an edition has its own too: long ones take two lines. */
 .setup-seat .deck-card-actions :is(button, a) {
   min-width: 0;

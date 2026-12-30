@@ -51,13 +51,21 @@ export function usePreloadedLandscape(name: string | null): void {
   preload(`/landscapes/${name}.avif`, { as: "image", type: "image/avif", fetchPriority: "high" });
 }
 
-/** The picture of the next card, when the browser has time. */
-export function useNextLandscape(name: string | null): void {
+/** The pictures of the cards to come. The page holds them, so a card draws its own at once. */
+const ahead = new Map<string, HTMLImageElement>();
+
+/** Gets the pictures of the next card, when the browser has time. */
+export function useNextLandscapes(names: readonly string[]): void {
+  const list = names.join();
   useEffect(() => {
-    if (!name) return;
+    if (!list) return;
     const get = () => {
-      const image = new Image();
-      image.src = `/landscapes/${name}.avif`;
+      for (const name of list.split(",")) {
+        if (ahead.has(name)) continue;
+        const image = new Image();
+        image.src = `/landscapes/${name}.avif`;
+        ahead.set(name, image);
+      }
     };
     // Safari has no idle callback.
     if (!window.requestIdleCallback) {
@@ -66,7 +74,7 @@ export function useNextLandscape(name: string | null): void {
     }
     const idle = window.requestIdleCallback(get, { timeout: 5_000 });
     return () => window.cancelIdleCallback(idle);
-  }, [name]);
+  }, [list]);
 }
 
 function Picture({

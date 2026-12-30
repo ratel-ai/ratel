@@ -47,9 +47,12 @@ import {
   SetupCardFrame,
   type SetupCardView,
 } from "./SetupCardFrame";
-import { useNextLandscape } from "./SetupLandscape";
+import { useNextLandscapes } from "./SetupLandscape";
 
 type Way = "agent" | "terminal" | "manual";
+
+/** The first run comes at night, and then it is day. */
+const NEXT = [landscapeOf("celebration", "night"), landscapeOf("celebration", "sunrise")];
 
 const WAYS: readonly { value: Way; label: string }[] = [
   { value: "agent", label: "Coding agent" },
@@ -131,7 +134,7 @@ export function TracesCard({
   // The run is here: one wave goes through the ground, and then the next card comes.
   const [heard, setHeard] = useState(false);
   // The first run has the next card, and it comes with no warning.
-  useNextLandscape(deck ? landscapeOf("celebration", "sunrise") : null);
+  useNextLandscapes(deck ? NEXT : []);
   const ways = (
     <SegmentedControl
       label="How to connect"

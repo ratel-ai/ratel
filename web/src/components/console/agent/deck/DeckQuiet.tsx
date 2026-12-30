@@ -1,7 +1,5 @@
 "use client";
 
-import "./deck.css";
-import "./quiet.css";
 import { Pictogram } from "@ratel/design-system/dot-matrix";
 import { paperStyle } from "@ratel/design-system/paper";
 import Link from "next/link";

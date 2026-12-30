@@ -1,4 +1,3 @@
-import "./setup-deck.css";
 import type { NeedsYouSetup } from "@/lib/views/home/needs-you";
 
 /** The arc, in px. */
