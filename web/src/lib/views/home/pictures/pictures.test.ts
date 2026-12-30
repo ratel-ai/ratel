@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { blades } from "./blades";
+import { hills, plain } from "./hills";
+import { type RingCase, ring } from "./ring";
+import { tunnel } from "./tunnel";
+
+/** The path text of one picture, at most. */
+const MOST = 25_000;
+const HILLS = { w: 431, top: 8, base: 96, floor: 140 };
+const near = (a: number, b: number, off = 0.2) => Math.abs(a - b) <= off;
+
+test("hills: the front line passes through each reading, and never over the highest one", () => {
+  each((random) => {
+    const values = Array.from({ length: 2 + Math.floor(random() * 200) }, () => random() * 90);
+    const max = Math.max(...values);
+    const drawn = hills({ values, max, box: HILLS });
+    const [line] = shapes(drawn.line);
+    assert.ok(line);
+    drawn.readings.forEach((reading, index) => {
+      assert.ok(reading);
+      const share = (values[index] ?? 0) / max;
+      assert.ok(near(reading.y, HILLS.base - share * (HILLS.base - HILLS.top)), "from zero");
+      assert.ok(distance(line, reading) <= 1.6, `reading ${index} is on the line`);
+    });
+    for (const [, y] of line) assert.ok(y >= HILLS.top - 2 && y <= HILLS.base + 2);
+  });
+});
+
+test("hills: beside a time with no reading the front line goes down to the plain and ends", () => {
+  const { line, readings } = hills({ values: [4, 5, null, null, 6, 3], max: 6, box: HILLS });
+  assert.equal(shapes(line).length, 2);
+  assert.equal(readings.filter((reading) => reading === null).length, 2);
+  const inGap = shapes(line)
+    .flat()
+    .filter(([x]) => x > 431 / 5 + 18 && x < (431 * 4) / 5 - 18);
+  assert.equal(inGap.length, 0);
+  // A reading alone is a peak: from the plain, to its height, and back.
+  const alone = hills({ values: [null, null, 6, null, null], max: 6, box: HILLS });
+  const [peak] = shapes(alone.line);
+  assert.ok(peak && distance(peak, { x: 215.5, y: HILLS.top }) <= 1.6);
+  assert.ok(peak.filter(([, y]) => near(y, HILLS.base, 2)).length >= 2);
+});
+
+test("hills: what is on the wrong side of the limit is solid, on the side that the rule names", () => {
+  each((random) => {
+    const values = Array.from({ length: 3 + Math.floor(random() * 60) }, () => random() * 50);
+    for (const side of ["above", "below"] as const) {
+      const { over, limitY } = hills({ values, max: 50, box: HILLS, limit: { value: 30, side } });
+      assert.ok(limitY !== null && near(limitY, 96 - 0.6 * 88));
+      for (const [, y] of shapes(over).flat()) {
+        assert.ok(side === "above" ? y <= limitY + 0.1 : y >= limitY - 0.1);
+      }
+      const crossed = values.some((value) => (side === "above" ? value > 31 : value < 29));
+      if (crossed) assert.notEqual(over, "");
+      if (!values.some((value) => (side === "above" ? value > 30 : value < 30))) {
+        assert.equal(over, "");
+      }
+    }
+  });
+});
+
+test("a ring has one mark for each case, all in its box, and discs that never touch the count", () => {
+  each((random) => {
+    const states: RingCase[] = ["pass", "fixed", "fail"];
+    const cases = Array.from(
+      { length: 1 + Math.floor(random() * 70) },
+      () => states[Math.floor(random() * 3)] ?? "pass",
+    );
+    const box = { w: 431, h: 140, cx: 215, cy: 70, outer: 62 };
+    const { marks, disc, inner } = ring({ cases, box });
+    assert.deepEqual(
+      marks.map(({ state }) => state),
+      cases,
+    );
+    assert.equal(disc === null, cases.length > 40);
+    for (const { x, y } of marks) {
+      const far = Math.hypot(x - box.cx, y - box.cy) + (disc ?? 0);
+      assert.ok(far <= box.outer + 0.1);
+      assert.ok(Math.hypot(x - box.cx, y - box.cy) - (disc ?? 0) > inner);
+    }
+    assert.ok(inner > 30);
+  });
+});
+
+test("a tunnel puts each step at its offset, as long as its time, one level under the last", () => {
+  each((random) => {
+    const steps = Array.from({ length: 1 + Math.floor(random() * 6) }, () => {
+      const from = random() * 0.9;
+      return { from, to: from + random() * (1 - from), marked: random() > 0.7 };
+    });
+    const box = { w: 431, top: 4, floor: 136, left: 28, right: 28 };
+    const { rooms, shafts } = tunnel({ steps, box });
+    assert.equal(rooms.length, steps.length);
+    assert.equal(shafts.length, steps.length);
+    rooms.forEach((room, index) => {
+      const step = steps[index] as (typeof steps)[number];
+      assert.ok(near(room.x, 28 + step.from * 375));
+      assert.ok(near(room.to - room.x, Math.max(3, (step.to - step.from) * 375)));
+      assert.ok(room.y > (rooms[index - 1]?.y ?? box.top) && room.y < box.floor);
+    });
+  });
+});
+
+test("a blade is as tall as its run, one for each run", () => {
+  each((random) => {
+    const runs = Array.from({ length: 1 + Math.floor(random() * 40) }, () => ({
+      durationMs: 1 + random() * 9_000,
+      failed: random() > 0.6,
+    }));
+    const box = { w: 431, top: 8, base: 120, left: 28, right: 28 };
+    const drawn = blades({ runs, box });
+    const longest = Math.max(...runs.map((run) => run.durationMs));
+    assert.deepEqual(
+      drawn.map(({ failed }) => failed),
+      runs.map(({ failed }) => failed),
+    );
+    drawn.forEach(({ tall, x }, index) => {
+      const share = (runs[index]?.durationMs ?? 0) / longest;
+      assert.ok(near(tall, Math.max(4, share * 112)));
+      assert.ok(x > 28 && x < 403);
+    });
+  });
+});
+
+test("the path text of each picture is at most 25 KB, on a phone and on a wide card", () => {
+  each((random) => {
+    for (const w of [340, 431, 576, 860]) {
+      const values = Array.from({ length: 168 }, () => random() * 90);
+      const drawn = hills({
+        values,
+        max: 90,
+        box: { ...HILLS, w },
+        limit: { value: 40, side: "above" },
+      });
+      const count = (texts: string[]) => texts.join("").length;
+      const sizes = {
+        hills: count([drawn.line, drawn.over, drawn.shade, drawn.shine]),
+        plain: count([plain({ ...HILLS, w })]),
+        ring: (() => {
+          const cases = Array.from({ length: 20 }, (): RingCase => "pass");
+          const box = { w, h: 140, cx: w / 2, cy: 70, outer: 62 };
+          const { waves, collar, hatch } = ring({ cases, box });
+          return count([waves, collar, hatch]);
+        })(),
+        tunnel: count([
+          tunnel({
+            steps: Array.from({ length: 6 }, (_, i) => ({
+              from: i / 6,
+              to: (i + 1) / 6,
+              marked: false,
+            })),
+            box: { w, top: 4, floor: 136, left: 28, right: 28 },
+          }).ground,
+        ]),
+      };
+      for (const [name, size] of Object.entries(sizes)) {
+        assert.ok(size > 0 && size <= MOST, `${name} at ${w}: ${size}`);
+      }
+    }
+  }, 4);
+});
+
+/** The same cases on each run: a small seeded generator. */
+function each(check: (random: () => number) => void, times = 60): void {
+  for (let seed = 1; seed <= times; seed++) {
+    let state = seed * 2_654_435_761;
+    check(() => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296;
+    });
+  }
+}
+
+/** The corners of each closed shape of a path. */
+function shapes(path: string): [number, number][][] {
+  return path
+    .split("M")
+    .slice(1)
+    .map((part) => {
+      const numbers = (part.match(/-?\d*\.?\d+/g) ?? []).map(Number);
+      let [x, y] = [0, 0];
+      const corners: [number, number][] = [];
+      for (let i = 0; i < numbers.length; i += 2) {
+        x += numbers[i] ?? 0;
+        y += numbers[i + 1] ?? 0;
+        corners.push([x, y]);
+      }
+      return corners;
+    });
+}
+
+function distance(shape: readonly [number, number][], { x, y }: { x: number; y: number }): number {
+  let best = Number.POSITIVE_INFINITY;
+  shape.forEach(([ax, ay], index) => {
+    const [bx, by] = shape[(index + 1) % shape.length] as [number, number];
+    const long = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
+    const t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / long));
+    best = Math.min(best, Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay)));
+  });
+  return best;
+}
