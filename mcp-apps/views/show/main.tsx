@@ -1281,6 +1281,8 @@ function Cards({
   // In the look `deck` a view has the card of the floating agent at each size, and inline its pile
   // too: the arrows are in the card, which is short, so its actions fit the frame.
   const isDeck = block.look === "deck";
+  // Alone in the chat, the foot of the frame has the count: under the pile the frame would cut it.
+  const more = isDeck && inline && heading ? 0 : block.more;
   return (
     <CardLookProvider look={block.look}>
       <div data-short-cards={isDeck && inline ? "" : undefined}>
@@ -1294,12 +1296,15 @@ function Cards({
           // Inline the frame is short: the compact card keeps its actions in view.
           size={isDeck || inline ? "compact" : "large"}
           footer={
-            block.more > 0 || block.setup ? (
-              <div className="flex flex-wrap items-center gap-2">
+            more > 0 || block.setup ? (
+              <div
+                // The frame ends under the pile: the row starts after that edge, and is not cut.
+                className={cn("flex flex-wrap items-center gap-2", isDeck && inline && "pt-3")}
+              >
                 {block.setup ? <SetupStep setup={block.setup} open={ratel.openInConsole} /> : null}
-                {block.more > 0 ? (
+                {more > 0 ? (
                   <Button variant="ghost" size="sm" onClick={() => ratel.openInConsole(block.href)}>
-                    {block.more} more in Ratel
+                    {more} more in Ratel
                   </Button>
                 ) : null}
               </div>
@@ -1726,7 +1731,9 @@ function Card() {
   // Under the budget with its footer, else stopped at it: the footer, and its Pin, always show.
   const clipped = model !== undefined && natural + FOOTER_PX > INLINE_BUDGET;
   const href = footer.length === 1 ? footer[0].href : undefined;
-  const sources = sourcesOf(footer);
+  const deck = inlineHeading && model.blocks[0].kind === "cards" ? model.blocks[0] : null;
+  const more = deck?.look === "deck" && deck.more > 0 ? ` · ${deck.more} more` : "";
+  const sources = sourcesOf(footer) + more;
 
   return (
     <main className="@container bg-app text-sm text-fg antialiased">
