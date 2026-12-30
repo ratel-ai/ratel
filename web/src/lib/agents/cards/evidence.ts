@@ -1,3 +1,4 @@
+import type { CardLook } from "@/lib/contracts/card-look";
 import type { Fix } from "@/lib/views/fixes/types";
 import {
   type CardEvidenceData,
@@ -38,10 +39,12 @@ export async function agentCardEvidence(
   raw: unknown,
   deps: CardActionDeps,
   reads: CardEvidenceReads,
+  look?: CardLook,
 ): Promise<{ ok: true; evidence: CardEvidenceData | null } | { ok: false; error: string }> {
   const read = await readAgentCard(raw, deps);
   if (!read.ok) return read;
-  return { ok: true, evidence: await readCardEvidence(read.card.projectId, read.card, reads) };
+  const evidence = await readCardEvidence(read.card.projectId, read.card, reads, look);
+  return { ok: true, evidence };
 }
 
 /**
@@ -52,8 +55,10 @@ export async function readCardEvidence(
   projectId: string,
   card: CardEvidenceInput,
   reads: CardEvidenceReads,
+  /** The look of the card: it says which body the card shows. */
+  look?: CardLook,
 ): Promise<CardEvidenceData | null> {
-  const body = cardEvidence(card)?.body;
+  const body = cardEvidence(card, { look })?.body;
   switch (body?.kind) {
     case "chart": {
       const widget = card.visual?.find((item) => item.type === "widget");

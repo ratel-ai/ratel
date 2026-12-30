@@ -10,7 +10,7 @@ import {
   SAMPLE_EXAMPLE,
   type SampleBeat,
 } from "@/lib/console/onboarding/flow/sample-example";
-import { SETUP_BODY } from "./parts";
+import { useSetupBody } from "./parts";
 
 /**
  * "See how I work": what Ratel does, in three beats on an example agent (`SAMPLE_EXAMPLE`): it finds
@@ -18,6 +18,7 @@ import { SETUP_BODY } from "./parts";
  * card says so. The person goes through them; nothing moves on its own.
  */
 export function HowIWork() {
+  const room = useSetupBody();
   const [beat, setBeat] = useState<SampleBeat>("finding");
   const id = useId();
   return (
@@ -70,7 +71,7 @@ export function HowIWork() {
         role="tabpanel"
         id={`${id}-panel`}
         aria-labelledby={`${id}-${beat}`}
-        className={cn("flex flex-col gap-6", SETUP_BODY)}
+        className={cn("flex flex-col gap-6", room.centered)}
       >
         <Beat beat={beat} />
       </div>

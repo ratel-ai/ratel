@@ -89,7 +89,7 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   },
   {
     key: "cardDeck",
-    note: "The new look of the cards of the project agent and of the setup: a paper for each type and a picture of the data. It changes only how a card looks. No tool reads it.",
+    note: "The new look of the cards of the project agent and of the setup: a paper for each type and a picture of the data. It changes only how a card looks in the console and in an MCP App: list_agent_cards and show give the view its look, and no data changes.",
   },
 ];
 

@@ -4,7 +4,7 @@ import type { CardTopic, CardTopicTone } from "@/lib/views/home/card-topic";
 
 /**
  * A card's topic as the reader sees it (`cardTopic`): the small tag at the top of the card (a dot
- * in the color of its paper and its word).
+ * in the color of its paper, or in the topic's tone, and its word).
  */
 
 /**
@@ -18,6 +18,16 @@ export const TOPIC_TINT: Record<CardTopicTone, string> = {
   success: "",
   accent: "",
   warning: "",
+};
+
+/** The dot of a tag in the `plain` look, by tone. */
+const TONE_DOT: Record<CardTopicTone, string> = {
+  neutral: "bg-fg-faint",
+  violet: "bg-violet",
+  info: "bg-info",
+  success: "bg-success",
+  accent: "bg-accent-mark",
+  warning: "bg-warning",
 };
 
 /** A dot in the color of a card's paper; the ring keeps a dark one visible on a dark surface. */
@@ -37,7 +47,8 @@ export function TopicTag({
   className,
 }: {
   topic: CardTopic;
-  paper: Paper;
+  /** Absent in the `plain` look: the dot then has the topic's tone. */
+  paper?: Paper;
   className?: string;
 }) {
   return (
@@ -48,7 +59,11 @@ export function TopicTag({
       )}
       data-card-topic={topic.id}
     >
-      <PaperDot paper={paper} />
+      {paper ? (
+        <PaperDot paper={paper} />
+      ) : (
+        <span aria-hidden className={cn("size-1.5 rounded-full", TONE_DOT[topic.tone])} />
+      )}
       {topic.label}
     </span>
   );

@@ -1,7 +1,9 @@
 "use client";
 
+import type { Paper } from "@ratel/design-system/paper";
 import { createContext, type ReactNode, useContext } from "react";
 import type { CardLook } from "@/lib/contracts/card-look";
+import { type CardPaperInput, cardPaper } from "@/lib/views/home/card-paper";
 
 const CardLookContext = createContext<CardLook>("plain");
 
@@ -24,3 +26,10 @@ export function CardLookProvider({
 export function useCardLook(): CardLook {
   return useContext(CardLookContext);
 }
+
+/** Gives the paper of a card; undefined in the `plain` look, where no card has one. */
+export function usePaperOf(): (card: CardPaperInput) => Paper | undefined {
+  return useCardLook() === "deck" ? cardPaper : NO_PAPER;
+}
+
+const NO_PAPER = () => undefined;

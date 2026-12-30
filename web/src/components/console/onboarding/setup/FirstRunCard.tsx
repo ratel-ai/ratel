@@ -11,7 +11,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { addSetupDashboardAction } from "@/app/onboarding/actions";
 import { EvidenceBody } from "@/components/console/agent/evidence/bodies";
-import { EVIDENCE_HEIGHT } from "@/components/console/agent/evidence/parts";
+import { useEvidenceRoom } from "@/components/console/agent/evidence/parts";
 import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
 import { dashboardHref } from "@/lib/views/dashboards/links";
 import type { CardEvidenceData } from "@/lib/views/home/card-evidence";
@@ -53,6 +53,7 @@ export function FirstRunCard({
   card: SetupCardView;
   first: FirstRun | null;
 }) {
+  const room = useEvidenceRoom();
   const mood = useSunrise(projectId);
   const run = first?.run.run;
   // With no run yet its spans may still be on their way; a project with SDK events only has none.
@@ -98,7 +99,7 @@ export function FirstRunCard({
               first.note ? <p className="min-w-0 flex-1 text-pretty">{first.note}</p> : undefined
             }
           >
-            <div className={EVIDENCE_HEIGHT}>
+            <div className={room.body}>
               <EvidenceBody projectId={projectId} data={first.run} />
             </div>
           </SplitCardEvidence>
