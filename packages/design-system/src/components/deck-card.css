@@ -1,0 +1,292 @@
+/*
+ * The card of the deck (`deck-card.tsx`; DESIGN.md, Deck card). It is not in styles.css: only the
+ * chunk that draws the deck loads it. A length of the drawing of 408 px is `calc(n * var(--card-u))`.
+ */
+@property --card-w {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 408px;
+}
+@property --card-h {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 580px;
+}
+
+:root {
+  --deck-shadow-near: 0 0 0 / 0.5;
+  --deck-shadow-far: 0 0 0 / 0.62;
+  /* A tooth on the paper; it also breaks the steps of a dark gradient. */
+  --deck-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='6 0 0 0 -2.5 6 0 0 0 -2.5 6 0 0 0 -2.5 0 0.09 0 0 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E")
+    0 0 / 160px 160px;
+}
+[data-theme="light"] {
+  --deck-shadow-near: 20 24 22 / 0.2;
+  --deck-shadow-far: 20 24 22 / 0.26;
+}
+
+.deck-card {
+  --card-u: calc(var(--card-w) / 408);
+  --card-r: calc(18 * var(--card-u));
+  /* The lower edge of the sheet, and the thin line around it. */
+  --deck-edge: color-mix(in oklab, var(--deck-deep) 78%, black);
+  --deck-rim: rgb(255 255 255 / 0.07);
+  position: relative;
+  width: var(--card-w);
+  height: var(--card-h);
+  border-radius: var(--card-r);
+}
+.deck-card:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 4px;
+}
+.deck-card[data-ground="indigo"] {
+  --deck-deep: #0f0a3d;
+}
+.deck-card[data-ground="teal"] {
+  --deck-deep: #5c8583;
+}
+.deck-card[data-ground="cream"] {
+  --deck-deep: #d8ccb3;
+}
+.deck-card[data-ground="coral"] {
+  --deck-deep: #c9431c;
+}
+.deck-card[data-ground="evergreen"] {
+  --deck-deep: #011f18;
+}
+/* A black card has painted edges, or it is lost on the page. */
+.deck-card[data-ground="night"] {
+  --deck-edge: color-mix(in srgb, #8f9a94 62%, black);
+  --deck-rim: rgb(143 154 148 / 0.44);
+}
+
+.deck-card-shadow,
+.deck-card-shadow > i,
+.deck-card-body,
+.deck-card-edge,
+.deck-card-front,
+.deck-card-marks,
+.deck-card-picture,
+.deck-card-grain,
+.deck-card-dim,
+.deck-card-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.deck-card-shadow,
+.deck-card-body {
+  transform: rotate(var(--deck-turn, 0deg));
+}
+.deck-card-front {
+  overflow: hidden;
+  letter-spacing: -0.01em;
+}
+.deck-card-edge {
+  background: var(--deck-edge);
+  transform: translateY(2px);
+}
+.deck-card-grain {
+  background: var(--deck-grain);
+  opacity: 0.5;
+  pointer-events: none;
+}
+.deck-card-rim {
+  pointer-events: none;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.3),
+    inset 0 0 0 1px var(--deck-rim),
+    inset 0 -1px 0 rgb(0 0 0 / 0.2);
+}
+.deck-card-dim {
+  background: #000;
+  opacity: var(--deck-shade, 0);
+  pointer-events: none;
+}
+.deck-card-sheen {
+  display: none;
+}
+.deck-card-marks {
+  pointer-events: none;
+}
+/*
+ * A box draws no shadow under itself. The boxes end 44 px before the foot of the card and their
+ * shadows fall 44 px lower, so a card in the air never shows the empty box under it.
+ */
+.deck-card-shadow > i {
+  bottom: 44px;
+}
+.deck-card-contact {
+  box-shadow:
+    0 45px 1px rgb(var(--deck-shadow-near)),
+    0 47px 5px rgb(var(--deck-shadow-near)),
+    0 52px 14px -2px rgb(var(--deck-shadow-near));
+}
+.deck-card-wide {
+  opacity: 0.62;
+  box-shadow:
+    0 62px 34px -10px rgb(var(--deck-shadow-far)),
+    0 88px 72px -26px rgb(var(--deck-shadow-far));
+}
+
+/* The first line ---------------------------------------------------------------------------- */
+.deck-card-head {
+  position: absolute;
+  left: calc(18 * var(--card-u));
+  right: calc(20 * var(--card-u));
+  top: calc(16 * var(--card-u));
+  height: calc(36 * var(--card-u));
+  display: flex;
+  align-items: center;
+  font-size: calc(13 * var(--card-u));
+  line-height: calc(18 * var(--card-u));
+}
+.deck-card-suit {
+  width: calc(36 * var(--card-u));
+  height: calc(36 * var(--card-u));
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: calc(9 * var(--card-u));
+}
+.deck-card-suit svg {
+  width: calc(20 * var(--card-u));
+  height: calc(20 * var(--card-u));
+}
+.deck-card-name {
+  min-width: 0;
+  margin-left: calc(6 * var(--card-u));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deck-card-name b {
+  font-weight: 600;
+}
+.deck-card-name span {
+  margin-left: calc(7 * var(--card-u));
+  color: var(--ds-fg-muted);
+}
+.deck-card-end {
+  flex: none;
+  margin-left: auto;
+  padding-left: calc(10 * var(--card-u));
+  display: flex;
+  align-items: center;
+  gap: calc(4 * var(--card-u));
+}
+.deck-card-end time {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* The words ------------------------------------------------------------------------------------ */
+.deck-card-words {
+  position: absolute;
+  left: calc(28 * var(--card-u));
+  right: calc(28 * var(--card-u));
+  bottom: calc(26 * var(--card-u));
+}
+.deck-card-over {
+  margin-bottom: calc(8 * var(--card-u));
+  display: flex;
+  align-items: center;
+  gap: calc(10 * var(--card-u));
+}
+.deck-card-over,
+.deck-card-over :is(p, span) {
+  font-size: calc(13 * var(--card-u));
+  line-height: calc(18 * var(--card-u));
+}
+.deck-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  /* The clip takes no letter that goes under its line. */
+  padding-bottom: calc(4 * var(--card-u));
+  margin-bottom: calc(-4 * var(--card-u));
+  font-weight: 600;
+  font-size: calc(30 * var(--card-u));
+  line-height: calc(34 * var(--card-u));
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.deck-card-title[data-long] {
+  font-size: calc(26 * var(--card-u));
+  line-height: calc(30 * var(--card-u));
+}
+.deck-card-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin-top: calc(10 * var(--card-u));
+  font-size: calc(15 * var(--card-u));
+  line-height: calc(23 * var(--card-u));
+  letter-spacing: -0.012em;
+  color: var(--ds-fg-muted);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.deck-card-words[data-lines="2"] .deck-card-text {
+  -webkit-line-clamp: 2;
+}
+.deck-card-words[data-lines="1"] .deck-card-text {
+  -webkit-line-clamp: 1;
+}
+
+/*
+ * One row, always in the same place. The buttons are the buttons of the design system in the size of
+ * the drawing. No control is under 32 px on the screen.
+ */
+.deck-card-actions {
+  --pill: max(32px, 40 * var(--card-u));
+  height: var(--pill);
+  margin-top: calc(22 * var(--card-u));
+  display: flex;
+  align-items: center;
+}
+.deck-card-actions > * {
+  flex: 1;
+  min-width: 0;
+  flex-wrap: nowrap;
+  gap: calc(8 * var(--card-u));
+  padding-block: 0;
+}
+.deck-card-actions :is(button, a) {
+  height: var(--pill);
+  padding-inline: calc(18 * var(--card-u));
+  border-radius: 999px;
+  font-size: calc(14 * var(--card-u));
+  font-weight: 550;
+  letter-spacing: -0.015em;
+}
+.deck-card-actions :is(button, a):is([class~="size-7"], [class~="size-8"]) {
+  width: var(--pill);
+  padding: 0;
+}
+.deck-card-actions [data-quiet] {
+  margin-left: calc(-12 * var(--card-u));
+}
+.deck-card-actions [data-quiet] :is(button, a) {
+  padding-inline: calc(12 * var(--card-u));
+  font-weight: 450;
+}
+/* The times of Not now: small pills in the same row. */
+.deck-card-actions > fieldset {
+  gap: calc(5 * var(--card-u));
+}
+.deck-card-actions > fieldset :is(button, input) {
+  height: max(32px, 34 * var(--card-u));
+  font-size: max(11.5px, 13 * var(--card-u));
+}
+.deck-card-actions > fieldset button {
+  padding-inline: calc(11 * var(--card-u));
+}
+.deck-card-actions > fieldset button:is([class~="size-7"]) {
+  width: max(32px, 32 * var(--card-u));
+  margin-inline: calc(-6 * var(--card-u));
+}

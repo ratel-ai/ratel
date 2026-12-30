@@ -23,7 +23,15 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type ReactNode,
+  type Ref,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { GitHubLogo } from "@/components/console/onboarding/setup/brand-logos";
 import { cardPrompt } from "@/lib/agents/cards/prompt";
 import { fixHref } from "@/lib/views/fixes/href";
@@ -32,7 +40,12 @@ import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
 import { cardTopic, topicWords } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard, NeedsYouSetup } from "@/lib/views/home/needs-you";
 import { AgentCardDetails, cardFixId, hasMore } from "./AgentCardDetails";
-import { CardEvidence, CardEvidencePreview, useEvidenceView } from "./evidence/CardEvidence";
+import {
+  CardEvidence,
+  CardEvidencePreview,
+  type CardEvidenceView,
+  useEvidenceView,
+} from "./evidence/CardEvidence";
 import { FIX_STAGE_TONE } from "./FixCardFace";
 import { CardPicture, showsPicture } from "./picture/CardPicture";
 
@@ -118,6 +131,35 @@ const DEFER_PRESETS: Array<{ preset: Exclude<DeferChoice["preset"], "custom">; l
   { preset: "next_monday_9", label: "Monday 9:00" },
 ];
 
+/** What a card is made of, for a frame of its own (`frame`). */
+export type CardParts = {
+  card: NeedsYouCard;
+  /** For the element of the card: what the page looks for, and its name. */
+  article: Pick<ComponentProps<"article">, "tabIndex" | "aria-labelledby"> &
+    Record<`data-${string}`, string | boolean | undefined>;
+  title: { id: string; ref: Ref<HTMLHeadingElement> };
+  summary: { id: string; ref: Ref<HTMLParagraphElement> };
+  /** The card says how severe it is, in a word that shows. */
+  severe: boolean;
+  /** For a screen reader too when it does not show. */
+  severity: ReactNode;
+  /** Null when the card has no state to say. */
+  state: ReactNode;
+  age: ReactNode;
+  menu: ReactNode;
+  /** It took the place of the card that the member edited. */
+  version: ReactNode;
+  /** Under the text: who resolved it, its failure, and what a press could not do. */
+  outcome: ReactNode;
+  /** Null when the card has nothing to press. */
+  actions: ReactNode;
+  view: CardEvidenceView | null;
+  /** The evidence with its Details; null for a card with only text. */
+  evidence: ReactNode;
+  /** The title or the text does not fit its lines. */
+  cut: { title: boolean; summary: boolean };
+};
+
 export function AgentCard({
   projectId,
   card,
@@ -135,6 +177,7 @@ export function AgentCard({
   front = true,
   behind = false,
   preview = false,
+  frame,
 }: {
   projectId: string;
   card: NeedsYouCard;
@@ -168,6 +211,8 @@ export function AgentCard({
   behind?: boolean;
   /** A card that is not made yet: its buttons are drawn and disabled, and it has no link. */
   preview?: boolean;
+  /** Draws the card from its parts (the deck); absent, it is a `SplitCard`. */
+  frame?: (parts: CardParts) => ReactNode;
 }) {
   // Everything the card holds: in the place of the evidence, or under the text of a card with none.
   const [details, setDetails] = useState(false);
@@ -269,18 +314,65 @@ export function AgentCard({
     />
   );
 
+  const article = {
+    // Takes the focus when the card before it leaves the stack.
+    tabIndex: -1,
+    "aria-labelledby": `${summaryId}-title`,
+    "data-card": ghost ? undefined : card.id,
+    "data-card-ghost": ghost ? "" : undefined,
+    "data-card-status": card.status,
+    "data-lifted": linked,
+    "data-revising": revising ? "" : undefined,
+  };
+  const proof = evidence ? (
+    <CardEvidence
+      id={detailsId}
+      projectId={projectId}
+      card={card}
+      view={evidence}
+      details={details}
+      onDetails={setDetails}
+      preview={preview}
+      updating={revising}
+      cut={clamped}
+      titleCut={titleCut}
+    />
+  ) : undefined;
+  const outcome = (
+    <>
+      <Resolution card={card} />
+      {error ? (
+        <p role="alert" className="mt-3 text-ui text-danger">
+          {error}
+        </p>
+      ) : null}
+    </>
+  );
+
+  if (frame) {
+    return frame({
+      card,
+      article,
+      title: { id: `${summaryId}-title`, ref: title },
+      summary: { id: summaryId, ref: summary },
+      severe: !card.setup && SEVERITY[card.severity].shown === true,
+      severity: <SeverityWord card={card} />,
+      state: revising || linked || fixFace || saysState(face.badge) ? state : null,
+      age,
+      menu,
+      version: revision?.replaced ? <VersionLine /> : null,
+      outcome,
+      actions: actions(),
+      view: evidence,
+      evidence: proof,
+      cut: { title: titleCut, summary: clamped },
+    });
+  }
   return (
     <SplitCard
       compact={!large}
       className={large ? undefined : "max-h-[min(70vh,34rem)] overflow-y-auto"}
-      // Takes the focus when the card before it leaves the stack.
-      tabIndex={-1}
-      aria-labelledby={`${summaryId}-title`}
-      data-card={ghost ? undefined : card.id}
-      data-card-ghost={ghost ? "" : undefined}
-      data-card-status={card.status}
-      data-lifted={linked}
-      data-revising={revising ? "" : undefined}
+      {...article}
       actions={actions()}
       away={!front}
       tall={evidence?.plan.reads}
@@ -303,22 +395,7 @@ export function AgentCard({
           </div>
         </header>
       }
-      evidence={
-        evidence ? (
-          <CardEvidence
-            id={detailsId}
-            projectId={projectId}
-            card={card}
-            view={evidence}
-            details={details}
-            onDetails={setDetails}
-            preview={preview}
-            updating={revising}
-            cut={clamped}
-            titleCut={titleCut}
-          />
-        ) : undefined
-      }
+      evidence={proof}
     >
       {revision?.replaced ? <VersionLine /> : null}
       <SplitCardTitle ref={title} id={`${summaryId}-title`} compact={!large} title={card.title}>
@@ -356,12 +433,7 @@ export function AgentCard({
           {details ? "Show less" : "Show more"}
         </button>
       ) : null}
-      <Resolution card={card} />
-      {error ? (
-        <p role="alert" className="mt-3 text-ui text-danger">
-          {error}
-        </p>
-      ) : null}
+      {outcome}
     </SplitCard>
   );
 
@@ -445,6 +517,7 @@ export function AgentCard({
               size="sm"
               variant="ghost"
               className="-ml-2.5 rounded-full font-normal text-fg-subtle"
+              data-quiet=""
               aria-label={`Dismiss: ${card.title}`}
               disabled={still}
               onClick={() => face.dismiss && dismiss(face.dismiss.action)}
@@ -480,7 +553,7 @@ export function AgentCard({
         key="actions"
         className={`${barIn}flex w-full flex-wrap items-center justify-end gap-2 py-2`}
       >
-        <span className="mr-auto -ml-2.5">
+        <span className="mr-auto -ml-2.5" data-quiet="">
           {face.notNow ? (
             <Button
               ref={notNowButton}
@@ -788,7 +861,7 @@ function StateWord({
     return <p className="shrink-0 text-xs font-medium text-fg">{label}</p>;
   }
   // A decision is said by the primary button; nothing to decide says nothing.
-  if (badge.tone === "decide" || badge.label === "Nothing to decide.") return null;
+  if (!saysState(badge)) return null;
   return (
     <p className="flex shrink-0 items-center gap-1.5 text-xs text-fg-muted" data-card-state>
       <span aria-hidden className={cn("size-1.5 rounded-full", STATE_DOT[badge.tone])} />
@@ -796,6 +869,9 @@ function StateWord({
     </p>
   );
 }
+
+const saysState = (badge: { label: string; tone: CardBadgeTone }) =>
+  badge.tone !== "decide" && badge.label !== "Nothing to decide.";
 
 /** Who resolved the card, how and when; or its failure. Never cut. */
 function Resolution({ card }: { card: NeedsYouCard }) {

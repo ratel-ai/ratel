@@ -1,6 +1,7 @@
 "use client";
 
 import { IconButton } from "@ratel/design-system/button";
+import { cn } from "@ratel/design-system/cn";
 import { Check, Eye, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect } from "react";
@@ -15,7 +16,16 @@ const DONE_MS = 9_000;
  * words ("Applied", "Alert created"), the card's title, and Show, which lights up what it touched
  * on the page, or its thread when the page does not show it. It goes after a few seconds.
  */
-export function AgentDoneLine({ note, onClose }: { note: DoneNote; onClose(): void }) {
+export function AgentDoneLine({
+  note,
+  onClose,
+  inline = false,
+}: {
+  note: DoneNote;
+  onClose(): void;
+  /** In the header line of the deck, with no ground of its own. */
+  inline?: boolean;
+}) {
   useEffect(() => {
     const timer = window.setTimeout(onClose, DONE_MS);
     return () => window.clearTimeout(timer);
@@ -24,7 +34,10 @@ export function AgentDoneLine({ note, onClose }: { note: DoneNote; onClose(): vo
   return (
     <p
       role="status"
-      className="done-line-in flex min-w-0 items-center gap-2.5 rounded-xl bg-success-subtle py-1.5 pr-1.5 pl-3 text-ui"
+      className={cn(
+        "done-line-in flex min-w-0 items-center gap-2.5 text-ui",
+        !inline && "rounded-xl bg-success-subtle py-1.5 pr-1.5 pl-3",
+      )}
       data-agent-done={note.kind}
     >
       <span

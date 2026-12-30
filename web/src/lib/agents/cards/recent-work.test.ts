@@ -21,6 +21,8 @@ function card(overrides: Partial<FinishedCard> = {}): FinishedCard {
     updatedAt: hoursAgo(2),
     action: { operationId: "change_scorer", params: {} },
     result: null,
+    visual: null,
+    severity: "medium",
     ...overrides,
   };
 }

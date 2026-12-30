@@ -1,0 +1,21 @@
+import type { ReactNode } from "react";
+import type { RecentWorkRow } from "@/lib/agents/cards/recent-work";
+import type { CardLook } from "@/lib/contracts/card-look";
+import type { NeedsYouCard } from "@/lib/views/home/needs-you";
+
+/** What the header line of the deck says of the finished cards, and opens. */
+export type DoneLately = {
+  /** "6 done this week"; null when nothing was done. */
+  words: string | null;
+  rows: readonly RecentWorkRow[];
+  /** What the last Accept or Ok came to: it stands in the place of the count for some seconds. */
+  note?: ReactNode;
+};
+
+/**
+ * Whether the cards of the page are the deck: with the look `deck`, once a card of the agent is
+ * there. A pile of the setup alone stays as it is.
+ */
+export function inDeck(look: CardLook, cards: readonly NeedsYouCard[]): boolean {
+  return look === "deck" && cards.some((card) => !card.setup);
+}

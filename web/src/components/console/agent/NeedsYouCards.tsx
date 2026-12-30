@@ -1,11 +1,11 @@
 "use client";
 
-import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { PAPERS, type Paper, paperEdge } from "@ratel/design-system/paper";
 import { SPLIT_CARD_NARROW } from "@ratel/design-system/split-card";
 import { EmptyState } from "@ratel/design-system/states";
-import { ChevronLeft, ChevronRight, Inbox } from "lucide-react";
+import { Inbox } from "lucide-react";
+import dynamic from "next/dynamic";
 import {
   type CSSProperties,
   type KeyboardEvent,
@@ -23,7 +23,7 @@ import { flushSync } from "react-dom";
 import { pileWords } from "@/lib/views/home/agent-recap";
 import { cardEvidence } from "@/lib/views/home/card-evidence";
 import { cardPaper } from "@/lib/views/home/card-paper";
-import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
+import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import {
   AgentCard,
   type CardActInput,
@@ -32,7 +32,11 @@ import {
   type CardRevision,
   type StackSize,
 } from "./AgentCard";
+import { useCardLook } from "./CardLook";
+import { type DoneLately, inDeck } from "./deck/in-deck";
 import { PileHeader } from "./PileHeader";
+import { PileNav } from "./PileNav";
+import { focusAfterRemoval, HEADING, usePile } from "./pile";
 
 /**
  * The cards of Needs you as a pile: a header row (`PileHeader`) with how many cards wait and the
@@ -82,10 +86,6 @@ const EDGES_BEHIND = 2;
 const EDGE_STEP_PX = 12;
 /** How long a card that left the page's pile takes to go, and the next one to come. */
 const GONE_MS = 260;
-/** Where the focus goes when the last card leaves: the stack's heading, or what stands for it. */
-const HEADING = "data-card-stack-heading";
-/** How many frames the focus waits for a card to leave the stack after an action. */
-const FOCUS_FRAMES = 12;
 /** A drag starts after this many px up or down, and sends the card to the back past the distance or the speed. */
 const DRAG_START = 6;
 const DRAG_AWAY = 72;
@@ -98,31 +98,7 @@ const DECK_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 const FLICK_EASE = "cubic-bezier(0.2, 0.7, 0.3, 1)";
 const SETTLE = { duration: 260, easing: "cubic-bezier(0.34, 1.3, 0.64, 1)" } as const;
 
-export function NeedsYouCards({
-  projectId,
-  cards,
-  onAct,
-  onDismiss,
-  onReply,
-  onSetup,
-  linkedId,
-  dismissErrors,
-  title,
-  notes,
-  actions,
-  empty,
-  footer,
-  revisionFor,
-  size = "large",
-  bare = false,
-  emptyDescription = "The agent puts its proposals and findings here. Ask it for one below.",
-  front,
-  onFront,
-  toastsInFront = 0,
-  onShowCard,
-  live,
-  ownCard,
-}: {
+export type NeedsYouCardsProps = {
   projectId: string;
   cards: readonly NeedsYouCard[];
   /** Absent: the cards are read-only. */
@@ -171,26 +147,49 @@ export function NeedsYouCards({
   ownCard?: (
     card: NeedsYouCard,
   ) => { node: ReactNode; face: ReactNode; wide: boolean; paper: Paper } | null;
-}) {
-  // The open card by id, and its place: when it leaves the list, its place holds the next one.
-  const [shown, setShown] = useState<{ id: string | null; index: number }>(() => ({
-    id: front ?? null,
-    index: 0,
-  }));
-  // One front card for the page's pile and the HUD's: take the other's, and say ours.
-  const frontNow =
-    cards.length > 0
-      ? (cards.find((card) => card.id === shown.id) ?? cards[shown.index % cards.length])?.id
-      : undefined;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new front from outside moves it.
-  useEffect(() => {
-    if (!front || front === frontNow) return;
-    const index = cards.findIndex((card) => card.id === front);
-    if (index >= 0) setShown({ id: front, index });
-  }, [front]);
-  useEffect(() => {
-    if (frontNow) onFront?.(frontNow);
-  }, [frontNow, onFront]);
+  /** The deck: what was done lately, which its header line opens. The pile has it under the cards. */
+  done?: DoneLately;
+};
+
+/** On the page with the look `deck` the pile is a deck of tall cards, in a chunk of its own. */
+const CardDeck = dynamic(() => import("./deck/CardDeck").then((module) => module.CardDeck));
+
+export function NeedsYouCards(props: NeedsYouCardsProps) {
+  const look = useCardLook();
+  const page = props.size !== "compact" && !props.bare;
+  return page && inDeck(look, props.cards) ? (
+    <CardDeck {...props} />
+  ) : (
+    <CardPile {...props} />
+  );
+}
+
+function CardPile({
+  projectId,
+  cards,
+  onAct,
+  onDismiss,
+  onReply,
+  onSetup,
+  linkedId,
+  dismissErrors,
+  title,
+  notes,
+  actions,
+  empty,
+  footer,
+  revisionFor,
+  size = "large",
+  bare = false,
+  emptyDescription = "The agent puts its proposals and findings here. Ask it for one below.",
+  front,
+  onFront,
+  toastsInFront = 0,
+  onShowCard,
+  live,
+  ownCard,
+}: NeedsYouCardsProps) {
+  const { at, open, count, waiting, go } = usePile(cards, { front, onFront });
   const headingId = useId();
   const stack = useRef<HTMLElement>(null);
   // The open card, moved by a drag; whether a card is on its way out; whether the last press was a drag.
@@ -215,8 +214,8 @@ export function NeedsYouCards({
     lift: (p: number, ms: number | null) => void;
   } | null>(null);
   const pile = useRef<HTMLDivElement>(null);
-  usePileMotion(pile, bare, cards, frontNow);
-  if (cards.length === 0) {
+  usePileMotion(pile, bare, cards, open?.id);
+  if (!open) {
     return (
       <div
         // No ring: only the code moves the focus here, after the last card leaves.
@@ -237,22 +236,10 @@ export function NeedsYouCards({
       </div>
     );
   }
-  const count = cards.length;
-  const found = cards.findIndex((card) => card.id === shown.id);
-  // Ratel's own card is in the pile, and asks for no decision: it is not one that waits.
-  const waiting = countedCards(cards).length;
-  const at = found >= 0 ? found : shown.index % count;
-  const open = cards[at] as NeedsYouCard;
-  // The list changed around the open card, or the open card left: remember where things are now.
-  if (shown.id !== open.id || shown.index !== at) setShown({ id: open.id, index: at });
   const behind = Array.from({ length: Math.min(EDGES_BEHIND, count - 1) }, (_, step) => {
     const position = (at + step + 1) % count;
     return { step: step + 1, position, card: cards[position] as NeedsYouCard };
   });
-  const go = (position: number) => {
-    const index = ((position % count) + count) % count;
-    setShown({ id: (cards[index] as NeedsYouCard).id, index });
-  };
   // On the page the stack moves as one deck. The open card goes to the back, the last of the pile,
   // and the cards under it come up a step; the last one comes out from under the pile and pushes
   // the deck down. A drag up or down moves the card and lifts the deck as far as it goes. In the floating agent and with
@@ -767,13 +754,6 @@ function drawn(y: number): string {
 }
 
 /**
- * After an action on a card (Accept, Ok, Not now, Dismiss): when the card left the stack, the
- * focus goes to the card that took its place, or to the heading (the empty state's, or the page's
- * own) when none is left. A card that stayed keeps the focus where it is. The list is drawn again
- * a moment after the action, so it looks for a few frames, also when the stack itself is gone by
- * then.
- */
-/**
  * The floating agent's pile. Each card has a place (0 in front), and the place alone says where it
  * stands: a step higher and smaller for each place back, its words shown only in front. A change of
  * places moves every card from where it is to its new place, so a press that comes before the last
@@ -1061,73 +1041,5 @@ function toss(
     kind === "away"
       ? { id: THROW, duration: AWAY_MS, easing: "linear" }
       : { id: THROW, duration: THROW_MS, easing: ease },
-  );
-}
-
-function focusAfterRemoval(stack: HTMLElement | null, cardId: string, framesLeft = FOCUS_FRAMES) {
-  requestAnimationFrame(() => {
-    const next = stack?.isConnected
-      ? (stack.querySelector<HTMLElement>("[data-front] [data-card]") ??
-        stack.querySelector<HTMLElement>("[data-card]"))
-      : null;
-    if (next?.dataset.card === cardId) {
-      // Still there: not drawn again yet, or the card stays.
-      if (framesLeft > 0) focusAfterRemoval(stack, cardId, framesLeft - 1);
-      return;
-    }
-    (next ?? document.querySelector<HTMLElement>(`[${HEADING}]`))?.focus();
-  });
-}
-
-/** Previous and Next, and where the open card is in the pile. `short`: "2/5", in a card's line. */
-function PileNav({
-  at,
-  count,
-  onPrevious,
-  onNext,
-  short = false,
-  className,
-}: {
-  at: number;
-  count: number;
-  onPrevious: () => void;
-  onNext: () => void;
-  short?: boolean;
-  className?: string;
-}) {
-  return (
-    <nav className={cn("flex items-center gap-0.5", className)} aria-label="Cards">
-      <IconButton
-        label="Previous card"
-        size="icon-sm"
-        className="rounded-full"
-        icon={<ChevronLeft aria-hidden />}
-        onClick={onPrevious}
-      />
-      <span
-        className="px-0.5 text-xs whitespace-nowrap text-fg-subtle tabular-nums"
-        aria-live="polite"
-      >
-        {short ? (
-          <>
-            <span className="sr-only">
-              {at + 1} of {count}
-            </span>
-            <span aria-hidden>
-              {at + 1}/{count}
-            </span>
-          </>
-        ) : (
-          `${at + 1} of ${count}`
-        )}
-      </span>
-      <IconButton
-        label="Next card"
-        size="icon-sm"
-        className="rounded-full"
-        icon={<ChevronRight aria-hidden />}
-        onClick={onNext}
-      />
-    </nav>
   );
 }

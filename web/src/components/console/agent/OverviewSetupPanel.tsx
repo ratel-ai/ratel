@@ -25,6 +25,7 @@ import { type AgentAsks, useAgentAsks } from "./AgentAsks";
 import { AgentDoneLine } from "./AgentDoneLine";
 import { AllQuiet } from "./AllQuiet";
 import { CardLookProvider } from "./CardLook";
+import { inDeck } from "./deck/in-deck";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { RecentWork } from "./OverviewBriefing";
 import { AskAgentButton } from "./PileHeader";
@@ -147,10 +148,14 @@ export function OverviewSetupPanel({
     done: recent.length + doneHere,
     doneCapped: recent.length >= RECENT_LIMIT,
   });
+  // The deck has what was done in its header line, so nothing stands over it or under it.
+  const deck = inDeck(look ?? "plain", cards);
+  const working = words.notes.filter((text) => text !== words.done);
+  const said = deck ? working : words.notes;
   const notes = progress ? (
     <SetupProgress progress={progress} complete={hold === "complete"} />
-  ) : words.notes.length > 0 ? (
-    words.notes.map((text) => <span key={text}>{text}</span>)
+  ) : said.length > 0 ? (
+    said.map((text) => <span key={text}>{text}</span>)
   ) : undefined;
   // The way to the agent: the HUD, as Cmd+E opens it.
   const ask = (
@@ -170,7 +175,7 @@ export function OverviewSetupPanel({
       data-overview-setup
     >
       {notice ? <div className="mb-4">{notice}</div> : null}
-      {note ? (
+      {note && !deck ? (
         <div className="mb-3">
           <AgentDoneLine key={note.title + note.word} note={note} onClose={closeNote} />
         </div>
@@ -199,6 +204,18 @@ export function OverviewSetupPanel({
               live={progress ? true : undefined}
               ownCard={drawn}
               notes={notes}
+              done={{
+                words: words.done,
+                rows: recent,
+                note: note ? (
+                  <AgentDoneLine
+                    key={note.title + note.word}
+                    note={note}
+                    onClose={closeNote}
+                    inline
+                  />
+                ) : undefined,
+              }}
               actions={ask}
               empty={unread ? <SetupUnread /> : <AllQuiet>{ask}</AllQuiet>}
               // Reply opens the HUD on this card: its box takes the reply, and the agent makes the
@@ -216,7 +233,7 @@ export function OverviewSetupPanel({
           </SetupStateContext.Provider>
         </CardLookProvider>
       </div>
-      <RecentWork rows={recent} className="mt-6" />
+      {deck ? null : <RecentWork rows={recent} className="mt-6" />}
     </section>
   );
 }
