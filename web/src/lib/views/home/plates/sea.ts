@@ -3,7 +3,7 @@ import { type HillsPicture, type SeriesForm, seaForm } from "./forms";
 import { fadeOf, type PlateFrame, quietOf } from "./frame";
 import { Lines, rankOf } from "./lines";
 import { chance, clamp, createNoise, mix, smooth } from "./noise";
-import { dot, type Plate } from "./plate";
+import { dot, type Plate, STILL } from "./plate";
 import { type Spot, slopeAt } from "./series";
 
 /**
@@ -64,6 +64,7 @@ export function seaPlate(picture: HillsPicture, frame: PlateFrame): Plate {
     },
     focus: { x: worst?.x ?? window.x + window.w / 2, y: limitY ?? sea.base },
     layers: () => [water, foam],
+    ...STILL,
   };
 }
 
@@ -143,13 +144,20 @@ function soften(row: Float32Array, variance: number): Float32Array {
  */
 function shadesOf(rows: readonly Float32Array[], columns: number): Float32Array[] {
   let flow: Float32Array = new Float32Array(columns);
+  // Low waves have a dark side too.
+  const crest = rows[0] as Float32Array;
+  const steepest = crest.reduce((most, _, i) => Math.max(most, slopeOf(crest, i)), 0);
+  const gain = steepest > 0.05 ? clamp(0.8 / steepest, 1, 2.4) : 1;
   return rows.map((row, k) => {
     const shade = new Float32Array(columns);
     for (let i = 0; i < columns; i++) {
       const slope =
         ((row[Math.min(columns - 1, i + 2)] as number) - (row[Math.max(0, i - 2)] as number)) /
         (4 * STEP);
-      shade[i] = Math.max(smooth(0.02, 0.95, slope), (flow[Math.max(0, i - 1)] as number) * 0.972);
+      shade[i] = Math.max(
+        smooth(0.02, 0.95, slope * gain),
+        (flow[Math.max(0, i - 1)] as number) * 0.972,
+      );
     }
     flow = soften(shade, 6 + k * 0.9);
     const deep = 1 - smooth(0.35, 0.95, k / (rows.length - 1));
@@ -318,7 +326,11 @@ function knownAt({ series, window }: Sea, x: number): number {
   return known;
 }
 
-type Wave = { from: number; to: number; x: number; y: number };
+/** `over`: how far its claws can hang past its end, in px. */
+type Wave = { from: number; to: number; x: number; y: number; over: number };
+
+/** The claws of the highest wave hang this far over the fall. */
+const HANG = 6;
 
 /** The parts of the crest over the limit, each with its top. */
 function wavesOver({ series }: Sea, limitY: number): Wave[] {
@@ -332,7 +344,7 @@ function wavesOver({ series }: Sea, limitY: number): Wave[] {
       }
       if (!open) {
         const before = stretch[index - 1];
-        open = { from: before ? before.x : x, to: x, x, y };
+        open = { from: before ? before.x : x, to: x, x, y, over: 0 };
         waves.push(open);
       }
       const next = stretch[index + 1];
@@ -340,13 +352,18 @@ function wavesOver({ series }: Sea, limitY: number): Wave[] {
       if (y < open.y) Object.assign(open, { x, y });
     });
   }
+  const top = waves.reduce<Wave | null>(
+    (best, wave) => (best && best.y <= wave.y ? best : wave),
+    null,
+  );
+  if (top) top.over = HANG;
   return waves;
 }
 
 /**
  * The lip of a wave over the limit: claws of foam along the crest. On the slow side they are a short
  * fringe. At the top and on the steep side they grow, bend over and fall. None of them goes over the
- * top of its wave, under the limit or past the end of the wave.
+ * top of its wave or under the limit. Only on the highest wave they hang a little past its end.
  */
 function drawClaws(lines: Lines, sea: Sea, limitY: number): void {
   const { yAt } = sea.series;
@@ -408,7 +425,7 @@ function claw(
   const { slope, size, steep, sway } = at;
   const parts = 9;
   // It bends to the right, and it ends where its wave ends.
-  const long = Math.min(size, (wave.to - at.x) * 1.1 + 1);
+  const long = Math.min(size, (wave.to - at.x) * 1.1 + 1 + wave.over * 1.6);
   if (long < 1.5) return;
   const length = long / parts;
   // Near the top of its wave a claw starts level, so none stands higher than the data.
@@ -419,7 +436,7 @@ function claw(
   for (let i = 0; i <= parts; i++) {
     const t = i / parts;
     lines.add(
-      clamp(x, wave.from, wave.to),
+      clamp(x, wave.from, wave.to + wave.over),
       clamp(y, wave.y - 0.5, limitY - 0.4),
       (1 + long * 0.17) * (1 - t) ** 0.75,
       1,

@@ -3,7 +3,7 @@ import { fadeOf, type PlateFrame, quietOf } from "./frame";
 import { engraveGlobe } from "./globe";
 import { Lines, rankOf } from "./lines";
 import { chance, clamp, createNoise, mix, smooth } from "./noise";
-import { dot, type Plate } from "./plate";
+import { dot, type Plate, STILL } from "./plate";
 import { type Spot, slopeAt } from "./series";
 
 /**
@@ -35,6 +35,8 @@ type Ground = SeriesForm & {
   xAt: (column: number) => number;
   crest: Float32Array;
   peaks: number[];
+  /** Low hills have their light and their dark sides too: how much steeper the light sees them. */
+  gain: number;
   /** From 0 to 1 for each column: how much the data goes up and down near it. */
   relief: Float32Array;
 };
@@ -64,6 +66,7 @@ export function mountainsPlate(picture: HillsPicture, frame: PlateFrame): Plate 
     },
     focus: top ?? { x: window.x + window.w / 2, y: ground.base },
     layers: () => [back, front],
+    ...STILL,
   };
 }
 
@@ -79,7 +82,8 @@ function groundOf(form: SeriesForm): Ground {
     columns,
     xAt,
     crest,
-    peaks: peaksOf(crest, base, rise).map(xAt),
+    peaks: withSpurs(peaksOf(crest, base, rise).map(xAt), window),
+    gain: gainOf(crest),
     relief: reliefOf(crest, rise),
   };
 }
@@ -87,8 +91,11 @@ function groundOf(form: SeriesForm): Ground {
 /* The ground ------------------------------------------------------------------------------------ */
 
 function drawGround(lines: Lines, ground: Ground, rows: readonly Row[], fronts: number): void {
-  const { columns, xAt, crest, peaks, relief, rise } = ground;
+  const { columns, xAt, crest, peaks, relief, gain, rise } = ground;
   const cut = cutsOf(rows, columns);
+  // How low the hills are. Their light and their dark sides wander to the right as the ground comes
+  // nearer, and end before the plain, so no dark band stands upright from the crest to the plain.
+  const low = clamp(gain - 1);
   rows.forEach((row, index) => {
     const { ys, high, near } = row;
     const inFront = index >= fronts;
@@ -96,13 +103,17 @@ function drawGround(lines: Lines, ground: Ground, rows: readonly Row[], fronts: 
     const next = rows[index + 1]?.ys;
     const before = index === fronts ? crest : rows[index - 1]?.ys;
     lines.begin("tone", "tone", { rank: row.rank, seed: chance(index, 71) });
+    // A needle throws a short shadow: the shadow comes from the wide form of the rock.
+    const wide = blurred(high, 9);
+    const drift = low * depth * (34 + 16 * noise(depth * 4, 2.6));
+    const fall = 1 - low * smooth(0.15, 0.62, depth) * 0.9;
     let shadow = -1e6;
     for (let i = 0; i < columns; i++) {
       const x = xAt(i);
       const y = ys[i] as number;
       const up = high[i] as number;
       // Low light from the left: a peak throws its shadow over the valley at its right.
-      shadow = Math.max(shadow - STEP * 0.95, up);
+      shadow = Math.max(shadow - STEP * 0.95, wide[i] as number);
       const ends = inFront
         ? (1 - smooth(0.7, 1, depth)) * smooth(0.5, 6, y - (crest[i] as number))
         : mix(0.5, 1, smooth(0.15, 0.4, near));
@@ -111,12 +122,11 @@ function drawGround(lines: Lines, ground: Ground, rows: readonly Row[], fronts: 
         lines.add(x, y, 0, 0, 0);
         continue;
       }
-      const slope =
-        ((high[Math.min(columns - 1, i + 1)] as number) - (high[Math.max(0, i - 1)] as number)) /
-        (2 * STEP);
+      const slope = slopeIn(high, i);
       const [below, above] = [next?.[i] ?? y + 3.4, before?.[i] ?? y - 3.4];
       const gap = clamp((below - above) / 2, 0.02, 6) / Math.sqrt(1 + slope * slope);
-      const shade = smooth(0, 60, shadow - up);
+      // On the plain the shadow is a light one.
+      const shade = smooth(0, 60, shadow - up) * mix(0.3, 1, smooth(0, 0.22, up / (rise * near)));
       const rock = rockAt(x, depth, peaks);
       // Rock stands where there is a mountain. A high plain has only its long strokes.
       const rocky =
@@ -125,19 +135,31 @@ function drawGround(lines: Lines, ground: Ground, rows: readonly Row[], fronts: 
         rock.keep *
         (relief[i] as number);
       const side = clamp(
-        clamp(slope * 0.62, -1, 1) * 0.8 + rock.side * 0.62 * rocky - shade * 0.8,
+        clamp(slopeIn(high, i - drift) * gain * 0.62, -1, 1) * 0.8 * fall +
+          rock.side * 0.62 * rocky -
+          shade * 0.8,
         -1,
         1,
       );
       // On the plain a line breaks into long strokes with gaps that are never equal.
       const stroke = noise(x / 88, index * 0.77) + noise(x / 31, index * 1.31) * 0.35;
       const broken = mix(smooth(-0.34, 0.2, stroke), 1, smooth(0.05, 0.34, Math.abs(side)));
-      const light = 0.635 + side * (side > 0 ? 0.36 : 0.56) + (stroke - 0.2) * 0.07;
+      const light =
+        0.635 +
+        side * (side > 0 ? 0.36 : 0.56) +
+        (stroke - 0.2) * mix(0.17, 0.07, relief[i] as number);
       const bend = inFront ? (0.5 - rock.lift) * 5 * rocky : 0;
       lines.add(x, y + bend, gap * (row.whole ? 1.1 : 1), light, seen * broken);
     }
     lines.end();
   });
+}
+
+/** How steep a row is at a column, or between two columns. */
+function slopeIn(high: Float32Array, column: number): number {
+  const i = clamp(Math.round(column), 0, high.length - 1);
+  const [a, b] = [high[Math.max(0, i - 1)], high[Math.min(high.length - 1, i + 1)]];
+  return ((b as number) - (a as number)) / (2 * STEP);
 }
 
 /** The ranges behind the data, from the back. Each one is lower, and its peaks are not the same. */
@@ -186,10 +208,13 @@ function rangeOf({ window, width, base, series }: Ground, age: number): Float32A
     (_, i) => base - series.yAt(window.x + (i / PARTS) * width),
   );
   if (age === 0) return heights;
-  // The rock wears down: far away a needle is a hill.
-  const worn = soften(heights, 3 + age);
+  // The rock wears down: behind a needle there are wide hills, not more needles.
+  const worn = blurred(heights, 2 + age * 1.6);
   const low = Math.min(...heights);
-  const share = 0.2 + 0.8 * clamp(1 - age * 0.12);
+  // Behind a needle the hills are low, so the needle stays the one mountain.
+  const whole = Math.max(...blurred(heights, 8)) / Math.max(1, Math.max(...heights));
+  const wide = mix(0.1, 1, smooth(0.35, 0.68, whole));
+  const share = wide * (0.2 + 0.8 * clamp(1 - age * 0.12));
   return worn.map((_, i) => {
     const u = i / PARTS;
     const moved = i + noise(u * 2.1 + 3, age * 1.9) * PARTS * 0.06;
@@ -232,9 +257,22 @@ function spread(high: Float32Array): Float32Array {
   });
 }
 
-function soften(high: Float32Array, times: number): Float32Array {
+/** The mean of what is near each place, three times: a soft form with no corner. */
+function blurred(high: Float32Array, size: number): Float32Array {
+  const reach = Math.max(1, Math.round(size));
+  const last = high.length - 1;
   let now = high;
-  for (let turn = 0; turn < times; turn++) now = spread(now);
+  for (let turn = 0; turn < 3; turn++) {
+    const from: Float32Array = now;
+    let sum = 0;
+    for (let j = -reach; j <= reach; j++) sum += from[clamp(j, 0, last)] as number;
+    now = from.map((_, i) => {
+      const mean = sum / (2 * reach + 1);
+      sum +=
+        (from[Math.min(last, i + reach + 1)] as number) - (from[Math.max(0, i - reach)] as number);
+      return mean;
+    });
+  }
   return now;
 }
 
@@ -287,6 +325,25 @@ function reliefOf(crest: Float32Array, rise: number): Float32Array {
     const near = crest.subarray(Math.max(0, i - reach), i + reach + 1);
     return smooth(0.14, 0.4, (Math.max(...near) - Math.min(...near)) / Math.max(1, rise));
   });
+}
+
+function gainOf(crest: Float32Array): number {
+  let steepest = 0;
+  for (let i = 4; i < crest.length; i++) {
+    const rise = Math.abs((crest[i] as number) - (crest[i - 4] as number));
+    steepest = Math.max(steepest, rise / (4 * STEP));
+  }
+  // What is almost level stays a plain.
+  return steepest > 0.08 ? clamp(1.7 / steepest, 1, 2.6) : 1;
+}
+
+/** Rock also runs down a long slope with no peak: from places on the crest that are not too near. */
+function withSpurs(peaks: readonly number[], { x, w }: { x: number; w: number }): number[] {
+  const all = [...peaks];
+  for (let at = x + w * 0.04; at < x + w; at += w * 0.045) {
+    if (all.every((one) => Math.abs(one - at) > w * 0.2)) all.push(at);
+  }
+  return all;
 }
 
 /** The columns where the data has a clear top. */
