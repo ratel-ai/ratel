@@ -101,8 +101,8 @@
   /* Where it stands now: its place, less what a drag of the front card has lifted the pile. */
   --at: var(--place);
   transform-origin: 50% 0;
-  /* Past the third place a card rests under the third one: it shows again by moving, never by a fade. */
-  --shown: min(var(--at), 2);
+  /* Past the last place that shows a card rests under the last one: it shows again by moving, never by a fade. */
+  --shown: min(var(--at), var(--pile-last, 2));
   transform: translateY(calc(var(--shown) * var(--pile-step) * -1))
     scale(calc(1 - var(--shown) * var(--pile-scale)));
   transition:
