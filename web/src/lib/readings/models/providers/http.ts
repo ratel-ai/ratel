@@ -193,7 +193,7 @@ export function usageWith(input: number, output: unknown, cached: unknown): Mode
   return {
     inputTokens: input,
     outputTokens: typeof output === "number" ? output : 0,
-    ...(typeof cached === "number" && cached > 0 ? { cachedTokens: cached } : {}),
+    ...(typeof cached === "number" && cached >= 0 ? { cachedTokens: cached } : {}),
   };
 }
 
