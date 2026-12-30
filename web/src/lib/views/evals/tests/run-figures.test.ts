@@ -335,8 +335,8 @@ test("a matrix whose trials all have a cost never says that no cost is reported"
 
 test("the figures of one run as text use the words of the comparison", () => {
   const some = runFigures([trial(0.02, 1_000), trial(0.04, 3_000), trial(null, null)]);
-  const noCost = "no cost: 1 of 3 runs";
-  const noTime = "no time: 1 of 3 runs";
+  const noCost = "no cost: 1 of 3 trials";
+  const noTime = "no time: 1 of 3 trials";
   assert.deepEqual(figureTexts(some), {
     meanCost: { value: "$0.030", note: noCost },
     totalCost: { value: "$0.060", note: noCost },

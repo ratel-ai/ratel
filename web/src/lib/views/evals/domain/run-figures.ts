@@ -207,8 +207,7 @@ const MISSING = {
   },
   baseline_variants: {
     reason: "baseline_variants",
-    message:
-      "The earlier run has more than one variant, so there is no one cost and time to compare with.",
+    message: "No cost and time to compare: the earlier run has more than one variant.",
   },
   no_such_variant: {
     reason: "no_such_variant",
@@ -220,7 +219,7 @@ const MISSING = {
   },
   suite_run: {
     reason: "suite_run",
-    message: "A suite run holds many evals, which can run different agents.",
+    message: "No cost and time to compare: a suite run has more than one eval.",
   },
 } as const satisfies Record<string, NoComparison>;
 
@@ -234,7 +233,7 @@ function paramsOf({ experiment }: FiguredRun, variant?: Variant): Record<string,
   return { ...experiment.params, ...variant?.params };
 }
 
-/** One figure as text: `$0.046`, and `no cost: 1 of 8 runs` when a run has none. */
+/** One figure as text: `$0.046`, and `no cost: 1 of 8 trials` when a trial has none. */
 export type FigureText = { value: string; note: string | null };
 
 /** The figures of a run as text. */

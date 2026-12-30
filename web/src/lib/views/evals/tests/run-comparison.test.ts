@@ -166,7 +166,7 @@ test("two suite runs say why they have no change in cost and time", () => {
   const suite = (id: string) => run(id, { [EVAL]: { cases: { a: ["pass"] } } });
   const [only] = figuresOf(suite(BEFORE), suite(AFTER));
   assert.ok("missing" in only);
-  assert.match(only.missing, /suite run holds many evals/);
+  assert.match(only.missing, /^No cost and time to compare: a suite run/);
 });
 
 test("two variants with the same params keep a line each", () => {

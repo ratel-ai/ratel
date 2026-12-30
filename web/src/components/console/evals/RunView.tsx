@@ -154,13 +154,13 @@ function figureStats(figures: FigureTexts, matrix: boolean) {
     value,
     ...(note ? { hint: note } : {}),
   });
-  const total = stat("Cost of all runs", figures.totalCost);
-  const slowest = stat("Slowest run", figures.slowestTime);
+  const total = stat("Total cost", figures.totalCost);
+  const slowest = stat("Slowest trial", figures.slowestTime);
   if (matrix) return [total, slowest];
   return [
-    stat("Mean cost of one run", figures.meanCost),
+    stat("Mean cost per trial", figures.meanCost),
     total,
-    stat("Median time of one run", figures.medianTime),
+    stat("Median time per trial", figures.medianTime),
     slowest,
   ];
 }

@@ -396,8 +396,8 @@ test("a matrix run shows its variants side by side, with their params in the hea
     text,
     /model=sonnet[\s\S]*Mean cost:\s*\$0\.040[\s\S]*model=haiku[\s\S]*no cost reported/,
   );
-  assert.match(text, /Cost of all runs\s*\$0\.040\s*no cost: 1 of 2 runs/);
-  assert.doesNotMatch(text, /Mean cost of one run/, "a mean over two models says nothing");
+  assert.match(text, /Total cost\s*\$0\.040\s*no cost: 1 of 2 trials/);
+  assert.doesNotMatch(text, /Mean cost per trial/, "a mean over two models says nothing");
   assert.equal(
     (html.match(/>Output and trials</g) ?? []).length,
     2,
@@ -432,12 +432,11 @@ test("a run with no matrix shows its cost and time, and their change against ano
       ),
     );
   const text = page(runComparison(PROJECT_ID, "e1", figured("r1", 0.032, 4_200), after));
-  assert.match(text, /Mean cost of one run\s*\$0\.045\s*no cost: 1 of 2 runs/);
-  assert.match(text, /Median time of one run\s*3\.9 s/);
-  assert.match(text, /Slowest run\s*3\.9 s/);
-  assert.match(text, /Mean cost of one run:\s*\$0\.032 → \$0\.045 \(no cost: 1 of 2 runs after\)/);
-  assert.match(text, /Median time of one run:\s*4\.2 s → 3\.9 s \(−7%\)/);
-  assert.match(text, /One run of the agent is one trial\. The change reads only the rows/);
+  assert.match(text, /Mean cost per trial\s*\$0\.045\s*no cost: 1 of 2 trials/);
+  assert.match(text, /Median time per trial\s*3\.9 s/);
+  assert.match(text, /Slowest trial\s*3\.9 s/);
+  assert.match(text, /Mean cost per trial:\s*\$0\.032 → \$0\.045 \(no cost: 1 of 2 trials after\)/);
+  assert.match(text, /Median time per trial:\s*4\.2 s → 3\.9 s \(−7%\)/);
   const matrix = figured("r1", 0.032, 4_200);
   matrix.experiment.variants = ["a", "b"].map((model, index) => ({ index, params: { model } }));
   assert.match(page(runComparison(PROJECT_ID, "e1", matrix, after)), /more than one variant/);

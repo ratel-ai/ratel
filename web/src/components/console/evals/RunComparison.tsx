@@ -70,12 +70,6 @@ export function RunComparison({
           {comparison.figures.map((figures) => (
             <Figures key={figures.variant ?? "run"} figures={figures} />
           ))}
-          {comparison.figures.some((figures) => "cost" in figures) ? (
-            <p className="text-xs text-fg-subtle">
-              One run of the agent is one trial. The change reads only the rows that are in both
-              runs.
-            </p>
-          ) : null}
           {comparison.excludedMessage ? (
             <Callout tone="warning">{comparison.excludedMessage}</Callout>
           ) : null}
@@ -142,10 +136,10 @@ function Figures({ figures }: { figures: ComparedFigures }) {
       ) : (
         <>
           <span>
-            Mean cost of one run: <span className="text-fg tabular-nums">{figures.cost}</span>
+            Mean cost per trial: <span className="text-fg tabular-nums">{figures.cost}</span>
           </span>
           <span>
-            Median time of one run: <span className="text-fg tabular-nums">{figures.time}</span>
+            Median time per trial: <span className="text-fg tabular-nums">{figures.time}</span>
           </span>
         </>
       )}
