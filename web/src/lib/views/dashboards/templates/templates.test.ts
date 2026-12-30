@@ -40,7 +40,7 @@ async function widgetProblem(widget: TemplateWidget, property = PROPERTY): Promi
   const compiled = await compileRql(input.query.text, {
     now: NOW,
     // No template reads captured text.
-    content: "unattended",
+    content: "withheld",
     console: true,
     properties: { indexed: [property] },
   });

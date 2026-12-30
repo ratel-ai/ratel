@@ -45,8 +45,15 @@ export async function measureSqlValue(
     const value = rows[0]?.[0];
     return { value: typeof value === "number" ? value : null };
   } catch (error) {
-    if (error instanceof QueryError)
-      return { error: error.detail ? `${error.message} Fix: ${error.detail.fix}` : error.message };
+    if (error instanceof QueryError) {
+      const { message, detail } = error;
+      // A rule has no reader: only the setting of the project withholds captured text from it.
+      const off =
+        reserved && detail?.code === "no_content_access"
+          ? "Content reading is off in the settings of this project. "
+          : "";
+      return { error: detail ? `${off}${message} Fix: ${detail.fix}` : message };
+    }
     throw error;
   }
 }

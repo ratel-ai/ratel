@@ -35,62 +35,65 @@ async function outcome(
 
 const read = (key: string) => `select attributes['${key}'] as v from events`;
 
-/** What each access answers: an unattended run reads no captured text, a withheld one also no key of the project's own. */
-const KEYS: [string, { unattended: boolean; withheld: boolean }][] = [
-  ["gen_ai.tool.name", { unattended: true, withheld: true }],
-  ["gen_ai.request.model", { unattended: true, withheld: true }],
-  ["gen_ai.prompt.name", { unattended: true, withheld: true }],
-  ["ratel.prompt.version", { unattended: true, withheld: true }],
-  ["error.type", { unattended: true, withheld: true }],
-  ["mcp.server.name", { unattended: true, withheld: true }],
-  ["service.version", { unattended: true, withheld: true }],
-  ["deployment.environment.name", { unattended: true, withheld: true }],
-  ["app.plan", { unattended: true, withheld: false }],
-  ["gen_ai.tool.call.arguments", { unattended: false, withheld: false }],
-  ["gen_ai.tool.call.arguments.city", { unattended: false, withheld: false }],
-  ["gen_ai.tool.call.result", { unattended: false, withheld: false }],
-  ["gen_ai.input.messages", { unattended: false, withheld: false }],
-  ["gen_ai.input.messages.0.parts", { unattended: false, withheld: false }],
-  ["gen_ai.prompt.0.role", { unattended: false, withheld: false }],
-  ["gen_ai.prompt.template", { unattended: false, withheld: false }],
-  ["ratel.search.query", { unattended: false, withheld: false }],
-  ["ratel.experiment.query", { unattended: false, withheld: false }],
-  ["ratel.wait.question", { unattended: false, withheld: false }],
-  ["input.value", { unattended: false, withheld: false }],
-  ["app.message", { unattended: false, withheld: false }],
-  ["ai.response.toolCalls", { unattended: false, withheld: false }],
-  ["ai.prompt.tools", { unattended: false, withheld: false }],
-  ["gcp.vertex.agent.llm_request", { unattended: false, withheld: false }],
-  ["gcp.vertex.agent.llm_response", { unattended: false, withheld: false }],
-  ["tool_arguments.name", { unattended: false, withheld: false }],
-  ["final_result", { unattended: false, withheld: false }],
-  ["all_messages_events", { unattended: false, withheld: false }],
-  ["gen_ai.input_messages", { unattended: false, withheld: false }],
-  ["gen_ai.tool.parameters", { unattended: false, withheld: false }],
-  ["gen_ai.choice", { unattended: false, withheld: false }],
-  ["ratel.experiment.result_attrs", { unattended: false, withheld: false }],
+/** Each key, and whether it reads with no content access. */
+const KEYS: [string, boolean][] = [
+  ["gen_ai.tool.name", true],
+  ["gen_ai.request.model", true],
+  ["gen_ai.prompt.name", true],
+  ["ratel.prompt.version", true],
+  ["error.type", true],
+  ["mcp.server.name", true],
+  ["service.version", true],
+  ["deployment.environment.name", true],
+  ["app.plan", true],
+  ["gen_ai.tool.call.arguments", false],
+  ["gen_ai.tool.call.arguments.city", false],
+  ["gen_ai.tool.call.result", false],
+  ["gen_ai.input.messages", false],
+  ["gen_ai.input.messages.0.parts", false],
+  ["gen_ai.prompt.0.role", false],
+  ["gen_ai.prompt.template", false],
+  ["ratel.search.query", false],
+  ["ratel.experiment.query", false],
+  ["ratel.wait.question", false],
+  ["input.value", false],
+  ["app.message", false],
+  ["ai.response.toolCalls", false],
+  ["ai.prompt.tools", false],
+  ["gcp.vertex.agent.llm_request", false],
+  ["gcp.vertex.agent.llm_response", false],
+  ["tool_arguments.name", false],
+  ["final_result", false],
+  ["all_messages_events", false],
+  ["gen_ai.input_messages", false],
+  ["gen_ai.tool.parameters", false],
+  ["gen_ai.choice", false],
+  ["ratel.experiment.result_attrs", false],
   // A measure or a name of such a text is not the text.
-  ["llm.usage.input_tokens", { unattended: true, withheld: false }],
-  ["app.message_count", { unattended: true, withheld: false }],
-  ["http.response.status_code", { unattended: true, withheld: false }],
+  ["llm.usage.input_tokens", true],
+  ["app.message_count", true],
+  ["http.response.status_code", true],
 ];
 
 for (const [key, reads] of KEYS)
   test(`attributes['${key}'] reads by the access of the run`, async () => {
-    const said = (ok: boolean) => (ok ? "ok" : "no_content_access");
     assert.equal(await outcome(read(key), "allowed"), "ok");
-    assert.equal(await outcome(read(key), "unattended"), said(reads.unattended));
-    assert.equal(await outcome(read(key), "withheld"), said(reads.withheld));
+    assert.equal(await outcome(read(key), "withheld"), reads ? "ok" : "no_content_access");
   });
 
 test("no key that ingest reads the payload of a tool call from reads without the access", async () => {
-  for (const key of [...ARGUMENT_KEYS, ...RESULT_KEYS])
-    for (const access of ["unattended", "withheld"] as const) {
-      assert.equal(await outcome(read(key), access), "no_content_access", `${key}, ${access}`);
-      const property = `select properties['${key}'] as v from events`;
-      const said = await outcome(property, access, undefined, [key]);
-      assert.equal(said, "no_content_access", `the property ${key}, ${access}`);
-    }
+  for (const key of [...ARGUMENT_KEYS, ...RESULT_KEYS]) {
+    assert.equal(await outcome(read(key), "withheld"), "no_content_access", key);
+    // The same for an indexed property of that name, in the text and in the page filter.
+    const property = `select properties['${key}'] as v from events`;
+    assert.equal(await outcome(property, "withheld", {}, [key]), "no_content_access", key);
+    const filter = { properties: { [key]: ["x"] } };
+    assert.equal(
+      await outcome("select count(*) from traces", "withheld", filter, [key]),
+      "no_content_access",
+      key,
+    );
+  }
 });
 
 test("each key of the conventions of Ratel that holds no captured text reads for every access", async () => {
@@ -98,9 +101,7 @@ test("each key of the conventions of Ratel that holds no captured text reads for
     .flatMap((names) => Object.values(names))
     .filter((key) => !key.endsWith(".") && isContentFreeAttributeKey(key));
   assert.ok(keys.length > 40);
-  for (const key of keys)
-    for (const access of ["unattended", "withheld"] as const)
-      assert.equal(await outcome(read(key), access), "ok", `${key}, ${access}`);
+  for (const key of keys) assert.equal(await outcome(read(key), "withheld"), "ok", key);
 });
 
 test("the whole attributes object is read only with the access", async () => {
@@ -109,32 +110,33 @@ test("the whole attributes object is read only with the access", async () => {
     "select * from events",
     "select count(*) from events where attributes is null",
     "select a['gen_ai.tool.name'] from (select attributes as a from events) as s",
-  ]) {
-    assert.equal(await outcome(text, "unattended"), "no_content_access", text);
+  ])
     assert.equal(await outcome(text, "withheld"), "no_content_access", text);
-  }
   for (const text of ["select * from traces", "select trace_id, name, model from events"])
     assert.equal(await outcome(text, "withheld"), "ok", text);
 });
 
-test("properties and the page filter on them follow the project's own keys", async () => {
-  const text = "select count(*) from traces where properties['organization'] = 'acme'";
-  assert.equal(await outcome(text, "allowed"), "ok");
-  assert.equal(await outcome(text, "unattended"), "ok");
-  assert.equal(await outcome(text, "withheld"), "no_content_access");
-
-  const count = "select count(*) from traces";
+test("trace properties and the page filter on them read for every access", async () => {
+  for (const text of [
+    "select properties['organization'] as org from traces",
+    "select count(*) from traces where properties['organization'] = 'acme'",
+    "select properties['app.plan'] as plan, count(*) from traces group by plan",
+  ])
+    assert.equal(await outcome(text, "withheld"), "ok", text);
   for (const filter of [
     { properties: { organization: ["acme"] } },
     { withoutProperties: ["organization"] },
-    { and: [{ and: [{ properties: { organization: ["acme"] } }] }] },
-  ]) {
-    assert.equal(await outcome(count, "allowed", filter), "ok");
-    assert.equal(await outcome(count, "unattended", filter), "ok");
-    assert.equal(await outcome(count, "withheld", filter), "no_content_access");
-  }
-  const plain = { models: ["m"], and: [{ status: "failed" as const }], properties: {} };
-  assert.equal(await outcome(count, "withheld", plain), "ok");
+    { and: [{ and: [{ properties: { "app.plan": ["pro"] } }] }] },
+  ])
+    assert.equal(await outcome("select count(*) from traces", "withheld", filter), "ok");
+  for (const filter of [
+    { withoutProperties: ["tool_response"] },
+    { and: [{ and: [{ properties: { tool_response: ["x"] } }] }] },
+  ])
+    assert.equal(
+      await outcome("select count(*) from traces", "withheld", filter),
+      "no_content_access",
+    );
 });
 
 test("a run that names no access reads no captured text", async () => {

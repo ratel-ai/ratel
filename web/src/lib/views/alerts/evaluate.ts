@@ -186,7 +186,7 @@ async function readSqlFirst(db: Db, ruleId: string, now: Date): Promise<SqlRead 
  * and keeps its state; every other rule runs.
  */
 async function ruleContent(db: Db, projectId: string): Promise<RqlContentAccess> {
-  return (await contentOptIn(projectId, db)) ? "allowed" : "unattended";
+  return (await contentOptIn(projectId, db)) ? "allowed" : "withheld";
 }
 
 async function evaluateOne(

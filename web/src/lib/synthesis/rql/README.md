@@ -88,18 +88,17 @@ says who reads. The check runs one time, after the parse and the types, on the w
 | `content` | Who | Reads |
 |---|---|---|
 | `allowed` | a signed-in member (the console, MCP over OAuth); an API key with `content:read`, and the Project Agent, in a project with content reading on; an alert rule and an RQL dataset in such a project | every key |
-| `withheld` | each other API key and the Project Agent | only the keys that Ratel knows to hold no captured text |
-| `unattended` | an alert rule in a project with content reading off, and the chart of an alert message | the same, and the project's own keys and `properties['name']` |
+| `withheld` | each other API key, the Project Agent and an alert rule in a project with content reading off, and the chart of an alert message | every key but those of captured text |
 
-- A key with no captured text reads for each caller: the `gen_ai.*`, `ratel.*` and safe keys of
-  `isContentFreeAttributeKey` (`gen_ai.tool.name`, `error.type`, `mcp.server.name`), and the
-  environment and release keys that ingest keeps (`service.version`, `vcs.ref.head.revision`).
-- A key of captured text (`isContentAttributeKey`), a key under one, and a key with a name of content
-  (`input.value`, `app.message`, `tool_arguments`, but not a measure such as `input_tokens`) read
-  only with `allowed`. A property with such a name does too. The whole object
-  (`select attributes`, `select *` from `events`, `attributes is null`) does too.
-- The project's own attribute keys and `properties['name']` follow `get_span`: a caller with
-  `withheld` does not read them. The page filter on a property is refused for it too.
+- Captured text is: a key that Ratel or a convention keeps for it (`isContentAttributeKey`,
+  `gcp.vertex.agent.tool_response`), a key under one, and a key with a name of content
+  (`input.value`, `app.message`, `tool_arguments`, but not a measure such as `input_tokens`). A
+  property with such a name is captured text too, also in the page filter.
+- The whole object (`select attributes`, `select *` from `events`, `attributes is null`) can hold
+  captured text, so it reads only with `allowed`.
+- Every other key reads for each caller: `gen_ai.tool.name`, `error.type`, `service.version`, the
+  project's own attribute keys, and `properties['name']`. `get_span` is stricter for a caller with no
+  content access: it gives no attribute.
 - The rule is the same in each clause: `SELECT`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, a
   function, a window and a subquery.
 - A refusal has the code `no_content_access` and names what is necessary. It is never a null value.

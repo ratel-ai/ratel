@@ -12,6 +12,7 @@ import { alertWriteOperations } from "./alerts";
 import { dashboardReadOperations, dashboardWriteOperations } from "./dashboards";
 import { rqlOperations } from "./rql";
 import {
+  insertTrace,
   KEY_AUTH,
   type Monitoring,
   monitoring,
@@ -26,6 +27,7 @@ import {
  * by a signed-in member, and by an API key or the project's agent as `mayReadContent` says.
  */
 
+const TRACE = "a".repeat(32);
 const SECRET = "synthetic-captured-text";
 const ARGUMENTS = "attributes['gen_ai.tool.call.arguments']";
 const RESULT = "attributes['gen_ai.tool.call.result']";
@@ -57,11 +59,21 @@ before(async () => {
     ...alertWriteOperations(deps),
   ]);
   const at = new Date(NOW.getTime() - 3_600_000);
+  await m.client.exec(
+    `insert into trace_property_keys (project_id, name, state, source, seen_count) values
+       ('${PROJECT}', 'app.plan', 'indexed', 'user', 1),
+       ('${PROJECT}', 'tool_response', 'indexed', 'user', 1),
+       ('${PROJECT}', 'release', 'indexed', 'standard', 1),
+       ('${PROJECT}', 'organization', 'indexed', 'standard', 1)`,
+  );
+  await insertTrace(m.client, TRACE, 100, true, {
+    properties: { "app.plan": "pro", release: "1.0.0", organization: "acme" },
+  });
   await seedSpans([
     {
       id: randomUUID(),
       projectId: PROJECT,
-      traceId: "a".repeat(32),
+      traceId: TRACE,
       spanId: "1".padStart(16, "0"),
       name: "execute_tool lookup",
       kind: 1,
@@ -78,6 +90,7 @@ before(async () => {
         "gen_ai.tool.call.result": SECRET,
         "app.plan": "pro",
       },
+      properties: { "app.plan": "pro", release: "1.0.0", organization: "acme" },
     },
   ]);
 });
@@ -87,6 +100,8 @@ after(() => m.client.close());
 function optIn(on: boolean) {
   m.set.contentOptIn = on;
 }
+
+const sql = (text: string) => ({ version: 1, kind: "sql", text, rqlVersion: RQL_VERSION });
 
 /** A call on the project, as any credential makes it. */
 const ask = (id: string, params: object, auth: McpAuthContext) =>
@@ -128,7 +143,7 @@ test("run_rql refuses captured text for a key with no content permission, in eac
     `select lag(${RESULT}) over (order by started_at) from events`,
     `select lag(name) over (partition by ${RESULT} order by started_at) from events`,
     `select lag(name) over (order by ${RESULT}) from events`,
-    "select attributes['app.plan'] from events",
+    "select attributes['tool_arguments'] from events",
   ])
     assertRefused(await ask("run_rql", { text }, READ_KEY), text);
 });
@@ -138,6 +153,41 @@ test("a key with no content permission still reads the keys that hold no capture
   const text =
     "select attributes['gen_ai.tool.name'] as tool, attributes['error.type'] as error from events";
   assert.deepEqual(rows(await ask("run_rql", { text }, READ_KEY)), [["lookup", "timeout"]]);
+  const own = "select attributes['app.plan'] as plan from events";
+  assert.deepEqual(rows(await ask("run_rql", { text: own }, READ_KEY)), [["pro"]]);
+});
+
+test("trace properties read for each caller: in a select, a group, a filter and the page filter", async () => {
+  optIn(false);
+  for (const [name, value] of [
+    ["release", "1.0.0"],
+    ["organization", "acme"],
+    ["app.plan", "pro"],
+  ]) {
+    const property = `properties['${name}']`;
+    for (const text of [
+      `select ${property} as v from traces`,
+      `select ${property} as v from events where ${property} = '${value}'`,
+      `select ${property} as v from traces group by v`,
+    ])
+      for (const auth of [READ_KEY, AGENT, personAuth()])
+        assert.deepEqual(rows(await ask("run_rql", { text }, auth)), [[value]], text);
+    const filtered = await ask(
+      "query_monitoring",
+      {
+        query: sql("select count(*) as n from traces"),
+        filters: { properties: { [name]: [value] } },
+      },
+      READ_KEY,
+    );
+    assert.ok(filtered.ok, JSON.stringify(filtered));
+    assert.match(JSON.stringify(filtered.data), /"rows":\[\[1\]\]/);
+  }
+  const captured = {
+    query: sql("select count(*) as n from traces"),
+    filters: { properties: { tool_response: ["x"] } },
+  };
+  assertRefused(await ask("query_monitoring", captured, READ_KEY), "a filter on captured text");
 });
 
 test("a member, a content key and the project's agent read captured text as the opt-in says", async () => {
@@ -153,39 +203,48 @@ test("a member, a content key and the project's agent read captured text as the 
 
 test("query_monitoring and get_dashboard follow the caller too", async () => {
   optIn(true);
-  const query = {
-    version: 1 as const,
-    kind: "sql" as const,
-    text: `select ${RESULT} as result from events`,
-    rqlVersion: RQL_VERSION,
-  };
-  const monitor = (auth: McpAuthContext) => ask("query_monitoring", { query }, auth);
+  const captured = sql(`select ${RESULT} as result from events`);
+  const byPlan = sql(
+    "select properties['app.plan'] as plan, count(*) as n from traces group by plan",
+  );
+  const monitor = (auth: McpAuthContext) => ask("query_monitoring", { query: captured }, auth);
   assertRefused(await monitor(READ_KEY), "query_monitoring");
   assert.match(JSON.stringify(await monitor(personAuth())), new RegExp(SECRET));
 
+  const layout = { x: 0, y: 0, w: 6, h: 6 };
   const { dashboardId } = await m.data<{ dashboardId: string }>("import_dashboard", {
     document: {
       type: "ratel.dashboard",
       version: 1,
       name: "Results",
-      widgets: [{ title: "Results", chart: "table", query, layout: { x: 0, y: 0, w: 6, h: 6 } }],
+      widgets: [
+        { title: "Results", chart: "table", query: captured, layout },
+        { title: "Plans", chart: "table", query: byPlan, layout: { ...layout, x: 6 } },
+      ],
     },
   });
-  const read = (auth: McpAuthContext) => ask("get_dashboard", { dashboardId }, auth);
-  assert.doesNotMatch(JSON.stringify(await read(READ_KEY)), new RegExp(SECRET));
-  assert.match(JSON.stringify(await read(READ_KEY)), /content:read/);
-  const shown = await read(personAuth());
-  assert.ok(shown.ok);
-  assert.doesNotMatch(JSON.stringify(shown), /content:read/);
+  const summaries = async (auth: McpAuthContext) => {
+    const read = await ask("get_dashboard", { dashboardId }, auth);
+    assert.ok(read.ok, JSON.stringify(read));
+    assert.doesNotMatch(
+      JSON.stringify(read),
+      new RegExp(auth === READ_KEY ? SECRET : "content:read"),
+    );
+    return (read.data as { widgets: { summary: string }[] }).widgets.map(({ summary }) => summary);
+  };
+  const [refused, plans] = await summaries(READ_KEY);
+  assert.match(refused, /content:read/);
+  assert.match(plans, /^1 row of 2 columns: plan, n/);
+  assert.equal((await summaries(personAuth()))[1], plans);
 });
 
-test("an alert on captured text is saved only by a caller with the access", async () => {
+test("an alert is saved on captured text only by a caller with the access", async () => {
   optIn(true);
   const alert = (text: string) => ({
     action: "create",
     alert: {
       name: "Results",
-      query: { version: 1, kind: "sql", text, rqlVersion: RQL_VERSION },
+      query: sql(text),
       operator: "above",
       threshold: 1,
       windowMinutes: 60,
@@ -194,25 +253,10 @@ test("an alert on captured text is saved only by a caller with the access", asyn
   const captured = alert(`select count_if(${RESULT} like 'syn%') from events`);
   assertRefused(await ask("change_alert", captured, WRITE_KEY), "change_alert");
   assert.ok((await ask("change_alert", captured, personAuth())).ok);
-  const plain = alert("select count_if(attributes['error.type'] = 'timeout') from events");
-  assert.ok((await ask("change_alert", plain, WRITE_KEY)).ok);
-});
-
-test("the filter of a query on a trace property follows the caller", async () => {
-  optIn(true);
-  await m.client.exec(
-    `insert into trace_property_keys (project_id, name, state, source, seen_count)
-     values ('${PROJECT}', 'app.plan', 'indexed', 'user', 1)`,
-  );
-  const params = {
-    query: {
-      version: 1,
-      kind: "sql",
-      text: "select count(*) as n from events",
-      rqlVersion: RQL_VERSION,
-    },
-    filters: { properties: { "app.plan": ["pro"] } },
-  };
-  assertRefused(await ask("query_monitoring", params, READ_KEY), "filters.properties");
-  assert.ok((await ask("query_monitoring", params, personAuth())).ok);
+  for (const text of [
+    "select count_if(attributes['error.type'] = 'timeout') from events",
+    "select count(*) from traces where properties['release'] = '1.0.0'",
+    "select count(*) from traces where properties['app.plan'] = 'pro'",
+  ])
+    assert.ok((await ask("change_alert", alert(text), WRITE_KEY)).ok, text);
 });

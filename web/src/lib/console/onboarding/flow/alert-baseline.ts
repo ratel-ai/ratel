@@ -20,7 +20,7 @@ const defaultDeps: AlertStarterDeps = {
     const { measureSqlValue } = await import("@/lib/views/alerts/sql-value");
     const measured = await measureSqlValue(projectId, query, {
       ...window,
-      content: "unattended",
+      content: "withheld",
     });
     return "error" in measured ? null : measured.value;
   },

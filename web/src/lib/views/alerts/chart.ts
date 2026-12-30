@@ -128,7 +128,7 @@ export async function loadAlertSeries(
       projectId,
       query,
       // The text of a form names no captured text, and the picture has no reader.
-      { since: frame.readSince, until: frame.until, purpose: "alert", content: "unattended" },
+      { since: frame.readSince, until: frame.until, purpose: "alert", content: "withheld" },
       RQL_ONLY,
     );
     const at = columns.findIndex(({ name }) => name === "bucket");

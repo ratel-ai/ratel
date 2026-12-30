@@ -1,5 +1,5 @@
 import { RATEL_PROMPT } from "@/lib/ingest/otlp/constants";
-import { isContentAttributeKey, isContentFreeAttributeKey } from "@/lib/ingest/otlp/content-keys";
+import { isContentAttributeKey } from "@/lib/ingest/otlp/content-keys";
 import { ARGUMENT_KEYS, RESULT_KEYS } from "@/lib/ingest/otlp/derive-tools";
 import { isContentNamedKey } from "@/lib/ingest/properties/keys";
 import type { CheckedSelect } from "./check";
@@ -12,24 +12,12 @@ import type { RqlPageFilter } from "./page-filter";
  * names it: a filter or a group-by on a text tells of the text as a select does.
  *
  * - `allowed`: the reader may read captured text. Every key reads.
- * - `withheld`: the reader may not. Only the keys that Ratel knows to hold no captured text read:
- *   the project's own keys and its trace properties are withheld too, as `get_span` withholds them.
- * - `unattended`: a run with no reader (an alert rule) in a project that turned content reading
- *   off. The project's own keys and properties read, captured text does not.
+ * - `withheld`: the reader may not, or an alert rule runs in a project with content reading off.
+ *   A key of captured text and the whole `attributes` object are refused. Every other key reads,
+ *   the project's own keys and its trace properties too.
  */
-export type RqlContentAccess = "allowed" | "withheld" | "unattended";
+export type RqlContentAccess = "allowed" | "withheld";
 
-/** The resource keys that ingest itself keeps on a span: where and which release it ran. */
-const RELEASE_KEYS: ReadonlySet<string> = new Set([
-  "deployment.environment.name",
-  "deployment.environment",
-  "deployment.id",
-  "service.namespace",
-  "service.version",
-  "vcs.ref.head.name",
-  "vcs.ref.head.revision",
-  "vcs.repository.name",
-]);
 /** Which prompt and version ran: names, never the text of a prompt. */
 const PROMPT_NAMES: ReadonlySet<string> = new Set([
   "gen_ai.prompt.name",
@@ -50,56 +38,48 @@ const CONTENT_WORD =
 const MEASURE_WORD =
   /^(tokens?|counts?|total|size|length|chars|bytes|ms|duration|cost|usd|ids?|name|version|model|type|kind|role|format|status|code|hash|reasons?)$/;
 
-/** Refuses a checked query that reads more than `access` allows. */
+/** Refuses a checked query that reads captured text, unless `access` allows it. */
 export function refuseWithheldContent(
   select: CheckedSelect,
   filter: RqlPageFilter,
   access: RqlContentAccess,
 ): void {
   if (access === "allowed") return;
-  const found = withheldRead(select, access) ?? withheldFilter(filter, access);
-  if (found) throw new RqlCompileError(refusal(found, access));
+  const found = capturedRead(select) ?? capturedFilter(filter);
+  if (found) throw new RqlCompileError(refusal(found));
 }
 
-/** The first read in a checked tree that `access` does not allow, as the query writes it. */
-function withheldRead(node: unknown, access: RqlContentAccess): string | null {
+/** The first read of captured text in a checked tree, as the query writes it. */
+function capturedRead(node: unknown): string | null {
   if (node === null || typeof node !== "object") return null;
   const { kind, type, key } = node as { kind?: string; type?: string; key?: { value?: unknown } };
+  const name = String(key?.value);
+  if (kind === "property") return holdsCapturedText(name) ? `properties['${name}']` : null;
   if (kind === "attribute") {
-    const name = String(key?.value);
-    if (!readable(name, access)) return `attributes['${name}']`;
+    if (holdsCapturedText(name)) return `attributes['${name}']`;
     const { target } = node as { target: { kind: string } };
     // One readable key of the column. Any other target is a read of the whole object.
-    return target.kind === "column" ? null : withheldRead(target, access);
-  }
-  if (kind === "property") {
-    const name = String(key?.value);
-    return access === "unattended" && !holdsCapturedText(name) ? null : `properties['${name}']`;
+    return target.kind === "column" ? null : capturedRead(target);
   }
   // The whole object: a select of it, `*`, a count or a test of it, or a column of a subquery.
   if (kind === "column" && type === "attributes") return "attributes";
   for (const child of Object.values(node)) {
-    const found = withheldRead(child, access);
+    const found = capturedRead(child);
     if (found) return found;
   }
   return null;
 }
 
-/** A page filter on trace properties tells of their values, as a condition of the text does. */
-function withheldFilter(filter: RqlPageFilter, access: RqlContentAccess): string | null {
-  if (access === "unattended") return null;
-  const [name] = [...Object.keys(filter.properties ?? {}), ...(filter.withoutProperties ?? [])];
+/** A page filter on a property tells of its values, as a condition of the text does. */
+function capturedFilter(filter: RqlPageFilter): string | null {
+  const names = [...Object.keys(filter.properties ?? {}), ...(filter.withoutProperties ?? [])];
+  const name = names.find(holdsCapturedText);
   if (name !== undefined) return `The filter on properties['${name}']`;
   for (const clause of filter.and ?? []) {
-    const found = withheldFilter(clause, access);
+    const found = capturedFilter(clause);
     if (found) return found;
   }
   return null;
-}
-
-function readable(key: string, access: RqlContentAccess): boolean {
-  if (holdsCapturedText(key)) return false;
-  return access === "unattended" || isContentFreeAttributeKey(key) || RELEASE_KEYS.has(key);
 }
 
 /**
@@ -124,18 +104,10 @@ function namesContent(key: string): boolean {
   return words.some((word) => CONTENT_WORD.test(word)) && !MEASURE_WORD.test(words.at(-1) ?? "");
 }
 
-function refusal(read: string, access: RqlContentAccess): RqlError {
-  const instead =
-    "Or read only keys with no captured text, for example attributes['gen_ai.tool.name'] or attributes['error.type'].";
-  if (access === "unattended")
-    return {
-      code: "no_content_access",
-      message: `${read} can hold captured text, and content reading is off in the settings of this project.`,
-      fix: `A project admin turns on content reading in project Settings. ${instead}`,
-    };
+function refusal(read: string): RqlError {
   return {
     code: "no_content_access",
-    message: `${read} needs content access, which this caller does not have: the content:read permission of an API key, and content reading turned on in the project.`,
-    fix: `A project admin turns on content reading in project Settings, and an API key needs the content:read permission. ${instead}`,
+    message: `${read} can hold captured text. It needs content reading, a setting of the project, and an API key also needs the content:read permission.`,
+    fix: "A project admin turns on content reading in project Settings, and gives an API key the content:read permission. Or read only keys with no captured text, for example attributes['gen_ai.tool.name'] or attributes['error.type'].",
   };
 }

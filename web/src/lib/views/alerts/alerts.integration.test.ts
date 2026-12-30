@@ -727,7 +727,7 @@ test("a rule on captured text follows the project's content reading at each eval
     await tick();
     const [state, value, error] = await read(captured);
     assert.deepEqual([state, value], ["alerting", 1]);
-    assert.match(String(error), /content reading is off in the settings of this project/);
+    assert.match(String(error), /^Content reading is off in the settings of this project/);
     assert.deepEqual(await read(plain), ["alerting", 1, null]);
     assert.equal(notifier.notices.length, sent);
 
