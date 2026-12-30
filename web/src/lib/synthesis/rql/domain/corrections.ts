@@ -22,7 +22,7 @@ const ERROR_TEXT_NAMES = new Set([
   "status_description",
 ]);
 const ERROR_TEXT_FIX =
-  "RQL has no column for the text of an error. attributes['error.type'] on the table events has its type. get_span, or the page of the span, shows what Ratel has of one span: its attributes and, when the project permits content, its tool result.";
+  "RQL has no column for the text of an error. attributes['error.type'] on the table events has its type. get_span, or the page of the span, shows what Ratel has of one span: its error type and, when the project permits content, its attributes and its tool result.";
 
 /** The names that an attribute of the table events has. */
 const ATTRIBUTE_NAMES: Readonly<Record<string, string>> = {
@@ -34,8 +34,8 @@ const ROOT_NAMES = new Set(["root_name", "root_span_name", "trace_name"]);
 const ROOT_NAME_FIX =
   "The name of a run is the column name on the table events, where parent_span_id is null.";
 
-/** The size of the bucket that a function of ClickHouse or Postgres gives. */
-const BUCKETS: Readonly<Record<string, string>> = {
+/** The time functions of ClickHouse and Postgres with the size of their bucket; null when an argument gives it. */
+const BUCKETS: Readonly<Record<string, string | null>> = {
   tostartofminute: "1 minute",
   tostartoffiveminute: "5 minutes",
   tostartoffiveminutes: "5 minutes",
@@ -47,11 +47,10 @@ const BUCKETS: Readonly<Record<string, string>> = {
   tomonday: "1 week",
   todate: "1 day",
   date: "1 day",
-  to_char: "1 day",
-  // The arguments name the size of these.
-  date_trunc: "1 hour",
-  date_bin: "1 hour",
-  tostartofinterval: "1 hour",
+  to_char: null,
+  date_trunc: null,
+  date_bin: null,
+  tostartofinterval: null,
 };
 /** In place of a size that RQL does not have or cannot read: a size of our own would change the answer. */
 const ANY_SIZE = "<n> minute|hour|day|week";
@@ -79,23 +78,32 @@ export function timeFunctionCorrection(
   table: Source,
 ): string | undefined {
   if (!Object.hasOwn(BUCKETS, name)) return undefined;
+  if (
+    ["todate", "date"].includes(name) &&
+    args.length > 0 &&
+    args.every((a) => a.kind === "string")
+  )
+    return "Compare a timestamp with a text like '2026-11-01T00:00:00Z', with no function.";
   return `Use ${timeBucketCall(args, table, BUCKETS[name])}.`;
 }
 
-/** A correct `time_bucket` call from the arguments of a wrong one: its own size and column, when they fit. */
+/**
+ * A correct `time_bucket` call from the arguments of a wrong one. `size` is the size that the name of
+ * the function gives. Without it, the size is the one that an argument gives as a text.
+ */
 export function timeBucketCall(
   args: readonly ParsedExpr[],
   table: Source,
-  size = "1 hour",
+  size: string | null = null,
 ): string {
-  const texts = args.flatMap((arg) => (arg.kind === "string" ? [arg.value] : []));
-  const given = texts.map(bucketSize).find(Boolean);
-  // A text that is no size (a month), or an interval that the parser keeps as a refused cast.
-  const unread = texts.length > 0 || args.some((arg) => arg.kind === "foreign");
   const names = args.flatMap((arg) => (arg.kind === "column" ? [arg.name] : []));
-  const computed = args.some((arg) => arg.kind === "call" || arg.kind === "binary");
-  const time = names.length === 0 && computed ? "x" : timeColumnOf(table, names);
-  return `time_bucket('${given ?? (unread ? ANY_SIZE : size)}', ${time})`;
+  const time = timeColumnOf(table, names);
+  const others = args.filter((arg) => arg.kind !== "column" || arg.name !== time);
+  const given = others
+    .map((arg) => (arg.kind === "string" ? bucketSize(arg.value) : undefined))
+    .find(Boolean);
+  const computed = others.some((arg) => arg.kind === "call" || arg.kind === "binary");
+  return `time_bucket('${size ?? given ?? (others.length > 0 ? ANY_SIZE : "1 hour")}', ${names.length === 0 && computed ? "x" : time})`;
 }
 
 /**

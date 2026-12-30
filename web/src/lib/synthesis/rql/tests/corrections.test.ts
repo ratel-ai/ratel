@@ -173,12 +173,31 @@ test("a bucket size that RQL does not have, or cannot read, is never replaced wi
     "select time_bucket(started_at, '1 month') from traces",
     "select toStartOfInterval(started_at, interval '6 hours') from traces",
     "select toStartOfInterval(started_at, interval 1 month) from traces",
+    "select toStartOfInterval(started_at, toIntervalHour(6)) from traces",
+    "select date_trunc(day, started_at) from traces",
+    "select time_bucket(day, started_at) from traces",
+    "select time_bucket(3600, started_at) from traces",
+    "select time_bucket(started_at, 6) from traces",
   ]) {
     const { fix } = await refused(text);
     assert.ok(
       fix.includes("time_bucket('<n> minute|hour|day|week', started_at)"),
       `${text}: ${fix}`,
     );
+  }
+});
+
+test("a function with a size in its name keeps it, whatever its other arguments", async () => {
+  const { fix } = await refused("select toStartOfHour(started_at, 'UTC') from traces");
+  assert.equal(fix, "Use time_bucket('1 hour', started_at).");
+});
+
+test("a date in a text needs no function", async () => {
+  for (const fn of ["toDate", "date"]) {
+    const { fix } = await refused(
+      `select trace_id from traces where started_at > ${fn}('2026-11-01')`,
+    );
+    assert.match(fix, /^Compare a timestamp with a text like '2026-11-01T00:00:00Z'/, fn);
   }
 });
 
