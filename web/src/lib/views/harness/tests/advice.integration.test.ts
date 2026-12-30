@@ -6,9 +6,11 @@ import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/te
 import { type AdviceDeps, loadRunAdvice, NEW_FAILED_TURNS } from "../advice";
 import { insertHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
 import type { HarnessRunRow } from "../schema";
+import type { CandidateKind } from "../types";
 import { BASE_TEXT, seedPrompt, seedTurns } from "./test-support";
 
 const REWRITE = "You are a support agent. Look up the order first.";
+const LESSON = { id: "ace-1", text: "Say the delivery date.", helpful: 3, harmful: 0 };
 /** Before the turns of `seedTurns`. */
 const RUN_AT = new Date(Date.UTC(2026, 9, 31));
 
@@ -17,7 +19,13 @@ async function setup() {
   const prompt = await seedPrompt(db);
   const costs = new Map<string, TurnCost>();
   const deps: AdviceDeps = { db, costs: async () => costs };
-  const run = (over: { status?: HarnessRunRow["status"]; promptId?: null } = {}) =>
+  type Over = {
+    status?: HarnessRunRow["status"];
+    promptId?: null;
+    part?: CandidateKind;
+    basePlaybookVersion?: number;
+  };
+  const run = (over: Over = {}) =>
     insertHarnessRun(
       {
         projectId: PROJECT_ID,
@@ -31,7 +39,14 @@ async function setup() {
               baseVersion: prompt.version,
               baseText: BASE_TEXT,
             }),
-        methods: ["gepa"],
+        part: over.part ?? "prompt",
+        methods: [over.part === "playbook" ? "ace" : "gepa"],
+        ...(over.basePlaybookVersion
+          ? {
+              basePlaybook: { items: [LESSON] },
+              basePlaybookVersion: over.basePlaybookVersion,
+            }
+          : {}),
         seed: "seed",
         startedBy: "user_1",
         createdAt: RUN_AT,
@@ -48,7 +63,11 @@ async function setup() {
         return { session: `s${minute}`, minute, failed };
       }),
     );
-  const advice = () => loadRunAdvice(PROJECT_ID, deps);
+  const both = () => loadRunAdvice(PROJECT_ID, deps);
+  const advice = async (part: CandidateKind = "prompt") => {
+    const { parts, ...cost } = await both();
+    return { ...parts[part], ...cost };
+  };
   return { db, deps, costs, run, publish, fail, advice };
 }
 
@@ -72,7 +91,7 @@ test("20 new failed turns make a new run worth it, and turns that worked do not 
   const after = await t.advice();
   assert.deepEqual(
     [after.state, after.reason],
-    ["worth_it", "20 turns failed since the last run."],
+    ["worth_it", "20 turns failed since the last run of the prompt."],
   );
 });
 
@@ -90,6 +109,38 @@ test("the prompt that the run itself wrote is not a change", async () => {
   await storeCandidate(run, "gepa", { kind: "prompt", text: REWRITE, summary: "" }, t.db);
   await t.publish(REWRITE);
   assert.equal((await t.advice()).state, "wait");
+});
+
+test("each part counts from its own last run, and a run of one part is no run of the other", async () => {
+  const t = await setup();
+  await t.run();
+  assert.equal((await t.advice()).state, "wait");
+  assert.deepEqual(
+    [(await t.advice("playbook")).state, (await t.advice("playbook")).reason],
+    ["no_run", "No run has improved the playbook yet."],
+  );
+  await t.run({ part: "playbook" });
+  await t.fail(NEW_FAILED_TURNS);
+  assert.match((await t.advice("playbook")).reason, /20 turns failed .* of the playbook\./);
+});
+
+test("a change of the other part makes a new run worth it", async () => {
+  const t = await setup();
+  const prompt = await t.run();
+  await t.run({ part: "playbook" });
+  assert.equal((await t.advice("playbook")).state, "wait");
+  // The text comes from Harness: no change for the prompt, but one for the lessons on top of it.
+  await storeCandidate(prompt, "gepa", { kind: "prompt", text: REWRITE, summary: "" }, t.db);
+  await t.publish(REWRITE);
+  assert.equal((await t.advice()).state, "wait");
+  const { state, reason } = await t.advice("playbook");
+  assert.deepEqual(
+    [state, reason],
+    ["worth_it", "The live prompt changed since the last run of the playbook."],
+  );
+  // The last prompt run had a playbook that is not live any more.
+  await t.run({ basePlaybookVersion: 1 });
+  assert.match((await t.advice()).reason, /changed since/);
 });
 
 test("an open run says to wait, and a run with no Catalog prompt does not speak of one", async () => {

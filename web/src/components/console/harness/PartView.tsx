@@ -1,8 +1,11 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { Section } from "@ratel/design-system/section";
+import { Callout } from "@ratel/design-system/states";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { MapPart, Suggestion } from "@/lib/views/harness/map-model";
+import type { PartAdviceView } from "@/lib/views/harness/page-model";
+import { PartAdvice } from "./PartAdvice";
 
 /** A part of the agent: its facts, and the suggestions with a link to where a person acts on each. */
 export function PartView({ part, fixesComplete }: { part: MapPart; fixesComplete: boolean }) {
@@ -22,6 +25,8 @@ export function LearnedPartView({
   part,
   runId,
   noRun,
+  advice,
+  otherHref,
   fixesComplete,
   children,
 }: {
@@ -30,6 +35,10 @@ export function LearnedPartView({
   runId: string | null;
   /** Why there is no run to show. */
   noRun: string | null;
+  /** Whether a new run of this part is worth it. */
+  advice: PartAdviceView;
+  /** The page of the playbook, for a prompt that no run can rewrite. */
+  otherHref: string;
   fixesComplete: boolean;
   children?: ReactNode;
 }) {
@@ -41,7 +50,23 @@ export function LearnedPartView({
         {part.fact}
         {part.work ? ` (${part.work.label}: ${part.work.text})` : ""}
       </p>
-      {noRun ? (
+      {part.blocked ? (
+        <Callout
+          title="No prompt that Ratel can rewrite"
+          action={
+            <Link href={otherHref} className="text-ui font-medium text-fg hover:underline">
+              Open the playbook
+            </Link>
+          }
+        >
+          {part.blocked}
+        </Callout>
+      ) : runId ? (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-ui" data-run-advice="">
+          <PartAdvice advice={advice} />
+        </p>
+      ) : null}
+      {noRun && !part.blocked ? (
         <p className="max-w-3xl text-sm text-fg-muted" data-no-run="">
           {noRun}
         </p>

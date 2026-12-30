@@ -31,7 +31,7 @@ const ASK_CHARS = 160;
 
 export type HarnessListPage = {
   runs: RunListRow[];
-  /** Whether a new run is worth its cost, and that cost. */
+  /** Whether a new run of each part is worth its cost, and that cost. */
   advice: AdviceView;
   /** The Catalog prompts that a run can improve. */
   prompts: Array<{ id: string; name: string }>;
@@ -49,7 +49,7 @@ export async function loadHarnessList(
   ]);
   return {
     runs: runs.map(runListRow),
-    advice: adviceView(advice),
+    advice: adviceView(projectId, advice),
     prompts: prompts.map(({ id, name }) => ({ id, name })),
   };
 }

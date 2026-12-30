@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { eq } from "drizzle-orm";
 import { createElement } from "react";
 import { HarnessRuns } from "@/components/console/harness/HarnessRuns";
 import { HarnessRunView } from "@/components/console/harness/HarnessRunView";
 import { resolveConfig } from "@/config";
+import { updatePrompt } from "@/lib/catalog/agent-config/queries";
 import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
 import { render, visibleText } from "@/lib/views/tasks/test-support";
@@ -12,7 +14,7 @@ import type { Suggestion } from "../map-model";
 import { loadHarnessList, loadHarnessRunPage } from "../page-load";
 import { noRunText, runsOfPart } from "../page-model";
 import { getHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
-import { harnessArmResults, harnessRuns } from "../schema";
+import { type HarnessRunRow, harnessArmResults, harnessRuns } from "../schema";
 import {
   type ShipAsMemberDeps,
   shipCandidateAsMember,
@@ -374,6 +376,51 @@ test("a stand-in agent is named with its fidelity, and unreliable scores name no
   assert.ok(model.arms?.every(({ verdict }) => verdict === null));
 });
 
+test("the gain names the live versions that it was measured on, for each part", async () => {
+  const t = await setup();
+  const against = async (id: string, set?: Partial<HarnessRunRow>) => {
+    if (set) await t.db.update(harnessRuns).set(set).where(eq(harnessRuns.id, id));
+    return (await t.view(id)).model.gain;
+  };
+  const prompt = await t.started();
+  await finish(t, prompt, NEW_PROMPT);
+  assert.equal((await against(prompt))?.against, "On top of prompt version 1 (support).");
+  const live = { basePlaybook: { items: [LESSON] }, basePlaybookVersion: 2 };
+  assert.equal(
+    (await against(prompt, live))?.against,
+    "On top of prompt version 1 (support), with playbook version 2 in both.",
+  );
+  const playbook = await t.started({ part: "playbook" });
+  await finish(t, playbook, PLAYBOOK);
+  assert.match((await t.view(playbook)).text, /On top of prompt version 1 \(support\), against no/);
+  const replaced = await against(playbook, live);
+  assert.match(replaced?.against ?? "", /against playbook version 2, which it replaces/);
+  assert.deepEqual(replaced?.labels, { before: "Old playbook", after: "New playbook" });
+});
+
+test("a candidate that is out of date says which part changed and offers a new run", async () => {
+  const t = await setup();
+  const runId = await t.started({ part: "playbook" });
+  await finish(t, runId, PLAYBOOK);
+  const run = await getHarnessRun(PROJECT_ID, runId, t.db);
+  await updatePrompt(PROJECT_ID, run?.promptId ?? "", undefined, { text: "Be brief." }, t.db);
+  const { model } = await t.view(runId);
+  assert.equal(model.playbook?.ship.changed, "prompt");
+  const text = visibleText(
+    render(
+      createElement(HarnessRunView, {
+        model,
+        projectId: PROJECT_ID,
+        canShip: true,
+        configUrl: CONFIG_URL,
+        newRun: "NEW RUN",
+      }),
+    ),
+  );
+  assert.match(text, /The live prompt changed after this run started.*NEW RUN/);
+  assert.doesNotMatch(text, /Approve and ship/);
+});
+
 test("a run with no candidate says so, with what it tried, and has nothing to ship", async () => {
   const t = await setup();
   const runId = await t.started();
@@ -416,11 +463,11 @@ test("a part opens with the result that waits, else with its newest run, else wi
     [newer],
   ]);
   assert.deepEqual(ids(runsOfPart("playbook", runs, [])), [playbook, []]);
-  const only = (part: string) => runs.filter((run) => run.part === part);
-  assert.deepEqual(ids(runsOfPart("playbook", only("prompt"), [])), [null, []]);
-  assert.match(noRunText("playbook", only("prompt")), /playbook was not trained.*GEPA/);
-  assert.match(noRunText("prompt", only("playbook")), /prompt was not trained.*ACE/);
-  assert.match(noRunText("prompt", []), /No run has finished yet/);
+  // A run of the other part is no result of this one.
+  const only = runs.filter((run) => run.part === "prompt");
+  assert.deepEqual(ids(runsOfPart("playbook", only, [])), [null, []]);
+  assert.match(noRunText("playbook"), /No run has improved the playbook yet/);
+  assert.match(noRunText("prompt"), /No run has improved the prompt yet/);
 });
 
 test("the list has each run with its state, methods and date, and an open run its progress", async () => {
@@ -435,9 +482,11 @@ test("the list has each run with its state, methods and date, and an open run it
     ["support"],
   );
   const text = visibleText(render(createElement(HarnessRuns, { runs, canStart: true })));
-  assert.match(text, /support Waiting GEPA/);
-  assert.match(advice.label, /Nothing new, wait/);
-  assert.match(advice.reason, /A run goes on now/);
+  assert.match(text, /Prompt support Waiting GEPA/);
+  for (const part of ["prompt", "playbook"] as const) {
+    assert.match(advice.parts[part].label, /Nothing new, wait/);
+    assert.match(advice.parts[part].reason, /A run goes on now/);
+  }
   assert.match(text, /UTC/);
   await updateHarnessRun(runId, { status: "training" }, t.db);
   assert.match((await t.view(runId)).text, /GEPA Waiting, 0 steps/);

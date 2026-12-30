@@ -38,11 +38,14 @@ const WHAT: Record<CandidateKind, string> = {
 export function StartRunDialog({
   projectId,
   part: fixedPart,
+  label,
   prompts,
   cost,
 }: {
   projectId: string;
   part?: CandidateKind;
+  /** The text of the button. Default: the title. */
+  label?: string;
   prompts: ReadonlyArray<{ id: string; name: string }>;
   /** What a run costs at most, in words, or that it is not known. */
   cost: string;
@@ -72,8 +75,8 @@ export function StartRunDialog({
   const title = fixedPart ? TITLES[fixedPart] : "Start a run";
   return (
     <>
-      <Button variant="primary" onClick={() => setOpen(true)}>
-        {title}
+      <Button variant={label ? "secondary" : "primary"} onClick={() => setOpen(true)}>
+        {label ?? title}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent

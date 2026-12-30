@@ -153,9 +153,9 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
 13. **MCP operations** `start_harness_run`, `list_harness_runs` and `get_harness_run`, listed only with
     the switch on. The text of a candidate is learned from captured text, so a caller that may not
     read captured text gets the numbers without it.
-    - `list_harness_runs` and the page say if a new run is worth its cost (`advice.ts`). It is worth it
-      when the prompt changed since its last run, or when 20 failed turns ended after the last run. The
-      number is a first guess. A text that the run itself wrote is not a change. They also give what
+    - `list_harness_runs` and the page say for each part if a new run is worth its cost (`advice.ts`),
+      from the last run of that part. It is worth it when the prompt changed, when the other part
+      changed, or when 20 failed turns ended after that run. The number is a first guess. A text that the run itself wrote is not a change. They also give what
       the 240 agent answers cost at most, from the mean cost of a recorded turn, or say that it is not
       known. Only a person starts a run.
 14. **Approve and ship is one act of a person**, on the page and as `approve_harness_candidate`. The

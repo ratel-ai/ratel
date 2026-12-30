@@ -4,13 +4,14 @@ import { Suspense } from "react";
 import { HarnessResultSkeleton } from "@/components/console/harness/HarnessSkeletons";
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { harnessCrumbs } from "@/lib/console/crumbs";
-import { HarnessPartBody, HarnessPartName } from "../../harness-parts";
+import { HarnessPartActions, HarnessPartBody, HarnessPartName } from "../../harness-parts";
 
 export const metadata = { title: "Harness" };
 
 type HarnessPartPageProps = { params: Promise<{ projectId: string; part: string }> };
 
-/** One part of the agent: what is known about it, and what can make it better. */
+/** One part of the agent: what is known about it, and what can make it better. The prompt and the
+ * playbook each start their own run. */
 export default function HarnessPartPage({ params }: HarnessPartPageProps) {
   return (
     <Page>
@@ -23,6 +24,13 @@ export default function HarnessPartPage({ params }: HarnessPartPageProps) {
           </Suspense>
         }
         crumbs={harnessCrumbs()}
+        actions={
+          <Suspense>
+            {params.then((ids) => (
+              <HarnessPartActions {...ids} />
+            ))}
+          </Suspense>
+        }
       />
       <PageBody wide>
         <Suspense fallback={<HarnessResultSkeleton />}>

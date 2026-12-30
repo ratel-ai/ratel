@@ -2,10 +2,10 @@ import { wilsonInterval } from "@/lib/readings/stats";
 import { formatPercent } from "@/lib/synthesis/traces/v2/format";
 import { experimentHref, turnHref } from "@/lib/views/evals/paths";
 import { type DiffRow, diffLines } from "@/lib/views/prompt-edits/domain/edit";
-import type { RunAdvice } from "./advice";
+import type { PartAdvice, RunAdvice } from "./advice";
 import { changedCases } from "./changed-cases";
-import type { PartId, Suggestion } from "./map-model";
-import { harnessRunHref } from "./paths";
+import { PART_TITLES, type PartId, type Suggestion } from "./map-model";
+import { harnessPartHref, harnessRunHref } from "./paths";
 import { playbookSection } from "./playbook";
 import type { AgentAnswers } from "./queries";
 import { partOfRun } from "./run-part";
@@ -31,7 +31,7 @@ export type RunState = { label: string; tone: StateTone; open: boolean };
 export type RunListRow = {
   id: string;
   href: string;
-  /** What it improves: the prompt, or the agent when its prompt is only in its code. */
+  /** What it improves: the prompt by its name, or the playbook. */
   name: string;
   method: string;
   /** The part of the agent that it improves. Null: the run did not choose its method yet. */
@@ -75,6 +75,9 @@ export type GainView = {
   headline: string;
   /** What proves it, or what is missing. */
   text: string;
+  /** The live versions that both arms had, so what the gain is on top of. */
+  against: string;
+  labels: { before: string; after: string };
   before: ArmView;
   after: ArmView;
 };
@@ -82,6 +85,8 @@ export type GainView = {
 export type RunPageModel = {
   id: string;
   name: string;
+  /** Null: an older run that did not start. */
+  part: CandidateKind | null;
   state: RunState;
   method: string;
   createdAt: string;
@@ -141,6 +146,8 @@ export type ShipView = {
   state: ShipState["state"];
   canShip: boolean;
   reason: string | null;
+  /** The part that changed after the run started, so the scores are about an older agent. */
+  changed: CandidateKind | null;
   /** Null: it never went live. */
   version: number | null;
   shippedAt: string | null;
@@ -160,20 +167,34 @@ export type StandInView = {
   warnings: string[];
 };
 
-/** The advice about the next run, as the page shows it. */
-export type AdviceView = Pick<RunAdvice, "reason" | "maxCostUsd" | "cost"> & {
+export type PartAdviceView = {
+  part: CandidateKind;
+  title: string;
+  href: string;
+  reason: string;
   tone: "neutral" | "success";
   label: string;
 };
+/** The advice about the next run of each part, as the page shows it. */
+export type AdviceView = Pick<RunAdvice, "maxCostUsd" | "cost"> & {
+  parts: Record<CandidateKind, PartAdviceView>;
+};
 
-const ADVICE: Record<RunAdvice["state"], Pick<AdviceView, "tone" | "label">> = {
+const ADVICE: Record<PartAdvice["state"], Pick<PartAdviceView, "tone" | "label">> = {
   no_run: { tone: "neutral", label: "No run yet" },
   worth_it: { tone: "success", label: "A new run is worth it" },
   wait: { tone: "neutral", label: "Nothing new, wait" },
 };
 
-export function adviceView({ state, reason, maxCostUsd, cost }: RunAdvice): AdviceView {
-  return { ...ADVICE[state], reason, maxCostUsd, cost };
+export function adviceView(projectId: string, { parts, maxCostUsd, cost }: RunAdvice): AdviceView {
+  const view = (part: CandidateKind): PartAdviceView => ({
+    part,
+    title: PART_TITLES[part],
+    href: harnessPartHref(projectId, part),
+    reason: parts[part].reason,
+    ...ADVICE[parts[part].state],
+  });
+  return { parts: { prompt: view("prompt"), playbook: view("playbook") }, maxCostUsd, cost };
 }
 
 const METHOD_NAMES: Record<HarnessMethodId, string> = { gepa: "GEPA", ace: "ACE" };
@@ -237,6 +258,7 @@ export function runPageModel(input: {
   return {
     id: run.id,
     name: runName(run),
+    part: partOfRun(run),
     state: runState(run),
     method: methodText(run),
     createdAt: run.createdAt.toISOString(),
@@ -260,7 +282,7 @@ export function runPageModel(input: {
       : null,
     tried: triedOf(method && run.progress[method]),
     arms: views,
-    gain: views && gainOf(views),
+    gain: views && gainOf(run, views),
     evaluator: run.evaluator,
     standIn: standInOf(arms),
     live: track && liveView(track),
@@ -348,18 +370,22 @@ function shipView(
     state: ship?.state ?? "closed",
     canShip: ship?.canShip ?? false,
     reason: ship?.reason ?? null,
+    changed: ship?.changed ?? null,
     version: ship?.shipment?.version ?? null,
     shippedAt: ship?.shipment?.shippedAt.toISOString() ?? null,
     endedAt: ship?.shipment?.endedAt?.toISOString() ?? null,
   };
 }
 
-function runName({ promptName }: HarnessRunRow): string {
-  return promptName ?? "Agent (prompt not in the Catalog)";
+function runName(run: HarnessRunRow): string {
+  if (partOfRun(run) === "playbook") {
+    return run.promptName ? `Playbook for ${run.promptName}` : "Playbook";
+  }
+  return `Prompt ${run.promptName ?? "(not in the Catalog)"}`;
 }
 
 function methodText({ methods: [method] }: HarnessRunRow): string {
-  return method ? METHOD_NAMES[method] : "Not chosen";
+  return method ? METHOD_NAMES[method] : "Not started";
 }
 
 function runState({ status, outcomeCode }: HarnessRunRow): RunState {
@@ -450,11 +476,19 @@ function triedOf(progress: MethodProgress | undefined): number | null {
   return Array.isArray(state?.proposals) ? state.proposals.length : null;
 }
 
-function gainOf(arms: readonly ArmView[]): GainView | null {
+function gainOf(run: HarnessRunRow, arms: readonly ArmView[]): GainView | null {
   const before = arms.find(({ arm }) => arm === "baseline");
   const after = arms.find(({ arm }) => arm !== "baseline");
   if (before?.passRate == null || after?.passRate == null) return null;
-  const pair = { before, after };
+  // A playbook run on a live playbook compares the new lessons with the old ones.
+  const old = run.basePlaybookVersion !== null;
+  const labels =
+    after.arm === "prompt"
+      ? { before: "Old prompt", after: "New prompt" }
+      : old
+        ? { before: "Old playbook", after: "New playbook" }
+        : { before: "Without it", after: "With the playbook" };
+  const pair = { before, after, labels, against: measuredAgainst(run) };
   if (!after.verdict) {
     return {
       ...pair,
@@ -468,9 +502,28 @@ function gainOf(arms: readonly ArmView[]): GainView | null {
   const points = Math.round(after.passRate * 100) - Math.round(before.passRate * 100);
   const size = `${Math.abs(points)} ${Math.abs(points) === 1 ? "point" : "points"}`;
   const difference = points === 0 ? "No difference" : `${points > 0 ? "+" : "\u2212"}${size}`;
-  const than = after.arm === "prompt" ? "than the old prompt" : "than without the playbook";
+  const than =
+    after.arm === "prompt"
+      ? "than the old prompt"
+      : `than ${old ? "the old" : "without the"} playbook`;
   const proof = kind === "close" ? "not proven" : `${kind} ${than}`;
   return { ...pair, kind, headline: `${difference}, ${proof}`, text };
+}
+
+/** Which live versions the gain is on top of. An older run did not keep its playbook. */
+export function measuredAgainst(run: HarnessRunRow): string {
+  const { promptId, promptName, baseVersion, basePlaybookVersion: playbook } = run;
+  const prompt = promptId
+    ? `prompt version ${baseVersion} (${promptName})`
+    : "the prompt in your traces";
+  if (partOfRun(run) === "playbook") {
+    if (playbook !== null) {
+      return `On top of ${prompt}, against playbook version ${playbook}, which it replaces.`;
+    }
+    return run.part ? `On top of ${prompt}, against no playbook.` : `On top of ${prompt}.`;
+  }
+  const also = playbook !== null ? `, with playbook version ${playbook} in both` : "";
+  return `On top of ${prompt}${also}.`;
 }
 
 /**
@@ -487,15 +540,11 @@ export function runsOfPart(
   return { runId, earlier: own.filter(({ id }) => id !== runId) };
 }
 
-/** Why a part that a run can improve has no result of its own. */
-export function noRunText(part: PartId, runs: readonly RunListRow[]): string {
-  const other = part === "playbook" ? "prompt" : "playbook";
-  if (!runs.some((run) => run.part === other)) {
-    return "No run has finished yet. Start a run to look for a better prompt or a playbook.";
-  }
+/** What a part with no run of its own says. A run of the other part is no result here. */
+export function noRunText(part: CandidateKind): string {
   return part === "playbook"
-    ? "The playbook was not trained. A run pays for one method, and this agent has a prompt that GEPA can rewrite, so the run improved the prompt. ACE builds a playbook when there is no such prompt."
-    : "The prompt was not trained. A run pays for one method, and it found no one prompt that it can rewrite, so ACE built a playbook.";
+    ? "No run has improved the playbook yet. A run learns lessons that go after the live prompt."
+    : "No run has improved the prompt yet. A run rewrites it and keeps the live playbook.";
 }
 
 function verdictOf(

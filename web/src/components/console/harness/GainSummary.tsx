@@ -53,9 +53,8 @@ const HEADLINE: Record<GainView["kind"], string> = {
 };
 
 function Gain({ gain }: { gain: GainView }) {
-  const { kind, headline, text, before, after } = gain;
+  const { kind, headline, text, before, after, against, labels } = gain;
   const quiet = kind === "close" || kind === "unreliable";
-  const isPrompt = after.arm === "prompt";
   return (
     <div className="grid items-center gap-x-10 gap-y-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
       <div className="flex flex-col gap-1">
@@ -76,11 +75,14 @@ function Gain({ gain }: { gain: GainView }) {
         <p className={cn("text-sm font-semibold", HEADLINE[kind])} data-gain={kind}>
           {headline}
         </p>
+        <p className="text-xs text-fg-muted" data-against="">
+          {against}
+        </p>
       </div>
       <div className="flex flex-col gap-2.5">
-        <Rate label={isPrompt ? "Old prompt" : "Without it"} arm={before} color="bg-fg-faint" />
+        <Rate label={labels.before} arm={before} color="bg-fg-faint" />
         <Rate
-          label={isPrompt ? "New prompt" : "With the playbook"}
+          label={labels.after}
           arm={after}
           color={kind === "better" ? "bg-success" : "bg-fg-muted"}
         />

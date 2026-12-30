@@ -56,6 +56,17 @@ export async function HarnessActions({ projectId }: { projectId: string }) {
   ) : null;
 }
 
+/** The start of a run of one part. It is absent where no run can improve the part. */
+export async function HarnessPartActions({ projectId, part }: PartIds) {
+  if (part !== "prompt" && part !== "playbook") return null;
+  const [map, { project, canChange, prompts, advice }] = await Promise.all([
+    readMap(projectId),
+    readList(projectId),
+  ]);
+  if (!canChange || map.parts.find(({ id }) => id === part)?.blocked) return null;
+  return <StartRunDialog projectId={project.id} part={part} prompts={prompts} cost={advice.cost} />;
+}
+
 export async function HarnessMapBody({ projectId }: { projectId: string }) {
   const [map, { advice }] = await Promise.all([readMap(projectId), readList(projectId)]);
   return <HarnessHome map={map} advice={advice} />;
@@ -87,13 +98,15 @@ export async function HarnessPartBody({ projectId, part }: PartIds) {
   if (found.id !== "prompt" && found.id !== "playbook") {
     return <PartView part={found} fixesComplete={fixesComplete} />;
   }
-  const { runs, canChange } = await readList(projectId);
+  const { runs, canChange, advice } = await readList(projectId);
   const { runId, earlier } = runsOfPart(found.id, runs, found.suggestions);
   return (
     <LearnedPartView
       part={found}
       runId={runId}
-      noRun={runId ? null : noRunText(found.id, runs)}
+      noRun={runId ? null : noRunText(found.id)}
+      advice={advice.parts[found.id]}
+      otherHref={advice.parts.playbook.href}
       fixesComplete={fixesComplete}
     >
       {runId ? <HarnessRunBody projectId={projectId} runId={runId} /> : null}
@@ -111,13 +124,28 @@ export async function HarnessRunName({ projectId, runId }: RunIds) {
 }
 
 export async function HarnessRunBody({ projectId, runId }: RunIds) {
-  const run = await readRun(projectId, runId);
+  const [run, { prompts, advice }] = await Promise.all([
+    readRun(projectId, runId),
+    readList(projectId),
+  ]);
+  const { part } = run.model;
   return (
     <HarnessRunView
       model={run.model}
       projectId={run.projectId}
       canShip={run.canChange}
       configUrl={`${BASE_URL}/v1/agent-config`}
+      newRun={
+        part ? (
+          <StartRunDialog
+            projectId={run.projectId}
+            part={part}
+            label="Start a new run"
+            prompts={prompts}
+            cost={advice.cost}
+          />
+        ) : null
+      }
     />
   );
 }

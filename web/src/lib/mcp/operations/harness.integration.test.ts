@@ -225,11 +225,14 @@ test("the list says if a new run is worth its cost, as the page does", async () 
     return newRun;
   };
   const before = await advice();
-  assert.deepEqual([before.state, before.maxCostUsd], ["no_run", null]);
+  assert.deepEqual(
+    [before.parts.prompt.state, before.parts.playbook.state, before.maxCostUsd],
+    ["no_run", "no_run", null],
+  );
   await t.read("start_harness_run", { part: "prompt", promptId: t.prompt.id });
   await seedTurns(t.db, [{ session: "s", minute: 1 }]);
   const open = await advice();
-  assert.equal(open.state, "wait");
+  assert.equal(open.parts.prompt.state, "wait");
   assert.equal(open.maxCostUsd?.toFixed(2), "4.80");
   assert.equal(t.queued.length, 1, "to read the advice starts nothing");
 });

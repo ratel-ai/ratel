@@ -108,6 +108,10 @@ test("with no prompt in the Catalog, the part says what the traces show", () => 
     ["In your traces, not in the Catalog", true],
   );
   assert.equal(prompt("missing").fact, "Your traces do not show it");
+  // A run rewrites one prompt, so without one the part says so.
+  assert.deepEqual([prompt(null).blocked, prompt("shared").blocked], [null, null]);
+  assert.match(prompt("missing").blocked ?? "", /do not show the prompt\. Improve the playbook/);
+  assert.match(prompt("differs").blocked ?? "", /different prompts\. Improve the playbook/);
   const learned = mapOf({
     facts: { ...FACTS, prompt: null, playbook: { version: 2, lessons: 1 } },
   });

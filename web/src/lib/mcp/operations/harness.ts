@@ -243,7 +243,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "List harness runs",
       description:
-        "The project's harness runs, newest first: the part each one improves (prompt or playbook), its status, why it ended, its number of cases and what its models cost. newRun says if a new run is worth it (no_run, worth_it or wait), why, and what its agent answers cost at most (null: not known). get_harness_run reads one with its results.",
+        "The project's harness runs, newest first: the part each one improves (prompt or playbook), its status, why it ended, its number of cases and what its models cost. newRun says for each part if a new run is worth it (no_run, worth_it or wait), why, and what its agent answers cost at most. get_harness_run reads one with its results.",
       keywords: ["harness", "optimizer", "gepa", "ace"],
       scope: "project",
       mutates: false,

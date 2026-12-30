@@ -44,6 +44,7 @@ function mapOf(
       facts: [{ label: "Seen", value: `value of ${id}` }],
       suggestions: [],
       work: null,
+      blocked: null,
       ...parts[id],
     })),
     ready: null,
@@ -52,14 +53,20 @@ function mapOf(
   };
 }
 
-const ADVICE = {
+const adviceOf = (part: "prompt" | "playbook") => ({
+  part,
+  title: PART_TITLES[part],
+  href: `/advice/${part}`,
   tone: "neutral" as const,
   label: "No run yet",
-  reason: "No run has finished yet.",
+  reason: `No run has improved the ${part} yet.`,
+});
+const ADVICE = {
+  parts: { prompt: adviceOf("prompt"), playbook: adviceOf("playbook") },
   maxCostUsd: 4.26,
+  cost: "",
 };
-const home = (map: AgentMapModel) =>
-  render(createElement(HarnessHome, { map, advice: ADVICE as never }));
+const home = (map: AgentMapModel) => render(createElement(HarnessHome, { map, advice: ADVICE }));
 
 test("each part is a link with its fact, and its name includes its suggestions", () => {
   const html = home(
@@ -78,7 +85,10 @@ test("each part is a link with its fact, and its name includes its suggestions",
   assert.match(html, /, 1 suggestion</);
   const text = visibleText(html);
   for (const id of PART_IDS) assert.match(text, new RegExp(`fact of ${id}`));
-  assert.match(text, /No run has finished yet\. The agent answers of a run cost about \$4\.26/);
+  assert.match(
+    text,
+    /System prompt No run yet No run has improved the prompt yet\. Playbook No run yet No run has improved the playbook yet\. The agent answers of a run cost about \$4\.26/,
+  );
   assert.doesNotMatch(text, /No suggestions/);
 });
 
@@ -155,6 +165,26 @@ test("an open part shows its facts and its fixes, or says that there are none", 
   assert.match(visibleText(view({})), /No suggestions for this part now/);
 });
 
+const learned = { advice: adviceOf("prompt"), otherHref: "/harness/parts/playbook" };
+
+test("a prompt that no run can rewrite says so and leads to the playbook", () => {
+  const blocked = "Ratel cannot rewrite the prompt: your traces do not show the prompt.";
+  const [part] = mapOf({ prompt: { blocked } }).parts;
+  assert.ok(part);
+  const html = render(
+    createElement(LearnedPartView, {
+      ...learned,
+      part,
+      runId: null,
+      noRun: "No run has improved the prompt yet.",
+      fixesComplete: true,
+    }),
+  );
+  assert.match(visibleText(html), /Ratel cannot rewrite the prompt.*Open the playbook/);
+  assert.match(html, /href="\/harness\/parts\/playbook"/);
+  assert.doesNotMatch(visibleText(html), /No run has improved/);
+});
+
 test("the prompt part has what is live, its run, and only the suggestions that the run does not show", () => {
   const shown = suggestion("shown", { source: "harness", runId: "run-1" });
   const [part] = mapOf({ prompt: { suggestions: [shown, suggestion("edit")] } }).parts;
@@ -162,7 +192,11 @@ test("the prompt part has what is live, its run, and only the suggestions that t
   const view = (runId: string | null, noRun: string | null) =>
     visibleText(
       render(
-        createElement(LearnedPartView, { part, runId, noRun, fixesComplete: true }, "THE RUN"),
+        createElement(
+          LearnedPartView,
+          { ...learned, part, runId, noRun, fixesComplete: true },
+          "THE RUN",
+        ),
       ),
     );
   const text = view("run-1", null);

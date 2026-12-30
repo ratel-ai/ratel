@@ -24,10 +24,12 @@ export function WhatToShip({
   model,
   projectId,
   canShip,
+  newRun,
 }: {
   model: RunPageModel;
   projectId: string;
   canShip: boolean;
+  newRun: ReactNode;
 }) {
   const { prompt, playbook, gain, live } = model;
   const learned = prompt ?? playbook;
@@ -50,6 +52,7 @@ export function WhatToShip({
           ship={ship}
           allowed={canShip}
           proven={gain?.kind === "better"}
+          newRun={newRun}
         />
         <CopyText
           text={prompt ? prompt.text : (playbook?.markdown ?? "")}
@@ -85,11 +88,13 @@ export function WhatToShip({
       <div className="flex min-w-0 flex-col gap-3 p-4" data-to-ship="">
         {text}
         {act(
-          <p className="max-w-3xl text-xs text-fg-muted" data-must-read="">
-            A person must read this text before it goes live. The score shows only what your eval
-            checks: in the first test of Harness, a prompt learned to hide the agent's earlier
-            mistakes from the customer, and the score did not show it.
-          </p>,
+          ship.changed ? null : (
+            <p className="max-w-3xl text-xs text-fg-muted" data-must-read="">
+              A person must read this text before it goes live. The score shows only what your eval
+              checks: in the first test of Harness, a prompt learned to hide the agent's earlier
+              mistakes from the customer, and the score did not show it.
+            </p>
+          ),
         )}
       </div>
     </Section>

@@ -147,6 +147,8 @@ export type MapPart = {
   suggestions: Suggestion[];
   /** A run that trains this part now. */
   work: PartWork | null;
+  /** Why a run cannot improve this part now. Null: it can, or no run improves such a part. */
+  blocked: string | null;
 };
 
 export type AgentMap = {
@@ -198,6 +200,7 @@ export function agentMap(input: {
         ...(fixes ?? []).filter(({ kind }) => FIX_PARTS[kind] === id).map(ofFix(projectId)),
       ],
       work: work?.part === id ? work.work : null,
+      blocked: id === "prompt" ? noPromptToRewrite(facts) : null,
     })),
     ready: learned[0]?.suggestion ?? null,
     fixesComplete: fixes !== null && !input.fixesFailed,
@@ -302,6 +305,16 @@ const PROMPT_IN_TRACES: Record<NonNullable<AgentFacts["promptInTraces"]>, string
   differs: "Not the same in your traces",
   missing: "Your traces do not show it",
 };
+
+/** A run rewrites one prompt: the one in the Catalog, or the one that the traces share. */
+function noPromptToRewrite({ prompt, promptInTraces }: AgentFacts): string | null {
+  if (prompt || promptInTraces === null || promptInTraces === "shared") return null;
+  const why =
+    promptInTraces === "differs"
+      ? "your traces have different prompts"
+      : "your traces do not show the prompt";
+  return `Ratel cannot rewrite the prompt: it is not in the Catalog, and ${why}. Improve the playbook instead, or add the prompt to the Catalog.`;
+}
 
 function partFacts(facts: AgentFacts): Record<PartId, About> {
   const { prompt, promptInTraces, playbook, skills, tools, llm, callsPerTask } = facts;

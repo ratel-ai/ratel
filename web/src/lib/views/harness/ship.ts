@@ -256,10 +256,10 @@ export async function shipStatesOf(
   );
 }
 
-type LiveVersions = { prompt: number | null; playbook: number | null };
+export type LiveVersions = { prompt: number | null; playbook: number | null };
 
 /** The live version of the run's Catalog prompt, and of the playbook. */
-async function liveVersionsOf(run: HarnessRunRow, db: HarnessDb): Promise<LiveVersions> {
+export async function liveVersionsOf(run: HarnessRunRow, db: HarnessDb): Promise<LiveVersions> {
   const [prompt, playbook] = await Promise.all([
     run.promptId
       ? db

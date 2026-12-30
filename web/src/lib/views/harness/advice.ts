@@ -8,12 +8,15 @@ import { loadTurnCosts, type TurnCost } from "@/lib/readings/trace-signals/outco
 import { failedTurnsSince, recentTurns } from "./cases";
 import { MAX_AGENT_ANSWERS } from "./plan";
 import { candidatesOf, candidateTexts, type HarnessDb, OPEN_RUN_STATUSES } from "./queries";
+import { partOfRun } from "./run-part";
 import { type HarnessRunRow, harnessRuns } from "./schema";
+import { liveVersionsOf } from "./ship";
+import type { CandidateKind } from "./types";
 
 /**
- * Says if a new run is worth its cost, and what its agent answers cost at most (ADR-0039). A second
- * run on the same prompt and the same failures finds little. It is advice only: it calls no model,
- * it starts nothing, and a person can always start a run.
+ * Says for each part if a new run is worth its cost, and what the agent answers of a run cost at most
+ * (ADR-0039). A second run of a part on the same agent and the same failures finds little. It is
+ * advice only: it calls no model, it starts nothing, and a person can always start a run.
  */
 
 /** The new failed turns that make a new run worth it. A first guess: no data chose this number. */
@@ -21,10 +24,14 @@ export const NEW_FAILED_TURNS = 20;
 /** The newest turns that give the mean cost of one answer. */
 const COST_TURNS = 50;
 
-export type RunAdvice = {
+export type PartAdvice = {
   state: "no_run" | "worth_it" | "wait";
   /** Why, for a person. */
   reason: string;
+};
+
+export type RunAdvice = {
+  parts: Record<CandidateKind, PartAdvice>;
   /** What the agent answers of one run cost at most. Null: not known, which is not 0. */
   maxCostUsd: number | null;
   /** The same in words, also when it is not known. */
@@ -41,14 +48,11 @@ export function liveAdviceDeps(db: HarnessDb = getDb()): AdviceDeps {
 }
 
 export async function loadRunAdvice(projectId: string, deps: AdviceDeps): Promise<RunAdvice> {
-  const [need, cost] = await Promise.all([needOf(projectId, deps.db), costOf(projectId, deps)]);
-  return { ...need, ...cost };
+  const [parts, cost] = await Promise.all([needsOf(projectId, deps.db), costOf(projectId, deps)]);
+  return { parts, ...cost };
 }
 
-async function needOf(
-  projectId: string,
-  db: HarnessDb,
-): Promise<Pick<RunAdvice, "state" | "reason">> {
+async function needsOf(projectId: string, db: HarnessDb): Promise<RunAdvice["parts"]> {
   // A run that was refused or that failed learned nothing, so it does not count as the last run.
   const runs = await db
     .select()
@@ -60,24 +64,54 @@ async function needOf(
       ),
     )
     .orderBy(desc(harnessRuns.createdAt), desc(harnessRuns.id));
+  const open = runs.some(({ status }) => status !== "completed");
+  const needOf = (part: CandidateKind) =>
+    needOfPart(
+      part,
+      runs.filter((run) => partOfRun(run) === part),
+      open,
+      db,
+    );
+  const [prompt, playbook] = await Promise.all([needOf("prompt"), needOf("playbook")]);
+  return { prompt, playbook };
+}
+
+/** `runs`: the runs of this part, the newest first. `open`: a run of any part goes on. */
+async function needOfPart(
+  part: CandidateKind,
+  runs: readonly HarnessRunRow[],
+  open: boolean,
+  db: HarnessDb,
+): Promise<PartAdvice> {
+  if (open) return { state: "wait", reason: "A run goes on now. Wait for its end." };
   const [last] = runs;
-  if (!last) return { state: "no_run", reason: "No run has finished yet." };
-  if (runs.some(({ status }) => status !== "completed")) {
-    return { state: "wait", reason: "A run goes on now. Wait for its end." };
+  if (!last) return { state: "no_run", reason: `No run has improved the ${part} yet.` };
+  const own = part === "prompt" ? await changedPrompt(runs, db) : null;
+  if (own) return { state: "worth_it", reason: `The prompt ${own} changed since its last run.` };
+  // The last run had the other part as it was then, so its scores are about an older agent.
+  const live = await liveVersionsOf(last, db);
+  const [other, same] =
+    part === "prompt"
+      ? (["playbook", live.playbook === last.basePlaybookVersion] as const)
+      : (["prompt", live.prompt === last.baseVersion] as const);
+  if (!same) {
+    return {
+      state: "worth_it",
+      reason: `The live ${other} changed since the last run of the ${part}.`,
+    };
   }
-  const changed = await changedPrompt(runs, db);
-  if (changed) {
-    return { state: "worth_it", reason: `The prompt ${changed} changed since its last run.` };
-  }
-  const failed = await failedTurnsSince(projectId, last.createdAt, db);
+  const failed = await failedTurnsSince(last.projectId, last.createdAt, db);
   if (failed >= NEW_FAILED_TURNS) {
-    return { state: "worth_it", reason: `${failed} turns failed since the last run.` };
+    return {
+      state: "worth_it",
+      reason: `${failed} turns failed since the last run of the ${part}.`,
+    };
   }
   const turns = failed === 1 ? "1 turn" : `${failed} turns`;
   return {
     state: "wait",
     // With no Catalog prompt, Ratel does not know if the prompt in the code changed.
-    reason: `${last.promptId ? "The prompt is the same, and only" : "Only"} ${turns} failed since the last run. Wait for ${NEW_FAILED_TURNS}.`,
+    reason: `${last.promptId ? "The prompt is the same, and only" : "Only"} ${turns} failed since the last run of the ${part}. Wait for ${NEW_FAILED_TURNS}.`,
   };
 }
 
