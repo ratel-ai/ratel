@@ -241,5 +241,6 @@ test("a triage that decides by itself: the strong model starts with no triage ca
   assert.equal(summary.status, "idle");
   assert.deepEqual(calls, [STRONG]);
   assert.ok(seen.some((text) => text.includes("search_orders fails in 17%")));
-  assert.match(seen.at(-1) ?? "", /^Investigate now[^]*Make a card for a known fix\.$/);
+  assert.match(seen.at(-1) ?? "", /^Investigate now/);
+  assert.match(seen.at(-1) ?? "", /Make a card for a known fix\.$/);
 });

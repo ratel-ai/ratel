@@ -41,7 +41,8 @@ something of the data, for example a cost under the limit of a quiet routine. Wh
 run fails and says so. An input is `{ "case", "message" }`. A run fails with
 `stale_case` when the message is not the one of the version: then load the cases again.
 
-A trace sweep (the system routine) is not here: on this data its triage ends with no model call.
+A trace sweep (the system routine) is not here. Its rules have their own tests in
+`src/lib/agents/routines/system/sweep.integration.test.ts`.
 
 ## The output
 

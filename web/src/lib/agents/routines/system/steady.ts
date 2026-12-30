@@ -9,7 +9,8 @@ import { projects } from "@/lib/platform/projects/schema";
  * The steady failures of the trace sweep: a tool that fails at the same rate each day. The rules of
  * `sweep.ts` compare a day with the day before, so they never see one. An investigation costs a run
  * of the strong model, so a tool gets one in 7 days at most. The outbox (`agent_events`) remembers
- * it: one event for each investigation, of a source that no trigger names.
+ * it: one event for each investigation, of a source that no trigger names. The sample project has a
+ * failing tool by design, so it gets none.
  */
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -47,11 +48,12 @@ export async function takeSteadyFailure(
   );
   if (failures.length === 0) return null;
   return db.transaction(async (tx) => {
-    await tx
-      .select({ id: projects.id })
+    const [project] = await tx
+      .select({ isDemo: projects.isDemo })
       .from(projects)
       .where(eq(projects.id, projectId))
       .for("update");
+    if (!project || project.isDemo) return null;
     const taken = await tx
       .select({ payload: agentEvents.payload })
       .from(agentEvents)

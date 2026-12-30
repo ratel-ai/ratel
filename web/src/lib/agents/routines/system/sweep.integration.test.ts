@@ -197,3 +197,13 @@ test("the sweep reads the cards that already have a finding, with their dedupe k
   );
   assert.doesNotMatch(context, /A private answer/);
 });
+
+test("the sample project starts no investigation of its steady failure", async () => {
+  await seed(30, 30, 5);
+  await seed(10, 30, 5);
+  await seedCalls("search_orders", 7, 30, 5);
+  await client.exec("update projects set is_demo = true");
+  const triage = await sweepAt(NOW);
+  await client.exec("update projects set is_demo = false");
+  assert.match(triage?.quiet ?? "", /^All is well/);
+});
