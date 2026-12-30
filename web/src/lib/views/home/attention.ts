@@ -384,7 +384,12 @@ function contextItem(
     key: `context:${suggestion.source}`,
     tone: suggestion.severity === "high" ? "warning" : "info",
     mark: "context",
-    title: waste ? words.waste : words.share,
+    // A phone hides the caption, so the title also says that the share is of a part.
+    title: waste?.partial
+      ? `Reported ${words.waste.charAt(0).toLowerCase()}${words.waste.slice(1)}`
+      : waste
+        ? words.waste
+        : words.share,
     subject: null,
     figure: waste
       ? {

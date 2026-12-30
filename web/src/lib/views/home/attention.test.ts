@@ -301,6 +301,8 @@ test("one description update reads in the singular; a context row without waste 
     }),
   );
   assert.deepEqual(partial.items[0]?.figure, { value: "100%", caption: "of reported history" });
+  // A phone hides the caption, so the title says it too.
+  assert.equal(partial.items[0]?.title, "Reported history re-read uncached");
   // Without a split there is no number to show, so no row.
   assert.equal(
     buildAttention(input({ contextSuggestions: [{ source: "tools", severity: "high" }] })).items

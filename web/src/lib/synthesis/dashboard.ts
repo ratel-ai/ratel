@@ -9,6 +9,7 @@ import {
 } from "@/lib/ingest/context";
 import type { DailyAggregateRow, PromptCacheTotals } from "@/lib/ingest/otlp/queries";
 import { fmtCost, fmtCount } from "@/lib/platform/format";
+import { formatSharePercent } from "@/lib/readings/trace-signals/figures";
 
 // Re-exported so existing dashboard-component imports keep working; the
 // implementations moved to the shared lib/format.ts.
@@ -859,7 +860,7 @@ export function buildSuggestions(model: DashboardModel): Suggestion[] {
   const uncachedBody = !uncachedRate
     ? ""
     : partial
-      ? ` On the calls that report their cache use, ${pct(uncachedRate)} of history is re-read uncached.`
+      ? ` On the calls that report their cache use, ${formatSharePercent(uncachedRate)} of history is re-read uncached.`
       : ` About ${fmtTokens(uncachedPerRun)} per run is re-read uncached, which compounds every turn unless pruned.`;
 
   if (
@@ -872,7 +873,7 @@ export function buildSuggestions(model: DashboardModel): Suggestion[] {
       source: "history",
       severity: growing || (uncachedRate ?? 0) >= 0.6 ? "high" : "medium",
       title: mostlyUncached
-        ? `${pct(uncachedRate)} of ${partial ? "reported " : ""}history is read uncached`
+        ? `${formatSharePercent(uncachedRate)} of ${partial ? "reported " : ""}history is read uncached`
         : growing
           ? "History keeps growing"
           : "History fills the prompt",

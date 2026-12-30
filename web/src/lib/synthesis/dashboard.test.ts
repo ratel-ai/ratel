@@ -299,6 +299,34 @@ test("with part of the calls silent on their cache use, the uncached figure says
   assert.equal(suggestion?.title, "100% of reported history is read uncached");
   assert.match(suggestion?.body ?? "", /On the calls that report their cache use, 100%/);
   assert.doesNotMatch(suggestion?.body ?? "", /per run is re-read|at least/);
+  // As the meter beside it: a share just short of nothing or of everything never rounds into it.
+  const suggest = (cached: number, uncached: number) =>
+    buildSuggestions(
+      buildDashboardModel(
+        [
+          historyRow({
+            spend: {
+              skills: 0,
+              tools: 0,
+              history: 9_000,
+              memory: 0,
+              user_input: 0,
+              unattributed: 0,
+            },
+            splits: {
+              tools_used: 0,
+              tools_unused: 0,
+              history_cached: cached,
+              history_uncached: 9_000 - cached,
+            },
+            historyUncachedReported: uncached,
+          }),
+        ],
+        [DAY],
+      ),
+    )[0];
+  assert.match(suggest(999, 1)?.body ?? "", /, <1% of history is re-read uncached/);
+  assert.equal(suggest(1, 999)?.title, ">99% of reported history is read uncached");
   const [full] = buildSuggestions(buildDashboardModel([historyRow({ runs: 1 })], [DAY]));
   assert.match(full?.body ?? "", /About 900 per run is re-read uncached/);
 });
