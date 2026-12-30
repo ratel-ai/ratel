@@ -74,7 +74,8 @@ RQL (Ratel Query Language, `synthesis/rql`) answers a trace question that no que
 - `describe_rql_schema` gives `describeRqlSchema(properties)`: the tables (`events`, `traces`, `scores`,
   `sessions`, `users`, `prompts`), their columns, the functions, the operators, the limits, the rules,
   examples, and the trace properties of the caller's project only (`properties.indexed`, which
-  `properties['name']` reads, and apart `properties.detected`).
+  `properties['name']` reads, and apart `properties.detected`). `safeAttributeKeys` are the attribute keys
+  that a caller with no content access reads.
 - `list_attribute_keys` gives the keys that `attributes['key']` reads in the caller's project
   (`synthesis/traces/attribute-keys.ts`). The console's RQL field reads the same keys for its completion
   (`listAttributeKeysAction`, over 30 days, 200 keys). `list_trace_properties` cannot: it lists only the keys a

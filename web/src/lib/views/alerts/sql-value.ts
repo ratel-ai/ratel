@@ -62,7 +62,7 @@ export async function measureSqlValue(
 
 /**
  * What a rule may read of captured text, in its value and in its chart. A rule has no reader, so the
- * project's content reading decides, at each read. With it off, a rule on captured text shows the
+ * project's content reading decides, at each read. With it off, a rule that needs content access shows the
  * refusal as its error and keeps its state; every other rule runs.
  */
 export async function ruleContent(

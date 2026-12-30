@@ -700,6 +700,9 @@ test("a rule on captured text follows the project's content reading at each eval
        on conflict (project_id) do update set read_content = ${on}`,
     );
   await toolSpan();
+  await client.exec(`
+    insert into trace_property_keys (project_id, name, state, source, seen_count) values
+      ('${PROJECT}', 'app.plan', 'indexed', 'user', 1)`);
   const count = (condition: string) => ({
     ...DRAFT,
     threshold: 0,
@@ -707,6 +710,7 @@ test("a rule on captured text follows the project's content reading at each eval
     query: sqlWidgetQuery(`select count_if(${condition}) from events`),
   });
   const captured = await rule(count("attributes['gen_ai.tool.call.result'] like 'synthetic%'"));
+  const unindexed = await rule(count("coalesce(attributes['app.team'], 'none') = 'none'"));
   const plain = await rule(
     count("attributes['error.type'] = 'timeout' and attributes['app.plan'] = 'pro'"),
   );
@@ -728,6 +732,7 @@ test("a rule on captured text follows the project's content reading at each eval
     const [state, value, error] = await read(captured);
     assert.deepEqual([state, value], ["alerting", 1]);
     assert.match(String(error), /^Content reading is off in the settings of this project/);
+    assert.match(String((await read(unindexed))[2]), /Index app\.team as a trace property/);
     assert.deepEqual(await read(plain), ["alerting", 1, null]);
     assert.equal(notifier.notices.length, sent);
 
@@ -736,33 +741,30 @@ test("a rule on captured text follows the project's content reading at each eval
     await tick();
     assert.deepEqual(await read(captured), ["alerting", 1, null]);
   } finally {
-    await client.exec("delete from session_replay_settings");
+    await client.exec("delete from session_replay_settings; delete from trace_property_keys");
     await testProcessClickHouse()?.client.command({ query: "TRUNCATE TABLE spans" });
   }
 });
 
-test("the chart of a fire reads with the content access of its rule", async () => {
-  const chart = (property: string) =>
+test("the chart of a fire on an indexed property draws with content reading off too", async () => {
+  const chart = () =>
     loadAlertSeries(
       PROJECT,
       formOf(
-        metricQuery("trace_count", "count", { filters: { properties: { [property]: ["x"] } } }),
+        metricQuery("trace_count", "count", { filters: { properties: { "app.plan": ["x"] } } }),
       ),
       chartFrame(5, now),
       db,
     );
   await client.exec(`
     insert into trace_property_keys (project_id, name, state, source, seen_count) values
-      ('${PROJECT}', 'response_language', 'indexed', 'user', 1),
-      ('${PROJECT}', 'tool_response', 'indexed', 'user', 1)`);
+      ('${PROJECT}', 'app.plan', 'indexed', 'user', 1)`);
   try {
-    assert.ok(await chart("response_language"));
-    assert.ok(await chart("tool_response"));
+    assert.ok(await chart());
     await client.exec(
       `insert into session_replay_settings (project_id, read_content) values ('${PROJECT}', false)`,
     );
-    assert.ok(await chart("response_language"));
-    assert.equal(await chart("tool_response"), null);
+    assert.ok(await chart());
   } finally {
     await client.exec("delete from session_replay_settings; delete from trace_property_keys");
   }

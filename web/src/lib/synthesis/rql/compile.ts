@@ -22,6 +22,7 @@ export { RQL_LIMITS } from "./domain/limits";
 export type { RqlPageFilter } from "./domain/page-filter";
 export type { RqlProperties, RqlPropertyCheck } from "./domain/properties";
 export type { RqlCompiled } from "./domain/run";
+export { SAFE_ATTRIBUTE_KEYS } from "./domain/safe-keys";
 export type { RqlCompletionUsage } from "./domain/usage";
 export { NO_USAGE } from "./domain/usage";
 export type { RqlWindow } from "./domain/window";

@@ -62,7 +62,7 @@ before(async () => {
   await m.client.exec(
     `insert into trace_property_keys (project_id, name, state, source, seen_count) values
        ('${PROJECT}', 'app.plan', 'indexed', 'user', 1),
-       ('${PROJECT}', 'tool_response', 'indexed', 'user', 1),
+       ('${PROJECT}', 'app.team', 'detected', 'user', 1),
        ('${PROJECT}', 'release', 'indexed', 'standard', 1),
        ('${PROJECT}', 'organization', 'indexed', 'standard', 1)`,
   );
@@ -89,6 +89,7 @@ before(async () => {
         "gen_ai.tool.call.arguments": SECRET,
         "gen_ai.tool.call.result": SECRET,
         "app.plan": "pro",
+        "app.team": SECRET,
       },
       properties: { "app.plan": "pro", release: "1.0.0", organization: "acme" },
     },
@@ -144,11 +145,12 @@ test("run_rql refuses captured text for a key with no content permission, in eac
     `select lag(name) over (partition by ${RESULT} order by started_at) from events`,
     `select lag(name) over (order by ${RESULT}) from events`,
     "select attributes['tool_arguments'] from events",
+    "select attributes['app.team'] from events",
   ])
     assertRefused(await ask("run_rql", { text }, READ_KEY), text);
 });
 
-test("a key with no content permission still reads the keys that hold no captured text", async () => {
+test("a key with no content permission reads the safe keys and the indexed keys", async () => {
   optIn(true);
   const text =
     "select attributes['gen_ai.tool.name'] as tool, attributes['error.type'] as error from events";
@@ -183,11 +185,12 @@ test("trace properties read for each caller: in a select, a group, a filter and 
     assert.ok(filtered.ok, JSON.stringify(filtered));
     assert.match(JSON.stringify(filtered.data), /"rows":\[\[1\]\]/);
   }
-  const captured = {
+  const unindexed = {
     query: sql("select count(*) as n from traces"),
-    filters: { properties: { tool_response: ["x"] } },
+    filters: { properties: { "app.team": [SECRET] } },
   };
-  assertRefused(await ask("query_monitoring", captured, READ_KEY), "a filter on captured text");
+  const refused = await ask("query_monitoring", unindexed, READ_KEY);
+  assert.ok(!refused.ok, "a filter on a property that is not indexed");
 });
 
 test("a member, a content key and the project's agent read captured text as the opt-in says", async () => {

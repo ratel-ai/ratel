@@ -14,7 +14,12 @@ import { round, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, windowParams } from "@/lib/mcp/windows";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import type { SqlResult } from "@/lib/synthesis/metrics/query";
-import { describeRqlSchema, RQL_LIMITS, RQL_VERSION } from "@/lib/synthesis/rql/compile";
+import {
+  describeRqlSchema,
+  RQL_LIMITS,
+  RQL_VERSION,
+  SAFE_ATTRIBUTE_KEYS,
+} from "@/lib/synthesis/rql/compile";
 import {
   ATTRIBUTE_KEY_LIMITS,
   type AttributeKeys,
@@ -48,7 +53,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
       domain: "observability",
       title: "Describe the RQL schema",
       description:
-        "Gives RQL (Ratel Query Language), the read-only query language over trace data. It lists the tables (events, traces, scores, sessions, users, prompts, tool_calls), their columns, the functions, the operators, the limits, the rules, example queries, and the trace properties of the project: the indexed ones, which properties['name'] reads, and apart the detected ones. Call it before run_rql.",
+        "Gives RQL (Ratel Query Language), the read-only query language over trace data. It lists the tables (events, traces, scores, sessions, users, prompts, tool_calls), their columns, the functions, the operators, the limits, the rules, example queries, and the trace properties of the project: the indexed ones, which properties['name'] reads, and apart the detected ones. safeAttributeKeys are the attribute keys that a caller with no content access reads. Call it before run_rql.",
       keywords: ["rql schema", "rql tables", "query language"],
       scope: "project",
       mutates: false,
@@ -58,7 +63,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
         // The caller's project only: its indexed properties, and apart the detected ones.
         const properties = await loadStoredPropertyNames(projectId, deps.db());
         return {
-          data: describeRqlSchema(properties),
+          data: { ...describeRqlSchema(properties), safeAttributeKeys: SAFE_ATTRIBUTE_KEYS },
           hint:
             properties.detected.length > 0
               ? `run_rql runs one query. Use only these tables, columns, functions and indexed properties. A detected property must be indexed first: change_trace_property (index) or the project settings. ${ATTRIBUTE_KEYS_HINT}`
