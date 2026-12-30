@@ -39,9 +39,12 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
   agent_cards: ["title", "summary", "why", "feedback", "failure"],
   agent_memory_items: ["content"],
   agent_threads: ["title", "last_error"],
+  agent_requests: ["error"],
+  agent_approvals: ["error"],
   agent_routines: ["name", "description", "instructions"],
   alert_incident_investigations: ["summary", "error"],
   alert_incidents: [],
+  alert_rules: ["last_error"],
   ask_requests: ["words"],
   fix_requests: ["question", "input"],
   fix_shipments: ["notes"],
@@ -56,7 +59,7 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
     "rationale",
     "previous_override",
   ],
-  match_quality_runs: ["diagnosis"],
+  match_quality_runs: ["diagnosis", "error"],
   match_quality_eval_items: ["query"],
   model_failures: ["message"],
   prompt_edit_proposals: ["base_text", "candidate_text", "summary"],
@@ -66,12 +69,22 @@ const COLUMNS: Readonly<Record<string, readonly string[]>> = {
   sandbox_runs: ["logs", "reason"],
   session_issue_findings: ["problem", "cause", "check_question"],
   session_issue_proposals: ["title", "problem", "question"],
+  eval_trials: ["reason"],
+  fix_eval_runs: ["error"],
+  task_eval_runs: ["error"],
+  repository_commits: ["reason"],
+  pull_request_checks: ["reason"],
+  sandbox_versions: ["reason"],
+  ingest_batches: ["error"],
   task_eval_cases: ["criteria", "test_name", "test_ask"],
+  tool_craft_runs: ["error"],
+  tool_explorer_runs: ["error"],
   tool_craft_proposals: ["rationale", "details", "expected_effect", "migration_notes"],
   trace_hallucinations: ["evidence"],
   trace_self_corrections: ["phrase"],
   trace_session_issues: ["error_template"],
-  trace_task_outcomes: ["answer"],
+  trace_signal_runs: ["error"],
+  trace_task_outcomes: ["answer", "reason"],
   trace_topics: ["name", "description"],
   trace_workflow_labels: ["name", "description"],
   runtime_catalog_entries: ["searchable_description_override"],
@@ -91,6 +104,16 @@ const ROWS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
     operator: "above",
     window_minutes: 60,
   },
+  alert_rules: {
+    name: "Marked",
+    query: { version: 1, kind: "rql", text: "select count(*) from traces" },
+    operator: "above",
+    window_minutes: 60,
+    state: "ok",
+    enabled: true,
+  },
+  ingest_batches: { signal: "traces", status: "failed" },
+  task_eval_runs: { kind: "simulation", status: "failed" },
   match_quality_eval_items: { target_entry_id: "find_drawing", target_source: "judge" },
   fix_requests: { decision: "approve", fix_id: "session:marked", fix_key: "marked" },
   lineage_links: {
@@ -222,6 +245,7 @@ async function insertRow(client: PGlite, table: string, projectId: string): Prom
     if (type === "timestamptz") return new Date(Date.now() - 600_000).toISOString();
     if (type === "jsonb") return "{}";
     if (type === "bool") return false;
+    if (type === "bytea") return new Uint8Array(1);
     if (type === "text") return "marked";
     return type.startsWith("_") ? "{}" : 1;
   };

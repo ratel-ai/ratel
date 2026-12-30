@@ -108,18 +108,22 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       keywords: ["alerts", "alert rules", "what is alerting"],
       scope: "project",
       mutates: false,
-      contentAccess: "none",
+      contentAccess: "checked",
       params: z.object({ ...projectScoped, limit: limitParam }),
       async execute(ctx, params) {
         const { projectId } = ctx;
         const rules = await store.listAlertRules(projectId, deps.db());
         const tracker = new TruncationTracker();
+        const withheld = rules.some(failed) && (await withheldFromKey(ctx, deps));
         return {
           data: {
             summary: countOf(rules.length, "alert", rules.map(said)),
             count: rules.length,
             alerting: rules.filter(alertsNow).length,
-            alerts: tracker.take(capRows(rules, params.limit)).map(listed),
+            alerts: tracker
+              .take(capRows(rules, params.limit))
+              .map((rule) => listed(rule, withheld)),
+            ...withheldMarker(!withheld),
             href: alertsHref(projectId),
           },
           truncated: tracker.value,
@@ -139,7 +143,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       keywords: ["alert history", "alert deliveries", "why did it alert"],
       scope: "project",
       mutates: false,
-      contentAccess: "none",
+      contentAccess: "checked",
       params: z.object({ ...projectScoped, alertId: alertIdParam, limit: limitParam }),
       async execute(ctx, params) {
         const { projectId } = ctx;
@@ -152,11 +156,12 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
         ]);
         const tracker = new TruncationTracker();
         const nameOf = (id: string) => destinations.find((d) => d.id === id)?.name ?? id;
+        const withheld = failed(rule) && (await withheldFromKey(ctx, deps));
         return {
           data: {
             summary: `${said(rule)}. ${events.length === 0 ? "No state change yet." : `Last change ${events[0].at.toISOString()}: ${STATE_LABELS[events[0].fromState]} to ${STATE_LABELS[events[0].toState]}.`}`,
             alert: {
-              ...listed(rule),
+              ...listed(rule, withheld),
               query: rule.query,
               destinations: rule.destinationIds.map((id) => ({ id, name: nameOf(id) })),
               dashboardIds: rule.dashboardIds,
@@ -179,6 +184,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
                   ? alertTracesHref(projectId, { ...event, query: rule.query, kind: "fire" })
                   : null,
             })),
+            ...withheldMarker(!withheld),
           },
           truncated: tracker.value,
           hint: "change_alert changes it; query_monitoring reads the same query over any window; get_alert_traces lists the traces that fail its check.",
@@ -482,14 +488,20 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
             ? contentRefusal(result.error)
             : refusal(result.error);
         const saved = await store.getAlertRule(projectId, result.ruleId, db);
+        const withheld = saved !== null && failed(saved) && (await withheldFromKey(ctx, deps));
         return {
           data: {
             action: params.action,
             alertId: result.ruleId,
             ...(saved
               ? {
-                  alert: { ...listed(saved), query: saved.query, dashboardIds: saved.dashboardIds },
+                  alert: {
+                    ...listed(saved, withheld),
+                    query: saved.query,
+                    dashboardIds: saved.dashboardIds,
+                  },
                   destinationIds: saved.destinationIds,
+                  ...withheldMarker(!withheld),
                 }
               : {}),
           },
@@ -698,7 +710,12 @@ function alertsNow(rule: AlertRule): boolean {
   return rule.enabled && rule.problem === null && rule.state === "alerting";
 }
 
-function listed(rule: AlertRule) {
+/** Whether the last evaluation left an error. The text can quote a value that the query read. */
+function failed(rule: AlertRule): boolean {
+  return rule.lastError !== null;
+}
+
+function listed(rule: AlertRule, withheld: boolean) {
   const unit = unitOf(rule.query);
   return {
     id: rule.id,
@@ -721,7 +738,7 @@ function listed(rule: AlertRule) {
           : STATE_LABELS[rule.state],
     problem: rule.problem,
     /** Why the last evaluation of an RQL rule failed: it does not fire meanwhile. */
-    lastError: rule.lastError,
+    lastError: withheld ? null : rule.lastError,
     lastValue: rule.lastValue,
     lastValueText: rule.lastValue === null ? null : measuredText(rule.lastValue, unit),
     stateChangedAt: rule.stateChangedAt?.toISOString() ?? null,
@@ -732,7 +749,7 @@ function listed(rule: AlertRule) {
 
 /** "Errors (Alerting, 7%): Error rate is above 5% over 15 minutes" */
 function said(rule: AlertRule): string {
-  const { name, status, lastValueText, condition } = listed(rule);
+  const { name, status, lastValueText, condition } = listed(rule, true);
   return `${name} (${lastValueText ? `${status}, ${lastValueText}` : status}): ${condition}`;
 }
 

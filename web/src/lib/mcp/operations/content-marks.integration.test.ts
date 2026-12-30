@@ -203,14 +203,7 @@ async function prepare(): Promise<void> {
     },
     "dashboardId",
   );
-  const alertId = await made(
-    "change_alert",
-    {
-      action: "create",
-      alert: { name: "Many", query: metric, operator: "above", threshold: 1, windowMinutes: 60 },
-    },
-    "id",
-  );
+  const alertId = await id("alert_rules");
   const skillId = await made(
     "create_skill",
     { skill: { name: "a-skill", description: "A skill", body: "Do it" } },
@@ -299,6 +292,13 @@ async function prepare(): Promise<void> {
     ["import_dashboard", { document }],
     ["change_dashboard", { action: "create", name: "E" }],
     ["change_alert", { action: "pause", alertId }],
+    [
+      "change_alert",
+      {
+        action: "create",
+        alert: { name: "Many", query: metric, operator: "above", threshold: 1, windowMinutes: 60 },
+      },
+    ],
     ["change_agent_card_settings", { showResolvedByOthers: true }],
     ["onboarding_skip_step", { step: "backfill" }],
   ];
