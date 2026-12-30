@@ -1,3 +1,4 @@
+import { StatusDot } from "@ratel/design-system/badge";
 import { cn } from "@ratel/design-system/cn";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -109,7 +110,7 @@ const BAR: Record<GainView["kind"], string> = {
 };
 
 function Gain({ gain }: { gain: GainView }) {
-  const { kind, headline, text, before, after, against, labels } = gain;
+  const { kind, headline, text, cost, before, after, against, labels } = gain;
   return (
     <div className="grid gap-x-10 gap-y-5 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
       <div className="grid grid-cols-2 gap-x-6">
@@ -121,6 +122,11 @@ function Gain({ gain }: { gain: GainView }) {
           {headline}
         </p>
         <p className="text-ui text-fg-muted">{text}</p>
+        {cost ? (
+          <p className="text-ui text-fg-muted" data-cost={cost.isMuchMore ? "warning" : "ok"}>
+            {cost.isMuchMore ? <StatusDot tone="warning" label={cost.text} /> : cost.text}
+          </p>
+        ) : null}
         <p className="text-xs text-fg-subtle" data-against="">
           {against}
         </p>

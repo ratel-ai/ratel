@@ -11,7 +11,7 @@ const LINK =
 const NO_RUN: Record<CandidateKind, { title: string; text: string }> = {
   prompt: {
     title: "No run has trained the system prompt yet",
-    text: "A run reads the newest tasks of your agent, writes better versions of the prompt, and tests the best one against yours on tasks that it did not read. You see both answers of each test. It publishes nothing.",
+    text: "A run reads the newest tasks of your agent, changes a few lines of the prompt, and tests the best version against yours on tasks that it did not read. You see both answers of each test. It publishes nothing.",
   },
   playbook: {
     title: "No run has trained the playbook yet",

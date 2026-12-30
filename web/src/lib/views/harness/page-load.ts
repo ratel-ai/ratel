@@ -119,14 +119,20 @@ export async function loadRunResult(
   db: HarnessDb = getDb(),
   answersFrom: Pick<AnswersDeps, "experiments"> = liveAnswersDeps(db),
 ): Promise<RunResult> {
+  // Between two looks of the test both arms have numbers, but they are no result: the test goes on.
+  const shown = run.status === "scoring" ? arms.map(stillTested) : arms;
   const [questions, answers] = await Promise.all([
-    readable && arms.length > 0 ? questionsOf(run, db) : new Map<string, string>(),
-    loadArmAnswers(run, arms, readable, answersFrom),
+    readable && shown.length > 0 ? questionsOf(run, db) : new Map<string, string>(),
+    loadArmAnswers(run, shown, readable, answersFrom),
   ]);
   // A stand-in run with no eval has one rule, also when an older run did not keep its verdicts.
   const defaultRules =
     run.evaluator === "stand-in" && !run.evalId ? DEFAULT_SCORERS.map(({ name }) => name) : [];
-  return runResult({ run, arms, agentAnswers, questions, answers, readable, defaultRules });
+  return runResult({ run, arms: shown, agentAnswers, questions, answers, readable, defaultRules });
+}
+
+function stillTested(arm: HarnessArmResultRow): HarnessArmResultRow {
+  return arm.status === "completed" ? { ...arm, status: "pending" } : arm;
 }
 
 /** What the person asked in each test case. A project that keeps no captured text has none. */

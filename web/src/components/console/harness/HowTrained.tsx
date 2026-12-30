@@ -119,19 +119,24 @@ function StandIn({ model: { standIn } }: { model: RunPageModel }) {
 
 /** Where the true pass rate can be: the bar is the 95% interval, the line in it the measured rate. */
 function Interval({ arm }: { arm: ArmView }) {
-  const { title, passRate, interval, invalid, evalRunHref } = arm;
+  const { title, passRate, interval, invalid, evalRunHrefs } = arm;
   return (
     <div className="flex flex-col gap-1.5" data-interval="">
       <p className="flex flex-wrap items-baseline justify-between gap-x-4">
         <span className="font-medium text-fg">{title}</span>
-        {evalRunHref ? (
-          <Link
-            href={evalRunHref}
-            className="inline-flex items-center gap-1 rounded-md text-xs outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
-          >
-            Open the eval run
-            <ArrowUpRight aria-hidden className="size-3" />
-          </Link>
+        {evalRunHrefs.length > 0 ? (
+          <span className="flex flex-wrap gap-x-3">
+            {evalRunHrefs.map((href, at) => (
+              <Link
+                key={href}
+                href={href}
+                className="inline-flex items-center gap-1 rounded-md text-xs outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
+              >
+                {evalRunHrefs.length === 1 ? "Open the eval run" : `Open eval run ${at + 1}`}
+                <ArrowUpRight aria-hidden className="size-3" />
+              </Link>
+            ))}
+          </span>
         ) : null}
       </p>
       {interval ? (

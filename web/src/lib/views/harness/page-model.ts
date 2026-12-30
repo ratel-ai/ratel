@@ -6,7 +6,9 @@ import { type DiffRow, diffLines } from "@/lib/views/prompt-edits/domain/edit";
 import type { PartAdvice, RunAdvice } from "./advice";
 import type { ArmAnswers } from "./arm-answers";
 import { changedCases } from "./changed-cases";
+import { costWarning } from "./cost-change";
 import { harnessRunHref } from "./paths";
+import { COST_WARNING, LOOKS, MAX_CANDIDATES, MAX_TRAINING_ANSWERS } from "./plan";
 import { playbookSection } from "./playbook";
 import { proofOf, type RunProof, rulesOf } from "./proof";
 import type { AgentAnswers } from "./queries";
@@ -66,8 +68,10 @@ export type ArmView = {
   latencyMs: number | null;
   /** Against the baseline, on the same cases. Null for the baseline and for an unreliable run. */
   verdict: { kind: Separation; text: string } | null;
-  /** The eval run with each answer, when the project's own agent ran. */
-  evalRunHref: string | null;
+  /** How much more one answer costs than one of the baseline: 0.1 is 10% more. Null: not known. */
+  costChange: number | null;
+  /** The eval runs with each answer, when the project's own agent ran: one for each look of the test. */
+  evalRunHrefs: string[];
 };
 
 /** What the candidate gained in the test, against the agent as it is. */
@@ -83,6 +87,8 @@ export type GainView = {
   /** The live versions that both arms had, so what the gain is on top of. */
   against: string;
   labels: { before: string; after: string };
+  /** What an answer costs now, against before. Null: not known. */
+  cost: { text: string; isMuchMore: boolean } | null;
   before: ArmView;
   after: ArmView;
 };
@@ -197,7 +203,7 @@ export type PartAdviceView = {
   label: string;
 };
 /** The advice about the next run of each part, as the page shows it. */
-export type AdviceView = Pick<RunAdvice, "maxCostUsd" | "cost"> & {
+export type AdviceView = Omit<RunAdvice, "parts"> & {
   parts: Record<CandidateKind, PartAdviceView>;
 };
 
@@ -207,12 +213,12 @@ const ADVICE: Record<PartAdvice["state"], Pick<PartAdviceView, "tone" | "label">
   wait: { tone: "neutral", label: "Nothing new, wait" },
 };
 
-export function adviceView({ parts, maxCostUsd, cost }: RunAdvice): AdviceView {
+export function adviceView({ parts, ...costs }: RunAdvice): AdviceView {
   const view = (part: CandidateKind): PartAdviceView => ({
     reason: parts[part].reason,
     ...ADVICE[parts[part].state],
   });
-  return { parts: { prompt: view("prompt"), playbook: view("playbook") }, maxCostUsd, cost };
+  return { parts: { prompt: view("prompt"), playbook: view("playbook") }, ...costs };
 }
 
 const METHOD_NAMES: Record<HarnessMethodId, string> = { gepa: "GEPA", ace: "ACE" };
@@ -285,6 +291,10 @@ export function runResult(input: {
       tried,
       agentAnswers,
       rules: rules.length > 0 ? rules : defaultRules,
+      tested:
+        arms.length > 0 && arms.every(({ status }) => status === "completed")
+          ? Math.max(...arms.map((row) => row.cases))
+          : null,
     }),
   };
 }
@@ -306,6 +316,7 @@ export function runPageModel(input: {
   const text = gepa && texts.get(gepa.id);
   const ace = candidates.find(({ kind }) => kind === "playbook");
   const [method] = run.methods;
+  const warnings = arms.map(({ costChange }) => costWarning(costChange));
   return {
     id: run.id,
     name: runName(run),
@@ -322,7 +333,8 @@ export function runPageModel(input: {
       test: run.split.test.length,
     },
     outcome: outcomeOf(run),
-    notes: run.notes,
+    // The result says it already.
+    notes: run.notes.filter((note) => !warnings.includes(note)),
     progress: method
       ? {
           method: METHOD_NAMES[method],
@@ -502,7 +514,8 @@ function armView(
       costUsd: null,
       latencyMs: null,
       verdict: null,
-      evalRunHref: null,
+      costChange: null,
+      evalRunHrefs: [],
     };
   }
   const passed = row.passed ?? 0;
@@ -521,12 +534,18 @@ function armView(
     latencyMs: row.latencyMs,
     verdict:
       changed && !unreliable
-        ? verdictOf(changed.better.length, changed.worse.length, scored)
+        ? verdictOf(changed.better.length, changed.worse.length, scored, {
+            tested: row.cases,
+            all: run.split?.test.length ?? row.cases,
+          })
         : null,
-    evalRunHref:
+    costChange: row.costChange,
+    evalRunHrefs:
       row.ref && "experimentId" in row.ref
-        ? experimentHref(run.projectId, row.ref.experimentId)
-        : null,
+        ? [...(row.ref.earlier ?? []), row.ref.experimentId].map((id) =>
+            experimentHref(run.projectId, id),
+          )
+        : [],
   };
 }
 
@@ -552,23 +571,32 @@ function runNow(
   if (run.status === "training") {
     const until = [
       ...(tried ? [`${tried} ${part}${tried === 1 ? "" : "s"} tried`] : []),
-      ...(training > 0 ? [`${training} answers asked from the agent`] : []),
+      ...(training > 0
+        ? [`${training} of at most ${MAX_TRAINING_ANSWERS} answers asked from the agent`]
+        : []),
     ].join(", ");
     return {
       title: `The run learns a better ${part}`,
-      text: `It reads past answers of your agent, writes new versions and tries each one.${until ? ` Until now: ${until}.` : ""} You can leave this page.`,
+      text: `It reads past answers of your agent, tries at most ${MAX_CANDIDATES} small changes and keeps the best one.${until ? ` Until now: ${until}.` : ""} You can leave this page.`,
       share: null,
     };
   }
   if (run.status !== "scoring") return null;
   const count = run.split?.test.length ?? 0;
-  const text = `The agent answers the same ${cases(count)} with the old ${part} and with the new one.`;
+  const looks = LOOKS.filter((look) => look < count);
+  const text = [
+    `The agent answers the same test cases with the old ${part} and with the new one, at most ${count}.`,
+    ...(looks.length > 0
+      ? [`After ${listOf(looks.map(String))} cases the test stops if the result is clear.`]
+      : []),
+  ].join(" ");
+  const of = 2 * count;
   // The runs of a sandbox start together, so nothing says how many ended.
-  const of = run.evaluator === "stand-in" ? 2 * count : 0;
+  const isCounted = run.evaluator === "stand-in" && of > 0;
   return {
     title: `The run tests the new ${part}`,
-    text: of > 0 ? `${text} ${test} of ${of} answers are done.` : text,
-    share: of > 0 ? Math.min(1, test / of) : null,
+    text: isCounted ? `${text} ${test} of at most ${of} test answers are done.` : text,
+    share: isCounted ? Math.min(1, test / of) : null,
   };
 }
 
@@ -579,7 +607,14 @@ function trainingOf(
     tried,
     agentAnswers,
     rules,
-  }: { tried: number | null; agentAnswers: AgentAnswers; rules: readonly string[] },
+    tested,
+  }: {
+    tried: number | null;
+    agentAnswers: AgentAnswers;
+    rules: readonly string[];
+    /** The cases that the finished test used. Null: it did not finish. */
+    tested: number | null;
+  },
 ): TrainingFact[] {
   const { split, spendUsd, evaluator } = run;
   const isPlaybook = partOfRun(run) === "playbook";
@@ -600,7 +635,10 @@ function trainingOf(
     split && {
       id: "test",
       label: "Test cases",
-      text: `${split.test.length}, from sessions that the training did not read`,
+      text:
+        tested !== null && tested < split.test.length
+          ? `${tested} of ${split.test.length}, from sessions that the training did not read. The test stopped early, because its result was clear`
+          : `${split.test.length}, from sessions that the training did not read`,
     },
     answers > 0
       ? {
@@ -635,7 +673,13 @@ function gainOf(run: HarnessRunRow, arms: readonly ArmView[]): GainView | null {
       : old
         ? { before: "Old playbook", after: "New playbook" }
         : { before: "Without it", after: "With the playbook" };
-  const pair = { before, after, labels, against: measuredAgainst(run) };
+  const pair = {
+    before,
+    after,
+    labels,
+    cost: costOf(after.costChange),
+    against: measuredAgainst(run),
+  };
   if (!after.verdict) {
     return {
       ...pair,
@@ -662,6 +706,14 @@ function gainOf(run: HarnessRunRow, arms: readonly ArmView[]): GainView | null {
     headline: `${difference}, ${proof}`,
     text,
   };
+}
+
+function costOf(change: number | null): GainView["cost"] {
+  if (change === null) return null;
+  const isMuchMore = change > COST_WARNING;
+  if (Math.abs(change) < 0.005) return { text: "Each answer costs about the same.", isMuchMore };
+  const size = `${formatPercent(Math.abs(change))} ${change > 0 ? "more" : "less"}`;
+  return { text: `Each answer costs about ${size}.`, isMuchMore };
 }
 
 function titleOf(
@@ -702,6 +754,7 @@ function verdictOf(
   better: number,
   worse: number,
   scored: number,
+  { tested, all }: { tested: number; all: number },
 ): { kind: Separation; text: string } {
   const kind = separation(better, worse);
   if (better + worse === 0) return { kind, text: "No case has another result than before." };
@@ -710,6 +763,10 @@ function verdictOf(
   if (kind === "worse") return { kind, text: `The test proves it: ${counts}.` };
   const close = `The test cannot tell the two apart: ${counts}. Chance alone can do that.`;
   if (better <= worse) return { kind, text: close };
+  // It leads and stopped early: the cases that were left could not prove it (`isDecided`).
+  if (tested < all) {
+    return { kind, text: `${close} The ${all - tested} cases that were left could not prove it.` };
+  }
   const tooSmall = `This test of ${cases(scored)} is too small to prove a gain of this size: with ${worse} regressed, at least ${neededToProve(worse)} must improve.`;
   return { kind, text: `${close} ${tooSmall}` };
 }

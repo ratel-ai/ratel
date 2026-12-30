@@ -84,26 +84,39 @@ function fromStandIn({ ref }: HarnessArmResultRow): ArmAnswers {
   );
 }
 
+/** An arm has one eval run for each look of its test, and each case is in one of them. */
 async function fromSandbox(
   { projectId, split }: Pick<HarnessRunRow, "projectId" | "split">,
-  { experimentId }: SandboxRef,
+  { experimentId, earlier = [] }: SandboxRef,
   results: readonly CaseResult[],
   { experiments }: Pick<AnswersDeps, "experiments">,
 ): Promise<ArmAnswers> {
-  const experiment = await experiments.get(projectId, experimentId);
-  if (!experiment) return new Map(results.map(({ caseId }) => [caseId, noAnswer(DELETED)]));
-  const [trials, outputs] = await Promise.all([
-    experiments.trials(experimentId),
-    experiments.outputPreviews(experimentId, OUTPUT_CHARS),
-  ]);
-  const versions = new Map(
-    experiment.caseVersions.map(({ caseId, versionId }) => [caseId, versionId]),
+  const looks = await Promise.all(
+    [...earlier, experimentId].map(async (id) => {
+      const experiment = await experiments.get(projectId, id);
+      if (!experiment) return null;
+      const [trials, outputs] = await Promise.all([
+        experiments.trials(id),
+        experiments.outputPreviews(id, OUTPUT_CHARS),
+      ]);
+      const versions = new Map(
+        experiment.caseVersions.map(({ caseId, versionId }) => [caseId, versionId]),
+      );
+      return {
+        versions,
+        outputs,
+        byVersion: Map.groupBy(trials, ({ caseVersionId }) => caseVersionId),
+      };
+    }),
   );
   const evalCases = new Map(split?.test.map(({ id, evalCaseId }) => [id, evalCaseId]));
-  const byVersion = Map.groupBy(trials, ({ caseVersionId }) => caseVersionId);
   return new Map(
     results.map(({ caseId, result }) => {
-      const own = byVersion.get(versions.get(evalCases.get(caseId) ?? "") ?? "") ?? [];
+      const evalCaseId = evalCases.get(caseId) ?? "";
+      const look = looks.find((one) => one?.versions.has(evalCaseId));
+      if (!look) return [caseId, noAnswer(looks.includes(null) ? DELETED : NOT_KEPT)] as const;
+      const { outputs } = look;
+      const own = look.byVersion.get(look.versions.get(evalCaseId) ?? "") ?? [];
       // The trial that explains the result, as the evaluator chose it.
       const alike = own.filter((trial) => trial.result === result);
       const trial = alike.find(({ id }) => outputs.has(id)) ?? alike[0];

@@ -53,7 +53,10 @@ export function HarnessRunView({
         </Callout>
       ) : null}
       {now ? <Now now={now} message={model.progress?.message ?? null} /> : null}
-      <ResultCard model={model} projectId={projectId} canShip={canShip} newRun={newRun} />
+      {/* While the test goes on, the text is there to read, but it is no result. */}
+      {model.state.open ? null : (
+        <ResultCard model={model} projectId={projectId} canShip={canShip} newRun={newRun} />
+      )}
       {failed.map(({ arm, title, message }) => (
         <Callout key={arm} tone="danger" title={`${title}: could not be scored`}>
           {message}

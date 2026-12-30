@@ -111,7 +111,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "writes",
       title: "Start a harness run",
       description:
-        "Learn from the project's traces and score the result on unseen cases. Ask the person which part to improve: prompt rewrites the system prompt, playbook builds lessons that go after it. The other part stays as it is live. One run at a time. Takes hours, spends the daily model budget, and sandbox runs when the project's own agent scores it. Publishes nothing. Read it with get_harness_run.",
+        "Learn from the project's traces and score the result on unseen cases. Ask the person which part to improve: prompt edits lines of the system prompt, playbook builds lessons that go after it. The other part stays as it is live. One run at a time. Takes hours, spends the daily model budget, and sandbox runs when the project's own agent scores it. Publishes nothing. Read it with get_harness_run.",
       keywords: ["optimize prompt", "gepa", "ace", "playbook", "learn from traces"],
       scope: "project",
       mutates: true,
@@ -290,7 +290,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "List harness runs",
       description:
-        "The project's harness runs, newest first: the part each one improves (prompt or playbook), its status, why it ended, its number of cases and what its models cost. newRun says for each part if a new run is worth it (no_run, worth_it or wait), why, and what its agent answers cost at most. get_harness_run reads one with its results.",
+        "The project's harness runs, newest first: the part each one improves (prompt or playbook), its status, why it ended, its number of cases and what its models cost. newRun says for each part if a new run is worth it (no_run, worth_it or wait), why, and what its agent answers cost at most (measureCost: those of a measurement). get_harness_run reads one with its results.",
       keywords: ["harness", "optimizer", "gepa", "ace"],
       scope: "project",
       mutates: false,
@@ -353,7 +353,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
           data: {
             run: {
               ...runView(run),
-              // What the run asked the agent for: at most 120 to train and 120 to test.
+              // What the run asked the agent for: at most 60 to train and 120 to test.
               agentAnswers,
               progress: method
                 ? {
@@ -536,6 +536,12 @@ function resultView({ gain, proof, training }: RunResult, readable: boolean) {
     headline: gain.headline,
     why: gain.text,
     against: gain.against,
+    // Null: not known. The warning means more than 10% more.
+    costPerAnswer: gain.cost && {
+      change: round(gain.after.costChange),
+      text: gain.cost.text,
+      warning: gain.cost.isMuchMore,
+    },
     before: rate(gain.before),
     after: rate(gain.after),
     counts: proof.counts,

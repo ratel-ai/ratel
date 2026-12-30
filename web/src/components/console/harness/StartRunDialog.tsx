@@ -26,7 +26,7 @@ const TITLES: Record<CandidateKind, string> = {
 
 const WHAT: Record<CandidateKind, string> = {
   prompt:
-    "It writes a better prompt. The live playbook stays as it is, so the result shows what the new prompt adds on top of it.",
+    "It changes a few lines of the prompt. The live playbook stays as it is, so the result shows what the new prompt adds on top of it.",
   playbook:
     "It adds lessons that go after the prompt. The live prompt stays as it is, so the result shows what the lessons add on top of it.",
 };
@@ -84,7 +84,7 @@ export function StartRunDialog({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           title={title}
-          description="It learns from your newest traces, then scores the result on cases that it did not learn from. It publishes nothing."
+          description="It learns from the traces that no earlier run read, then scores the result on cases that it did not learn from. It publishes nothing."
           className="w-[min(34rem,calc(100vw-2rem))]"
           footer={
             <>

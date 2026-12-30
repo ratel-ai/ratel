@@ -290,7 +290,12 @@ test("the page reads both answers of a sandbox run from its eval runs, the chang
   }
   assert.equal(status, "completed");
   const model = await loadHarnessRunPage(PROJECT_ID, runId, t.db);
-  assert.deepEqual(model?.proof?.counts, { better: 1, worse: 0, same: TEST_CASES - 2, unscored: 1 });
+  assert.deepEqual(model?.proof?.counts, {
+    better: 1,
+    worse: 0,
+    same: TEST_CASES - 2,
+    unscored: 1,
+  });
   const cases = model?.proof?.cases ?? [];
   assert.deepEqual(
     cases.map(({ change }) => change),
@@ -351,6 +356,14 @@ test("a test that is not clear goes on with new cases only, in an eval run of it
       (await armResultsOf(runId, t.db)).map(({ status, cases, passed }) => [status, cases, passed]),
       Array(2).fill(["pending", look + 20, null]),
     );
+    const between = await loadHarnessRunPage(PROJECT_ID, runId, t.db);
+    assert.deepEqual(
+      [between?.gain, between?.proof, between?.arms?.map(({ state }) => state)],
+      [null, null, ["running", "running"]],
+      "a test that goes on is no result",
+    );
+    assert.equal(between?.state.open, true);
+    assert.match(between?.now?.text ?? "", /at most 60\. After 20 and 40 cases the test stops/);
   }
   await t.finish();
   assert.equal(await t.advance(runId), "completed");
@@ -367,6 +380,26 @@ test("a test that is not clear goes on with new cases only, in an eval run of it
   const ended = await getHarnessRun(PROJECT_ID, runId, t.db);
   assert.equal(ended?.outcomeCode, null, "a higher cost refuses nothing");
   assert.match(ended?.notes.at(-1) ?? "", /costs about 50% more/);
+
+  const page = await loadHarnessRunPage(PROJECT_ID, runId, t.db);
+  assert.deepEqual(page?.gain?.cost, {
+    text: "Each answer costs about 50% more.",
+    isMuchMore: true,
+  });
+  assert.doesNotMatch(page?.notes.join() ?? "", /costs about/, "the result says it one time");
+  assert.equal(page?.proof?.cases.length, 60);
+  for (const { before, after } of page?.proof?.cases ?? []) {
+    assert.match(
+      before.answer.text ?? "",
+      /^Answer \d+$/,
+      "the answers of all three looks are there",
+    );
+    assert.match(after.answer.text ?? "", /^Answer \d+$/);
+  }
+  assert.deepEqual(
+    page?.arms?.map(({ evalRunHrefs }) => evalRunHrefs.length),
+    [3, 3],
+  );
 });
 
 test("a start that repeats pays one time", async () => {

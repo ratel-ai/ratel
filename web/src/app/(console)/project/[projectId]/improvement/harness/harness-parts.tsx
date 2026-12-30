@@ -210,7 +210,7 @@ async function HarnessSharesRead({ projectId }: { projectId: string }) {
             projectId={projectId}
             again={view.result !== null}
             limit={view.limit}
-            cost={advice.cost}
+            cost={advice.measureCost}
           />
         ) : null
       }

@@ -68,7 +68,7 @@ history of what Ratel did goes beside `HarnessRuns`.
 | `evaluator.ts` | `HarnessEvaluator`: what scores a variant on cases. `chooseEvaluator` is the one place that decides it for a project |
 | `sandbox-evaluator.ts` | The project's own agent as the evaluator: one eval run on the frozen cases for each look of the test, with the variant's text pinned |
 | `evaluators/stand-in.ts` | Ratel's own agent as the evaluator, for a project with traces only: it runs each case on the replay loop of the eval gate, some in each job, and says how far the score can be trusted |
-| `advice.ts` | Says for each part, from the last run of that part, if a new run is worth its cost and why, and what its agent answers cost at most, for the page and `list_harness_runs`. It starts nothing |
+| `advice.ts` | Says for each part, from the last run of that part, if a new run is worth its cost and why, and what its agent answers and those of a measurement cost at most, for the page and `list_harness_runs`. It starts nothing |
 | `evaluators/one-step.ts` | The score of one step of a long run, and which scorers can judge one. `eval-gate/one-step.ts` chooses the step and runs it |
 | `evaluators/recordings.ts` | The recorded runs and their model calls, which the stand-in agent runs again |
 | `recorded-prompt.ts` | `systemOf` (pure): the live prompt or a candidate in the system prompt that a trace recorded, also when the trace has an older version |
@@ -81,11 +81,11 @@ history of what Ratel did goes beside `HarnessRuns`.
 | `shapley.ts` | Pure: the exact Shapley value of each part with its interval, for any number of parts |
 | `shares.ts`, `shares-view.ts` | The numbers of the newest measurement for the page and `get_harness_shares`, and their words |
 | `changed-cases.ts` | Pure: the cases that an arm made better or worse |
-| `page-model.ts`, `page-load.ts` | One run on the Harness page: its reads, and what it shows in words. `gainOf` says what a run gained, on top of which live versions, and if the test proves it |
+| `page-model.ts`, `page-load.ts` | One run on the Harness page: its reads, and what it shows in words. `gainOf` says what a run gained, on top of which live versions, if the test proves it, and how the cost of each answer changed. A test between two looks is a run that goes on, not a result |
 | `home-model.ts` | Pure: the two choices at the top of the page, the proven results that wait for a person (`waitingRuns`), the part that is open first, the run that a part opens with (the one that waits, else the newest), and why no run can rewrite the prompt |
 | `parts.ts` | The two parts and their names |
 | `what-changed.ts` | Pure: the sentences or lessons that a new text has and the old one does not, and the other way round |
-| `arm-answers.ts` | What the agent answered in each test case of an arm, and what each eval rule said. The text is read from where the evaluator keeps it (the `ref` of a stand-in arm, the trials of an eval run), and only while the project lets Ratel read captured text |
+| `arm-answers.ts` | What the agent answered in each test case of an arm, and what each eval rule said. The text is read from where the evaluator keeps it (the `ref` of a stand-in arm, the trials of the eval runs, one for each look of the test), and only while the project lets Ratel read captured text |
 | `proof.ts` | Pure: each test case with the question, both answers and both verdicts, the changed ones first (better, then worse) |
 | `separation.ts` | Pure: whether two arms can be told apart (the exact sign test over the changed cases, with the stricter limit of a test with three looks) |
 | `ship.ts` | "Approve and ship", one act: a prompt candidate is published with `publishPromptVersion` (one that is not in the Catalog cannot ship, and no candidate ships after the other part changed), a playbook becomes the one live playbook of the project. `withdrawPlaybook` takes it back. `livePlaybook` is what `GET /v1/agent-config` serves |

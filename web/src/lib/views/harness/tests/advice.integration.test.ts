@@ -159,6 +159,7 @@ test("the most that a run costs is the mean of the priced turns, and unknown is 
   const none = await t.advice();
   assert.equal(none.maxCostUsd, null);
   assert.match(none.cost, /not known/);
+  assert.match(none.measureCost, /not known/);
   const cost = (costUsd: number | null, priced = true): TurnCost => ({
     costUsd,
     tokens: 1,
@@ -171,6 +172,9 @@ test("the most that a run costs is the mean of the priced turns, and unknown is 
   const known = await t.advice();
   assert.equal(known.maxCostUsd?.toFixed(2), "3.60");
   assert.match(known.cost, /about \$3\.60 at most: 180 answers at \$0\.02/);
+  // A measurement scores four versions, so its dialog has a number of its own.
+  assert.match(known.measureCost, /about \$4\.80 at most: 240 answers at \$0\.02/);
+  assert.doesNotMatch(known.measureCost, /180/);
   t.deps.costs = async () => {
     throw new Error("the store is down");
   };

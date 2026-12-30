@@ -120,6 +120,7 @@ async function finish({ db }: T, runId: string, arms: Partial<Record<ArmName, st
       invalid: 0,
       passRate: passed / results.length,
       caseResults,
+      costChange: arm === "baseline" ? null : 0.24,
     });
   }
   await updateHarnessRun(runId, { status: "completed", finishedAt: new Date() }, db);
@@ -200,6 +201,11 @@ test("a run has the before and after of the page, both answers of each changed c
   const page = await loadHarnessRunPage(PROJECT_ID, run.id, t.db, t.track);
   assert.equal(result.title, page?.gain?.title);
   assert.deepEqual(result.counts, page?.proof?.counts);
+  assert.deepEqual(result.costPerAnswer, {
+    change: 0.24,
+    text: "Each answer costs about 24% more.",
+    warning: true,
+  });
   assert.deepEqual(
     result.training,
     page?.training.map(({ label, text }) => ({ label, text })),

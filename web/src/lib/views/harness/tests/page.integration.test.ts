@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { HarnessChoices } from "@/components/console/harness/HarnessChoices";
 import { HarnessRuns } from "@/components/console/harness/HarnessRuns";
 import { HarnessRunView } from "@/components/console/harness/HarnessRunView";
+import { MeasureCost } from "@/components/console/harness/MeasureSharesDialog";
 import { NoRun } from "@/components/console/harness/NoRun";
 import { resolveConfig } from "@/config";
 import { updatePrompt } from "@/lib/catalog/agent-config/queries";
@@ -14,6 +15,7 @@ import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/te
 import { render, visibleText } from "@/lib/views/tasks/test-support";
 import { harnessEnabledForProject, harnessOrganizationIds } from "../gate";
 import { runsOfPart } from "../home-model";
+import { MAX_MEASURE_ANSWERS } from "../measure";
 import { loadHarnessHome, loadHarnessRunPage } from "../page-load";
 import { getHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
 import { type HarnessRunRow, harnessArmResults, harnessRuns } from "../schema";
@@ -101,7 +103,13 @@ async function finish(
   { db }: T,
   runId: string,
   arms: Partial<Record<ArmName, string>>,
-  { standIn = null as StandInFacts | null, outcome = {} } = {},
+  {
+    standIn = null as StandInFacts | null,
+    outcome = {},
+    costChange = null as number | null,
+    /** Test cases that the run did not use, because the test stopped early. */
+    unused = 0,
+  } = {},
 ) {
   // The cases of the run, as rows of its dataset: the page shows what the person asked.
   const datasets = createDrizzleDatasetStore(db);
@@ -113,7 +121,7 @@ async function finish(
     createdBy: "test",
   });
   assert.ok(dataset !== "name_taken");
-  const ids = [...(arms.baseline ?? "")].map(
+  const ids = [...(arms.baseline ?? ""), ...Array(unused).fill("")].map(
     (_, at) => `00000000-0000-4000-8000-${String(at).padStart(12, "0")}`,
   );
   const rows = await datasets.addRows(
@@ -193,6 +201,7 @@ async function finish(
       caseResults,
       costUsd: 0.00077,
       latencyMs: 5200,
+      costChange: arm === "baseline" ? null : costChange,
       standIn,
     });
   }
@@ -282,6 +291,75 @@ test("a result that the test does not prove says No clear gain, and Copy is not 
   );
   assert.deepEqual(model.agentAnswers, { training: 0, test: 24 });
   assert.match(text, /Agent answers 0 to train and 24 to test/);
+});
+
+test("the result says how the cost of each answer changed, warns above 10%, and is silent when it is not known", async () => {
+  const t = await setup();
+  const shown = async (costChange: number | null) => {
+    const runId = await t.started();
+    await finish(t, runId, NEW_PROMPT, { costChange });
+    const { html, text } = await t.view(runId);
+    return {
+      line: /Each answer costs about [^.]*\./.exec(text)?.[0] ?? null,
+      kind: /data-cost="(\w+)"/.exec(html)?.[1] ?? null,
+    };
+  };
+  assert.deepEqual(await shown(0.04), { line: "Each answer costs about 4% more.", kind: "ok" });
+  assert.deepEqual(await shown(0.1), { line: "Each answer costs about 10% more.", kind: "ok" });
+  assert.deepEqual(await shown(0.24), {
+    line: "Each answer costs about 24% more.",
+    kind: "warning",
+  });
+  assert.deepEqual(await shown(-0.2), { line: "Each answer costs about 20% less.", kind: "ok" });
+  assert.deepEqual(await shown(0), { line: "Each answer costs about the same.", kind: "ok" });
+  assert.deepEqual(await shown(null), { line: null, kind: null });
+});
+
+test("a test that stopped early says how many cases it used, and not that it was too small", async () => {
+  const t = await setup();
+  const runId = await t.started({ part: "playbook" });
+  await finish(t, runId, PLAYBOOK, { unused: 3 });
+  const { text } = await t.view(runId);
+  assert.match(
+    text,
+    /1 case improved and 0 regressed.* The 3 cases that were left could not prove it/,
+  );
+  assert.match(text, /Test cases 12 of 15, .*The test stopped early/);
+  assert.doesNotMatch(text, /too small/);
+});
+
+test("a test that waits for its next look shows as running, not as a result", async () => {
+  const t = await setup();
+  const runId = await t.started();
+  await finish(t, runId, NEW_PROMPT, { unused: 47 });
+  // One arm has its numbers and the other one waits, or both have them before the run decides.
+  for (const waits of [true, false]) {
+    await t.db
+      .update(harnessRuns)
+      .set({ status: "scoring", finishedAt: null })
+      .where(eq(harnessRuns.id, runId));
+    if (waits) {
+      await t.db
+        .update(harnessArmResults)
+        .set({ status: "pending", cases: 40 })
+        .where(eq(harnessArmResults.arm, "baseline"));
+    } else {
+      await t.db.update(harnessArmResults).set({ status: "completed" });
+    }
+    const { model, html, text } = await t.view(runId);
+    assert.deepEqual([model.gain, model.proof], [null, null]);
+    assert.match(text, /The run tests the new prompt/);
+    assert.match(text, /After 20 and 40 cases the test stops if the result is clear/);
+    assert.doesNotMatch(html, /data-result|data-gain|data-rate/);
+    assert.doesNotMatch(text, /passes \d+% of your test cases/);
+  }
+});
+
+test("the dialog of a measurement shows the cost of its 240 answers", async () => {
+  const limit = `It asks your agent for at most ${MAX_MEASURE_ANSWERS} answers.`;
+  const cost = `The agent answers cost about $4.80 at most: ${MAX_MEASURE_ANSWERS} answers at $0.02.`;
+  const text = visibleText(render(createElement(MeasureCost, { limit, cost })));
+  assert.match(text, /at most 240 answers.*\$4\.80 at most: 240 answers/);
 });
 
 test("a new prompt that is not in the Catalog is copied, not shipped", async () => {
@@ -588,7 +666,10 @@ test("a run in progress says what it does now", async () => {
   const split = { seed: "s", train: [], validation: [], test };
   await updateHarnessRun(runId, { status: "scoring", evaluator: "stand-in", split }, t.db);
   const { html, text } = await t.view(runId);
-  assert.match(text, /The run tests the new prompt .*the same 4 cases .* 0 of 8 answers are done/);
+  assert.match(
+    text,
+    /The run tests the new prompt .*the same test cases .* at most 4\. 0 of at most 8 test answers are done/,
+  );
   assert.match(html, /role="progressbar"/);
   const { runs, prompts: catalog, advice, choices } = await homeOf(t);
   assert.deepEqual(
