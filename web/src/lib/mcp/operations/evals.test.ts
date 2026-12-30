@@ -337,6 +337,7 @@ function call(
   overrides: Partial<EvalsOperationDeps> = {},
 ) {
   return dispatchOperation(id, params, {
+    contentOptIn: async () => true,
     registry: buildRegistry(evalsOperations(fakeDeps(overrides))),
     auth,
   });
@@ -906,7 +907,11 @@ test("evals_start_run: a key with mcp:write but without evals:write is refused",
     await dispatchOperation(
       "evals_start_run",
       {},
-      { registry: buildRegistry(evalsOperations(fakeDeps())), auth: key },
+      {
+        contentOptIn: async () => true,
+        registry: buildRegistry(evalsOperations(fakeDeps())),
+        auth: key,
+      },
     ),
   );
   assert.equal(result.error, "forbidden");
@@ -937,14 +942,17 @@ test("evals_start_run: tells the run start if the key may copy captured text, an
       "evals_start_run",
       { eval: "Refunds" },
       {
+        contentOptIn: async () => true,
         registry: buildRegistry(evalsOperations(fakeDeps({ startRuns }))),
         auth: { ...auth, scopes } as McpAuthContext,
       },
     );
   const refused = failure(await as(["mcp:write", "evals:write"]));
   assert.deepEqual([refused.error, refused.reason], ["forbidden", "no_content_access"]);
+  // Dispatch refuses the key without the scope: no start is asked for it.
+  assert.deepEqual(seen, []);
   ok(await as(["mcp:write", "evals:write", "content:read"]));
-  assert.deepEqual(seen, [false, true]);
+  assert.deepEqual(seen, [true]);
 });
 
 test("evals_get_run: withholds inputs and outputs without content access, and still says to call again", async () => {

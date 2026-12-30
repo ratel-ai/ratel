@@ -217,6 +217,7 @@ function harness(
       id,
       { projectId: PROJECT, ...params },
       {
+        contentOptIn: async () => true,
         registry: buildRegistry(healthOperations(deps)),
         auth: caller,
         ...(forView ? { forView } : {}),

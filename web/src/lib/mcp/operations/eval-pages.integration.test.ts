@@ -117,7 +117,11 @@ async function setup(readable = true) {
           },
   }) as EvalsOperationDeps;
   const call = (id: string, params: Record<string, unknown>) =>
-    dispatchOperation(id, params, { registry: buildRegistry(evalsOperations(deps)), auth });
+    dispatchOperation(id, params, {
+      contentOptIn: async () => true,
+      registry: buildRegistry(evalsOperations(deps)),
+      auth,
+    });
   return { call, evals, actions };
 }
 

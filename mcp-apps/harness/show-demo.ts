@@ -349,6 +349,7 @@ export const operations: McpOperation[] = [
       'Run one query object over a time range: a metric (measures cost, error_rate, latency, trace_count, tokens; dimensions like agent), or {kind:\'sql\',text} RQL. Example: {"version":1,"kind":"metric","measures":[{"measure":"cost","aggregation":"sum"}]}.',
     scope: "project",
     mutates: false,
+    contentAccess: "none",
     params: loose,
     async execute(_ctx, params) {
       const p = params as Record<string, unknown>;
@@ -414,6 +415,7 @@ export const operations: McpOperation[] = [
       "Recent runs of the project, newest first, with status. errorOnly: only failed runs. limit: at most this many (default 10).",
     scope: "project",
     mutates: false,
+    contentAccess: "none",
     params: loose,
     async execute(_ctx, params) {
       const p = params as { errorOnly?: unknown; limit?: unknown; agent?: unknown };
@@ -447,6 +449,7 @@ export const operations: McpOperation[] = [
     description: "One run: status, title, steps with timing, the run's error, totals.",
     scope: "project",
     mutates: false,
+    contentAccess: "none",
     params: loose,
     async execute(_ctx, params) {
       const traceId = String((params as { traceId?: unknown }).traceId ?? "");
@@ -462,6 +465,7 @@ export const operations: McpOperation[] = [
     description: "Agent health over 7, 30 or 90 days: score and issues.",
     scope: "project",
     mutates: false,
+    contentAccess: "none",
     params: loose,
     async execute() {
       // The health fixture: a real reading, so the card draws as on the Agent health page.
@@ -479,6 +483,7 @@ export const operations: McpOperation[] = [
     description: "The project agent's cards for the caller, open proposals first.",
     scope: "project",
     mutates: false,
+    contentAccess: "none",
     params: loose,
     async execute() {
       return {
@@ -498,6 +503,7 @@ export const operations: McpOperation[] = [
       "Accept, reject, ack, skip or defer a card. The demo keeps the change in this process.",
     scope: "project",
     mutates: true,
+    contentAccess: "none",
     params: loose,
     async execute(_ctx, params) {
       const p = params as { cardId?: string; action?: string; defer?: { preset?: string } };
@@ -539,6 +545,7 @@ export const operations: McpOperation[] = [
     description: "The project's dashboards.",
     scope: "project",
     mutates: false,
+    contentAccess: "none",
     params: loose,
     async execute() {
       return {
@@ -561,6 +568,7 @@ export const operations: McpOperation[] = [
     description: "One dashboard with its widgets and numbers.",
     scope: "project",
     mutates: false,
+    contentAccess: "none",
     params: loose,
     async execute() {
       const until = new Date();

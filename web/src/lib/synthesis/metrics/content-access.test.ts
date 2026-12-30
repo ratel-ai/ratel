@@ -53,10 +53,13 @@ test("every other query reads no captured text", () => {
     ["funnel on a trace field", funnel("duration_ms")],
     ["step flow of agents", query({ kind: "step_flow", node: "tool", start: "agent" })],
     ["flow", query({ kind: "flow", node: "tool" })],
-    ["geography", query({
+    [
+      "geography",
+      query({
         kind: "geography",
         measures: [{ measure: "trace_count", aggregation: "count" }],
-      })],
+      }),
+    ],
   ] as const)
     assert.equal(capturedRead(read, { properties: { plan: ["pro"] } }), null, name);
 });

@@ -199,6 +199,7 @@ test("where show is listed, the instructions name it and a reader show draws poi
       auth,
       registry: small,
       describeCaller: async () => ({ projectId: PROJECT }),
+      contentOptIn: async () => true,
       apps: withShow,
       clientRendersViews,
     });

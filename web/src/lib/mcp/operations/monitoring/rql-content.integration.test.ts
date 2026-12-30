@@ -279,7 +279,12 @@ test("the other kinds of query follow the access of an API key, also in a stored
       steps: [
         {
           name: "Asked",
-          condition: { type: "attribute", path: "attributes.user_prompt", op: "contains", value: "x" },
+          condition: {
+            type: "attribute",
+            path: "attributes.user_prompt",
+            op: "contains",
+            value: "x",
+          },
         },
         { name: "No error", condition: { type: "no_error" } },
       ],
@@ -332,11 +337,17 @@ test("the other kinds of query follow the access of an API key, also in a stored
   const [clusters, traces] = (read.data as { widgets: { summary: string }[] }).widgets;
   assert.match(clusters?.summary ?? "", /content:read/);
   assert.match(traces?.summary ?? "", /1/);
-  assert.match(JSON.stringify(await ask("get_dashboard", { dashboardId }, personAuth())), new RegExp(SECRET));
+  assert.match(
+    JSON.stringify(await ask("get_dashboard", { dashboardId }, personAuth())),
+    new RegExp(SECRET),
+  );
 
   // The project's agent keeps the kinds that are not RQL text, whatever the setting says.
   optIn(false);
   for (const [name, query] of Object.entries(captured))
     assert.ok((await ask("query_monitoring", { query }, AGENT)).ok, name);
-  assertRefused(await ask("query_monitoring", { query: captured.funnel }, CONTENT_KEY), "opt-in off");
+  assertRefused(
+    await ask("query_monitoring", { query: captured.funnel }, CONTENT_KEY),
+    "opt-in off",
+  );
 });

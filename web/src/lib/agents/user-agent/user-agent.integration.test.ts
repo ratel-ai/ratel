@@ -288,7 +288,7 @@ test("a project agent that was asked by a user's agent exports no text, now or i
     dispatchOperation(
       "get_agent_thread",
       { threadId: asked.targetThreadId },
-      { registry, auth: member },
+      { contentOptIn: async () => true, registry, auth: member },
     );
   assert.deepEqual(await exportedText(read, editionRule), { spans: 1, text: false });
   assert.deepEqual(await exportedText(read, undefined), { spans: 1, text: true });
