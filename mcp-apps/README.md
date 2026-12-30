@@ -73,7 +73,7 @@ figures." The agent calls `show` with the blocks it picked.
 - Import `@ratel/design-system/*` directly. When a DS component does not work in a
   view, make the component more portable; never copy it here
   (`build.test.ts` checks).
-- The view stays under the `budgetKb` its `bindings.ts` declares (870 KB while a card has two looks, with the console's
+- The view stays under the `budgetKb` its `bindings.ts` declares (840 KB, with the console's
   `WidgetBody` and dashboard grid), plus the shared allowance in `build.test.ts`. The budget is
   ours, a guard against size regressions, not a host limit. A new dependency must earn its bytes.
 - The view reads its data from the result's `structuredContent` (the
@@ -131,10 +131,9 @@ about 2 KB of classes and CSS out of the view.
 keys, without Base UI's menu (~90 KB).
 `shell/shims/rql-table.tsx` draws the rows of an RQL widget as plain cells, in place of the console's
 `RqlTable`, which links, sorts and reads the records of Traces.
-`shell/shims/card-drawings.tsx` and `card-bodies.tsx` stand in for the pictures and the evidence that a
-card reads from the project: a view reads neither, so a card has only the ring of a fix's test there.
-With the look `deck`, `card-plates.ts` has the engraved ring and no other plate, and `card-landscape.tsx`
-draws nothing: a view never gets a setup card. Inline, the cards are the pile of the floating agent with
+`shell/shims/card-bodies.tsx` stands in for the evidence that a card reads from the project: a view reads
+none, so of the pictures a card has only the ring of a fix's test there. `card-plates.ts` has that ring
+and no other plate, and `card-landscape.tsx` draws nothing: a view never gets a setup card. Inline, the cards are the pile of the floating agent with
 a short card (`data-short-cards`), so its actions show under the 260 px of the frame. Open, or in a frame
 under 480 px, the card keeps that height: it has no picture there, and its words scroll.
 
