@@ -436,6 +436,7 @@ test("days without a call are no evidence that history grows", () => {
   assert.equal(trend(1_100, 1_000, 900, 800, 700), "down");
   assert.equal(trend(700, 800, 900, 1_000, 1_100), "up");
   assert.equal(trend(0, 200), "flat", "no history seen before: nothing to compare with");
+  assert.equal(trend(0, 120, 100, 80), "down", "a call without its text is no zero");
 });
 
 test("history that grows on a tiny sample raises no suggestion", () => {
