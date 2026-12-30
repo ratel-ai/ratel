@@ -1,6 +1,7 @@
 import { listPrompts } from "@/lib/catalog/agent-config/queries";
 import { getDb } from "@/lib/platform/db/client";
 import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
+import { type AdviceDeps, liveAdviceDeps, loadRunAdvice, type RunAdvice } from "./advice";
 import { loadHarnessCases } from "./cases";
 import { type RunListRow, type RunPageModel, runListRow, runPageModel } from "./page-model";
 import {
@@ -23,6 +24,8 @@ const ASK_CHARS = 160;
 
 export type HarnessListPage = {
   runs: RunListRow[];
+  /** Whether a new run is worth its cost, and that cost. */
+  advice: RunAdvice;
   /** The Catalog prompts that a run can improve. */
   prompts: Array<{ id: string; name: string }>;
 };
@@ -30,13 +33,16 @@ export type HarnessListPage = {
 export async function loadHarnessList(
   projectId: string,
   db: HarnessDb = getDb(),
+  costs: AdviceDeps = liveAdviceDeps(db),
 ): Promise<HarnessListPage> {
-  const [runs, prompts] = await Promise.all([
+  const [runs, prompts, advice] = await Promise.all([
     listHarnessRuns(projectId, LIST_LIMIT, db),
     listPrompts(projectId, { status: "published" }, db),
+    loadRunAdvice(projectId, costs),
   ]);
   return {
     runs: runs.map(runListRow),
+    advice,
     prompts: prompts.map(({ id, name }) => ({ id, name })),
   };
 }

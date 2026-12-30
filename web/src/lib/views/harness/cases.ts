@@ -1,4 +1,4 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, sql } from "drizzle-orm";
 import { traceTurns } from "@/lib/ledger/schema";
 import { resolveDataset } from "@/lib/views/evals/datasets";
 import { currentVersion } from "@/lib/views/evals/domain/case";
@@ -100,33 +100,51 @@ export async function loadHarnessCases(
   return { train: full(train), validation: full(validation), test: full(test) };
 }
 
+/** A turn failed when a tool call failed, or when the agent searched and called nothing. */
+const FAILED = sql<boolean>`(${traceTurns.errorCount} > 0 or ${traceTurns.abandoned} is true)`;
+
 /**
- * The newest closed turns. The runs of a sandbox are left out: they are Ratel's own tests, and a
- * method must not learn from the scoring of an earlier candidate.
+ * The closed turns of the project. The runs of a sandbox are left out: they are Ratel's own tests,
+ * and a method must not learn from the scoring of an earlier candidate.
  */
-async function recentTurns(projectId: string, db: HarnessDb): Promise<Turn[]> {
-  const rows = await db
+function ownTurns(projectId: string) {
+  return and(
+    eq(traceTurns.projectId, projectId),
+    eq(traceTurns.status, "closed"),
+    sql`not exists (select 1 from ${sandboxRuns} where ${sandboxRuns.projectId} = ${projectId} and ${OTLP_KEY} || ${sandboxRuns.traceId} = ${traceTurns.turnKey})`,
+  );
+}
+
+/** The failed turns that ended after `since`. */
+export async function failedTurnsSince(
+  projectId: string,
+  since: Date,
+  db: HarnessDb,
+): Promise<number> {
+  const [row] = await db
+    .select({ failed: count() })
+    .from(traceTurns)
+    .where(and(ownTurns(projectId), gt(traceTurns.endedAt, since), FAILED));
+  return row?.failed ?? 0;
+}
+
+/** The newest closed turns, the newest first. */
+export async function recentTurns(
+  projectId: string,
+  db: HarnessDb,
+  limit = CASE_LIMIT,
+): Promise<Turn[]> {
+  return db
     .select({
       id: traceTurns.id,
       sessionId: traceTurns.sessionId,
       endedAt: traceTurns.endedAt,
-      errorCount: traceTurns.errorCount,
-      abandoned: traceTurns.abandoned,
+      failed: FAILED,
     })
     .from(traceTurns)
-    .where(
-      and(
-        eq(traceTurns.projectId, projectId),
-        eq(traceTurns.status, "closed"),
-        sql`not exists (select 1 from ${sandboxRuns} where ${sandboxRuns.projectId} = ${projectId} and ${OTLP_KEY} || ${sandboxRuns.traceId} = ${traceTurns.turnKey})`,
-      ),
-    )
+    .where(ownTurns(projectId))
     .orderBy(desc(traceTurns.endedAt), desc(traceTurns.id))
-    .limit(CASE_LIMIT);
-  return rows.map(({ errorCount, abandoned, ...turn }) => ({
-    ...turn,
-    failed: errorCount > 0 || abandoned === true,
-  }));
+    .limit(limit);
 }
 
 /** The frozen copy of each turn that has a captured input, as a query dataset resolves it. */

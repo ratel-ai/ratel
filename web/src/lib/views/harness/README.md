@@ -52,6 +52,7 @@ depends on what the traces have says so in `inspect`, before the training.
 | `evaluator.ts` | `HarnessEvaluator`: what scores a variant on cases. `chooseEvaluator` is the one place that decides it for a project |
 | `sandbox-evaluator.ts` | The project's own agent as the evaluator: one eval run on the frozen cases, with the variant's text pinned |
 | `evaluators/stand-in.ts` | Ratel's own agent as the evaluator, for a project with traces only: it runs each case on the replay loop of the eval gate, some in each job, and says how far the score can be trusted |
+| `advice.ts` | Says if a new run is worth its cost, why, and what its agent answers cost at most, for the page and `list_harness_runs`. It starts nothing |
 | `evaluators/one-step.ts` | The score of one step of a long run, and which scorers can judge one. `eval-gate/one-step.ts` chooses the step and runs it |
 | `evaluators/recordings.ts` | The recorded runs and their model calls, which the stand-in agent runs again |
 | `recorded-prompt.ts` | `withCandidate` (pure): a prompt candidate in the system prompt that a trace recorded |

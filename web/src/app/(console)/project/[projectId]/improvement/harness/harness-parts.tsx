@@ -39,13 +39,15 @@ const readRun = cache(async (projectId: string, runId: string) => {
 });
 
 export async function HarnessActions({ projectId }: { projectId: string }) {
-  const { project, canChange, prompts } = await readList(projectId);
-  return canChange ? <StartRunDialog projectId={project.id} prompts={prompts} /> : null;
+  const { project, canChange, prompts, advice } = await readList(projectId);
+  return canChange ? (
+    <StartRunDialog projectId={project.id} prompts={prompts} cost={advice.cost} />
+  ) : null;
 }
 
 export async function HarnessListBody({ projectId }: { projectId: string }) {
-  const { runs, canChange } = await readList(projectId);
-  return <HarnessRuns runs={runs} canStart={canChange} />;
+  const { runs, advice, canChange } = await readList(projectId);
+  return <HarnessRuns runs={runs} advice={advice} canStart={canChange} />;
 }
 
 type RunIds = { projectId: string; runId: string };

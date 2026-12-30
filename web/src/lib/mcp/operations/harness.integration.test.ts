@@ -5,9 +5,10 @@ import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { harnessOperations } from "@/lib/mcp/operations/harness";
 import { buildRegistry } from "@/lib/mcp/registry";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
+import { type AdviceDeps, loadRunAdvice } from "@/lib/views/harness/advice";
 import { storeCandidate, updateHarnessRun } from "@/lib/views/harness/queries";
 import { harnessArmResults, harnessRuns } from "@/lib/views/harness/schema";
-import { BASE_TEXT, seedPrompt } from "@/lib/views/harness/tests/test-support";
+import { BASE_TEXT, seedPrompt, seedTurns } from "@/lib/views/harness/tests/test-support";
 import type { LiveScores } from "@/lib/views/harness/track";
 import type { ArmName, CaseResult } from "@/lib/views/harness/types";
 
@@ -24,6 +25,11 @@ async function setup({ enabled = true, optIn = true } = {}) {
   const { db } = await createEvalsDb();
   const prompt = await seedPrompt(db);
   const queued: string[] = [];
+  const adviceDeps: AdviceDeps = {
+    db,
+    costs: async (_projectId, ids) =>
+      new Map(ids.map((id) => [id, { costUsd: 0.02, tokens: 10, priced: true, source: "events" }])),
+  };
   const registry = buildRegistry(
     harnessOperations({
       db: () => db,
@@ -34,6 +40,7 @@ async function setup({ enabled = true, optIn = true } = {}) {
         queue: async (_projectId, runId) => queued.push(runId),
       }),
       track: () => ({ db, now: () => new Date(), scores: async () => LIVE }),
+      advice: () => adviceDeps,
       ship: () => ({ db, enabled: async () => enabled, now: () => new Date() }),
       organizationIdOf: async () => ORGANIZATION_ID,
       contentOptIn: async () => optIn,
@@ -54,7 +61,7 @@ async function setup({ enabled = true, optIn = true } = {}) {
     // biome-ignore lint/suspicious/noExplicitAny: the JSON that a client reads
     return answer.data as any;
   };
-  return { db, prompt, queued, call, read };
+  return { db, prompt, queued, adviceDeps, call, read };
 }
 
 type T = Awaited<ReturnType<typeof setup>>;
@@ -188,6 +195,23 @@ test("a start that cannot run says why, and with the switch off nothing answers"
     assert.equal((await errorOf(off.call(id, params))).error, "forbidden", id);
   }
   assert.equal((await off.db.select().from(harnessRuns)).length, 0);
+});
+
+test("the list says if a new run is worth its cost, as the page does", async () => {
+  const t = await setup();
+  const advice = async () => {
+    const { newRun } = await t.read("list_harness_runs");
+    assert.deepEqual(newRun, await loadRunAdvice(PROJECT_ID, t.adviceDeps));
+    return newRun;
+  };
+  const before = await advice();
+  assert.deepEqual([before.state, before.maxCostUsd], ["no_run", null]);
+  await t.read("start_harness_run", { promptId: t.prompt.id });
+  await seedTurns(t.db, [{ session: "s", minute: 1 }]);
+  const open = await advice();
+  assert.equal(open.state, "wait");
+  assert.equal(open.maxCostUsd?.toFixed(2), "4.80");
+  assert.equal(t.queued.length, 1, "to read the advice starts nothing");
 });
 
 test("a candidate is approved and shipped over MCP, but not by the project agent", async () => {

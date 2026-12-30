@@ -17,9 +17,12 @@ const IN_CODE = "in-code";
 export function StartRunDialog({
   projectId,
   prompts,
+  cost,
 }: {
   projectId: string;
   prompts: ReadonlyArray<{ id: string; name: string }>;
+  /** What a run costs at most, in words, or that it is not known. */
+  cost: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -81,6 +84,9 @@ export function StartRunDialog({
             Ratel picks the method. With a prompt, in the Catalog or the same in most of your
             traces, it writes a better prompt. Without one, it builds a playbook: lessons that go
             after the prompt.
+          </p>
+          <p className="text-xs text-fg-muted" data-run-cost="">
+            {cost}
           </p>
           <p className="text-xs text-fg-subtle">
             A run can take hours. It spends your daily model budget, and sandbox runs when your own

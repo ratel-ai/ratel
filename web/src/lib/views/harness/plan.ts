@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { MAX_TEST_CASES, MAX_VALIDATION_CASES } from "./split";
 import type { Attempt, ScoredCase } from "./trainer";
 import type { CaseScore, VariantScore } from "./types";
 
@@ -12,6 +13,9 @@ export const HARD_CASES = 10;
 export const MAX_CANDIDATES = 8;
 /** The candidates that the validation cases score. */
 export const FINALISTS = 2;
+/** What one run asks the agent for at most: to train, and then to test the baseline and the candidate. */
+export const MAX_AGENT_ANSWERS =
+  MAX_CANDIDATES * HARD_CASES + FINALISTS * MAX_VALIDATION_CASES + 2 * MAX_TEST_CASES;
 /** What the model calls of a method may cost in one training. */
 export const MODEL_CAP_USD = 5;
 

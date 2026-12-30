@@ -348,13 +348,17 @@ test("a stand-in agent is named with its fidelity, and unreliable scores name no
 test("the list has each run with its state, methods and date, and an open run its progress", async () => {
   const t = await setup();
   const runId = await t.started();
-  const { runs, prompts } = await loadHarnessList(PROJECT_ID, t.db);
+  const { runs, prompts, advice } = await loadHarnessList(PROJECT_ID, t.db, {
+    db: t.db,
+    costs: async () => new Map(),
+  });
   assert.deepEqual(
     prompts.map(({ name }) => name),
     ["support"],
   );
-  const text = visibleText(render(createElement(HarnessRuns, { runs, canStart: true })));
+  const text = visibleText(render(createElement(HarnessRuns, { runs, advice, canStart: true })));
   assert.match(text, /support Waiting Not chosen/);
+  assert.match(text, /Nothing new, wait A run goes on now/);
   assert.match(text, /UTC/);
   assert.equal((await t.view(runId)).model.progress, null);
   await updateHarnessRun(runId, { status: "training", methods: ["gepa"] }, t.db);
