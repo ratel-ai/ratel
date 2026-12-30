@@ -36,9 +36,9 @@ export type Ring = {
 };
 
 /** Over this many cases a disc is too small to see. */
-const DISCS = 40;
+export const DISCS = 40;
 /** Over this many ticks one touches the next. */
-const TICKS = 120;
+export const TICKS = 120;
 /** A disc of a test with few cases stays a bead of the ring. */
 const WIDEST = 0.17;
 /** The waves of a narrow card; a wide one has more, not only wider gaps. */
@@ -82,7 +82,7 @@ export function ring({ cases, box }: { cases: readonly RingCase[]; box: RingBox 
 }
 
 /** At most `most` marks, in the shares of the cases: a state that some case has keeps a mark. */
-function fewer(cases: readonly RingCase[], most: number): readonly RingCase[] {
+export function fewer(cases: readonly RingCase[], most: number): readonly RingCase[] {
   if (cases.length <= most) return cases;
   const states = [...new Set(cases)];
   const sizes = states.map((state) => {
