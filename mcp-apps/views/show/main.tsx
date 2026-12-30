@@ -33,7 +33,6 @@ import {
   useState,
 } from "react";
 import type { CardActInput, CardActResult } from "@/components/console/agent/AgentCard";
-import { CardLookProvider } from "@/components/console/agent/CardLook";
 import { NeedsYouCards } from "@/components/console/agent/NeedsYouCards";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
 import { ScoreLead } from "@/components/console/health/focused/FocusedScore";
@@ -1276,49 +1275,42 @@ function Cards({
     setCards((current) => current.map((each) => (each.id === cardId ? next : each)));
     return { ok: true, card: next };
   }
-  // The Overview's deck: the open card in front, the others behind it, its own empty state.
+  // The card of the floating agent at each size, and inline its pile too: the arrows are in the card,
+  // which is short, so its actions fit the frame.
   const inline = ratel.displayMode === "inline";
-  // In the look `deck` a view has the card of the floating agent at each size, and inline its pile
-  // too: the arrows are in the card, which is short, so its actions fit the frame.
-  const isDeck = block.look === "deck";
   // The foot of the frame says it (`waitsBeside`).
   const isInFoot = inline && Boolean(heading) && waitsBeside(block) !== "";
   return (
-    <CardLookProvider look={block.look}>
-      <div data-short-cards={isDeck && inline ? "" : undefined}>
-        <NeedsYouCards
-          bare={isDeck && inline}
-          projectId={projectId}
-          cards={cards}
-          onAct={act}
-          emptyDescription="Ratel's agent puts what it proposes and finds here."
-          title={heading || undefined}
-          // Inline the frame is short: the compact card keeps its actions in view.
-          size={isDeck || inline ? "compact" : "large"}
-          footer={
-            !isInFoot && (block.more > 0 || block.setup) ? (
-              <div className="flex flex-wrap items-center gap-2">
-                {block.setup ? <SetupStep setup={block.setup} open={ratel.openInConsole} /> : null}
-                {block.more > 0 ? (
-                  <Button variant="ghost" size="sm" onClick={() => ratel.openInConsole(block.href)}>
-                    {block.more} more in Ratel
-                  </Button>
-                ) : null}
-              </div>
-            ) : undefined
-          }
-        />
-      </div>
-    </CardLookProvider>
+    <div data-short-cards={inline ? "" : undefined}>
+      <NeedsYouCards
+        bare={inline}
+        projectId={projectId}
+        cards={cards}
+        onAct={act}
+        emptyDescription="Ratel's agent puts what it proposes and finds here."
+        title={heading || undefined}
+        footer={
+          !isInFoot && (block.more > 0 || block.setup) ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {block.setup ? <SetupStep setup={block.setup} open={ratel.openInConsole} /> : null}
+              {block.more > 0 ? (
+                <Button variant="ghost" size="sm" onClick={() => ratel.openInConsole(block.href)}>
+                  {block.more} more in Ratel
+                </Button>
+              ) : null}
+            </div>
+          ) : undefined
+        }
+      />
+    </div>
   );
 }
 
 /**
- * What waits in Ratel beside the cards of a pile in the look `deck`. The pile fills the frame in the
- * chat, so a line under it would be cut: the foot has it, and its link goes to the same page.
+ * What waits in Ratel beside the cards of a pile. The pile fills the frame in the chat, so a line under it would be cut: the foot has it, and its link goes to the same page.
  */
-function waitsBeside({ look, cards, more, setup }: ShownCards): string {
-  if (look !== "deck" || cards.length === 0) return "";
+function waitsBeside({ cards, more, setup }: ShownCards): string {
+  if (cards.length === 0) return "";
   return [
     more > 0 ? ` · ${more} more` : "",
     setup ? ` · Setup ${setup.index} of ${setup.total}` : "",

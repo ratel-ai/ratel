@@ -37,7 +37,7 @@ export function CardToast({
   ref: Ref<HTMLButtonElement>;
   /** The card's title; null when the toast does not show. */
   card: string | null;
-  /** The paper of the card, for its dot; absent in the `plain` look. */
+  /** The paper of the card, for its dot. */
   paper?: Paper;
   /** How many cards wait: "A card waits", or "2 cards wait" (`toastHeading`). */
   heading: string;

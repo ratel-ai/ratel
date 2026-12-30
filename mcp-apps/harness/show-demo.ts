@@ -530,8 +530,6 @@ export const operations: McpOperation[] = [
           cards: DEMO_CARDS,
           settings: { showResolvedByOthers: true },
         },
-        // FF_CARD_DECK=1 on the harness shows the cards in the deck look (`cardDeck`).
-        view: { look: process.env.FF_CARD_DECK === "1" ? "deck" : "plain" },
       };
     },
   }),

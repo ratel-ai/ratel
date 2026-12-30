@@ -19,9 +19,6 @@ import type { NeedsYouCard } from "./needs-you";
  * - `night`: an update that asks for nothing.
  */
 
-/** Only the `deck` has papers and pictures. */
-const DECK = { look: "deck" } as const;
-
 export type CardPaperInput = Pick<
   NeedsYouCard,
   "kind" | "action" | "origin" | "visual" | "severity"
@@ -116,7 +113,7 @@ type PictureInput = CardEvidenceInput & Partial<Pick<NeedsYouCard, "fix" | "setu
  */
 export function hasPicture(card: PictureInput): boolean {
   if (card.setup) return false;
-  const plan = cardEvidence(card, DECK);
+  const plan = cardEvidence(card);
   switch (plan?.body.kind) {
     case "fix":
       return Boolean(card.fix && (card.fix.eval?.total || liveTrend(card.fix)));
@@ -139,7 +136,7 @@ export function hasPicture(card: PictureInput): boolean {
 
 /** Whether the picture needs no read of the project: it is there with the message. */
 export const drawnFromCard = (card: PictureInput): boolean =>
-  hasPicture(card) && cardEvidence(card, DECK)?.body.kind === "fix";
+  hasPicture(card) && cardEvidence(card)?.body.kind === "fix";
 
 /** The days of a fix's live figure, when they draw something. */
 export function liveTrend(fix: NonNullable<NeedsYouCard["fix"]>): number[] | null {

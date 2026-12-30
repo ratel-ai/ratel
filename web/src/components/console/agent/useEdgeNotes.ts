@@ -21,8 +21,8 @@ import {
   TOAST_MS,
   toastHeading,
 } from "@/lib/views/agent-widget/notes";
+import { cardPaper } from "@/lib/views/home/card-paper";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
-import { usePaperOf } from "./CardLook";
 import { type HintOffer, useAgentHintOffers } from "./PageContext";
 
 /** Where an open from the edge starts, and the text the box opens with. */
@@ -58,7 +58,6 @@ export function useEdgeNotes({
   /** Tell a screen reader. */
   say: (text: string) => void;
 }) {
-  const paperOf = usePaperOf();
   const toastRef = useRef<HTMLButtonElement>(null);
   const toast = useCardToast({ tucked, waiting, loaded, modKey, say });
 
@@ -129,7 +128,7 @@ export function useEdgeNotes({
     toast: {
       ref: toastRef,
       title: card?.title ?? null,
-      paper: card ? paperOf(card) : undefined,
+      paper: card ? cardPaper(card) : undefined,
       heading: toastHeading(waiting.length),
       hold: toast.hold,
       release: toast.release,

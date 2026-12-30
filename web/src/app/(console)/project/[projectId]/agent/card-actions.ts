@@ -11,11 +11,9 @@ import { type CardDto, cardDtos, oneCardDto } from "@/lib/agents/cards/dto";
 import type { UserCardSettings } from "@/lib/agents/cards/store";
 import { cardActionDeps } from "@/lib/agents/cards/wiring";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
-import type { CardLook } from "@/lib/contracts/card-look";
 import { getLogger } from "@/lib/platform/logger";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import { memberCardLook } from "@/lib/views/home/card-look-gate";
 
 /** The cards of "Needs you" from the console: the surface `ui` in the audit. */
 
@@ -39,24 +37,18 @@ function deps() {
 
 export type CardActionResult = { ok: true; card: CardDto } | { ok: false; error: string };
 
-/** The member's cards in the order of spec 8.6, their card settings and the look of the cards. */
+/** The member's cards in the order of spec 8.6, and their card settings. */
 export async function listAgentCardsAction(input: {
   projectId: string;
 }): Promise<
-  | { ok: true; cards: CardDto[]; settings: UserCardSettings; look: CardLook }
-  | { ok: false; error: string }
+  { ok: true; cards: CardDto[]; settings: UserCardSettings } | { ok: false; error: string }
 > {
   const listed = await listAgentCards(input, deps());
   if (!listed.ok) return listed;
-  const [cards, scope] = await Promise.all([
-    cardDtos(input.projectId, listed.cards),
-    findProjectScope(input.projectId),
-  ]);
   return {
     ok: true,
-    cards,
+    cards: await cardDtos(input.projectId, listed.cards),
     settings: listed.settings,
-    look: await memberCardLook(input.projectId, scope),
   };
 }
 

@@ -174,9 +174,9 @@ test("a notification is named by where it comes from, also when it carries an op
 
 test("the words over a title: the topic, then the thing the call changes", () => {
   assert.deepEqual(topicWords(proposal("change_alert")), ["Monitoring", "Alert"]);
-  assert.deepEqual(topicWords(proposal("change_alert"), "deck"), ["Alert"]);
+  assert.deepEqual(topicWords(proposal("change_alert"), { named: true }), ["Alert"]);
   const named = (operationId: string, params: Record<string, unknown>) =>
-    topicWords({ ...proposal(operationId), action: { operationId, params } }, "deck");
+    topicWords({ ...proposal(operationId), action: { operationId, params } }, { named: true });
   assert.deepEqual(named("change_alert", { action: "create", alert: { name: "Slow answers" } }), [
     "Alert",
     "Slow answers",
