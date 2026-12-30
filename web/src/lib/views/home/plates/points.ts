@@ -57,7 +57,7 @@ export function platePoints(picture: PlatePicture, frame: PlateFrame): PlatePoin
       return { ...NONE, limit: limitY === null ? null : { y: limitY } };
     }
     case "rosette": {
-      const { centre, radius } = rosetteForm(frame);
+      const { centre, radius } = rosetteForm(picture, frame);
       return { ...NONE, centre: { ...centre, r: radius * 0.31 } };
     }
     default:

@@ -266,7 +266,8 @@ function AgentAsksEngine({
     const listed = await backgroundRead(() => listAgentCardsAction({ projectId }));
     if (!listed?.ok) return [];
     setCards(listed.cards);
-    setLook(listed.look);
+    // One failed read of the switch does not change the look of a page that is open.
+    setLook((now) => (now === "deck" ? now : listed.look));
     return listed.cards;
   }, [projectId]);
   const organizationId = organization?.id;

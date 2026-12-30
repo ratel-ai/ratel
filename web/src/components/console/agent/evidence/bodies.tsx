@@ -5,7 +5,6 @@ import { Check, CircleAlert } from "lucide-react";
 import Link from "next/link";
 import { MetricChart } from "@/components/console/dashboards/MetricChart";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
-import { KIND_DOT } from "@/components/console/traces/kind";
 import { niceCeil } from "@/lib/platform/chart";
 import { getMetric } from "@/lib/synthesis/metrics/catalog";
 import { formatDuration, formatMoney } from "@/lib/synthesis/traces/v2/format";
@@ -16,15 +15,17 @@ import {
   isEmptyResult,
 } from "@/lib/views/dashboards/chart-model";
 import { aggregationLabel } from "@/lib/views/dashboards/widget";
-import type { CardEvidenceData, EvidenceRun, EvidenceStep } from "@/lib/views/home/card-evidence";
+import type { CardEvidenceData, EvidenceRun } from "@/lib/views/home/card-evidence";
 import { overTime } from "@/lib/views/home/pictures/choose";
 import { traceHref } from "@/lib/views/scorers/paths";
-import { ChangedLines, PreviewLine } from "./parts";
+import { useCardLook } from "../CardLook";
+import { Bar, ChangedLines, PreviewLine } from "./parts";
+import { PlainEval, PlainPreview } from "./plain";
 
 /**
  * The evidence that is read from the project, as a card draws it: one clear picture on the card's
  * own surface, with no frame around it. Each body fills the room of its skeleton
- * (`EVIDENCE_HEIGHT`), so nothing moves when it lands.
+ * (`useEvidenceRoom`), so nothing moves when it lands.
  */
 
 const RUNS_SHOWN = 5;
@@ -33,6 +34,7 @@ const SCORERS_SHOWN = 4;
 type Data<K extends CardEvidenceData["kind"]> = Extract<CardEvidenceData, { kind: K }>;
 
 export function EvidenceBody({ projectId, data }: { projectId: string; data: CardEvidenceData }) {
+  const plain = useCardLook() === "plain";
   switch (data.kind) {
     case "chart":
       return <ChartBody projectId={projectId} data={data} />;
@@ -43,7 +45,7 @@ export function EvidenceBody({ projectId, data }: { projectId: string; data: Car
     case "runs":
       return <RunsBody projectId={projectId} runs={data.runs} />;
     case "eval":
-      return <EvalBody data={data} />;
+      return plain ? <PlainEval data={data} /> : <EvalBody data={data} />;
     case "fix":
       return <ChangedLines change={data} />;
   }
@@ -51,6 +53,8 @@ export function EvidenceBody({ projectId, data }: { projectId: string; data: Car
 
 /** Evidence with no picture on the card as one small line, for a card in one column. */
 export function EvidencePreview({ data }: { data: CardEvidenceData }) {
+  const plain = useCardLook() === "plain";
+  if (plain) return <PlainPreview data={data} />;
   switch (data.kind) {
     case "chart":
       return (
@@ -99,18 +103,21 @@ function ChartBody({ projectId, data }: { projectId: string; data: Data<"chart">
 /** What the alert watches, as a sentence, over its metric with the threshold as a line. */
 function AlertBody({ data }: { data: Data<"alert"> }) {
   const { chart, rule, threshold } = data;
+  const plain = useCardLook() === "plain";
   const [first] = chart?.form.measures ?? [];
   const drawn = chart && first && !isEmptyResult(chart.result) ? { chart } : null;
   return (
     <div className="flex h-full flex-col gap-4">
-      <p className="pt-1 text-[17px] leading-6 text-pretty text-fg">{rule}</p>
+      <p className={cn("text-[17px] leading-6 text-pretty text-fg", !plain && "pt-1")}>{rule}</p>
       {drawn ? (
         // The chart's labels stand on the page's ground: here, on the card's.
         <div className="min-h-0 flex-1 [&_.bg-app]:bg-raised">
           <ThresholdChart chart={drawn.chart} threshold={threshold} />
         </div>
       ) : chart ? (
-        <p className="-mt-2 text-ui text-fg-subtle">No data for it in the last 7 days.</p>
+        <p className={cn("text-ui text-fg-subtle", !plain && "-mt-2")}>
+          No data for it in the last 7 days.
+        </p>
       ) : null}
     </div>
   );
@@ -274,22 +281,6 @@ function RunState({ run, className }: { run: EvidenceRun; className?: string }) 
     >
       {icon}
       {word}
-    </span>
-  );
-}
-
-function Bar({ step, className }: { step: EvidenceStep; className?: string }) {
-  const left = Math.min(100, Math.max(0, step.offsetRatio * 100));
-  const width = Math.min(100 - left, Math.max(0, step.durationRatio * 100));
-  return (
-    <span aria-hidden className={cn("relative block rounded-[2px] bg-mark-track/50", className)}>
-      <span
-        className={cn(
-          "absolute inset-y-0 rounded-[2px]",
-          step.failed ? "bg-danger" : KIND_DOT[step.kind],
-        )}
-        style={{ left: `${left}%`, width: `max(3px, ${width}%)` }}
-      />
     </span>
   );
 }

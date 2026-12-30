@@ -159,6 +159,8 @@ export function tunnelsForm({ steps }: TunnelPicture, frame: PlateFrame): Tunnel
 
 /** The least room between two reeds, in px, when there is enough for all of them. */
 const APART = 15;
+/** A run that is very short beside the longest one still shows, as a shoot of this height in px. */
+const SHOOT = 8;
 
 /** Each reed stands at the time of its run, or as near to it as the reeds beside it let it. */
 export function reedsForm({ runs }: StemsPicture, frame: PlateFrame): ReedsForm {
@@ -193,19 +195,22 @@ export function reedsForm({ runs }: StemsPicture, frame: PlateFrame): ReedsForm 
     room,
     reeds: order.map((index, at) => ({
       x: x + side + (places[at] as number),
-      tip: base - ((runs[index]?.durationMs ?? 0) / longest) * (base - top),
+      tip: base - Math.max(SHOOT, ((runs[index]?.durationMs ?? 0) / longest) * (base - top)),
       failed: runs[index]?.failed ?? false,
       index,
     })),
   };
 }
 
-/** The rosette fills the room between the words. */
-export function rosetteForm(frame: PlateFrame) {
+/** The room of the woven band at an edge, in px. */
+const BAND = 30;
+
+/** The rosette fills the room between the words, inside the woven band. */
+export function rosetteForm({ border }: RosettePicture, frame: PlateFrame) {
   const window = windowOf(frame, "whole");
   const { x, y, w, h } = window;
   const centre = { x: x + w / 2, y: y + h / 2 };
-  return { window, centre, radius: (Math.min(w * 0.42, h / 2) - 8) / 1.06 };
+  return { window, centre, radius: Math.min(w * 0.42 - 8, h / 2 - (border ? BAND : 8)) / 1.06 };
 }
 
 const reliefOf = (values: readonly number[], max: number) =>
@@ -245,6 +250,8 @@ function formOf(
       { ...picture, keep: limit?.side === "below" ? "lowest" : "highest" },
       { left: window.x, width, base, rise },
     ),
-    limitY: limit ? base - Math.min(1, Math.max(0, limit.value / max)) * rise : null,
+    limitY: limit
+      ? base - Math.min(1, Math.max(0, limit.value / (max > 0 ? max : 1))) * rise
+      : null,
   };
 }

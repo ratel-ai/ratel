@@ -15,7 +15,7 @@ import type { CardLook } from "@/lib/contracts/card-look";
 import { getLogger } from "@/lib/platform/logger";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import { cardLook } from "@/lib/views/home/card-look-gate";
+import { memberCardLook } from "@/lib/views/home/card-look-gate";
 
 /** The cards of "Needs you" from the console: the surface `ui` in the audit. */
 
@@ -56,13 +56,7 @@ export async function listAgentCardsAction(input: {
     ok: true,
     cards,
     settings: listed.settings,
-    look: scope
-      ? await cardLook({
-          organizationId: scope.organization.id,
-          projectId: input.projectId,
-          actor: scope.user.externalId,
-        })
-      : "plain",
+    look: await memberCardLook(input.projectId, scope),
   };
 }
 

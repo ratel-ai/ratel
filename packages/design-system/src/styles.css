@@ -506,10 +506,12 @@ button:not(:disabled),
 /*
  * The one surface of a `SplitCard`: a message and its evidence, with a thin divider between them.
  * A hairline and one quiet shadow; it never moves on hover. `data-lifted="true"` (the card that a
- * reply is linked to) brightens the hairline. `data-pile` is a card behind the front one: an edge in
- * the color of its paper.
+ * reply is linked to) brightens the hairline. `data-pile` is a card behind the front one: a plain
+ * edge, a step closer to the page. Where the cards have a paper (`data-card-look="deck"`) it is an
+ * edge in the color of its paper.
  */
 @utility surface-split {
+  --shadow-split-short: 0 5px 8px -4px rgb(0 0 0 / 0.38);
   border: 1px solid var(--ds-line);
   border-radius: 1.25rem;
   background-color: var(--ds-raised);
@@ -518,12 +520,18 @@ button:not(:disabled),
   &[data-lifted="true"] {
     border-color: var(--ds-line-active);
   }
-  /* Each edge of a pile lies in the shadow of the card over it, so two of one paper stay two. It is
-     short, so the agent's block on the Overview (`data-agent-block`), which scrolls, does not cut it. */
-  &[data-pile],
-  [data-top] &,
+  /* Short in the agent's block on the Overview, which scrolls: the block does not cut it. */
   [data-agent-block] & {
-    box-shadow: 0 5px 8px -4px rgb(0 0 0 / 0.38);
+    box-shadow: var(--shadow-split-short);
+  }
+  &[data-pile] {
+    background-color: color-mix(in oklab, var(--ds-raised) 65%, var(--ds-app));
+    box-shadow: none;
+  }
+  /* Each edge of a pile lies in the shadow of the card over it, so two of one paper stay two. */
+  [data-card-look="deck"] &[data-pile],
+  [data-card-look="deck"] [data-top] & {
+    box-shadow: var(--shadow-split-short);
   }
 }
 /*
