@@ -1,3 +1,4 @@
+import type { Paper } from "@ratel/design-system/paper";
 import { type ReactNode, Suspense } from "react";
 import { ApiKeyCta } from "@/components/console/settings/ApiKeyCta";
 import { setupCardId } from "@/lib/agents/cards/setup";
@@ -18,6 +19,7 @@ import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { secretBoxConfigured } from "@/lib/platform/secret-box";
 import { windowOptionsForPlan } from "@/lib/readings/trace-signals/view";
+import { setupPaper } from "@/lib/views/home/card-paper";
 import { readFirstData } from "@/lib/views/home/first-data";
 import {
   gitHubAppReady,
@@ -40,6 +42,8 @@ export type SetupNode = {
   node: ReactNode;
   /** It has evidence, so it is as wide as the page. */
   wide: boolean;
+  /** Of its message, and of its edge in the pile. */
+  paper: Paper;
 };
 
 /**
@@ -84,7 +88,13 @@ async function coreNode(
 ): Promise<SetupNode> {
   const projectId = scope.project.id;
   const at = { projectId, card };
-  const node = (node: ReactNode, wide = true): SetupNode => ({ id: card.cardId, node, wide });
+  const paper = setupPaper(card.mood);
+  const node = (node: ReactNode, wide = true): SetupNode => ({
+    id: card.cardId,
+    node,
+    wide,
+    paper,
+  });
   const end = {
     projectName: scope.project.name,
     last: !setup.unread && setup.cards.every(({ id, state }) => id === step.id || state !== "todo"),
@@ -168,6 +178,7 @@ function editionNode(
     id: card.cardId,
     node: <EditionCard parts={parts} props={props} card={card} help={help} />,
     wide: Boolean(parts?.Evidence),
+    paper: setupPaper(card.mood),
   };
 }
 

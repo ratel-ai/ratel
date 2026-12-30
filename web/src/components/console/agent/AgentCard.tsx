@@ -1,6 +1,5 @@
 "use client";
 
-import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { Button, IconButton } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
@@ -29,16 +28,20 @@ import { GitHubLogo } from "@/components/console/onboarding/setup/brand-logos";
 import { cardPrompt } from "@/lib/agents/cards/prompt";
 import { fixHref } from "@/lib/views/fixes/href";
 import { type CardBadgeTone, cardFace, resolutionWord } from "@/lib/views/home/card-buttons";
+import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
 import { cardTopic, topicWords } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard, NeedsYouSetup } from "@/lib/views/home/needs-you";
 import { AgentCardDetails, cardFixId, hasMore } from "./AgentCardDetails";
 import { CardEvidence, CardEvidencePreview, useEvidenceView } from "./evidence/CardEvidence";
 import { FIX_STAGE_TONE } from "./FixCardFace";
+import { CardPicture, showsPicture } from "./picture/CardPicture";
 
 /**
  * One card of the agent: its message at the left and the proof beside it (`SplitCard`,
- * `CardEvidence`). The message says who speaks and when, what it is about (a dot in the color of
- * the card's severity and two words), the conclusion, why, and the actions: Not now (it opens its
+ * `CardEvidence`). The message stands on the paper of its type (`cardPaper`). Its first line says what
+ * it is about (a pictogram, the type and the subject), how severe it is when that is high, its state
+ * and its age. Under it is a picture of the card's own data (`CardPicture`), then the conclusion,
+ * why, and the actions: Not now (it opens its
  * presets), Reply and one primary button (`cardFace`), which is what says that a card needs a
  * decision. The menu has the rest: Copy prompt (the card's one line for Claude Code, `cardPrompt`,
  * the same line as on the Slack message) and Dismiss, at once and with no reason asked. Reply links
@@ -254,8 +257,17 @@ export function AgentCard({
       disabled={still}
     />
   );
-  const topic = <CardTopicLine card={card} />;
-  const age = card.setup ? null : <Age at={card.origin?.at ?? card.createdAt} />;
+  const picture = showsPicture(card, evidence) ? (
+    <CardPicture card={card} view={evidence} compact={!large} />
+  ) : null;
+  // On a phone the severity and the state take the room of the age.
+  const said = linked || revising || Boolean(fixFace) || SEVERITY[card.severity].shown;
+  const age = card.setup ? null : (
+    <Age
+      at={card.origin?.at ?? card.createdAt}
+      className={said ? "@max-[440px]/split:hidden" : undefined}
+    />
+  );
 
   return (
     <SplitCard
@@ -272,7 +284,25 @@ export function AgentCard({
       actions={actions()}
       away={!front}
       tall={evidence?.plan.reads}
-      preview={evidence && !large ? <CardEvidencePreview card={card} view={evidence} /> : undefined}
+      paper={cardPaper(card)}
+      picture={picture}
+      preview={
+        evidence && !large && !picture ? (
+          <CardEvidencePreview card={card} view={evidence} />
+        ) : undefined
+      }
+      head={
+        <header className="flex min-h-7 min-w-0 items-center gap-3">
+          <CardTopicLine card={card} />
+          <div className="ml-auto flex shrink-0 items-center gap-3">
+            <SeverityWord card={card} />
+            {state}
+            {age}
+            {nav}
+            {menu}
+          </div>
+        </header>
+      }
       evidence={
         evidence ? (
           <CardEvidence
@@ -290,36 +320,8 @@ export function AgentCard({
         ) : undefined
       }
     >
-      <header className="flex min-h-7 min-w-0 items-center gap-2.5">
-        {large ? (
-          <p className="flex min-w-0 items-center gap-2 text-ui">
-            <BadgerMark className="h-3 w-auto shrink-0 text-brand-cream" />
-            <span className="truncate font-medium text-fg">
-              {card.setup ? "Ratel" : "Ratel agent"}
-            </span>
-            {age}
-          </p>
-        ) : (
-          <div className="flex min-w-0 items-center gap-2">
-            {topic}
-            {age}
-          </div>
-        )}
-        <div className="ml-auto flex shrink-0 items-center gap-1 empty:hidden">
-          {state}
-          {nav}
-          {menu}
-        </div>
-      </header>
-      {large ? <div className="mt-5">{topic}</div> : null}
       {revision?.replaced ? <VersionLine /> : null}
-      <SplitCardTitle
-        ref={title}
-        id={`${summaryId}-title`}
-        compact={!large}
-        className={large ? "mt-2" : "mt-1.5"}
-        title={card.title}
-      >
+      <SplitCardTitle ref={title} id={`${summaryId}-title`} compact={!large} title={card.title}>
         <span data-card-words>{card.title}</span>
       </SplitCardTitle>
       {evidence || !details ? (
@@ -327,12 +329,12 @@ export function AgentCard({
           ref={summary}
           id={summaryId}
           compact={!large}
-          className={large ? "mt-3" : "mt-1.5"}
+          className={large ? "mt-2.5" : "mt-1"}
         >
           <span data-card-words>{card.summary}</span>
         </SplitCardText>
       ) : (
-        <div className={large ? "mt-3" : "mt-1.5"}>
+        <div className={large ? "mt-2.5" : "mt-1"}>
           <AgentCardDetails
             id={detailsId}
             projectId={projectId}
@@ -684,28 +686,41 @@ function CardMenu({
   );
 }
 
-/** What the card is about, with a dot in the color of its severity. */
+/** What the card is about: its type as a shape and a word, then its subject. */
 export function CardTopicLine({ card }: { card: NeedsYouCard }) {
-  const severity = card.setup ? null : SEVERITY[card.severity];
   return (
     <span className="flex min-w-0" data-card-topic={cardTopic(card).id}>
-      <SplitCardTopic words={topicWords(card)} dot={severity?.dot} label={severity?.label} />
+      <SplitCardTopic words={topicWords(card)} pictogram={cardPictogram(card)} />
     </span>
   );
 }
 
-const SEVERITY: Record<NeedsYouCard["severity"], { dot: string; label: string }> = {
-  info: { dot: "bg-fg-faint", label: "For information" },
-  low: { dot: "bg-info", label: "Low severity" },
-  medium: { dot: "bg-warning", label: "Medium severity" },
-  high: { dot: "bg-accent-mark", label: "High severity" },
-  critical: { dot: "bg-danger", label: "Critical severity" },
+/** How severe the card is: a word for a high one, and for a screen reader each one. */
+function SeverityWord({ card }: { card: NeedsYouCard }) {
+  if (card.setup) return null;
+  const { word, shown } = SEVERITY[card.severity];
+  return shown ? (
+    <p className="text-xs font-medium text-fg" data-card-severity={card.severity}>
+      {word}
+      <span className="sr-only"> severity</span>
+    </p>
+  ) : (
+    <span className="sr-only">{word}</span>
+  );
+}
+
+const SEVERITY: Record<NeedsYouCard["severity"], { word: string; shown?: true }> = {
+  info: { word: "For information" },
+  low: { word: "Low severity" },
+  medium: { word: "Medium severity" },
+  high: { word: "High", shown: true },
+  critical: { word: "Critical", shown: true },
 };
 
 /** The line of a card that took the place of the one the member edited. */
 function VersionLine() {
   return (
-    <p className="mt-2 flex min-w-0 items-center gap-1.5 text-xs text-fg-muted" data-card-version>
+    <p className="mb-1.5 flex min-w-0 items-center gap-1.5 text-xs text-fg-muted" data-card-version>
       <span className="shrink-0 font-medium text-fg">New version</span>
       <span className="min-w-0 truncate">· from your edit, in place of the card before</span>
     </p>
@@ -742,11 +757,11 @@ function useClamped(
 }
 
 /** When the card was made, or when the member asked for it. */
-function Age({ at }: { at: string }) {
+function Age({ at, className }: { at: string; className?: string }) {
   return (
     <time
       dateTime={at}
-      className="shrink-0 text-xs text-fg-subtle"
+      className={cn("shrink-0 text-xs whitespace-nowrap text-fg-subtle", className)}
       title={formatWhen(at)}
       suppressHydrationWarning
     >
@@ -770,12 +785,12 @@ function StateWord({
   badge: { label: string; tone: CardBadgeTone };
 }) {
   if (linked) {
-    return <p className="shrink-0 pr-1 text-xs font-medium text-fg">{label}</p>;
+    return <p className="shrink-0 text-xs font-medium text-fg">{label}</p>;
   }
   // A decision is said by the primary button; nothing to decide says nothing.
   if (badge.tone === "decide" || badge.label === "Nothing to decide.") return null;
   return (
-    <p className="flex shrink-0 items-center gap-1.5 pr-1 text-xs text-fg-muted" data-card-state>
+    <p className="flex shrink-0 items-center gap-1.5 text-xs text-fg-muted" data-card-state>
       <span aria-hidden className={cn("size-1.5 rounded-full", STATE_DOT[badge.tone])} />
       {badge.label.replace(/\.$/, "")}
     </p>

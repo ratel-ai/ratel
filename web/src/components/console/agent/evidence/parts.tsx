@@ -5,11 +5,11 @@ import type { CardEvidenceData } from "@/lib/views/home/card-evidence";
 /** What the evidence of a card is built from, for the bodies that are read and the ones that are not. */
 
 /** The height of a body that is read, and of its skeleton: the longest form of each body fits. */
-export const EVIDENCE_HEIGHT = "h-60";
+export const EVIDENCE_HEIGHT = "h-66";
 /** The least height after a failed read, so the card keeps its place: a body and its facts. */
-export const HELD_HEIGHT = "min-h-60";
+export const HELD_HEIGHT = "min-h-66";
 /** The height of a fix's change, and of its skeleton: four lines, or two sentences, and the rest. */
-export const CHANGE_HEIGHT = "h-32";
+export const CHANGE_HEIGHT = "h-30";
 
 /** A fix's change: the lines that move, removed and added, or what to change in sentences. */
 export function ChangedLines({ change }: { change: Extract<CardEvidenceData, { kind: "fix" }> }) {
@@ -80,31 +80,21 @@ export function FactRows({
   );
 }
 
-/** One small line for a card in one column: a label over a figure or some words, and a picture. */
+/** One small line for a card in one column: a label over a figure or some words. */
 export function PreviewLine({
   label,
   figure,
   text,
-  wide = false,
-  children,
 }: {
   label: string;
   figure?: ReactNode;
   text?: string;
-  /** The picture takes the line, under its label. */
-  wide?: boolean;
-  children?: ReactNode;
 }) {
   return (
-    <div
-      className={cn("flex h-13 min-w-0", wide ? "flex-col justify-between" : "items-center gap-6")}
-    >
-      <div className={cn("flex min-w-0 flex-col gap-0.5", children && !wide && "shrink-0")}>
-        <p className="truncate text-xs text-fg-subtle">{label}</p>
-        {figure ? <p className="numeral text-fg">{figure}</p> : null}
-        {text ? <p className="line-clamp-1 text-sm text-fg">{text}</p> : null}
-      </div>
-      {children ? <div className="min-w-0 flex-1">{children}</div> : null}
+    <div className="flex h-13 min-w-0 flex-col justify-center gap-0.5">
+      <p className="truncate text-xs text-fg-subtle">{label}</p>
+      {figure ? <p className="numeral text-fg">{figure}</p> : null}
+      {text ? <p className="line-clamp-1 text-sm text-fg">{text}</p> : null}
     </div>
   );
 }

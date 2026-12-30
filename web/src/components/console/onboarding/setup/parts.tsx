@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 
 /** The height of a setup card's evidence, and of its skeleton: a card keeps its size as it loads. In one
  * column the body takes the room it needs. */
-export const SETUP_BODY = "@min-[870px]/split:min-h-72";
+export const SETUP_BODY = "@min-[870px]/split:min-h-66";
 
 export function SetupSkeleton() {
   return (

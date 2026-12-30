@@ -3,6 +3,7 @@
 import { cn } from "@ratel/design-system/cn";
 import type { Ref } from "react";
 import { dockLead } from "@/lib/views/agent-widget/minimize";
+import { cardPaper } from "@/lib/views/home/card-paper";
 import type { CardTopic } from "@/lib/views/home/card-topic";
 import { cardTopic } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
@@ -41,6 +42,7 @@ export const MINI_CARD_ROW = "flex h-9 min-w-0 items-center gap-2 pr-3.5 pl-2.5"
 
 /** A question asked in the background: no card, so no topic of its own. */
 const QUESTION: CardTopic = { id: "answer", label: "Question", icon: "message", tone: "accent" };
+const QUESTION_PAPER = "cream";
 
 export function AgentWorkingArea({
   items,
@@ -109,7 +111,10 @@ export function AgentWorkingArea({
 export function MiniCardContent({ card, text }: { card: NeedsYouCard | null; text: string }) {
   return (
     <>
-      <TopicTag topic={card ? cardTopic(card) : QUESTION} />
+      <TopicTag
+        topic={card ? cardTopic(card) : QUESTION}
+        paper={card ? cardPaper(card) : QUESTION_PAPER}
+      />
       {card ? (
         <span className="max-w-64 min-w-0 truncate text-ui font-medium text-fg" data-mini-title>
           {card.title}

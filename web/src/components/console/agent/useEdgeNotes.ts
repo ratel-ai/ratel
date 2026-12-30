@@ -21,6 +21,7 @@ import {
   TOAST_MS,
   toastHeading,
 } from "@/lib/views/agent-widget/notes";
+import { cardPaper } from "@/lib/views/home/card-paper";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { type HintOffer, useAgentHintOffers } from "./PageContext";
 
@@ -127,6 +128,7 @@ export function useEdgeNotes({
     toast: {
       ref: toastRef,
       title: card?.title ?? null,
+      paper: card && cardPaper(card),
       heading: toastHeading(waiting.length),
       hold: toast.hold,
       release: toast.release,

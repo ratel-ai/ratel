@@ -2,6 +2,7 @@
 
 import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
+import { PAPERS, type Paper } from "@ratel/design-system/paper";
 import { SPLIT_CARD_NARROW } from "@ratel/design-system/split-card";
 import { EmptyState } from "@ratel/design-system/states";
 import { ChevronLeft, ChevronRight, Inbox } from "lucide-react";
@@ -21,6 +22,7 @@ import {
 import { flushSync } from "react-dom";
 import { pileWords } from "@/lib/views/home/agent-recap";
 import { cardEvidence } from "@/lib/views/home/card-evidence";
+import { cardPaper } from "@/lib/views/home/card-paper";
 import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import {
   AgentCard,
@@ -34,7 +36,8 @@ import { PileHeader } from "./PileHeader";
 
 /**
  * The cards of Needs you as a pile: a header row (`PileHeader`) with how many cards wait and the
- * arrows, the open card on top, and the edges of up to two more under it. A click on an edge, the
+ * arrows, the open card on top, and the edges of up to two more under it, each in the
+ * color of its paper. A click on an edge, the
  * Previous and Next buttons, or the arrow keys while the stack itself has the focus bring a card
  * forward. The open card is tracked by its id: it stays open while the list changes around it (a
  * new card, a poll). A card that leaves (accepted, acked, put off, dismissed) goes down, toward
@@ -76,7 +79,7 @@ const THROW = "hud-throw";
 /** Card edges drawn behind the top card. */
 const EDGES_BEHIND = 2;
 /** How much lower each card under the top one sits, in px. */
-const EDGE_STEP_PX = 10;
+const EDGE_STEP_PX = 12;
 /** How long a card that left the page's pile takes to go, and the next one to come. */
 const GONE_MS = 260;
 /** Where the focus goes when the last card leaves: the stack's heading, or what stands for it. */
@@ -162,7 +165,7 @@ export function NeedsYouCards({
   /** The coral dot of the header row; when a card of the agent waits, by default. */
   live?: boolean;
   /** A card that the page draws itself (a card of the setup); null for a card of the agent. */
-  ownCard?: (card: NeedsYouCard) => { node: ReactNode; wide: boolean } | null;
+  ownCard?: (card: NeedsYouCard) => { node: ReactNode; wide: boolean; paper: Paper } | null;
 }) {
   // The open card by id, and its place: when it leaves the list, its place holds the next one.
   const [shown, setShown] = useState<{ id: string | null; index: number }>(() => ({
@@ -636,6 +639,7 @@ export function NeedsYouCards({
               className="surface-split absolute inset-0 origin-bottom overflow-hidden motion-reduce:transition-none"
               style={{
                 zIndex: -step,
+                ...edgeOf(ownCard?.(card)?.paper ?? cardPaper(card)),
                 // On the page the deck's lift (`--p`) brings each card a step up.
                 transform: `translateY(calc((${step} - var(--p, 0)) * ${stepPx}px)) scale(calc(1 - (${step} - var(--p, 0)) * 0.045))`,
               }}
@@ -738,6 +742,11 @@ type Size = { width: number; height: number };
 
 function sizeOf(node: HTMLElement | null): Size {
   return { width: node?.offsetWidth ?? 0, height: node?.offsetHeight ?? 0 };
+}
+
+/** The edge of a card behind the front one, in the color of its paper. */
+function edgeOf(paper: Paper): CSSProperties {
+  return { backgroundColor: PAPERS[paper].paper, borderColor: PAPERS[paper].edge };
 }
 
 /** Whether a card is only its message. */

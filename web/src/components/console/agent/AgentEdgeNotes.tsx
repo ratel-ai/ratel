@@ -3,8 +3,10 @@
 import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
+import type { Paper } from "@ratel/design-system/paper";
 import { X } from "lucide-react";
 import type { Ref } from "react";
+import { PaperDot } from "./AgentCardTopic";
 
 /**
  * The notes over the edge of the tucked-away floating agent (`notes.ts` decides when): the card
@@ -25,6 +27,7 @@ const NOTE_ON =
 export function CardToast({
   ref,
   card,
+  paper,
   heading,
   modKey,
   onOpen,
@@ -34,6 +37,8 @@ export function CardToast({
   ref: Ref<HTMLButtonElement>;
   /** The card's title; null when the toast does not show. */
   card: string | null;
+  /** The paper of the card, for its dot. */
+  paper: Paper | null;
   /** How many cards wait: "A card waits", or "2 cards wait" (`toastHeading`). */
   heading: string;
   modKey: string | null;
@@ -64,7 +69,10 @@ export function CardToast({
     >
       <BadgerMark className="h-[13px] w-auto shrink-0 text-brand-cream" />
       <span className="flex min-w-0 flex-col">
-        <span className="text-xs font-medium text-accent-mark">{heading}</span>
+        <span className="flex items-center gap-1.5 text-xs font-medium text-accent-mark">
+          {paper ? <PaperDot paper={paper} /> : null}
+          {heading}
+        </span>
         <span className="truncate text-ui text-fg">{card}</span>
       </span>
       <span className="ml-1 shrink-0 rounded-[10px] bg-fg/[0.06] px-2.5 py-1.5 text-xs whitespace-nowrap text-fg-muted transition-colors duration-120 group-hover:bg-fg/[0.11] group-hover:text-fg">

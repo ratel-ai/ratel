@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { addSetupDashboardAction } from "@/app/onboarding/actions";
 import { EvidenceBody } from "@/components/console/agent/evidence/bodies";
+import { EVIDENCE_HEIGHT } from "@/components/console/agent/evidence/parts";
 import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
 import { dashboardHref } from "@/lib/views/dashboards/links";
 import type { CardEvidenceData } from "@/lib/views/home/card-evidence";
@@ -97,7 +98,9 @@ export function FirstRunCard({
               first.note ? <p className="min-w-0 flex-1 text-pretty">{first.note}</p> : undefined
             }
           >
-            <EvidenceBody projectId={projectId} data={first.run} />
+            <div className={EVIDENCE_HEIGHT}>
+              <EvidenceBody projectId={projectId} data={first.run} />
+            </div>
           </SplitCardEvidence>
         ) : undefined
       }

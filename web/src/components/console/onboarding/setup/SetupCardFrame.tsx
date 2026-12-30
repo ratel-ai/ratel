@@ -1,6 +1,5 @@
 "use client";
 
-import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { Button, IconButton } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
@@ -17,7 +16,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useCallback, useMemo, useTransition } from "react";
 import { skipOnboardingStepsAction, trackOnboardingActionAction } from "@/app/onboarding/actions";
 import { useAgentAsks } from "@/components/console/agent/AgentAsks";
-import { BadgerStrip } from "@/components/console/badgers/BadgerStrip";
+import { BadgerScene } from "@/components/console/badgers/BadgerScene";
 import { StepSeen } from "@/components/console/onboarding/setup/StepSeen";
 import { PASSED_PARAM } from "@/lib/console/onboarding/plan/address";
 import {
@@ -26,6 +25,7 @@ import {
   useOnboardingCard,
 } from "@/lib/contracts/onboarding-card";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
+import { PICTOGRAMS, setupPaper } from "@/lib/views/home/card-paper";
 import { useHelp } from "./HelpPair";
 import { useSetupHold } from "./hold";
 
@@ -45,8 +45,8 @@ export type SetupCardView = {
 };
 
 /**
- * A card of the setup: the badger's strip, its words and its actions at the left, and what it needs
- * at the right (`SplitCard`). It gives both halves the card's controls (`useOnboardingCard`): the
+ * A card of the setup: the badger, its words and its actions on the paper of the hour at the left,
+ * and what it needs at the right (`SplitCard`). It gives both halves the card's controls (`useOnboardingCard`): the
  * skip, with its Undo, and the next read of the setup.
  */
 export function SetupCardFrame({
@@ -61,7 +61,7 @@ export function SetupCardFrame({
   /** Null before the project exists. */
   projectId: string | null;
   card: SetupCardView;
-  /** A close button on the strip, for a card whose quiet action is not "Not now". */
+  /** A close button in the first line, for a card whose quiet action is not "Not now". */
   closable?: boolean;
   /** False inside a `SetupCardControls` that is there already. */
   controls?: boolean;
@@ -80,23 +80,14 @@ export function SetupCardFrame({
         data-setup-card={card.step}
         tabIndex={-1}
         foldable={false}
-        art={
-          <BadgerStrip pose={words.pose ?? undefined} mood={card.mood}>
-            <div className="flex h-14 items-center gap-2 px-5 @min-[440px]/split:px-7">
-              <BadgerMark className="h-3 w-auto shrink-0 text-art-cream" />
-              <span className="text-ui font-medium text-art-cream">Ratel agent</span>
-              {closable ? <CloseCard /> : null}
-            </div>
-          </BadgerStrip>
-        }
+        paper={setupPaper(card.mood)}
+        head={<SetupCardHead words={words.topic}>{closable ? <CloseCard /> : null}</SetupCardHead>}
+        picture={<BadgerScene pose={words.pose ?? undefined} mood={card.mood} />}
         evidence={evidence}
         actions={actions ?? <SetupCardActions words={words} />}
       >
-        <SplitCardTopic words={words.topic} dot="bg-success" />
-        <SplitCardTitle id={`${card.cardId}-title`} className="mt-2">
-          {words.title}
-        </SplitCardTitle>
-        <SplitCardText className="mt-3">{words.text}</SplitCardText>
+        <SplitCardTitle id={`${card.cardId}-title`}>{words.title}</SplitCardTitle>
+        <SplitCardText className="mt-2.5">{words.text}</SplitCardText>
         {children}
       </SplitCard>
       {projectId ? (
@@ -116,6 +107,22 @@ export function SetupCardFrame({
     </SetupCardControls>
   ) : (
     drawn
+  );
+}
+
+/** The first line of a card of Ratel's own: the paw, what it is about, and a way out at the end. */
+export function SetupCardHead({
+  words,
+  children,
+}: {
+  words: readonly string[];
+  children?: ReactNode;
+}) {
+  return (
+    <div className="flex h-7 min-w-0 items-center gap-3">
+      <SplitCardTopic words={words} pictogram={PICTOGRAMS.paw} />
+      {children}
+    </div>
   );
 }
 
@@ -292,7 +299,7 @@ function CloseCard() {
       label={closeHelp ? "Back to setup" : "Close this card"}
       size="icon-sm"
       variant="ghost"
-      className="-mr-1.5 ml-auto rounded-full text-art-cream hover:bg-art-cream/15 hover:text-art-cream"
+      className="-mr-1.5 ml-auto rounded-full"
       icon={<X aria-hidden />}
       disabled={busy}
       onClick={() => (closeHelp ? closeHelp() : void skip())}

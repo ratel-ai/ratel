@@ -39,6 +39,7 @@ import {
   pillPhase,
   pillText,
 } from "@/lib/views/agent-widget/machine";
+import { cardPaper } from "@/lib/views/home/card-paper";
 import { cardTopic, topicWords } from "@/lib/views/home/card-topic";
 import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
@@ -249,6 +250,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
       ? {
           // The words of the card it answers.
           topic: { ...cardTopic(asks.replyTo), label: topicWords(asks.replyTo)[0] },
+          paper: cardPaper(asks.replyTo),
           title: asks.replyTo.title,
         }
       : null,
@@ -506,6 +508,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             <CardToast
               ref={notes.toast.ref}
               card={notes.toast.title}
+              paper={notes.toast.paper}
               heading={notes.toast.heading}
               modKey={modKey}
               onOpen={() => {

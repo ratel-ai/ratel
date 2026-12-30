@@ -1,7 +1,7 @@
 "use client";
 
-import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { cn } from "@ratel/design-system/cn";
+import { paperStyle } from "@ratel/design-system/paper";
 import { SplitCardText, SplitCardTitle } from "@ratel/design-system/split-card";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -11,6 +11,7 @@ import {
   type MinimizeParts,
   minimizePlan,
 } from "@/lib/views/agent-widget/minimize";
+import { cardPaper, hasPicture } from "@/lib/views/home/card-paper";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { CardTopicLine } from "./AgentCard";
 import {
@@ -66,7 +67,9 @@ const FADE_MS = 300;
 /** The fade of a copy whose way ends early: the member scrolled its place away. */
 const GIVE_UP_MS = 140;
 /** The card's own space around its message, in px, by size: the copy has the same. */
-const PAD = { large: { x: 28, y: 24 }, compact: { x: 20, y: 16 } };
+const PAD = { large: { x: 28, y: 20 }, compact: { x: 20, y: 14 } };
+/** From the first line of a large card to its title, with a picture between them and without. */
+const TITLE_UNDER = { picture: 162, words: 28 };
 /** The width of the message of a large card: the evidence beside it stays out of the copy. */
 const MESSAGE = 460;
 /** The mini card's own space around its tag, in px. */
@@ -182,12 +185,13 @@ export function AgentCardMinimize({
 
   if (!box) return null;
   const pad = compact ? PAD.compact : PAD.large;
+  const paper = paperStyle(cardPaper(card));
   return createPortal(
     <div
       ref={copy}
       aria-hidden
       className={cn(
-        "surface-split pointer-events-none fixed z-toast overflow-hidden will-change-transform",
+        "surface-split pointer-events-none fixed isolate z-toast overflow-hidden will-change-transform",
       )}
       data-card-minimize={card.id}
       style={{
@@ -203,26 +207,35 @@ export function AgentCardMinimize({
         style={compact ? undefined : { maxWidth: MESSAGE - 2 * pad.x }}
         data-part="full"
       >
-        {compact ? null : (
-          <p className="mb-5 flex h-7 items-center gap-2 text-ui font-medium text-fg">
-            <BadgerMark className="h-3 w-auto shrink-0 text-brand-cream" />
-            Ratel agent
-          </p>
-        )}
-        <div className={cn("flex items-center", compact && "h-7")}>
+        {/* The card's paper: the mini card has none, so it goes with the card's own words. */}
+        <span
+          className="absolute inset-y-0 left-0 -z-1"
+          style={{ ...paper, width: compact ? "100%" : MESSAGE }}
+        />
+        <div className="flex h-7 items-center" style={paper}>
           <CardTopicLine card={card} />
         </div>
         <SplitCardTitle
           compact={compact}
-          className={cn("w-fit origin-left", compact ? "mt-1.5" : "mt-2 text-[26px] leading-8")}
+          className={cn("w-fit origin-left", compact ? "mt-2.5" : "text-[26px] leading-8")}
+          style={{
+            color: paper.color,
+            ...(compact
+              ? {}
+              : { marginTop: hasPicture(card) ? TITLE_UNDER.picture : TITLE_UNDER.words }),
+          }}
           data-part="title"
         >
           {card.title}
         </SplitCardTitle>
       </div>
       <div
-        className="mt-3 flex min-h-0 flex-col gap-2"
-        style={compact ? undefined : { maxWidth: MESSAGE - 2 * pad.x }}
+        className="mt-2.5 flex min-h-0 flex-col gap-2"
+        style={{
+          ...paper,
+          backgroundColor: undefined,
+          ...(compact ? {} : { maxWidth: MESSAGE - 2 * pad.x }),
+        }}
         data-part="body"
       >
         <SplitCardText compact={compact}>{card.summary}</SplitCardText>

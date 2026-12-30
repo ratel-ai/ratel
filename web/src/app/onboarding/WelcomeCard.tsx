@@ -1,6 +1,5 @@
 "use client";
 
-import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
@@ -10,16 +9,15 @@ import {
   SplitCard,
   SplitCardText,
   SplitCardTitle,
-  SplitCardTopic,
 } from "@ratel/design-system/split-card";
 import { X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useActionState, useEffect, useId, useState, useTransition } from "react";
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
-import { BadgerStrip } from "@/components/console/badgers/BadgerStrip";
+import { BadgerScene } from "@/components/console/badgers/BadgerScene";
 import { HowIWork } from "@/components/console/onboarding/setup/HowIWork";
-import { QuietButton } from "@/components/console/onboarding/setup/SetupCardFrame";
+import { QuietButton, SetupCardHead } from "@/components/console/onboarding/setup/SetupCardFrame";
 import { projectRoot } from "@/lib/console/navigation";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
@@ -99,26 +97,24 @@ export function WelcomeCard({
         aria-labelledby={title}
         className="card-enter"
         foldable={false}
-        art={
-          <BadgerStrip pose={words.pose ?? undefined} className="h-40">
-            <div className="flex h-14 items-center gap-2 px-5 @min-[440px]/split:px-7">
-              <BadgerMark className="h-3 w-auto shrink-0 text-art-cream" />
-              <span className="text-ui font-medium text-art-cream">Ratel agent</span>
-              {first || !organization ? null : (
-                <Link
-                  href={`/org/${encodeURIComponent(organization.slug)}`}
-                  aria-label="Close"
-                  className={cn(
-                    buttonVariants({ size: "icon-sm", variant: "ghost" }),
-                    "-mr-1.5 ml-auto rounded-full text-art-cream hover:bg-art-cream/15 hover:text-art-cream",
-                  )}
-                >
-                  <X aria-hidden />
-                </Link>
-              )}
-            </div>
-          </BadgerStrip>
+        paper="evergreen"
+        head={
+          <SetupCardHead words={first ? words.topic : ["New project"]}>
+            {first || !organization ? null : (
+              <Link
+                href={`/org/${encodeURIComponent(organization.slug)}`}
+                aria-label="Close"
+                className={cn(
+                  buttonVariants({ size: "icon-sm", variant: "ghost" }),
+                  "-mr-1.5 ml-auto rounded-full",
+                )}
+              >
+                <X aria-hidden />
+              </Link>
+            )}
+          </SetupCardHead>
         }
+        picture={<BadgerScene pose={words.pose ?? undefined} className="h-40" />}
         evidence={how ? <HowIWork /> : undefined}
         actions={
           <div className="flex w-full items-center justify-between gap-2 py-2">
@@ -133,11 +129,10 @@ export function WelcomeCard({
           </div>
         }
       >
-        <SplitCardTopic words={first ? words.topic : ["New project"]} dot="bg-success" />
-        <SplitCardTitle id={title} aria-level={1} className="mt-2">
+        <SplitCardTitle id={title} aria-level={1}>
           {words.title}
         </SplitCardTitle>
-        <SplitCardText className="mt-3">{words.text}</SplitCardText>
+        <SplitCardText className="mt-2.5">{words.text}</SplitCardText>
         <div className="mt-6 flex flex-col gap-5">
           <Field label="Name your project">
             {(id) => (

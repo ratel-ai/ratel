@@ -29,6 +29,7 @@ import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { traceHref } from "@/lib/views/scorers/paths";
 import { AgentCardDetails, hasMore } from "../AgentCardDetails";
 import { FixCardFace } from "../FixCardFace";
+import { FixCases } from "./FixCases";
 import {
   CHANGE_HEIGHT,
   ChangedLines,
@@ -207,21 +208,6 @@ export function CardEvidencePreview({
   card: NeedsYouCard;
   view: CardEvidenceView;
 }) {
-  const fix = card.fix?.eval;
-  if (plan.body.kind === "fix" && fix) {
-    return (
-      <PreviewLine
-        label={`${fix.caption} · Cases passed`}
-        figure={
-          <>
-            {fix.before} <span className="font-sans text-base text-fg-subtle">→</span>{" "}
-            <span className={fix.after > fix.before ? "text-success" : undefined}>{fix.after}</span>
-            <span className="font-sans text-sm text-fg-subtle"> / {fix.total}</span>
-          </>
-        }
-      />
-    );
-  }
   if (read?.state === "reading") {
     return <Skeleton className="h-13 w-full" />;
   }
@@ -264,7 +250,8 @@ function Body({
   const { body } = plan;
   if (body.kind === "fix") {
     return (
-      <div className="flex flex-col gap-5">
+      // The change takes the room over the test, which keeps its place as the change comes.
+      <div className={cn("flex flex-col justify-between gap-3", HELD_HEIGHT)}>
         {data?.kind === "fix" ? (
           <ChangedLines change={data} />
         ) : read?.state === "reading" ? (
@@ -274,7 +261,9 @@ function Body({
             The change cannot be read now. The fix page has it.
           </p>
         )}
-        {card.fix ? (
+        {card.fix?.eval && card.fix.eval.cells.length > 0 ? (
+          <FixCases fix={card.fix} result={card.fix.eval} />
+        ) : card.fix ? (
           <FixCardFace fix={card.fix} fixPage={fixHref(projectId, { peek: card.fix.fixId })} />
         ) : null}
         {card.fix ? null : <FactsLine plan={plan} />}
@@ -284,8 +273,8 @@ function Body({
   if (plan.reads && reader) {
     const Read = reader.reader.Body;
     return (
-      <div className="flex flex-col gap-4">
-        <div className={EVIDENCE_HEIGHT}>
+      <div className={cn("flex flex-col gap-3", EVIDENCE_HEIGHT)}>
+        <div className="min-h-0 flex-1">
           {data ? <Read projectId={projectId} data={data} /> : <Skeleton className="size-full" />}
         </div>
         <FactsLine plan={plan} />
