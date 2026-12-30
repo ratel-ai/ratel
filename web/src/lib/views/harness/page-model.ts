@@ -3,7 +3,6 @@ import { wilsonInterval } from "@/lib/readings/stats";
 import { formatPercent } from "@/lib/synthesis/traces/v2/format";
 import { experimentHref, turnHref } from "@/lib/views/evals/paths";
 import { type DiffRow, diffLines } from "@/lib/views/prompt-edits/domain/edit";
-import type { PartAdvice, RunAdvice } from "./advice";
 import type { ArmAnswers } from "./arm-answers";
 import { changedCases } from "./changed-cases";
 import { costWarning } from "./cost-change";
@@ -206,30 +205,6 @@ export type StandInView = {
   oneStep: { cases: number; of: number; text: string } | null;
   warnings: string[];
 };
-
-export type PartAdviceView = {
-  reason: string;
-  tone: "neutral" | "success";
-  label: string;
-};
-/** The advice about the next run of each part, as the page shows it. */
-export type AdviceView = Omit<RunAdvice, "parts"> & {
-  parts: Record<CandidateKind, PartAdviceView>;
-};
-
-const ADVICE: Record<PartAdvice["state"], Pick<PartAdviceView, "tone" | "label">> = {
-  no_run: { tone: "neutral", label: "No run yet" },
-  worth_it: { tone: "success", label: "A new run is worth it" },
-  wait: { tone: "neutral", label: "Nothing new, wait" },
-};
-
-export function adviceView({ parts, ...costs }: RunAdvice): AdviceView {
-  const view = (part: CandidateKind): PartAdviceView => ({
-    reason: parts[part].reason,
-    ...ADVICE[parts[part].state],
-  });
-  return { parts: { prompt: view("prompt"), playbook: view("playbook") }, ...costs };
-}
 
 const METHOD_NAMES: Record<HarnessMethodId, string> = { gepa: "GEPA", ace: "ACE" };
 

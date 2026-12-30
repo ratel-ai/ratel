@@ -9,9 +9,10 @@ import { HarnessChoices } from "@/components/console/harness/HarnessChoices";
 import { HarnessRuns } from "@/components/console/harness/HarnessRuns";
 import { HarnessRunView } from "@/components/console/harness/HarnessRunView";
 import { HarnessSkeleton } from "@/components/console/harness/HarnessSkeletons";
+import { HealingSwitch } from "@/components/console/harness/HealingSwitch";
+import { LiveQuality } from "@/components/console/harness/LiveQuality";
 import { MeasureSharesDialog } from "@/components/console/harness/MeasureSharesDialog";
 import { NoRun } from "@/components/console/harness/NoRun";
-import { PartAdvice } from "@/components/console/harness/PartAdvice";
 import { PartShares } from "@/components/console/harness/PartShares";
 import { StartRunDialog } from "@/components/console/harness/StartRunDialog";
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
@@ -25,8 +26,11 @@ import { runsOfPart } from "@/lib/views/harness/home-model";
 import { loadHarnessHome, loadHarnessRunPage } from "@/lib/views/harness/page-load";
 import { isPart } from "@/lib/views/harness/parts";
 import { harnessHref, harnessPartHref } from "@/lib/views/harness/paths";
+import { loadSelfHealing } from "@/lib/views/harness/self-healing";
 import { loadShares } from "@/lib/views/harness/shares";
 import { sharesView } from "@/lib/views/harness/shares-view";
+import type { CandidateKind } from "@/lib/views/harness/types";
+import { liveHealingDeps } from "@/lib/views/harness/wiring";
 
 /**
  * The one Harness page (`harness`, ADR-0039). Its three addresses differ only in what is open: the
@@ -45,6 +49,9 @@ const readHome = cache(async (projectId: string) => {
   ]);
   return { project, canChange: !isRestricted, ...home };
 });
+
+/** The switch, live quality and the history, one read for both places that show them. */
+const readHealing = cache((projectId: string) => loadSelfHealing(projectId, liveHealingDeps()));
 
 /** What an address opens. With no part and no run: the part that needs a person. */
 export type HarnessAddress = { projectId: string; part?: string; runId?: string };
@@ -80,15 +87,15 @@ export function harnessScreen(params: Promise<HarnessAddress>) {
 }
 
 async function HarnessActions({ projectId }: { projectId: string }) {
-  const { project, canChange, prompts, advice, hasTraces } = await readHome(projectId);
+  const { project, canChange, prompts, cost, hasTraces } = await readHome(projectId);
   return canChange && hasTraces ? (
-    <StartRunDialog projectId={project.id} prompts={prompts} cost={advice.cost} />
+    <StartRunDialog projectId={project.id} prompts={prompts} cost={cost.cost} />
   ) : null;
 }
 
 async function HarnessBody({ projectId, part: asked, runId: askedRun }: HarnessAddress) {
   const home = await readHome(projectId);
-  const { project, canChange, runs, choices, waiting, prompts, advice, promptBlocked } = home;
+  const { project, canChange, runs, choices, waiting, prompts, cost, promptBlocked } = home;
   // An address of a part that the page had before: skills, the model or the tools.
   if (asked !== undefined && !isPart(asked)) redirect(harnessHref(project.id));
   if (askedRun !== undefined && !z.uuid().safeParse(askedRun).success) notFound();
@@ -109,7 +116,7 @@ async function HarnessBody({ projectId, part: asked, runId: askedRun }: HarnessA
         label={label}
         primary={primary}
         prompts={prompts}
-        cost={advice.cost}
+        cost={cost.cost}
       />
     ) : null;
   // Newest first: a run after the one that the part opens with is not an older one.
@@ -120,12 +127,22 @@ async function HarnessBody({ projectId, part: asked, runId: askedRun }: HarnessA
   const goesOn = runs.find(({ id, state }) => state.open && id !== runId);
   // A run that only found that there is no prompt has no result: the page says what to do instead.
   const isEmpty = !model || (!askedRun && blocked && !model.prompt && !model.state.open);
-  // Not while a run goes on, and not after one that failed or stopped: that run says what to do.
-  const isAdvised =
-    !isEmpty && !model?.state.open && ["success", "neutral"].includes(model?.state.tone ?? "");
+  const quality =
+    isOlder || !home.hasTraces ? null : (
+      <Suspense fallback={null}>
+        <HarnessQuality projectId={project.id} />
+      </Suspense>
+    );
   return (
     <>
-      <HarnessChoices choices={choices} current={part} />
+      <div className="flex flex-col gap-4">
+        <HarnessChoices choices={choices} current={part} />
+        {part && home.hasTraces ? (
+          <Suspense fallback={<Skeleton className="h-8 w-full" />}>
+            <HarnessHealing projectId={project.id} part={part} canChange={canChange} />
+          </Suspense>
+        ) : null}
+      </div>
       {goesOn ? (
         <Notice
           href={goesOn.href}
@@ -141,13 +158,16 @@ async function HarnessBody({ projectId, part: asked, runId: askedRun }: HarnessA
         />
       ) : null}
       {isEmpty && part ? (
-        <NoRun
-          part={part}
-          hasTraces={home.hasTraces}
-          blocked={blocked}
-          playbookHref={harnessPartHref(project.id, "playbook")}
-          start={start("Start a run", true)}
-        />
+        <>
+          <NoRun
+            part={part}
+            hasTraces={home.hasTraces}
+            blocked={blocked}
+            playbookHref={harnessPartHref(project.id, "playbook")}
+            start={start("Start a run", true)}
+          />
+          {quality}
+        </>
       ) : model ? (
         <HarnessRunView
           // The switch of the text and the open cases are of one run.
@@ -157,13 +177,9 @@ async function HarnessBody({ projectId, part: asked, runId: askedRun }: HarnessA
           canShip={canChange}
           configUrl={`${BASE_URL}/v1/agent-config`}
           newRun={start("Start a new run")}
+          quality={quality}
           shares={<HarnessShares projectId={project.id} />}
         />
-      ) : null}
-      {part && isAdvised ? (
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-ui" data-run-advice="">
-          <PartAdvice advice={advice.parts[part]} />
-        </p>
       ) : null}
       {others.length > 0 ? <HarnessRuns runs={others} /> : null}
     </>
@@ -186,6 +202,32 @@ function Notice({ title, href, link }: { title: string; href: string; link: stri
   );
 }
 
+async function HarnessHealing({
+  projectId,
+  part,
+  canChange,
+}: {
+  projectId: string;
+  part: CandidateKind;
+  canChange: boolean;
+}) {
+  const { settings, status } = await readHealing(projectId);
+  return (
+    <HealingSwitch
+      projectId={projectId}
+      part={part}
+      settings={settings}
+      status={status[part]}
+      canChange={canChange}
+    />
+  );
+}
+
+async function HarnessQuality({ projectId }: { projectId: string }) {
+  const { chart, history } = await readHealing(projectId);
+  return <LiveQuality chart={chart} history={history} />;
+}
+
 /** What each part adds to the overall score. It is in a closed part, so the page does not wait for it. */
 function HarnessShares({ projectId }: { projectId: string }) {
   return (
@@ -196,7 +238,7 @@ function HarnessShares({ projectId }: { projectId: string }) {
 }
 
 async function HarnessSharesRead({ projectId }: { projectId: string }) {
-  const [{ canChange, advice }, shares] = await Promise.all([
+  const [{ canChange, cost }, shares] = await Promise.all([
     readHome(projectId),
     loadShares(projectId),
   ]);
@@ -210,7 +252,7 @@ async function HarnessSharesRead({ projectId }: { projectId: string }) {
             projectId={projectId}
             again={view.result !== null}
             limit={view.limit}
-            cost={advice.measureCost}
+            cost={cost.measureCost}
           />
         ) : null
       }

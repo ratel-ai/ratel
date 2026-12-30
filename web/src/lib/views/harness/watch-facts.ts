@@ -83,6 +83,33 @@ export async function ruleLevels(
   });
 }
 
+export type QualityDay = { day: string; tasks: number; passed: number };
+
+/** The scored tasks of each UTC day with one, the oldest first. A task passes when each rule passed. */
+export async function qualityByDay(
+  projectId: string,
+  rules: readonly Rule[],
+  period: Period,
+  { db, client }: Pick<FactsDeps, "db" | "client">,
+): Promise<QualityDay[]> {
+  const scores = await scoresIn(projectId, rules, period, db);
+  if (!scores) return [];
+  const rows = await chRows<Count & { day: string }>(
+    await client(),
+    ch`SELECT toString(day) AS day, toInt64(count()) AS runs, toInt64(countIf(ok)) AS passes
+      FROM (
+        SELECT trace_id, toDate(min(trace_started_at), 'UTC') AS day, min(passed) AS ok
+        ${scores} GROUP BY trace_id
+      )
+      GROUP BY day ORDER BY day`,
+  );
+  return rows.map(({ day, runs, passes }) => ({
+    day,
+    tasks: Number(runs),
+    passed: Number(passes),
+  }));
+}
+
 /** The scored tasks of a period by topic and by tool. A task passes when each of the rules passed. */
 export async function placesIn(
   projectId: string,

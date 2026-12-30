@@ -128,6 +128,8 @@ function resultState(
   ship: Result["ship"],
   verdict: "better" | "worse" | "close",
 ): PartChoice["state"] {
+  const isWorse = ship.history.some((live) => !live.endedAt && live.verdict === "worse");
+  if (isWorse) return { label: "Live, and worse", tone: "danger" };
   if (ship.state === "live") return { label: "Live", tone: "success" };
   if (verdict === "worse") return { label: "Worse than before", tone: "danger" };
   if (verdict === "close") return { label: "No clear gain", tone: "neutral" };

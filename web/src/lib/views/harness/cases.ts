@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { traceTurns } from "@/lib/ledger/schema";
 import { resolveDataset } from "@/lib/views/evals/datasets";
 import { currentVersion } from "@/lib/views/evals/domain/case";
@@ -224,19 +224,6 @@ export function ownTurns(projectId: string) {
     eq(traceTurns.status, "closed"),
     sql`not exists (select 1 from ${sandboxRuns} where ${sandboxRuns.projectId} = ${projectId} and ${OTLP_KEY} || ${sandboxRuns.traceId} = ${traceTurns.turnKey})`,
   );
-}
-
-/** The failed turns that ended after `since`. */
-export async function failedTurnsSince(
-  projectId: string,
-  since: Date,
-  db: HarnessDb,
-): Promise<number> {
-  const [row] = await db
-    .select({ failed: count() })
-    .from(traceTurns)
-    .where(and(ownTurns(projectId), gt(traceTurns.endedAt, since), FAILED));
-  return row?.failed ?? 0;
 }
 
 /**

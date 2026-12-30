@@ -23,6 +23,7 @@ export function HarnessRunView({
   canShip,
   configUrl,
   newRun,
+  quality,
   shares,
 }: {
   model: RunPageModel;
@@ -33,6 +34,8 @@ export function HarnessRunView({
   configUrl: string;
   /** The button that starts a run of the same part. */
   newRun?: ReactNode;
+  /** Live quality and what Ratel did: below the result, which a person can act on. */
+  quality?: ReactNode;
   /** What each part adds to the overall score. */
   shares?: ReactNode;
 }) {
@@ -62,6 +65,7 @@ export function HarnessRunView({
           {message}
         </Callout>
       ))}
+      {quality}
       {live ? (
         <Section
           title="On live traffic"

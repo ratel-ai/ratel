@@ -47,7 +47,7 @@ export function ResultCard({
             <CopyText
               text={prompt ? prompt.text : (playbook?.markdown ?? "")}
               label={prompt ? "Copy prompt" : "Copy playbook"}
-              variant={isProven ? "primary" : "secondary"}
+              variant={isProven && live?.verdict !== "worse" ? "primary" : "secondary"}
             />
             <ShipCandidate
               projectId={projectId}

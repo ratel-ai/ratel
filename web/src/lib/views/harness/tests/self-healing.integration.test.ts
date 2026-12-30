@@ -10,6 +10,7 @@ import { candidatesOf } from "../queries";
 import { createHarnessRegistration } from "../register";
 import { advanceHarnessRun } from "../run";
 import { type HarnessRunRow, harnessDecisions, harnessRuns, harnessSettings } from "../schema";
+import { loadSelfHealing } from "../self-healing";
 import { livePlaybook, shipHarnessCandidate } from "../ship";
 import { lookAtLiveTexts, projectsToLookAt } from "../sight";
 import { readLiveScores } from "../track";
@@ -120,6 +121,9 @@ async function world(parts: Record<CandidateKind, boolean>) {
         await tellRoundEnd(projectId, runId, { db, tell });
       }
     },
+    /** What the page shows. */
+    healing: () =>
+      loadSelfHealing(projectId, { ...watchDeps, tracesSharePrompt: async () => false }),
     /** What the live agent reads from Ratel. */
     served: async () => ({
       prompt: (await getPrompt(projectId, prompt.id, db))?.text,
@@ -154,6 +158,13 @@ for (const part of ["playbook", "prompt"] as const) {
       [`Quality fell, and Ratel trains the ${part}`, `A better ${part} waits for you`],
     );
     assert.deepEqual(await t.served(), old, "nothing goes live without a person");
+    const offered = await t.healing();
+    assert.equal(offered.status[part].text, "A tested version waits for you.");
+    assert.match(offered.history[0]?.text ?? "", /The new version passes .* It waits for you\./);
+    assert.deepEqual(offered.chart?.marks, []);
+    const points = offered.chart?.points ?? [];
+    assert.ok(points.length > 20, "a point for each day with enough scored tasks");
+    assert.ok((points[0]?.rate ?? 0) > (points.at(-1)?.rate ?? 1), "the drop is in the chart");
 
     await t.tick(1);
     assert.equal((await t.decisions()).at(-1)?.code, "result_waits");
@@ -183,7 +194,16 @@ for (const part of ["playbook", "prompt"] as const) {
     assert.deepEqual(await t.served(), now, "nothing goes back without a person");
     assert.equal((await t.decisions()).at(-1)?.code, "worse_live");
 
+    const worse = await t.healing();
+    assert.equal(worse.status[part].text, `Live quality is worse with the new ${part}.`);
+    assert.equal(worse.chart?.marks.length, 1);
+    assert.match(
+      worse.history.find(({ tone }) => tone === "danger")?.text ?? "",
+      /went live\. Live quality is worse: \d+% of the tasks passed before, and 25% after\./,
+    );
+
     assert.ok((await takeBack(input, t.person)).ok);
+    assert.match((await t.healing()).history[0]?.text ?? "", /A person took the new .* back/);
     assert.deepEqual(await t.served(), old);
     assert.equal((await t.runs()).length, 1);
   });

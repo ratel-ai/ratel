@@ -55,3 +55,7 @@ export const LOOK_TASKS = 30;
 export const LOOK_TEXTS = 3;
 /** The share of the words of a text that a close copy keeps, in their order. */
 export const CLOSE_KEPT = 0.9;
+/** The days that the chart of live quality shows. */
+export const CHART_DAYS = RECENT_DAYS + NORMAL_DAYS;
+/** A day with fewer scored tasks is no point of the chart: one task would move it too much. */
+export const CHART_MIN_TASKS = 5;

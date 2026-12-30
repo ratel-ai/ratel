@@ -20,7 +20,6 @@ import { judgeDeps } from "@/lib/views/evals/judge-deps";
 import { configReadsOf, sandboxRunsToday } from "@/lib/views/sandboxes";
 import { resolveJudgeEngine } from "@/lib/views/scorers/judge";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
-import { answerCost, liveAdviceDeps } from "./advice";
 import { recentTurns } from "./cases";
 import { loadRecordings } from "./evaluators/recordings";
 import { harnessEnabledForProject } from "./gate";
@@ -31,9 +30,11 @@ import type { RoundFunds } from "./month-budget";
 import { createHarnessDeps } from "./pipeline";
 import type { HarnessDb } from "./queries";
 import { queueHarnessRun } from "./queue";
+import { answerCost, liveCostDeps } from "./round-cost";
 import { approvedRules } from "./rules";
 import type { HarnessDeps } from "./run";
 import { promptBase } from "./run-part";
+import type { SelfHealingDeps } from "./self-healing";
 import type { SettingsDeps } from "./settings";
 import type { ShipDeps } from "./ship";
 import type { SightDeps } from "./sight";
@@ -84,7 +85,7 @@ function liveFunds(db: HarnessDb): RoundFunds {
     now: () => new Date(),
     async prices(subject) {
       const [answer, judge, rules] = await Promise.all([
-        answerCost(subject.projectId, liveAdviceDeps(db)),
+        answerCost(subject.projectId, liveCostDeps(db)),
         judgeDeps().judge.judgeFor(subject),
         approvedRules(subject.projectId, db),
       ]);
@@ -114,6 +115,14 @@ export function liveScoringDeps(): LiveScoringDeps {
     now: () => new Date(),
     engine: async (projectId) =>
       resolveJudgeEngine((await providersForProject(projectId)).decisions),
+  };
+}
+
+export function liveHealingDeps(): SelfHealingDeps {
+  return {
+    ...liveSettingsDeps(),
+    client: telemetryReadClient,
+    topicNames: projectTaskNames,
   };
 }
 

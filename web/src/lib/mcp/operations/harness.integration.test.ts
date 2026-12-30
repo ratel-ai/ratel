@@ -6,10 +6,10 @@ import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { harnessOperations } from "@/lib/mcp/operations/harness";
 import { buildRegistry } from "@/lib/mcp/registry";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
-import { type AdviceDeps, loadRunAdvice } from "@/lib/views/harness/advice";
 import { VERSIONS } from "@/lib/views/harness/measure";
 import { loadHarnessRunPage } from "@/lib/views/harness/page-load";
 import { armResultsOf, storeCandidate, updateHarnessRun } from "@/lib/views/harness/queries";
+import { type CostDeps, loadRoundCost } from "@/lib/views/harness/round-cost";
 import {
   harnessArmResults,
   harnessDecisions,
@@ -41,7 +41,7 @@ async function setup({ enabled = true, optIn = true, funds = freeFunds } = {}) {
   const { db } = await createEvalsDb();
   const prompt = await seedPrompt(db);
   const queued: string[] = [];
-  const adviceDeps: AdviceDeps = {
+  const costDeps: CostDeps = {
     db,
     costs: async (_projectId, ids) =>
       new Map(ids.map((id) => [id, { costUsd: 0.02, tokens: 10, priced: true, source: "events" }])),
@@ -58,7 +58,7 @@ async function setup({ enabled = true, optIn = true, funds = freeFunds } = {}) {
         queue: async (_projectId, runId) => queued.push(runId),
       }),
       track: () => track,
-      advice: () => adviceDeps,
+      costs: () => costDeps,
       ship: () => ({ db, enabled: async () => enabled, now: () => new Date() }),
       settings: () => ({
         db,
@@ -90,7 +90,7 @@ async function setup({ enabled = true, optIn = true, funds = freeFunds } = {}) {
     // biome-ignore lint/suspicious/noExplicitAny: the JSON that a client reads
     return answer.data as any;
   };
-  return { db, prompt, queued, adviceDeps, track, call, read };
+  return { db, prompt, queued, costDeps, track, call, read };
 }
 
 type T = Awaited<ReturnType<typeof setup>>;
@@ -365,7 +365,11 @@ test("a client reads the settings and changes them, but not the project agent", 
   assert.deepEqual(await t.read("get_harness_settings"), changed);
   assert.equal(changed.rules.length, 3);
 
-  assert.deepEqual(await t.read("list_harness_decisions"), { count: 0, decisions: [] });
+  assert.deepEqual(await t.read("list_harness_decisions"), {
+    count: 0,
+    decisions: [],
+    history: [],
+  });
   await t.db.insert(harnessDecisions).values({
     projectId: PROJECT_ID,
     day: "2026-11-20",
@@ -375,7 +379,11 @@ test("a client reads the settings and changes them, but not the project agent", 
     numbers: { rules: [], place: null, toolErrors: null, confirms: null },
     decidedAt: new Date(),
   });
-  const { decisions } = await t.read("list_harness_decisions");
+  const { decisions, history } = await t.read("list_harness_decisions");
+  assert.deepEqual(
+    history.map(({ text }: { text: string }) => text),
+    ["Tool errors rose."],
+  );
   assert.deepEqual([decisions[0].outcome, decisions[0].reason], ["blocked", "Tool errors rose."]);
 
   const agent = await t.call("change_harness_settings", { playbook: false }, {
@@ -386,24 +394,18 @@ test("a client reads the settings and changes them, but not the project agent", 
   assert.equal(agent.error, "forbidden");
 });
 
-test("the list says if a new run is worth its cost, as the page does", async () => {
+test("the list says what a new run costs at most, as the page does", async () => {
   const t = await setup();
-  const advice = async () => {
+  const costOf = async () => {
     const { newRun } = await t.read("list_harness_runs");
-    assert.deepEqual(newRun, await loadRunAdvice(PROJECT_ID, t.adviceDeps));
+    assert.deepEqual(newRun, await loadRoundCost(PROJECT_ID, t.costDeps));
     return newRun;
   };
-  const before = await advice();
-  assert.deepEqual(
-    [before.parts.prompt.state, before.parts.playbook.state, before.maxCostUsd],
-    ["no_run", "no_run", null],
-  );
+  assert.equal((await costOf()).maxCostUsd, null);
   await t.read("start_harness_run", { part: "prompt", promptId: t.prompt.id });
   await seedTurns(t.db, [{ session: "s", minute: 1 }]);
-  const open = await advice();
-  assert.equal(open.parts.prompt.state, "wait");
-  assert.equal(open.maxCostUsd?.toFixed(2), "3.60");
-  assert.equal(t.queued.length, 1, "to read the advice starts nothing");
+  assert.equal((await costOf()).maxCostUsd?.toFixed(2), "3.60");
+  assert.equal(t.queued.length, 1, "to read the cost starts nothing");
 });
 
 test("a candidate is approved and shipped over MCP, but not by the project agent", async () => {

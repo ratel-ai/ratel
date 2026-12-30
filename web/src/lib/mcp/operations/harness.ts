@@ -16,7 +16,6 @@ import { getDb } from "@/lib/platform/db/client";
 import type { FeatureFlagDeps } from "@/lib/platform/experimental-features";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { wilsonInterval } from "@/lib/readings/stats";
-import { type AdviceDeps, liveAdviceDeps, loadRunAdvice } from "@/lib/views/harness/advice";
 import { changedCases } from "@/lib/views/harness/changed-cases";
 import { harnessEnabledForProject } from "@/lib/views/harness/gate";
 import {
@@ -38,12 +37,14 @@ import {
   type HarnessDb,
   listHarnessRuns,
 } from "@/lib/views/harness/queries";
+import { type CostDeps, liveCostDeps, loadRoundCost } from "@/lib/views/harness/round-cost";
 import { partOfRun } from "@/lib/views/harness/run-part";
 import type {
   HarnessArmResultRow,
   HarnessCandidateRow,
   HarnessRunRow,
 } from "@/lib/views/harness/schema";
+import { loadHistory } from "@/lib/views/harness/self-healing";
 import {
   changeSettings,
   loadSettings,
@@ -91,7 +92,7 @@ export type HarnessOperationDeps = {
   ship: () => ShipDeps;
   settings: () => SettingsDeps;
   track: () => TrackDeps;
-  advice: () => AdviceDeps;
+  costs: () => CostDeps;
   organizationIdOf: (projectId: string) => Promise<string | null>;
   contentOptIn: (projectId: string) => Promise<boolean>;
 };
@@ -103,7 +104,7 @@ const liveDeps: HarnessOperationDeps = {
   ship: liveShipDeps,
   settings: liveSettingsDeps,
   track: () => liveTrackDeps(),
-  advice: () => liveAdviceDeps(),
+  costs: () => liveCostDeps(),
   organizationIdOf: async (projectId) => (await getOrganizationByProjectId(projectId))?.id ?? null,
   ...defaultContentAccessDeps,
 };
@@ -227,7 +228,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "List what Ratel decided for Harness",
       description:
-        "What Ratel saw in the live quality of the project each day while a part is on, newest first: normal, started (a round, with its run id), waited or blocked, the part that the cause points at, the reason in words, and the numbers (the pass rate of each eval rule now and in the 4 weeks before, the place of the failures, tool errors, corrections).",
+        "What Ratel saw in the live quality of the project each day while a part is on, newest first: normal, started (a round, with its run id), waited or blocked, the part that the cause points at, the reason in words, and the numbers (the pass rate of each eval rule now and in the 4 weeks before, the place of the failures, tool errors, corrections). history tells the same story in sentences, with what went live and how live quality changed after it.",
       keywords: ["self-healing", "why did harness", "quality drop", "harness history"],
       scope: "project",
       mutates: false,
@@ -235,7 +236,10 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       params: z.object({ ...projectScoped, limit: z.number().int().min(1).max(100).default(30) }),
       async execute(ctx, { limit }) {
         await requireEnabled(deps, ctx);
-        const rows = await listDecisions(ctx.projectId, limit, deps.db());
+        const [rows, history] = await Promise.all([
+          listDecisions(ctx.projectId, limit, deps.db()),
+          loadHistory(ctx.projectId, deps.db()),
+        ]);
         return {
           data: {
             count: rows.length,
@@ -248,6 +252,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
               reason,
               numbers,
             })),
+            history: history.map(({ at, text }) => ({ at: at.toISOString(), text })),
           },
         };
       },
@@ -455,7 +460,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "List harness runs",
       description:
-        "The project's harness runs, newest first: the part each one improves (prompt or playbook), its status, why it ended, its number of cases and what its models cost. newRun says for each part if a new run is worth it (no_run, worth_it or wait), why, and what its agent answers cost at most (measureCost: those of a measurement). get_harness_run reads one with its results.",
+        "The project's harness runs, newest first: the part each one improves (prompt or playbook), its status, why it ended, its number of cases and what its models cost. newRun says what the agent answers of a new run cost at most (measureCost: those of a measurement). get_harness_run reads one with its results.",
       keywords: ["harness", "optimizer", "gepa", "ace"],
       scope: "project",
       mutates: false,
@@ -466,7 +471,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         const tracker = new TruncationTracker();
         const [rows, newRun] = await Promise.all([
           listHarnessRuns(ctx.projectId, limit + 1, deps.db()),
-          loadRunAdvice(ctx.projectId, deps.advice()),
+          loadRoundCost(ctx.projectId, deps.costs()),
         ]);
         const runs = tracker.take(capRows(rows, limit)).map(runView);
         return {

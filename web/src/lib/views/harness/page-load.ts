@@ -1,15 +1,12 @@
 import { listPrompts } from "@/lib/catalog/agent-config/queries";
 import { getDb } from "@/lib/platform/db/client";
 import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
-import { type AdviceDeps, liveAdviceDeps, loadRunAdvice } from "./advice";
 import { type AnswersDeps, liveAnswersDeps, loadArmAnswers } from "./arm-answers";
 import { loadHarnessCases, recentTurns } from "./cases";
 import { DEFAULT_SCORERS } from "./evaluator";
 import { openPart, type PartChoice, partChoices, promptBlocked, waitingRuns } from "./home-model";
 import { loadResults } from "./improved";
 import {
-  type AdviceView,
-  adviceView,
   type RunListRow,
   type RunPageModel,
   type RunResult,
@@ -27,6 +24,7 @@ import {
   type HarnessDb,
   listHarnessRuns,
 } from "./queries";
+import { type CostDeps, liveCostDeps, loadRoundCost, type RoundCost } from "./round-cost";
 import type { HarnessArmResultRow, HarnessRunRow } from "./schema";
 import { shipStatesOf } from "./ship";
 import { liveTrackDeps, loadLiveTrack, type TrackDeps } from "./track";
@@ -49,8 +47,8 @@ export type HarnessHome = {
   /** Why no run can rewrite the prompt. Null: one can, or no run looked. */
   promptBlocked: string | null;
   hasTraces: boolean;
-  /** Whether a new run of each part is worth its cost, and that cost. */
-  advice: AdviceView;
+  /** What a run and a measurement cost at most. */
+  cost: RoundCost;
   /** The Catalog prompts that a run can improve. */
   prompts: Array<{ id: string; name: string }>;
 };
@@ -58,12 +56,12 @@ export type HarnessHome = {
 export async function loadHarnessHome(
   projectId: string,
   db: HarnessDb = getDb(),
-  costs: AdviceDeps = liveAdviceDeps(db),
+  costs: CostDeps = liveCostDeps(db),
 ): Promise<HarnessHome> {
-  const [runs, prompts, advice, results, turns] = await Promise.all([
+  const [runs, prompts, cost, results, turns] = await Promise.all([
     listHarnessRuns(projectId, LIST_LIMIT, db),
     listPrompts(projectId, { status: "published" }, db),
-    loadRunAdvice(projectId, costs),
+    loadRoundCost(projectId, costs),
     loadResults(projectId, LIST_LIMIT, db),
     recentTurns(projectId, db, 1),
   ]);
@@ -77,7 +75,7 @@ export async function loadHarnessHome(
     waiting,
     promptBlocked: blocked,
     hasTraces: turns.length > 0,
-    advice: adviceView(advice),
+    cost,
     prompts: prompts.map(({ id, name }) => ({ id, name })),
   };
 }

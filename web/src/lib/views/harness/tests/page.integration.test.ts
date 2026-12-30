@@ -672,16 +672,13 @@ test("a run in progress says what it does now", async () => {
     /The run tests the new prompt .*the same test cases .* at most 4\. 0 of at most 8 test answers are done/,
   );
   assert.match(html, /role="progressbar"/);
-  const { runs, prompts: catalog, advice, choices } = await homeOf(t);
+  const { runs, prompts: catalog, choices } = await homeOf(t);
   assert.deepEqual(
     catalog.map(({ name }) => name),
     ["support"],
   );
   assert.equal(choices[0]?.state.label, "Testing");
   assert.match(visibleText(render(createElement(HarnessRuns, { runs }))), /Prompt support Testing/);
-  for (const part of ["prompt", "playbook"] as const) {
-    assert.match(advice.parts[part].reason, /A run goes on now/);
-  }
   assert.equal(await loadHarnessRunPage(ORGANIZATION_ID, runId, t.db), null);
 });
 
