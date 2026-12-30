@@ -87,6 +87,10 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
     key: "fixRequests",
     note: "Improvements ask a person to act through one request per fix: a fix that is ready or blocked opens a request and one linked card. list_fix_requests reads them, decide_fix_request answers one, and list_fixes and get_fix give each fix's stage.",
   },
+  {
+    key: "cardDeck",
+    note: "The new look of the cards of the project agent and of the setup: a paper for each type and a picture of the data. It changes only how a card looks. No tool reads it.",
+  },
 ];
 
 export interface AccountOperationDeps {

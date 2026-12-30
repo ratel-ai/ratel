@@ -30,6 +30,7 @@ import {
   useState,
 } from "react";
 import type { CardActInput, CardActResult } from "@/components/console/agent/AgentCard";
+import { CardLookProvider } from "@/components/console/agent/CardLook";
 import { NeedsYouCards } from "@/components/console/agent/NeedsYouCards";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
 import { ScoreLead } from "@/components/console/health/focused/FocusedScore";
@@ -1274,27 +1275,29 @@ function Cards({
   }
   // The Overview's deck: the open card in front, the others behind it, its own empty state.
   return (
-    <NeedsYouCards
-      projectId={projectId}
-      cards={cards}
-      onAct={act}
-      emptyDescription="Ratel's agent puts what it proposes and finds here."
-      title={heading || undefined}
-      // Inline the frame is short: the compact card keeps its actions in view.
-      size={ratel.displayMode === "inline" ? "compact" : "large"}
-      footer={
-        block.more > 0 || block.setup ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {block.setup ? <SetupStep setup={block.setup} open={ratel.openInConsole} /> : null}
-            {block.more > 0 ? (
-              <Button variant="ghost" size="sm" onClick={() => ratel.openInConsole(block.href)}>
-                {block.more} more in Ratel
-              </Button>
-            ) : null}
-          </div>
-        ) : undefined
-      }
-    />
+    <CardLookProvider look={block.look}>
+      <NeedsYouCards
+        projectId={projectId}
+        cards={cards}
+        onAct={act}
+        emptyDescription="Ratel's agent puts what it proposes and finds here."
+        title={heading || undefined}
+        // Inline the frame is short: the compact card keeps its actions in view.
+        size={ratel.displayMode === "inline" ? "compact" : "large"}
+        footer={
+          block.more > 0 || block.setup ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {block.setup ? <SetupStep setup={block.setup} open={ratel.openInConsole} /> : null}
+              {block.more > 0 ? (
+                <Button variant="ghost" size="sm" onClick={() => ratel.openInConsole(block.href)}>
+                  {block.more} more in Ratel
+                </Button>
+              ) : null}
+            </div>
+          ) : undefined
+        }
+      />
+    </CardLookProvider>
   );
 }
 

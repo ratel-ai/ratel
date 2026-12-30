@@ -9,6 +9,7 @@
  * the agent.
  */
 import { z } from "zod";
+import type { CardLook } from "@/lib/contracts/card-look";
 import { MEASURES, QUERY_VERSION, type Query } from "@/lib/contracts/query";
 import { McpOperationError } from "@/lib/mcp/errors";
 import type { OperationCall } from "@/lib/mcp/registry";
@@ -265,6 +266,8 @@ export interface ShownCards {
   more: number;
   /** The step of the project's setup that the Overview has in front; null once the setup is over. */
   setup: { title: string; index: number; total: number; href: string } | null;
+  /** The look of the cards, as the console has it; absent (a card kept from before it) is `plain`. */
+  look?: CardLook;
   href: string;
   source: string;
 }
@@ -829,7 +832,9 @@ async function resolveCards(
   call: OperationCall,
   projectId: string,
 ): Promise<{ block: ShownBlock; line: string }> {
-  const data = ok(index, await call("list_agent_cards", {}));
+  const result = await call("list_agent_cards", {}, { forView: true });
+  const data = ok(index, result);
+  const { look } = ((result.ok && result.view) || {}) as { look?: CardLook };
   const open = ((data.cards as Data[] | undefined) ?? []).filter(
     (card) =>
       card.status === "open" &&
@@ -844,6 +849,7 @@ async function resolveCards(
     cards: open.slice(0, limit),
     more: Math.max(0, open.length - limit),
     setup,
+    look: look ?? "plain",
     href: `/project/${encodeURIComponent(projectId)}`,
     source: "Ratel · Needs you",
   };

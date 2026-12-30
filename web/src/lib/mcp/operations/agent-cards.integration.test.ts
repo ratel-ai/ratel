@@ -84,6 +84,8 @@ const agentRegistry = buildRegistry(
 
 function operations(withSetup = false) {
   const list = agentCardOperations({
+    cardLook: async ({ organizationId, projectId, actor }) =>
+      organizationId === ORG && projectId === PROJECT && actor === "user_ana" ? "deck" : "plain",
     cardDeps: (access, approver) => ({
       ...access,
       store,
@@ -161,6 +163,12 @@ test("list_agent_cards then resolve_agent_card accepts one, audited with the sur
     cards: Array<{ id: string; actions: string[]; threadHref: string }>;
   };
   assert.equal(listed.count, 1);
+  const views = await Promise.all(
+    [ctx, { ...ctx, forView: true }].map(
+      async (as) => (await run("list_agent_cards", {}, as)).view,
+    ),
+  );
+  assert.deepEqual(views, [undefined, { look: "deck" }], "only a view reads the look of the cards");
   assert.deepEqual(listed.cards[0]?.actions, ["accept", "reject", "skip", "defer"]);
   assert.equal(listed.cards[0]?.threadHref, `/project/${PROJECT}/agent?thread=${THREAD}`);
 
