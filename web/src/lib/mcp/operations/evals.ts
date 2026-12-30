@@ -1112,7 +1112,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       domain: "evals",
       title: "Compare two eval runs",
       description:
-        "Sandbox evals, not the run_eval fix gate: use this tool to compare the cases of an eval run with the pinned baseline, or with baselineRunId. It returns the verdict, its rule, the changed cases with both outputs, and the change in the cost and the time of one agent run. It leaves out the cases whose scorers differ, and says why. For the score of each eval, use evals_get_run.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to compare the cases of an eval run with the pinned baseline, or with baselineRunId. It returns the verdict, its rule, the changed cases with both outputs, and the change in cost and time of one agent run (for a matrix, by variant: figuresDelta.run is then null). It leaves out the cases whose scorers differ. For scores, use evals_get_run.",
       keywords: ["evals", "regression", "verdict", "baseline", "compare with baseline"],
       scope: "project",
       mutates: false,
@@ -1744,7 +1744,7 @@ async function comparisonView(
     verdict: comparison.verdict,
     rule: comparison.rule,
     // The cost and the time of one run of the agent. They never change the verdict.
-    figures: figureDifferences(
+    figuresDelta: figureDifferences(
       { experiment: compared.baseline, trials: compared.baselineTrials },
       { experiment: compared.candidate, trials: compared.candidateTrials },
       comparison.cases,

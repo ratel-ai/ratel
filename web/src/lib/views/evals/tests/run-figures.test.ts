@@ -224,6 +224,11 @@ const SMALL = { index: 1, params: { model: "small", tone: "short" } };
 const figured = (variants: Variant[], trials: FiguredRun["trials"], evalId: string | null = "e") =>
   ({ experiment: { evalId, variants }, trials }) satisfies FiguredRun;
 
+test("the figures have no float noise", () => {
+  const { totalCostUsd, meanCostUsd } = runFigures([0.1, 0.2, 0.3].map((usd) => trial(usd, 1)));
+  assert.deepEqual([totalCostUsd, meanCostUsd], [0.6, 0.2]);
+});
+
 test("a trial that did not end is in no figure", () => {
   const open = { ...trial(null, null), result: null };
   assert.deepEqual(runFigures([open, trial(0.02, 100)]), runFigures([trial(0.02, 100)]));
@@ -262,7 +267,7 @@ test("the difference of a matrix is the one of each variant, with the same param
   const found = figureDifferences(before, after, cases);
   assert.equal(found?.run, null);
   assert.deepEqual(
-    found?.variants.map(({ figures: one }) => one && [one.costChange, one.timeChange]),
+    found?.variants.map(({ comparison: one }) => one && [one.costChange, one.timeChange]),
     [[1, 0], [0, -0.5], null],
   );
 });
@@ -272,16 +277,17 @@ test("each variant reads a baseline with no matrix, and a run with no matrix rea
   const single = figured([], [ofVariant(0, 0.2, 4_000)]);
   const matrix = figured([BIG, SMALL], [ofVariant(0, 0.4, 8_000), ofVariant(1, 0.1, 2_000)]);
   assert.deepEqual(
-    figureDifferences(single, matrix, cases)?.variants.map(({ figures: one }) => one?.costChange),
+    figureDifferences(single, matrix, cases)?.variants.map(
+      ({ comparison: one }) => one?.costChange,
+    ),
     [1, -0.5],
   );
   assert.deepEqual(figureDifferences(matrix, single, cases), { run: null, variants: [] });
   assert.equal(figureDifferences(single, single, cases)?.run?.costChange, 0);
-  assert.equal(
-    figureDifferences(figured([], single.trials, null), single, cases),
-    null,
-    "a suite run holds many evals",
-  );
+  const suite = figured([], single.trials, null);
+  assert.equal(figureDifferences(suite, suite, cases), null, "a suite run holds many evals");
+  const other = figured([], single.trials, "other");
+  assert.equal(figureDifferences(other, single, cases), null, "two evals can run two agents");
 });
 
 test("the figures of one run as text use the words of the comparison", () => {

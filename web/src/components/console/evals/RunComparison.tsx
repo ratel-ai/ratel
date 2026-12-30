@@ -127,16 +127,22 @@ function Passing({ label, count }: { label: string; count: SideCount }) {
 }
 
 /** Before → after, in the words of the pull request comment. */
-function Figures({ figures: { label, cost, time } }: { figures: ComparedFigures }) {
+function Figures({ figures }: { figures: ComparedFigures }) {
   return (
     <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-ui text-fg-muted">
-      {label ? <code className="font-mono text-xs text-fg">{label}</code> : null}
-      <span>
-        Mean cost of one run: <span className="text-fg tabular-nums">{cost}</span>
-      </span>
-      <span>
-        Median time of one run: <span className="text-fg tabular-nums">{time}</span>
-      </span>
+      {figures.label ? <code className="font-mono text-xs text-fg">{figures.label}</code> : null}
+      {"missing" in figures ? (
+        <span>{figures.missing}</span>
+      ) : (
+        <>
+          <span>
+            Mean cost of one run: <span className="text-fg tabular-nums">{figures.cost}</span>
+          </span>
+          <span>
+            Median time of one run: <span className="text-fg tabular-nums">{figures.time}</span>
+          </span>
+        </>
+      )}
     </div>
   );
 }

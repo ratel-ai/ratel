@@ -255,14 +255,14 @@ test("the comparison of two runs of an eval has the cost and the time of one run
   });
   const view = await (await handleCompareByKey(next, t.key(), base)).json();
   assert.equal(view.verdict, "unchanged");
-  assert.deepEqual(view.figures.variants, []);
-  const { baseline, candidate, costChange, timeChange } = view.figures.run;
+  assert.deepEqual(view.figuresDelta.variants, []);
+  const { baseline, candidate, costChange, timeChange } = view.figuresDelta.run;
   assert.deepEqual([baseline.meanCostUsd, candidate.meanCostUsd, costChange], [0.02, 0.04, 1]);
   assert.deepEqual([baseline.medianMs, candidate.medianMs, timeChange], [4_000, 1_000, -0.75]);
   // A suite run can hold evals of different agents.
   const suite = [await t.experiment(["pass"], { usage }), await t.experiment(["pass"], { usage })];
   const old = await (await handleCompareByKey(suite[1], t.key(), suite[0])).json();
-  assert.equal(old.figures, null);
+  assert.equal(old.figuresDelta, null);
 });
 
 test("a chosen experiment is the other side, and the pinned baseline is the default", async () => {

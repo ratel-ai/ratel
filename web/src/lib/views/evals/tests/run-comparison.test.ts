@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { Compared } from "../baseline";
 import { runComparison } from "../run-comparison";
 import { run } from "./runs";
 import { PROJECT_ID } from "./support";
@@ -77,18 +78,44 @@ test("the comparison has the cost and the time in the words of the pull request 
   ]);
 });
 
-test("a matrix compares each variant, and leaves out one that the run before does not have", () => {
-  const before = figured(BEFORE, 0.02, 1_000);
-  const after = figured(AFTER, 0.04, 1_000);
-  before.experiment.variants = [{ index: 0, params: { model: "small" } }];
-  after.experiment.variants = [
-    { index: 0, params: { model: "big" } },
-    { index: 1, params: { model: "small" } },
-  ];
-  after.trials.push(...after.trials.map((trial) => ({ ...trial, variant: 1, costUsd: 0.01 })));
+/** The same as a matrix: one variant for each model, with its cost. */
+function matrixOf(id: string, models: Record<string, number>) {
+  const made = figured(id, 0, 1_000);
+  const trials = made.trials;
+  made.experiment.variants = Object.keys(models).map((model, index) => ({
+    index,
+    params: { model },
+  }));
+  made.trials = Object.values(models).flatMap((costUsd, variant) =>
+    trials.map((trial) => ({ ...trial, variant, costUsd })),
+  );
+  return made;
+}
+const figuresOf = (before: Compared, after: Compared) => {
   const model = runComparison(PROJECT_ID, EVAL, before, after);
   assert.ok(model?.ok);
-  assert.deepEqual(model.figures, [
-    { label: "model=small", cost: "$0.020 → $0.010 (−50%)", time: "1.0 s → 1.0 s (0%)" },
+  return model.figures;
+};
+const SAME_TIME = "1.0 s → 1.0 s (0%)";
+
+test("a matrix compares each variant, and says when the run before has no such variant", () => {
+  const after = matrixOf(AFTER, { big: 0.04, small: 0.01 });
+  assert.deepEqual(figuresOf(matrixOf(BEFORE, { small: 0.02, old: 1 }), after), [
+    { label: "model=big", missing: "The earlier run has no variant with these params." },
+    { label: "model=small", cost: "$0.020 → $0.010 (−50%)", time: SAME_TIME },
   ]);
+  assert.deepEqual(figuresOf(figured(BEFORE, 0.02, 1_000), after), [
+    { label: "model=big", cost: "$0.020 → $0.040 (+100%)", time: SAME_TIME },
+    { label: "model=small", cost: "$0.020 → $0.010 (−50%)", time: SAME_TIME },
+  ]);
+});
+
+test("one variant shows its params, and a run after a matrix says why it has no figures", () => {
+  assert.deepEqual(figuresOf(matrixOf(BEFORE, { big: 0.02 }), matrixOf(AFTER, { small: 0.01 })), [
+    { label: "model=small", cost: "$0.020 → $0.010 (−50%)", time: SAME_TIME },
+  ]);
+  const [only, ...rest] = figuresOf(matrixOf(BEFORE, { big: 1, small: 1 }), figured(AFTER, 1, 1));
+  assert.deepEqual(rest, []);
+  assert.ok("missing" in only);
+  assert.match(only.missing, /more than one variant/);
 });

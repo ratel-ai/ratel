@@ -757,10 +757,10 @@ test("evals_get_run and evals_compare: the cost and the time, and their change a
   });
   assert.equal(read.data.figuresDelta.run.costChange, 0.5);
   assert.equal(read.data.figuresDelta.run.timeChange, -0.5);
-  const compared = ok<{ figures: Change; verdict: string }>(
+  const compared = ok<{ figuresDelta: Change }>(
     await call("evals_compare", { runId: RUN, baselineRunId: BASE_RUN }, deps),
   );
-  assert.deepEqual(compared.data.figures, read.data.figuresDelta);
+  assert.deepEqual(compared.data.figuresDelta, read.data.figuresDelta);
 });
 
 test("evals_get_trial: a trial of another run is not_found", async () => {

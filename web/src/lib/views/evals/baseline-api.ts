@@ -200,7 +200,7 @@ function comparisonView(
     },
     url: baselineId ? `${page}?baseline=${baseline.experiment.id}` : page,
     // The cost and the time of one run of the agent. They never change the verdict.
-    figures: figureDifferences(baseline, candidate, made.cases),
+    figuresDelta: figureDifferences(baseline, candidate, made.cases),
     changedCases: changedCases(made),
     otherCases: otherCases(made),
   };

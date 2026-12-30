@@ -22,6 +22,7 @@ import type { Trial } from "../domain/experiment";
 import { pairedTrials } from "../domain/paired-trials";
 import { evalsEnabledForProject, evalsOffForAll, evalsOrganizationIds } from "../gate";
 import type { DialogData } from "../pages-load";
+import { runComparison } from "../run-comparison";
 import { runPageModel } from "../run-page";
 import { scoreChart } from "../score-chart";
 import { run } from "./runs";
@@ -403,6 +404,42 @@ test("a matrix run shows its variants side by side, with their params in the hea
     "one output column for each variant",
   );
   assert.match(html, /\/evals\/e1\/runs\/r1\/trials\/second/);
+});
+
+test("a run with no matrix shows its cost and time, and their change against another run", () => {
+  const figured = (id: string, costUsd: number | null, durationMs: number) => {
+    const made = run(id, { e1: { cases: { c1: ["pass", "pass"] } } });
+    made.experiment.evalId = "e1";
+    for (const trial of made.trials) Object.assign(trial, { costUsd, durationMs });
+    return made;
+  };
+  const after = figured("r2", 0.045, 3_900);
+  Object.assign(after.trials[1], { costUsd: null });
+  const page = (comparison: ReturnType<typeof runComparison>) =>
+    visibleText(
+      render(
+        createElement(RunView, {
+          evalName: "Refunds",
+          comparison,
+          model: runPageModel({
+            projectId: PROJECT_ID,
+            evalId: "e1",
+            ...after,
+            versions: [],
+            outputs: new Map(),
+          }),
+        }),
+      ),
+    );
+  const text = page(runComparison(PROJECT_ID, "e1", figured("r1", 0.032, 4_200), after));
+  assert.match(text, /Mean cost of one run\s*\$0\.045\s*no cost: 1 of 2 runs/);
+  assert.match(text, /Median time of one run\s*3\.9 s/);
+  assert.match(text, /Slowest run\s*3\.9 s/);
+  assert.match(text, /Mean cost of one run:\s*\$0\.032 → \$0\.045 \(no cost: 1 of 2 runs after\)/);
+  assert.match(text, /Median time of one run:\s*4\.2 s → 3\.9 s \(−7%\)/);
+  const matrix = figured("r1", 0.032, 4_200);
+  matrix.experiment.variants = ["a", "b"].map((model, index) => ({ index, params: { model } }));
+  assert.match(page(runComparison(PROJECT_ID, "e1", matrix, after)), /more than one variant/);
 });
 
 const gridTrial = (over: Partial<Trial>): Trial => ({

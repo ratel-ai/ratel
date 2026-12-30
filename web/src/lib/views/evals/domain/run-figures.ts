@@ -58,8 +58,8 @@ export type FigureComparison = {
 export type FigureDifferences = {
   /** Null when one of the runs has more than one variant: `variants` then has the differences. */
   run: FigureComparison | null;
-  /** Of each variant of the candidate. Null: the baseline has no run with the same params. */
-  variants: Array<{ index: number; figures: FigureComparison | null }>;
+  /** Of each variant of the candidate. Null: the baseline has a matrix with no such params. */
+  variants: Array<{ index: number; comparison: FigureComparison | null }>;
 };
 
 /** Of the trials that ended: a run that goes on has figures so far. */
@@ -74,8 +74,8 @@ export function runFigures(all: readonly FigureTrial[]): RunFigures {
     trials: trials.length,
     noCost: trials.length - costs.length,
     noTime: trials.length - times.length,
-    totalCostUsd: total,
-    meanCostUsd: total === null ? null : total / costs.length,
+    totalCostUsd: total === null ? null : exact(total),
+    meanCostUsd: total === null ? null : exact(total / costs.length),
     medianMs: median(times),
     slowestMs: times.length === 0 ? null : times.reduce((slowest, ms) => Math.max(slowest, ms)),
   };
@@ -122,15 +122,16 @@ export function compareFigures(
 
 /**
  * The figures of `compareFigures` for two runs of one eval. A variant reads the variant of the
- * baseline with the same params, else the baseline run when it has no matrix. Null for a suite run:
- * its evals can run different agents.
+ * baseline with the same params, else the baseline run when it has one set of params only. Null for
+ * two evals and for a suite run: they can run different agents.
  */
 export function figureDifferences(
   baseline: FiguredRun,
   candidate: FiguredRun,
   cases: readonly ComparedCase[],
 ): FigureDifferences | null {
-  if (baseline.experiment.evalId === null || candidate.experiment.evalId === null) return null;
+  const { evalId } = candidate.experiment;
+  if (evalId === null || baseline.experiment.evalId !== evalId) return null;
   const [before, after] = [baseline.experiment.variants, candidate.experiment.variants];
   const of = ({ trials }: FiguredRun, index: number) =>
     trials.filter(({ variant }) => variant === index);
@@ -141,8 +142,8 @@ export function figureDifferences(
         : compareFigures(baseline.trials, candidate.trials, cases),
     variants: after.map(({ index, params }) => {
       const same = before.find((one) => paramsKey(one.params) === paramsKey(params));
-      const trials = same ? of(baseline, same.index) : before.length === 0 ? baseline.trials : null;
-      return { index, figures: trials && compareFigures(trials, of(candidate, index), cases) };
+      const trials = same ? of(baseline, same.index) : before.length <= 1 ? baseline.trials : null;
+      return { index, comparison: trials && compareFigures(trials, of(candidate, index), cases) };
     }),
   };
 }
@@ -257,6 +258,11 @@ function duration(ms: number): string {
   if (Math.round(ms / 100) < 600) return `${(ms / 1_000).toFixed(1)} s`;
   const seconds = Math.round(ms / 1_000);
   return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+}
+
+/** Without the noise of a sum of floats: 0.0024, not 0.0023999999999999996. */
+function exact(value: number): number {
+  return Number(value.toPrecision(12));
 }
 
 function median(values: readonly number[]): number | null {

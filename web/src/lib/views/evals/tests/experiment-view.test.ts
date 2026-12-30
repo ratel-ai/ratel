@@ -54,7 +54,10 @@ test("a matrix gives them for each variant, and no mean for the run", () => {
   );
   assert.equal(view.figuresDelta?.run, null);
   assert.deepEqual(
-    view.figuresDelta?.variants.map(({ figures }) => [figures?.costChange, figures?.timeChange]),
+    view.figuresDelta?.variants.map(({ comparison }) => [
+      comparison?.costChange,
+      comparison?.timeChange,
+    ]),
     [
       [1, 2],
       [null, -0.5],

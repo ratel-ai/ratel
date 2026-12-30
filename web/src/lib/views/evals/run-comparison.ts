@@ -27,13 +27,15 @@ export type ChangedCase = {
   after: CaseStatus | null;
 };
 
-/** The cost and the time of one run of the agent before and after, as the pull request comment says them. */
-export type ComparedFigures = {
-  /** The params of the variant. Null for the run as a whole. */
-  label: string | null;
-  cost: string;
-  time: string;
-};
+/**
+ * The cost and the time of one run of the agent before and after, as the pull request comment says
+ * them. `label` has the params of a variant, and is null for the run as a whole.
+ */
+export type ComparedFigures = { label: string | null } & (
+  | { cost: string; time: string }
+  /** Why there are none. */
+  | { missing: string }
+);
 
 export type RunComparisonModel = { beforeRunId: string; beforeHref: string } & (
   | {
@@ -44,7 +46,7 @@ export type RunComparisonModel = { beforeRunId: string; beforeHref: string } & (
       after: SideCount;
       changed: ChangedCase[];
       excludedMessage: string | null;
-      /** One entry, or one for each variant of a matrix that the run before has too. */
+      /** One entry, or one for each variant of a matrix. */
       figures: ComparedFigures[];
     }
   /** The two runs do not compare, and why (the run has not ended, or the scorers differ). */
@@ -90,16 +92,28 @@ function figuresOf(
   after: Compared,
   cases: readonly ComparedCase[],
 ): ComparedFigures[] {
-  const text = (label: string | null, figures: FigureComparison | null) =>
-    figures ? [{ label, cost: costText(figures), time: timeText(figures) }] : [];
+  const text = (figures: FigureComparison) => ({
+    cost: costText(figures),
+    time: timeText(figures),
+  });
   const found = figureDifferences(before, after, cases);
   if (!found) return [];
-  if (found.run) return text(null, found.run);
-  return found.variants.flatMap(({ index, figures }) => {
-    const variant = after.experiment.variants.find((one) => one.index === index);
-    return text(paramsText(variant?.params ?? {}), figures);
-  });
+  const { variants } = after.experiment;
+  const labelOf = (index: number) =>
+    paramsText(variants.find((one) => one.index === index)?.params ?? {});
+  if (found.run) {
+    return [{ label: variants[0] ? labelOf(variants[0].index) : null, ...text(found.run) }];
+  }
+  if (found.variants.length === 0) return [{ label: null, missing: BEFORE_IS_MATRIX }];
+  return found.variants.map(({ index, comparison }) => ({
+    label: labelOf(index),
+    ...(comparison ? text(comparison) : { missing: NOT_BEFORE }),
+  }));
 }
+
+const BEFORE_IS_MATRIX =
+  "The earlier run has more than one variant, so there is no one cost and time to compare with.";
+const NOT_BEFORE = "The earlier run has no variant with these params.";
 
 /** Whether a run belongs to the eval. A suite run from before holds many evals. */
 export function runOfEval(experiment: Compared["experiment"], evalId: string): boolean {
