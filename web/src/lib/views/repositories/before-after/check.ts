@@ -343,8 +343,8 @@ async function advance(
     return end(deps, check, "failed", reason, selection);
   }
   if (after?.status !== "ready") {
-    const arrived = after !== null && PREPARING.includes(after.status);
-    const reason = (arrived ? preparingReason : waitingReason)(short(key.headSha));
+    const coming = after !== null && COMING.includes(after.status);
+    const reason = (coming ? preparingReason : waitingReason)(short(key.headSha));
     await deps.checks.update(check.id, { reason, selection });
     return { checkId: check.id, state: "waiting_image", reason };
   }
@@ -564,8 +564,7 @@ function patchLines(patch: string | undefined, sign: "+" | "-"): string[] {
 const isOpen = ({ state }: { state: string }) => state !== "ready" && state !== "failed";
 
 /** The states of a version whose image is not ready yet. */
-const PREPARING = ["uploaded", "preparing"];
-const COMING = ["uploading", ...PREPARING];
+const COMING = ["uploading", "uploaded", "preparing"];
 /** An eval with no sandbox runs on each one. */
 const runsOn = (target: EvalTarget, sandbox: string) =>
   !target.sandbox || target.sandbox === sandbox;
@@ -668,7 +667,7 @@ export const short = (sha: string) => sha.slice(0, 7);
 
 export const waitingReason = (commit: string) => `waiting for the image of ${commit}`;
 
-/** Why a check whose image arrived still waits. */
+/** Why a check whose image arrives or arrived still waits: the push is done. */
 export const preparingReason = (commit: string) => `Ratel prepares the image of ${commit}`;
 
 /**

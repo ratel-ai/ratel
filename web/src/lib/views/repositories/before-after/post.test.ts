@@ -178,10 +178,10 @@ test("an image with evals to run gets a comment in a repository where Ratel foun
   );
 });
 
-test("the comment says that Ratel prepares an image only once the image arrived", async () => {
+test("the comment says that Ratel prepares an image once a push sends it, and asks for a push of a retired one", async () => {
   const diffs = { [HEAD]: diffOf("tools/refund_order.py") };
   for (const [status, words] of [
-    ["uploading", /Ratel waits for the image/],
+    ["uploading", /Ratel prepares the image/],
     ["uploaded", /Ratel prepares the image/],
     ["preparing", /Ratel prepares the image/],
     ["retired", /Ratel waits for the image/],
