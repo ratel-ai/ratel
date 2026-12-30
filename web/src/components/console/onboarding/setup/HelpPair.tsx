@@ -12,6 +12,7 @@ import {
 } from "react";
 import { useCardLook } from "@/components/console/agent/CardLook";
 import type { OnboardingCardControls } from "@/lib/contracts/onboarding-card";
+import { useKept } from "./hold";
 import { SetupSeatProvider, useSetupSeat } from "./seat";
 
 /** Opens the help card from the card that it helps, and closes it back to that card. */
@@ -25,33 +26,54 @@ export function useHelp(): HelpControls {
 
 const HELP_SEAT = { depth: 0, drops: true };
 
+/** How many times the person took the skip of this help card back: each time it gets the focus. */
+export const useHelpUndone = (step: string) => useKept(`help.undone.${step}`, 0);
+
 /**
  * A card and the help card that opens in its place, from a link on the card. The card stays mounted
- * while the help shows, so what the person did on it is there when they come back.
+ * while the help shows, so what the person did on it is there when they come back. In the deck the
+ * panel keeps that the help is open: after a skip and its Undo it is there as it was.
  */
-export function HelpPair({ card, help }: { card: ReactNode; help: ReactNode }) {
-  const [open, setOpen] = useState(false);
+export function HelpPair({
+  step,
+  card,
+  help,
+}: {
+  /** The step of the help card. */
+  step: string;
+  card: ReactNode;
+  help: ReactNode;
+}) {
+  const inDeck = useCardLook() === "deck";
+  const ownOpen = useState(false);
+  const keptOpen = useKept(`help.open.${step}`, false);
+  const [open, setOpen] = inDeck ? keptOpen : ownOpen;
   const forCard = useMemo<HelpControls>(
     () => ({ openHelp: () => setOpen(true), closeHelp: null }),
-    [],
+    [setOpen],
   );
   const forHelp = useMemo<HelpControls>(
     () => ({ openHelp: null, closeHelp: () => setOpen(false) }),
-    [],
+    [setOpen],
   );
   // The button that opened or closed it is hidden now: the focus goes to the card that shows.
   const root = useRef<HTMLDivElement>(null);
   const shown = useRef(open);
+  // "Undo" is on a message that is gone too.
+  const [undone] = useHelpUndone(step);
+  const answered = useRef(0);
   useEffect(() => {
-    if (shown.current === open) return;
+    const isBack = inDeck && open && answered.current !== undone;
+    if (shown.current === open && !isBack) return;
     shown.current = open;
+    answered.current = undone;
     const shows = root.current
       ? root.current.querySelector<HTMLElement>(
           ":scope > :not([hidden]) [data-setup-card], :scope > [data-setup-card]",
         )
       : document.querySelector<HTMLElement>("[data-front] [data-setup-card]");
     shows?.focus({ preventScroll: true });
-  }, [open]);
+  }, [open, undone, inDeck]);
   const seat = useSetupSeat();
   const { onCover } = seat;
   useLayoutEffect(() => {

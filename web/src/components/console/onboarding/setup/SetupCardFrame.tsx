@@ -21,7 +21,7 @@ import {
   useOnboardingCard,
 } from "@/lib/contracts/onboarding-card";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
-import { useHelp } from "./HelpPair";
+import { useHelp, useHelpUndone } from "./HelpPair";
 import { useSetupHold } from "./hold";
 import { plainLook } from "./look";
 
@@ -176,6 +176,7 @@ export function SetupCardControls({
   const [skipping, startSkip] = useTransition();
   const [reading, startRead] = useTransition();
   const { openHelp, closeHelp } = useHelp();
+  const [undone, setUndone] = useHelpUndone(step);
   const { setHold } = useSetupHold();
   const passBy = usePassBy(step);
   const controls = useMemo<OnboardingCardControls>(() => {
@@ -204,7 +205,10 @@ export function SetupCardControls({
               setHold(null);
               toast({
                 title: "Skipped for now",
-                action: { label: "Undo", onClick: () => void put(false) },
+                action: {
+                  label: "Undo",
+                  onClick: () => void put(false).then((isBack) => isBack && setUndone(undone + 1)),
+                },
               });
             }
             resolve();
@@ -227,6 +231,8 @@ export function SetupCardControls({
     openHelp,
     closeHelp,
     setHold,
+    undone,
+    setUndone,
     skipping,
     reading,
   ]);
