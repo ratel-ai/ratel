@@ -5,8 +5,8 @@ import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 
 /** What the header line of the deck says of the finished cards, and opens. */
 export type DoneLately = {
-  /** "6 done this week"; null when nothing was done. */
-  words: string | null;
+  /** How many were done this week, such as "5+"; null when none was. */
+  count: string | null;
   rows: readonly RecentWorkRow[];
   /** What the last Accept or Ok came to: it stands in the place of the count for some seconds. */
   note?: ReactNode;

@@ -12,7 +12,7 @@
   /* A card in the air and the light go out of the deck, and they never make a scrollbar. */
   contain: layout;
 }
-.card-deck:focus-visible {
+:root .card-deck:focus-visible {
   outline: 2px solid var(--ds-focus);
   outline-offset: 8px;
   border-radius: 8px;
@@ -74,7 +74,8 @@
   cursor: pointer;
   outline: none;
 }
-.card-deck-show:focus-visible {
+:root .card-deck-show:focus-visible {
+  border-radius: calc(18 * var(--card-w) / 408);
   box-shadow:
     0 0 0 2px var(--ds-app),
     0 0 0 4px var(--ds-focus);
@@ -160,7 +161,8 @@ button.card-deck-done:is(:hover, [data-popup-open]) {
   background: var(--ds-hover);
   color: var(--ds-fg);
 }
-button.card-deck-done:focus-visible {
+:root button.card-deck-done:focus-visible {
+  border-radius: 999px;
   box-shadow: 0 0 0 2px var(--ds-focus);
 }
 .card-deck-papers {
@@ -279,5 +281,18 @@ button.card-deck-done:focus-visible {
   .card-deck-stage {
     grid-area: 2 / 1;
     min-height: 0;
+  }
+}
+
+@container deck (max-width: 479px) {
+  .card-deck-line,
+  .card-deck-side {
+    gap: 12px;
+  }
+  .card-deck-side {
+    gap: 0;
+  }
+  .card-deck-wide {
+    display: none;
   }
 }

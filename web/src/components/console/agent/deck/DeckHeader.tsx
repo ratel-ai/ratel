@@ -36,7 +36,7 @@ export function DeckHeader({
       <h2 {...heading}>{title}</h2>
       {done?.note ?? (
         <>
-          {done?.words ? <Done words={done.words} rows={done.rows} /> : null}
+          {done?.count ? <Done count={done.count} rows={done.rows} /> : null}
           {notes ? <div className="card-deck-notes">{notes}</div> : null}
         </>
       )}
@@ -51,12 +51,17 @@ export function DeckHeader({
 }
 
 /** The count of the finished cards, with their papers. It opens the list of them. */
-function Done({ words, rows }: { words: string; rows: DoneLately["rows"] }) {
+function Done({ count, rows }: { count: string; rows: DoneLately["rows"] }) {
   const papers = (
     <span aria-hidden className="card-deck-papers">
       {(rows.length > 0 ? rows.slice(0, PAPERS_SHOWN).reverse() : [null]).map((row) => (
         <i key={row?.id ?? "one"} data-glow={row?.paper ?? "evergreen"} />
       ))}
+    </span>
+  );
+  const words = (
+    <span>
+      {count} done<span className="card-deck-wide"> this week</span>
     </span>
   );
   if (rows.length === 0) {

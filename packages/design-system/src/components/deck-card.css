@@ -36,7 +36,8 @@
   height: var(--card-h);
   border-radius: var(--card-r);
 }
-.deck-card:focus-visible {
+:root .deck-card:focus-visible {
+  border-radius: var(--card-r);
   outline: 2px solid var(--ds-focus);
   outline-offset: 4px;
 }

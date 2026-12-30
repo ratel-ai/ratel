@@ -7,8 +7,8 @@
 export interface PileWords {
   title: string;
   notes: string[];
-  /** The note of what was finished; null at zero. */
-  done: string | null;
+  /** What was finished, as the note says it and as a count alone; null at zero. */
+  done: { note: string; count: string } | null;
 }
 
 export function pileWords(input: {
@@ -22,7 +22,8 @@ export function pileWords(input: {
   doneCapped: boolean;
 }): PileWords {
   const { waiting, cards, working, done, doneCapped } = input;
-  const finished = done > 0 ? `${done}${doneCapped ? "+" : ""} done this week` : null;
+  const count = `${done}${doneCapped ? "+" : ""}`;
+  const finished = done > 0 ? { note: `${count} done this week`, count } : null;
   return {
     done: finished,
     title:
@@ -31,6 +32,9 @@ export function pileWords(input: {
         : waiting === 0
           ? "A suggestion for you"
           : `${waiting} ${waiting === 1 ? "card" : "cards"} for you`,
-    notes: [...(working > 0 ? [`${working} in progress`] : []), ...(finished ? [finished] : [])],
+    notes: [
+      ...(working > 0 ? [`${working} in progress`] : []),
+      ...(finished ? [finished.note] : []),
+    ],
   };
 }

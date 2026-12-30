@@ -150,7 +150,7 @@ export function OverviewSetupPanel({
   });
   // The deck has what was done in its header line, so nothing stands over it or under it.
   const deck = inDeck(look ?? "plain", cards);
-  const working = words.notes.filter((text) => text !== words.done);
+  const working = words.notes.filter((text) => text !== words.done?.note);
   const said = deck ? working : words.notes;
   const notes = progress ? (
     <SetupProgress progress={progress} complete={hold === "complete"} />
@@ -205,7 +205,7 @@ export function OverviewSetupPanel({
               ownCard={drawn}
               notes={notes}
               done={{
-                words: words.done,
+                count: words.done?.count ?? null,
                 rows: recent,
                 note: note ? (
                   <AgentDoneLine
