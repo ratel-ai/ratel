@@ -36,6 +36,8 @@ export interface LinkCandidate {
   tookMs: number | null;
   inputTokens: number | null;
   outputTokens: number | null;
+  /** The part of `inputTokens` served from the provider's cache; null when not reported. */
+  cachedTokens: number | null;
   model: string | null;
   prompt: string | null;
   menu: readonly string[] | null;
@@ -181,9 +183,15 @@ const roundUsd = (usd: number): number => Math.round(usd * 1_000_000) / 1_000_00
 export function linkedFactOf(calls: readonly LinkCandidate[], prices?: PriceBook): LinkedRunFact {
   const ordered = [...calls].sort((a, b) => a.atMs - b.atMs);
   const costs = ordered.flatMap((call) => {
+    // As ingest: a call that reported no usage has no known cost (`costFor` would say 0).
+    if (call.inputTokens === null && call.outputTokens === null) return [];
     const usd = costFor(
       call.model,
-      { input_tokens: call.inputTokens, output_tokens: call.outputTokens },
+      {
+        input_tokens: call.inputTokens,
+        output_tokens: call.outputTokens,
+        cached_tokens: call.cachedTokens,
+      },
       prices,
       new Date(call.atMs),
     );

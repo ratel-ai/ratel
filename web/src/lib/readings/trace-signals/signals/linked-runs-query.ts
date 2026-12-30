@@ -31,7 +31,8 @@ import type { SignalTurn } from "@/lib/readings/trace-signals/signals/types";
  * The calls are read from ClickHouse (ADR-0025). Pages of turns come in `ended_at` order, so
  * across a run the reads cover the window's model calls about once. Bounded:
  * at most {@link MAX_LINK_ROWS} rows per page of turns (logged when cut), and
- * only the fields linking needs, never the whole payload.
+ * only the fields linking needs, never the whole payload. The event does not keep
+ * a call's cached input tokens: they are read from its span, in a second step.
  */
 
 const logger = getLogger("trace-signals/linked-runs");
@@ -48,6 +49,9 @@ interface Span {
 
 /** Which calls a read takes: those of the sessions, or those of the traces. */
 type Scope = { by: "session"; ids: string[] } | { by: "trace"; ids: string[] };
+
+/** A candidate as its event row holds it: the cached input tokens are on its span. */
+type CallRow = Omit<LinkCandidate, "cachedTokens"> & { spanId: string | null };
 
 /** The span a page of runtime-lane turns reads model calls over; null without such turns. */
 export type LinkSpanTurn = Pick<SignalTurn, "lane" | "sessionId" | "startedAt" | "endedAt">;
@@ -71,14 +75,14 @@ async function readScope(
   span: Span,
   scope: Scope,
   maxRows: number,
-): Promise<{ rows: LinkCandidate[]; truncated: boolean }> {
+): Promise<{ rows: CallRow[]; truncated: boolean }> {
   const limit = Math.max(0, Math.trunc(maxRows));
-  const rows = await chRows<Omit<LinkCandidate, "menu"> & { menu: string | null }>(
+  const rows = await chRows<Omit<CallRow, "menu"> & { menu: string | null }>(
     await telemetryReadClient(),
     ch`SELECT id, session_id AS sessionId, ${EVENT_TIME_MS} AS atMs, took_ms AS tookMs,
         input_tokens AS inputTokens, output_tokens AS outputTokens,
         ${payloadText("model")} AS model, ${payloadText("prompt")} AS prompt,
-        ${payloadJsonIf("array", "menu")} AS menu, trace_id AS traceId
+        ${payloadJsonIf("array", "menu")} AS menu, trace_id AS traceId, span_id AS spanId
       FROM ${TRACE_EVENTS}
       WHERE project_id = ${projectId} AND type = ${OTLP_MODEL_CALL_TYPE}
         AND event_time >= ${span.from} AND event_time <= ${span.to}
@@ -94,6 +98,36 @@ async function readScope(
     })),
     truncated: rows.length > limit,
   };
+}
+
+const spanKey = (traceId: string, spanId: string): string => `${traceId}\u0000${spanId}`;
+
+/**
+ * The calls with the cached input tokens their spans reported. Null when the span reported
+ * none or is no longer stored: that call's input is priced at the full rate.
+ */
+async function withCachedTokens(
+  projectId: string,
+  rows: readonly CallRow[],
+): Promise<LinkCandidate[]> {
+  const traces = new Set<string>();
+  for (const row of rows)
+    if (row.traceId && row.spanId && (row.inputTokens ?? 0) > 0) traces.add(row.traceId);
+  const cached = new Map<string, number>();
+  for (const ids of chunks([...traces].sort(), ID_CHUNK)) {
+    const spans = await chRows<{ traceId: string; spanId: string; cachedTokens: number }>(
+      await telemetryReadClient(),
+      ch`SELECT trace_id AS traceId, span_id AS spanId, cached_tokens AS cachedTokens
+        FROM spans FINAL
+        WHERE project_id = ${projectId} AND trace_id IN ${ids} AND cached_tokens > 0`,
+    );
+    for (const span of spans)
+      cached.set(spanKey(span.traceId, span.spanId), Number(span.cachedTokens));
+  }
+  return rows.map(({ spanId, ...row }) => ({
+    ...row,
+    cachedTokens: (row.traceId && spanId && cached.get(spanKey(row.traceId, spanId))) || null,
+  }));
 }
 
 /**
@@ -144,7 +178,7 @@ export async function readLinkCandidates(
       { project_id: projectId, max_rows: maxRows },
       "linked model calls truncated for trace signals",
     );
-  return { calls: out, truncated };
+  return { calls: await withCachedTokens(projectId, out), truncated };
 }
 
 const ID_CHUNK = 500;
