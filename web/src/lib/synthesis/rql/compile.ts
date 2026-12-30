@@ -17,6 +17,7 @@ export type { RqlCompileOptions, RqlCompileResult } from "./domain/compile";
 export type { RqlSchemaDescription } from "./domain/describe";
 export { describeRqlSchema } from "./domain/describe";
 export type { RqlError, RqlErrorCode } from "./domain/errors";
+export { rqlGuide } from "./domain/guide";
 export { RQL_LIMITS } from "./domain/limits";
 export type { RqlPageFilter } from "./domain/page-filter";
 export type { RqlProperties, RqlPropertyCheck } from "./domain/properties";

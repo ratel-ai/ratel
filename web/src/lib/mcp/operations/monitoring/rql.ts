@@ -13,7 +13,7 @@ import { round, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, windowParams } from "@/lib/mcp/windows";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import type { SqlResult } from "@/lib/synthesis/metrics/query";
-import { describeRqlSchema, RQL_LIMITS, RQL_VERSION } from "@/lib/synthesis/rql/compile";
+import { describeRqlSchema, RQL_LIMITS, RQL_VERSION, rqlGuide } from "@/lib/synthesis/rql/compile";
 import {
   ATTRIBUTE_KEY_LIMITS,
   type AttributeKeys,
@@ -136,6 +136,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
       description:
         "Runs one RQL (Ratel Query Language) SELECT over the trace data of the project and gives a table: the columns, the rows and a cut mark. describe_rql_schema gives the tables and the rules. An error gives a code, a message and a fix.",
       keywords: ["rql", "run rql", "sql over traces", "ad hoc query"],
+      guide: rqlGuide,
       scope: "project",
       mutates: false,
       params: z.object({

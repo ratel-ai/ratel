@@ -1,0 +1,59 @@
+import { RQL_FUNCTIONS, RQL_TABLES, type RqlColumn } from "./catalog";
+import { RQL_LIMITS } from "./limits";
+
+/**
+ * What a model needs before its first query, in as few tokens as possible: the tables and their
+ * columns, the values of the closed columns, the functions, and what differs from SQL and
+ * ClickHouse. The names come from the catalog. `describeRqlSchema` has the descriptions too, and
+ * is about seven times longer.
+ */
+
+const SYNTAX = [
+  "One SELECT from one table. There is no JOIN, UNION, WITH, CASE, INTERVAL, cast or now(). One subquery in FROM is permitted.",
+  `The params since and until of run_rql give the time window (default: the last ${RQL_LIMITS.defaultWindowHours} hours), not the query. Compare a timestamp with a text: '2026-11-01T00:00:00Z'.`,
+  "Count rows with count(*), and the rows of a condition with count_if(condition).",
+  "The size of a time bucket is a text and comes first: time_bucket('1 hour', started_at).",
+  "Test a text_list with contains(tools, 'name'), and group by its values with each(tools).",
+  "On events, read a span attribute with attributes['key']: the tool of a tool_call span is attributes['gen_ai.tool.name'], and the type of an error is attributes['error.type'].",
+  "No column has the text of an error. Select trace_id and span_id, then read one span with get_span.",
+  "This is enough to write a query. Call describe_rql_schema only for the meaning of a column or for the names that properties['name'] reads.",
+];
+
+const EXAMPLES = [
+  "select tool, count(*) as calls, count_if(status = 'error') as failed from tool_calls group by tool order by failed desc limit 10",
+  "select time_bucket('1 hour', started_at) as hour, count(*) as runs, rate(has_error) as error_rate, p95(duration_ms) as p95 from traces group by hour order by hour",
+  "select trace_id, span_id, name, attributes['error.type'] as error_type from events where status = 'error' order by started_at desc limit 20",
+];
+
+export function rqlGuide(): string {
+  return [
+    "RQL tables. A column with no type is text.",
+    ...RQL_TABLES.map(
+      (table) =>
+        `- ${table.name}(${table.columns.map(columnText).join(", ")}) ${firstClause(table.description)}.`,
+    ),
+    ...RQL_TABLES.flatMap((table) =>
+      table.columns.flatMap(({ name, values }) =>
+        values ? [`${table.name}.${name} is ${oneOf(values)}.`] : [],
+      ),
+    ),
+    `Functions, and no others: ${RQL_FUNCTIONS.map((fn) => fn.signature).join("; ")}.`,
+    ...SYNTAX,
+    "Examples:",
+    ...EXAMPLES,
+  ].join("\n");
+}
+
+function columnText({ name, type }: RqlColumn): string {
+  return type === "text" ? name : `${name} ${type}`;
+}
+
+/** What one row is: the description up to its first detail. */
+function firstClause(description: string): string {
+  return description.split(/[:.,]/, 1)[0];
+}
+
+function oneOf(values: readonly string[]): string {
+  const quoted = values.map((value) => `'${value}'`);
+  return [quoted.slice(0, -1).join(", "), quoted.at(-1)].filter(Boolean).join(" or ");
+}

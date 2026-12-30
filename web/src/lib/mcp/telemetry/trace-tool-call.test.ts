@@ -95,6 +95,27 @@ test("args and results are capped", async () => {
   assert.ok(String(span.attributes["gen_ai.tool.call.result"]).length <= 32_768);
 });
 
+test("a call of the project's agent names it, whatever request it runs in, and nobody else", async () => {
+  const agent: McpAuthContext = {
+    kind: "project-agent",
+    projectId: "proj-1",
+    organization: { id: "org-1", slug: "ratel", effectivePlan: "enterprise" },
+  };
+  // A job has no request. An interactive run can have the one of a member's browser.
+  for (const headers of [{}, { "user-agent": "Mozilla/5.0" }] as Record<string, string>[]) {
+    const { exporter, deps } = harness(headers);
+    await traceMcpToolCall({ ...call, auth: agent }, async () => ({ data: null }), deps);
+    assert.equal(
+      exporter.getFinishedSpans()[0].attributes["gen_ai.agent.name"],
+      "ratel-project-agent",
+    );
+  }
+  // An MCP client that sends no name stays unknown.
+  const { exporter, deps } = harness();
+  await traceMcpToolCall(call, async () => ({ data: null }), deps);
+  assert.equal(exporter.getFinishedSpans()[0].attributes["gen_ai.agent.name"], "unknown");
+});
+
 test("without a session header the span carries the derived session id", async () => {
   const { exporter, deps } = harness({ "user-agent": "claude-code/2.1.3" });
   await traceMcpToolCall(call, async () => ({ data: null }), deps);

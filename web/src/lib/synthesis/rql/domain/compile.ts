@@ -92,7 +92,7 @@ export async function compileQuery(
     );
     const parsed = await parse(text);
     guardDepth(parsed);
-    const select = checkQuery(parsed, options.properties);
+    const select = checkQuery(parsed, options.properties, text);
     const limit = Math.min(select.limit ?? RQL_LIMITS.defaultLimit, RQL_LIMITS.maxLimit);
     return {
       ok: true,
