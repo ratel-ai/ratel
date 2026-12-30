@@ -194,14 +194,33 @@ test("a count of 5 minutes has no limit on the hours of its picture, as on the c
       alert("above", "trace_count", 20),
       alertData(20, values, { aggregation: "count", windowMinutes }),
     );
-  const hills = { kind: "hills", values: [90, 120], gaps: "fall" };
-  assert.deepEqual(picture([90, 120], 5), { ...hills, max: 120, limit: null });
+  const hills = { kind: "hills", values: [90, 120], gaps: "fall" as const };
+  assert.deepEqual(picture([90, 120], 5), { ...hills, max: 120, limit: null, sea: true });
   assert.deepEqual(picture([90, 120], 60), {
     ...hills,
     max: 120,
     limit: { value: 20, side: "above" },
   });
   assert.deepEqual(picture([0, 0], 5), { kind: "plain", limit: null });
+});
+
+test("a part of an hour is not under a limit from below, as on the chart", () => {
+  const data = alertData(60, [10, 120, 120, 10], { aggregation: "count" });
+  assert.ok(data.kind === "alert" && data.chart);
+  data.chart.result.buckets = [9, 10, 11, 12].map(
+    (hour) => `2026-12-30T${String(hour).padStart(2, "0")}:00:00.000Z`,
+  );
+  const window = { since: "2026-12-30T09:05:00.000Z", until: "2026-12-30T12:05:00.000Z" };
+  Object.assign(data.chart, window);
+  const values = (operator: string) => {
+    const picture = cardPicture(alert(operator, "trace_count", 60), {
+      ...data,
+      below: operator === "below",
+    });
+    return picture?.kind === "hills" && picture.values;
+  };
+  assert.deepEqual(values("below"), [120, 120]);
+  assert.deepEqual(values("above"), [10, 120, 120, 10]);
 });
 
 test("an alert with no reading keeps its limit: a rate at its height from 0% to 100%", () => {

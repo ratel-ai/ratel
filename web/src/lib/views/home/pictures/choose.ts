@@ -3,7 +3,7 @@ import { rangeWindow } from "@/lib/views/dashboards/links";
 import { formAsMetric } from "@/lib/views/dashboards/sql-chart";
 import { alertOf, type CardEvidenceData, cardEvidence } from "../card-evidence";
 import { drawnFromCard, hasPicture, liveTrend } from "../card-paper";
-import { limitFits } from "../evidence-reading";
+import { countsWhole, limitFits, wholeOnly } from "../evidence-reading";
 import type { NeedsYouCard } from "../needs-you";
 import { type FixRing, fixRing, ringOf } from "./fix-ring";
 import type { HillsGaps, HillsLimit } from "./hills";
@@ -23,6 +23,8 @@ export type CardPicture =
       /** The value at the top. */
       max: number;
       limit: HillsLimit | null;
+      /** An alert whose limit is left out: it is still the sea of an alert, not a chart. */
+      sea?: true;
       gaps: HillsGaps;
     }
   | { kind: "tunnel"; steps: TunnelStep[] }
@@ -76,21 +78,26 @@ function ofFix(fix: NonNullable<NeedsYouCard["fix"]>): CardPicture {
 }
 
 /**
- * The metric with the limit; with no reading, the limit alone. A limit that the large chart leaves
- * out, because its readings are of another time, is not here either.
+ * The metric with the limit; with no reading, the limit alone. The rules are the ones of the large
+ * chart: a limit for another time than the one of a reading is left out, and so is a part of an hour
+ * where a low value is the alarm.
  */
 function ofAlert(card: PictureCard, data: Data<"alert"> | null): CardPicture {
   const alert = alertOf(card);
-  const chart = data?.chart;
-  const values = chart?.result.series[0]?.values;
   const unit = getMetric(alert?.measure ?? "")?.unit;
   const threshold = data?.threshold ?? alert?.threshold ?? null;
+  const chart = data?.chart;
   const [measure] = chart?.form.measures ?? [];
-  const fits =
-    !chart ||
-    !measure ||
-    limitFits({ ...measure, ...chart.result, windowMinutes: data.windowMinutes });
-  if (threshold === null || !fits) return ofValues(values, { unit });
+  let values = chart?.result.series[0]?.values;
+  if (chart && measure && values) {
+    const rule = { ...data, ...measure, bucket: chart.result.bucket };
+    if (!limitFits(rule)) {
+      const picture = ofValues(values, { unit });
+      return picture.kind === "hills" ? { ...picture, sea: true } : picture;
+    }
+    if (countsWhole(rule)) values = wholeOnly({ ...chart, ...chart.result, values });
+  }
+  if (threshold === null) return PLAIN;
   const picture = ofValues(values, {
     unit,
     limit: { value: threshold, side: alert?.below ? "below" : "above" },

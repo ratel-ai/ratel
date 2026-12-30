@@ -10,6 +10,7 @@ import { aggregationLabel } from "@/lib/views/dashboards/widget";
 import type { CardEvidenceData, EvidencePlan } from "@/lib/views/home/card-evidence";
 import {
   chartNote,
+  countsWhole,
   limitFits,
   limitReading,
   wholeOnly,
@@ -129,8 +130,9 @@ export function AlertEvidence({
   const metric = getMetric(measure.measure);
   const unit = metric?.unit ?? "count";
   // The count of one hour says nothing of a limit for 5 minutes: then the chart stands alone.
-  const fits = limitFits({ ...measure, ...result, windowMinutes });
-  const whole = fits && below && nothingIsZero(measure.aggregation);
+  const limits = { ...measure, bucket: result.bucket, windowMinutes, below };
+  const fits = limitFits(limits);
+  const whole = countsWhole(limits);
   const drawn = chartModel(result, measure.aggregation, unit, "line");
   const model = whole
     ? {

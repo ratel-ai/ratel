@@ -1,6 +1,7 @@
 import type { CardPicture } from "../pictures/choose";
 import {
   calmForm,
+  isSea,
   mountainsForm,
   type RosettePicture,
   ringForm,
@@ -51,7 +52,7 @@ export function platePoints(picture: PlatePicture, frame: PlateFrame): PlatePoin
       };
     }
     case "hills":
-      return onSeries(picture.limit ? seaForm(picture, frame) : mountainsForm(picture, frame));
+      return onSeries(isSea(picture) ? seaForm(picture, frame) : mountainsForm(picture, frame));
     case "plain": {
       const { limitY } = calmForm(picture, frame);
       return { ...NONE, limit: limitY === null ? null : { y: limitY } };

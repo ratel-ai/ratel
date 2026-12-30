@@ -174,6 +174,13 @@ export function limitFits({
   return !nothingIsZero(aggregation) || BUCKET_MS[bucket] === windowMinutes * 60_000;
 }
 
+/** Whether a part of an hour or a day says nothing of the limit: a count from below grows over it. */
+export function countsWhole(
+  rule: Parameters<typeof limitFits>[0] & { /** The alert fires under it. */ below: boolean },
+): boolean {
+  return rule.below && nothingIsZero(rule.aggregation) && limitFits(rule);
+}
+
 /** A formatted value as its numbers and their units: "3.8 s", "1 min 20 s", "$3.20". */
 export function figureParts(text: string): { value: string; unit: string | null }[] {
   return text.split(" ").map((part) => {
