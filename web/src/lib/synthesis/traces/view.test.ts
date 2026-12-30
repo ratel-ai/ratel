@@ -57,6 +57,11 @@ test("a failed span's view carries its derived error detail, without its event l
   const failed = otelSpan({
     statusCode: 2,
     statusMessage: "Provider returned 503",
+    attributes: {
+      "gen_ai.operation.name": "chat",
+      "exception.message": "Service unavailable",
+      "exception.stacktrace": "Error: 503",
+    },
     events: [
       {
         name: "exception",
@@ -80,6 +85,7 @@ test("a failed span's view carries its derived error detail, without its event l
   const withheld = toTraceSpanView(failed);
   assert.equal(withheld.errorDetail?.type, "AI_APICallError");
   assert.equal(withheld.errorDetail?.withheld, true);
+  assert.deepEqual(withheld.attributes, { "gen_ai.operation.name": "chat" });
   assert.doesNotMatch(
     JSON.stringify(withheld),
     /Provider returned 503|Service unavailable|Error: 503/,

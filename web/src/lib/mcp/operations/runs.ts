@@ -494,31 +494,34 @@ function spanToolName(span: Pick<OtelSpan, "name" | "spanClass" | "attributes">)
  * What the step inspector shows beside the timeline, minus payloads: the kind
  * of step, its model or tool, cost, the error type when it failed, and the
  * search it ran. Fields that do not apply are omitted rather than sent as null,
- * and the error message, stack trace and search text only when the caller may
- * read captured text.
+ * and the search's text only when the caller may read captured text. A failure's
+ * message and stack trace are get_span's (`errorText`): a trace has many rows.
  */
 export function spanFacts(span: OtelSpan, tracker: TruncationTracker, content: boolean) {
-  const failed = span.statusCode === 2;
   const tool = spanToolName(span);
   const cost = toNumber(span.costUsd);
-  const error = failed ? spanErrorDetail(span) : null;
-  const errorType = error?.type ?? null;
-  const errorMessage = content && error?.message;
-  const errorStacktrace = content && error?.stacktrace;
+  const errorType = spanErrorDetail(span)?.type;
   return {
     step: stepKind(span),
     ...(span.model ? { model: span.model } : {}),
     ...(tool ? { toolName: tool } : {}),
     ...(cost !== null && cost > 0 ? { costUsd: round(cost, 6) } : {}),
     ...(errorType ? { errorType } : {}),
-    ...(errorMessage ? { errorMessage: tracker.text(errorMessage, TOOL_PAYLOAD_CHARS) } : {}),
-    ...(errorStacktrace
-      ? { errorStacktrace: tracker.text(errorStacktrace, TOOL_PAYLOAD_CHARS) }
-      : {}),
     ...(content && span.searchQuery
       ? { searchQuery: tracker.text(span.searchQuery, STEP_TITLE_CHARS) }
       : {}),
     ...(span.searchHitCount !== null ? { searchHitCount: span.searchHitCount } : {}),
+  };
+}
+
+/** What a failed span's error said, previewed; nothing without content access. */
+function errorText(span: OtelSpan, tracker: TruncationTracker, content: boolean) {
+  const error = content ? spanErrorDetail(span) : null;
+  return {
+    ...(error?.message ? { errorMessage: tracker.text(error.message, TOOL_PAYLOAD_CHARS) } : {}),
+    ...(error?.stacktrace
+      ? { errorStacktrace: tracker.text(error.stacktrace, TOOL_PAYLOAD_CHARS) }
+      : {}),
   };
 }
 
@@ -736,6 +739,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
             cachedTokens: span.cachedTokens,
             reasoningTokens: span.reasoningTokens,
             ...spanFacts(span, tracker, content),
+            ...errorText(span, tracker, content),
             ...(span.searchTarget ? { searchTarget: span.searchTarget } : {}),
             experimentName: span.experimentName,
             experimentArm: span.experimentArm,

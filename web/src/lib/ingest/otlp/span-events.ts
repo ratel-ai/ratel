@@ -52,7 +52,10 @@ const MAX_STACKTRACES = 4_096;
 const TRACE_ID_PATTERN = /^[0-9a-f]{32}$/;
 const SPAN_ID_PATTERN = /^[0-9a-f]{16}$/;
 
-/** The span's events an `otel_spans` row keeps, in the order they arrived. */
+/**
+ * The span's events an `otel_spans` row keeps, in the order they arrived. Exceptions get the room
+ * that the other events leave: a span that retries many times keeps what a coding agent reported.
+ */
 export function storedSpanEvents(span: DecodedSpan): Stored<StoredSpanEvent> {
   const kept: StoredSpanEvent[] = [];
   let stacktraceRoom = MAX_STACKTRACES;
@@ -74,8 +77,22 @@ export function storedSpanEvents(span: DecodedSpan): Stored<StoredSpanEvent> {
       attributes,
     });
   }
-  const stored = bounded(kept, MAX_EVENTS, MAX_EVENT_BYTES);
-  return { value: stored.value, truncated: stored.truncated || textCut };
+  const others = bounded(
+    kept.filter((event) => event.name !== "exception"),
+    MAX_EVENTS,
+    MAX_EVENT_BYTES,
+  );
+  const exceptions = bounded(
+    kept.filter((event) => event.name === "exception"),
+    MAX_EVENTS - (others.value?.length ?? 0),
+    MAX_EVENT_BYTES - (others.value ? Buffer.byteLength(JSON.stringify(others.value), "utf8") : 0),
+  );
+  const stored = new Set([...(others.value ?? []), ...(exceptions.value ?? [])]);
+  const value = kept.filter((event) => stored.has(event));
+  return {
+    value: value.length > 0 ? value : null,
+    truncated: others.truncated || exceptions.truncated || textCut,
+  };
 }
 
 /** The span's links an `otel_spans` row keeps. A link without a valid target is dropped. */

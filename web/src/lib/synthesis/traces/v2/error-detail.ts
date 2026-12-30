@@ -20,9 +20,9 @@ export interface SpanErrorDetail {
  * none, or the span was stored before they were kept.
  */
 export const NO_ERROR_DETAIL_TEXT = "No error detail is stored for this step";
-/** Shown in place of a message or a stack trace that the project's content setting hides. */
+/** Shown in place of a message or a stack trace that the reader may not read. */
 export const ERROR_TEXT_WITHHELD =
-  "The error message is hidden because content reading is off in project Settings";
+  "The error message is not shown: content reading is off in project Settings, or the setting could not be read";
 
 export interface ErrorDetailSpan {
   statusCode: number;
@@ -31,6 +31,12 @@ export interface ErrorDetailSpan {
   events?: readonly StoredSpanEvent[] | null;
 }
 
+/** The span attributes that hold an error's text, beside the status message and the events. */
+const ERROR_TEXT_KEYS: ReadonlySet<string> = new Set([
+  "error.message",
+  "exception.message",
+  "exception.stacktrace",
+]);
 const EXCEPTION_TYPE = "exception.type";
 const EXCEPTION_MESSAGE = "exception.message";
 const EXCEPTION_STACKTRACE = "exception.stacktrace";
@@ -50,6 +56,13 @@ export function spanErrorDetail(span: ErrorDetailSpan): SpanErrorDetail | null {
 export function withoutErrorText(detail: SpanErrorDetail | null): SpanErrorDetail | null {
   if (!detail || (detail.message === null && detail.stacktrace === null)) return detail;
   return { type: detail.type, message: null, stacktrace: null, withheld: true };
+}
+
+/** Attributes without the ones that hold an error's text. */
+export function withoutErrorAttributes<T>(attributes: Readonly<Record<string, T>>) {
+  return Object.fromEntries(
+    Object.entries(attributes).filter(([key]) => !ERROR_TEXT_KEYS.has(key)),
+  );
 }
 
 /** Whether a failed span's derived detail carries anything to show. */

@@ -161,6 +161,21 @@ test("the exceptions of one span share one stack trace budget", () => {
   assert.equal(truncated, true);
 });
 
+test("exceptions never take the room of the other events of the span", () => {
+  const exception = {
+    name: "exception",
+    timeUnixMs: 1_750_000_010_000,
+    attributes: { "exception.type": "Boom", "exception.message": "x".repeat(1_024) },
+  };
+  const { value, truncated } = storedSpanEvents(
+    span({ events: [...Array(300).fill(exception), COMPACTION, exception] }),
+  );
+  assert.equal(value?.[0].name, "exception");
+  assert.deepEqual(value?.at(-1), COMPACTION, "in the order they arrived");
+  assert.equal(truncated, true);
+  assert.ok(Buffer.byteLength(JSON.stringify(value)) <= 32 * 1024);
+});
+
 test("an exception's text loses the credentials of its URLs, also where the cut falls", () => {
   const url = "https://user:hunter2@api.test/v1?api_key=abc123&page=2";
   const { value } = storedSpanEvents(

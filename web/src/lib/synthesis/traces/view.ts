@@ -16,7 +16,12 @@ import type {
   TraceSummary,
 } from "./queries";
 import { isRelativeExpression, parseTimeExpression } from "./time-expression";
-import { type SpanErrorDetail, spanErrorDetail, withoutErrorText } from "./v2/error-detail";
+import {
+  type SpanErrorDetail,
+  spanErrorDetail,
+  withoutErrorAttributes,
+  withoutErrorText,
+} from "./v2/error-detail";
 
 export type TraceSearchParamValue = string | readonly string[] | undefined;
 
@@ -623,6 +628,7 @@ export function toTraceSpanView(
       startedAt: span.startedAt.toISOString(),
       endedAt: span.endedAt.toISOString(),
       errorDetail,
+      attributes: readContent ? span.attributes : withoutErrorAttributes(span.attributes),
     };
   delete view.id;
   delete view.projectId;
