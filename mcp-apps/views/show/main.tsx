@@ -11,6 +11,9 @@
  * Each card can be pinned in the side panel (Pin, MCP fullscreen). Pinned, it reads the
  * app-only stage_get (useStagePoll) and morphs when a later show changed it. A show that went to the pinned card draws one line in the chat that points to it.
  */
+import "@ratel/design-system/deck-card.css";
+import "@/components/console/agent/hud/hud-pile.css";
+import "@/components/console/agent/hud/hud-card.css";
 import { StatusDot } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";

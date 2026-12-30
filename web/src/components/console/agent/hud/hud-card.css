@@ -144,9 +144,10 @@
 }
 /* Clear paper lies around the name, which stands free of the line under it. */
 .hud-card-picture .deck-limit-name {
-  transform: translateY(calc(-100% - 8px));
-  -webkit-text-stroke: 9px var(--paper);
-  paint-order: stroke fill;
+  transform: translateY(calc(-100% - 7px));
+  background: var(--paper);
+  /* Soft at its ends, and 4 px over the line of the limit. */
+  box-shadow: 0 -1px 4px 3px var(--paper);
 }
 /* Beside the words there is room for the value of the limit, and not for its name. */
 .hud-card:not([data-form="open"]) .deck-limit-name,
@@ -205,10 +206,10 @@
   object-position: 50% 100%;
 }
 .hud-card[data-form="narrow"] .hud-card-landscape {
-  mask: linear-gradient(transparent 26px, #000 60px);
+  mask: linear-gradient(transparent 26px, #000 60px, #000 calc(100% - 34px), transparent);
 }
 .hud-card[data-form="narrow"] .hud-card-landscape img {
-  object-position: 50% 68%;
+  object-position: 50% 80%;
 }
 
 /* A card that closes has its small form at its foot, and the sheet over it goes. */

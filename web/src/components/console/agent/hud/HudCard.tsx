@@ -1,7 +1,5 @@
 "use client";
 
-import "@ratel/design-system/deck-card.css";
-import "./hud-card.css";
 import { IconButton } from "@ratel/design-system/button";
 import { DeckCardTopic } from "@ratel/design-system/deck-card";
 import { paperStyle } from "@ratel/design-system/paper";

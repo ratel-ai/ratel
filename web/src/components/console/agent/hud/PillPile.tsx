@@ -2,7 +2,6 @@ import { PAPERS, paperEdge } from "@ratel/design-system/paper";
 import type { CSSProperties } from "react";
 import { cardPaper } from "@/lib/views/home/card-paper";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
-import "./hud-card.css";
 
 /** The papers that show over the pill: the front card and up to four behind it. */
 const SHOWN = 5;

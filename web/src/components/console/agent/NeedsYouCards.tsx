@@ -1,6 +1,5 @@
 "use client";
 
-import "./hud/hud-pile.css";
 import { cn } from "@ratel/design-system/cn";
 import { PAPERS, type Paper, paperEdge } from "@ratel/design-system/paper";
 import { SPLIT_CARD_NARROW } from "@ratel/design-system/split-card";
