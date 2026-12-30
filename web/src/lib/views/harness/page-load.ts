@@ -2,7 +2,9 @@ import { listPrompts } from "@/lib/catalog/agent-config/queries";
 import { getDb } from "@/lib/platform/db/client";
 import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
 import { type AdviceDeps, liveAdviceDeps, loadRunAdvice } from "./advice";
+import { type AnswersDeps, liveAnswersDeps, loadArmAnswers } from "./arm-answers";
 import { loadHarnessCases } from "./cases";
+import { DEFAULT_SCORERS } from "./evaluator";
 import {
   type AdviceView,
   adviceView,
@@ -27,7 +29,8 @@ import { liveTrackDeps, loadLiveTrack, type TrackDeps } from "./track";
 /** The reads of the Harness pages. The callers check the project and the switch first. */
 
 const LIST_LIMIT = 100;
-const ASK_CHARS = 160;
+/** What the page shows of a question. */
+const QUESTION_CHARS = 2_000;
 
 export type HarnessListPage = {
   runs: RunListRow[];
@@ -60,35 +63,62 @@ export async function loadHarnessRunPage(
   runId: string,
   db: HarnessDb = getDb(),
   tracks: TrackDeps = liveTrackDeps(db),
+  proof: AnswersDeps = liveAnswersDeps(db),
 ): Promise<RunPageModel | null> {
   const run = await getHarnessRun(projectId, runId, db);
   if (run?.kind !== "training") return null;
-  const [candidates, arms, agentAnswers] = await Promise.all([
+  const [candidates, arms, agentAnswers, readable] = await Promise.all([
     candidatesOf(run.id, db),
     armResultsOf(run.id, db),
     agentAnswersOf(run.id, db),
+    proof.readContent(projectId),
   ]);
-  const [texts, asks, ships] = await Promise.all([
+  const [texts, questions, answers, ships] = await Promise.all([
     candidateTexts(candidates, db),
-    arms.length > 0 ? asksOf(run, db) : new Map<string, string>(),
+    readable && arms.length > 0 ? questionsOf(run, db) : new Map<string, string>(),
+    loadArmAnswers(run, arms, readable, proof),
     shipStatesOf(run, candidates, db),
   ]);
   const shipments = [...ships.values()].flatMap(({ history }) => history);
   const track = await loadLiveTrack(run, shipments, arms, tracks);
-  return runPageModel({ run, candidates, texts, arms, agentAnswers, asks, ships, track });
+  // A stand-in run with no eval has one rule, also when an older run did not keep its verdicts.
+  const defaultRules =
+    run.evaluator === "stand-in" && !run.evalId ? DEFAULT_SCORERS.map(({ name }) => name) : [];
+  return runPageModel({
+    run,
+    candidates,
+    texts,
+    arms,
+    agentAnswers,
+    questions,
+    answers,
+    readable,
+    defaultRules,
+    ships,
+    track,
+  });
 }
 
 /** What the person asked in each test case. A project that keeps no captured text has none. */
-async function asksOf(run: HarnessRunRow, db: HarnessDb): Promise<Map<string, string>> {
+async function questionsOf(run: HarnessRunRow, db: HarnessDb): Promise<Map<string, string>> {
   if (!run.split || !run.datasetId) return new Map();
   const { test } = await loadHarnessCases(run, { datasets: createDrizzleDatasetStore(db) });
   return new Map(
     test.flatMap(({ id, content }) => {
-      const input = content?.input;
-      const text = typeof input === "string" ? input : input ? JSON.stringify(input) : "";
-      const ask = text.trim().replace(/\s+/g, " ");
-      if (!ask) return [];
-      return [[id, ask.length > ASK_CHARS ? `${ask.slice(0, ASK_CHARS)}…` : ask] as const];
+      const question = questionText(content?.input).trim();
+      if (!question) return [];
+      const cut = `${question.slice(0, QUESTION_CHARS)}…`;
+      return [[id, question.length > QUESTION_CHARS ? cut : question] as const];
     }),
   );
+}
+
+/** The person's words. A frozen case keeps them as `{ message }`, and another input is JSON. */
+function questionText(input: unknown): string {
+  if (!input) return "";
+  if (typeof input === "string") return input;
+  const message = "message" in Object(input) ? (input as { message: unknown }).message : null;
+  return typeof message === "string" && Object.keys(input).length === 1
+    ? message
+    : JSON.stringify(input);
 }

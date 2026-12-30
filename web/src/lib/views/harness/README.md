@@ -68,6 +68,8 @@ everything that can change a score, because a measurement uses a score with the 
 | `shares.ts`, `shares-view.ts` | The numbers of the newest measurement for the page and `get_harness_shares`, and their words |
 | `changed-cases.ts` | Pure: the cases that an arm made better or worse |
 | `page-model.ts`, `page-load.ts` | The Harness pages: their reads, and what they show in words. `gainOf` says what a run gained, on top of which live versions, and if the test proves it. `runsOfPart` says which run the prompt or the playbook part opens with: the one that waits for a person, else the newest one |
+| `arm-answers.ts` | What the agent answered in each test case of an arm, and what each eval rule said. The text is read from where the evaluator keeps it (the `ref` of a stand-in arm, the trials of an eval run), and only while the project lets Ratel read captured text |
+| `proof.ts` | Pure: each test case with the question, both answers and both verdicts, the changed ones first (better, then worse) |
 | `separation.ts` | Pure: whether two arms can be told apart (the exact sign test over the changed cases) |
 | `map-model.ts`, `map-load.ts` | The agent map: its parts, one fact for each and the suggestions that wait there (a proven candidate that did not ship, or an open fix). `FIX_PARTS` says which part each kind of fix changes. The page and `get_harness_map` read the same one |
 | `ship.ts` | "Approve and ship", one act: a prompt candidate is published with `publishPromptVersion` (one that is not in the Catalog cannot ship, and no candidate ships after the other part changed), a playbook becomes the one live playbook of the project. `withdrawPlaybook` takes it back. `livePlaybook` is what `GET /v1/agent-config` serves |

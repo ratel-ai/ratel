@@ -8,6 +8,7 @@ import { createDrizzleEvalStore } from "@/lib/views/evals/adapters/drizzle-eval-
 import { createDrizzleExperimentStore } from "@/lib/views/evals/adapters/drizzle-experiment-store";
 import { type Experiment, unscored } from "@/lib/views/evals/domain/experiment";
 import type { ExperimentDeps } from "@/lib/views/evals/experiments";
+import { evalExperiments } from "@/lib/views/evals/schema";
 import {
   createEvalsDb,
   fakeLibrary,
@@ -16,6 +17,7 @@ import {
   seedEval,
 } from "@/lib/views/evals/tests/support";
 import type { RecordedRun } from "../evaluators/stand-in";
+import { loadHarnessRunPage } from "../page-load";
 import { createHarnessDeps } from "../pipeline";
 import { armResultsOf, candidatesOf, getHarnessRun } from "../queries";
 import { advanceHarnessRun } from "../run";
@@ -169,6 +171,17 @@ async function setup({ sandboxesOn = true, consent = true, limit = 5_000 }: Setu
           trial.id,
           unscored(index < passes ? "pass" : "fail", "scored", {
             sandboxRunId,
+            output: `Answer ${index}`,
+            scorers: [
+              {
+                scorerId: "s1",
+                name: "No refund",
+                kind: "check",
+                gating: true,
+                status: index < passes ? "pass" : "fail",
+                reason: index < passes ? "It gave no refund." : "It gave a refund.",
+              },
+            ],
             toolCalls: [{ name: "lookup", arguments: { id: 1 }, result: "found", source: "real" }],
             costUsd: index === 0 ? 0.02 : null,
             durationMs: 1_000 + index * 1_000,
@@ -248,6 +261,44 @@ test("a run with a Catalog prompt trains only GEPA, and stores one result for ea
   }
   const history = await listPromptVersions(PROJECT_ID, t.prompt.id, t.db);
   assert.deepEqual(history.map(({ text }) => text).sort(), [BASE_TEXT, REWRITE].sort());
+});
+
+test("the page reads both answers of a sandbox run from its eval runs, the changed cases first", async () => {
+  const t = await setup();
+  const runId = await t.start();
+  let status = "";
+  for (let job = 0; job < 6 && status !== "completed"; job += 1) {
+    status = await t.advance(runId);
+    await t.finish();
+  }
+  assert.equal(status, "completed");
+  const model = await loadHarnessRunPage(PROJECT_ID, runId, t.db);
+  assert.deepEqual(model?.proof?.counts, { better: 1, worse: 0, same: 4, unscored: 1 });
+  const cases = model?.proof?.cases ?? [];
+  assert.deepEqual(
+    cases.map(({ change }) => change),
+    ["better", "same", "same", "same", "same", "unscored"],
+  );
+  const [better] = cases;
+  assert.match(better?.question.text ?? "", /^Where is the order of /);
+  assert.deepEqual(
+    [better?.before.answer.text, better?.before.verdict, better?.before.reasons],
+    ["Answer 1", "Failed", ['Broke "No refund". It gave a refund.']],
+  );
+  assert.deepEqual(
+    [better?.after.answer.text, better?.after.verdict, better?.after.reasons],
+    ["Answer 1", "Passed", ['Passed "No refund". It gave no refund.']],
+  );
+  const skipped = cases.at(-1)?.after;
+  assert.equal(skipped?.verdict, "Not scored");
+  assert.match(skipped?.reasons.join() ?? "", /did not use the text of this test/);
+  assert.equal(model?.training.find(({ id }) => id === "rules")?.text, "No refund");
+
+  // The verdicts are on the run itself, so they stay when its eval runs are gone.
+  await t.db.delete(evalExperiments);
+  const [gone] = (await loadHarnessRunPage(PROJECT_ID, runId, t.db))?.proof?.cases ?? [];
+  assert.deepEqual([gone?.change, gone?.after.verdict], ["better", "Passed"]);
+  assert.match(gone?.after.answer.missing ?? "", /was deleted/);
 });
 
 test("a start that repeats pays one time", async () => {

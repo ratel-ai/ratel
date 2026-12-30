@@ -1,12 +1,15 @@
+import { fmtCost } from "@/lib/platform/format";
 import { wilsonInterval } from "@/lib/readings/stats";
 import { formatPercent } from "@/lib/synthesis/traces/v2/format";
 import { experimentHref, turnHref } from "@/lib/views/evals/paths";
 import { type DiffRow, diffLines } from "@/lib/views/prompt-edits/domain/edit";
 import type { PartAdvice, RunAdvice } from "./advice";
+import type { ArmAnswers } from "./arm-answers";
 import { changedCases } from "./changed-cases";
 import { PART_TITLES, type PartId, type Suggestion } from "./map-model";
 import { harnessPartHref, harnessRunHref } from "./paths";
 import { playbookSection } from "./playbook";
+import { proofOf, type RunProof, rulesOf } from "./proof";
 import type { AgentAnswers } from "./queries";
 import { partOfRun } from "./run-part";
 import type { HarnessArmResultRow, HarnessCandidateRow, HarnessRunRow } from "./schema";
@@ -41,7 +44,12 @@ export type RunListRow = {
   testCases: number | null;
 };
 
+/** `ask`: what the person asked, in one short line. */
 export type CaseLink = { id: string; href: string; ask: string };
+const ASK_CHARS = 160;
+
+/** One fact of how the part was trained, in plain words. */
+export type TrainingFact = { id: string; label: string; text: string };
 
 export type ArmView = {
   arm: ArmName;
@@ -106,6 +114,10 @@ export type RunPageModel = {
   arms: ArmView[] | null;
   /** Null: the two arms have no score yet. */
   gain: GainView | null;
+  /** Each test case with both answers and both verdicts. Null: the two arms have no score yet. */
+  proof: RunProof | null;
+  /** How the part was trained. Only what the run knows. */
+  training: TrainingFact[];
   evaluator: EvaluatorKind | null;
   standIn: StandInView | null;
   /** What it shipped, on live traffic. Null: nothing went live. */
@@ -233,17 +245,23 @@ export function runPageModel(input: {
   arms: readonly HarnessArmResultRow[];
   agentAnswers: AgentAnswers;
   /** What the person asked in each test case, when the project keeps captured text. */
-  asks: ReadonlyMap<string, string>;
+  questions: ReadonlyMap<string, string>;
+  /** What each arm answered, by case. */
+  answers: ReadonlyMap<ArmName, ArmAnswers>;
+  /** Whether the project lets Ratel read captured text. */
+  readable: boolean;
+  /** The eval rules of the run, when no answer names them. */
+  defaultRules: readonly string[];
   /** Where each candidate is on its way to the agent, by its id. */
   ships: ReadonlyMap<string, ShipState>;
   track: LiveTrack | "unavailable" | null;
 }): RunPageModel {
-  const { run, candidates, texts, arms, agentAnswers, asks, ships, track } = input;
+  const { run, candidates, texts, arms, agentAnswers, questions, ships, track } = input;
   const unreliable = run.outcomeCode === "unreliable";
   const caseLink = (id: string): CaseLink => ({
     id,
     href: turnHref(run.projectId, id),
-    ask: asks.get(id) ?? `Turn ${id.slice(0, 8)}`,
+    ask: oneLine(questions.get(id)) ?? `Turn ${id.slice(0, 8)}`,
   });
   const gepa = candidates.find(({ kind }) => kind === "prompt");
   const text = gepa && texts.get(gepa.id);
@@ -255,6 +273,8 @@ export function runPageModel(input: {
       : arms
           .toSorted((a, b) => Number(b.arm === "baseline") - Number(a.arm === "baseline"))
           .map((row) => armView(row, { run, arms, unreliable, caseLink }));
+  const tried = triedOf(method && run.progress[method]);
+  const rules = rulesOf(input.answers);
   return {
     id: run.id,
     name: runName(run),
@@ -280,9 +300,21 @@ export function runPageModel(input: {
           message: run.progress[method]?.message ?? null,
         }
       : null,
-    tried: triedOf(method && run.progress[method]),
+    tried,
     arms: views,
     gain: views && gainOf(run, views),
+    proof: proofOf({
+      arms: arms.filter(({ status }) => status === "completed"),
+      answers: input.answers,
+      questions,
+      readable: input.readable,
+      hrefOf: (id) => turnHref(run.projectId, id),
+    }),
+    training: trainingOf(run, {
+      tried,
+      agentAnswers,
+      rules: rules.length > 0 ? rules : input.defaultRules,
+    }),
     evaluator: run.evaluator,
     standIn: standInOf(arms),
     live: track && liveView(track),
@@ -476,6 +508,57 @@ function triedOf(progress: MethodProgress | undefined): number | null {
   return Array.isArray(state?.proposals) ? state.proposals.length : null;
 }
 
+/** Each number comes from the run, because a later version of the training can use other ones. */
+function trainingOf(
+  run: HarnessRunRow,
+  {
+    tried,
+    agentAnswers,
+    rules,
+  }: { tried: number | null; agentAnswers: AgentAnswers; rules: readonly string[] },
+): TrainingFact[] {
+  const { split, spendUsd, evaluator } = run;
+  const isPlaybook = partOfRun(run) === "playbook";
+  const answers = agentAnswers.training + agentAnswers.test;
+  const facts: Array<TrainingFact | null> = [
+    split && {
+      id: "tasks",
+      label: "Tasks read",
+      text: `${tasks(split.train.length)} from your traces to learn from${split.validation.length > 0 ? `, and ${split.validation.length} more to choose the best version` : ""}`,
+    },
+    tried === null
+      ? null
+      : {
+          id: "versions",
+          label: "Versions tried",
+          text: `${tried} ${isPlaybook ? "playbook" : "prompt"}${tried === 1 ? "" : "s"}`,
+        },
+    split && {
+      id: "test",
+      label: "Test cases",
+      text: `${split.test.length}, from sessions that the training did not read`,
+    },
+    answers > 0
+      ? {
+          id: "answers",
+          label: "Agent answers",
+          text: `${agentAnswers.training} to train and ${agentAnswers.test} to test`,
+        }
+      : null,
+    spendUsd > 0
+      ? {
+          id: "cost",
+          label: "Cost",
+          text: `${fmtCost(spendUsd)} of model calls${evaluator === "sandbox" ? ", without the runs of your own agent" : ""}`,
+        }
+      : null,
+    rules.length > 0
+      ? { id: "rules", label: rules.length === 1 ? "Eval rule" : "Eval rules", text: listOf(rules) }
+      : null,
+  ];
+  return facts.filter((fact) => fact !== null);
+}
+
 function gainOf(run: HarnessRunRow, arms: readonly ArmView[]): GainView | null {
   const before = arms.find(({ arm }) => arm === "baseline");
   const after = arms.find(({ arm }) => arm !== "baseline");
@@ -603,6 +686,16 @@ function standInOf(arms: readonly HarnessArmResultRow[]): StandInView | null {
       ...all(({ notes }) => notes),
     ],
   };
+}
+
+function oneLine(text: string | undefined): string | null {
+  const line = text?.replace(/\s+/g, " ");
+  if (!line) return null;
+  return line.length > ASK_CHARS ? `${line.slice(0, ASK_CHARS)}…` : line;
+}
+
+function tasks(count: number): string {
+  return count === 1 ? "1 task" : `${count} tasks`;
 }
 
 function cases(count: number): string {
