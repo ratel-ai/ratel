@@ -47,6 +47,38 @@ lower layer and nothing imports it.
 | `operations/params.ts`, `mutation-errors.ts` | the shared `projectId` and end-user params; mutation failures as operation errors |
 | `connect/snippets.ts` | the MCP connection guide's (Integrations, and a project's MCP page) copy-paste client configuration (Claude Code, Claude Desktop, Cursor / VS Code, CI), the worked example and the capability groups; `page-contract.test.ts` keeps the page's tool names real, `connect-ui.test.ts` the connect panel with and without browser sign-in (owned snippets, see below) |
 
+## Content access
+
+Captured text is the words of a customer's traffic (prompts, messages, tool arguments and results,
+search queries, error messages) and text that a model wrote from them (names of intents and tasks,
+summaries, reasons, drafts). Each operation declares what its answer can hold of it, in the required
+field `contentAccess`:
+
+| Value | Meaning | An API key with no content access |
+|---|---|---|
+| `none` | No answer holds captured text, for any params | Uses the tool |
+| `checked` | The operation asks `operations/content-access.ts` for each caller | Uses the tool. The text is left out (`contentWithheld: true`) or the params that read it are refused |
+| `required` | The answer can hold captured text | Is refused by `dispatch.ts` (`contentAccessRefusal`): `forbidden`, reason `no_content_access`, with the person's step |
+
+An API key has content access with its `content:read` scope, in a project with content reading on. The
+setting is read only for a key with the scope, on a tool that requires it. A signed-in member and the
+Project Agent use each tool.
+
+- Any other value refuses as `required` does, so a tool is closed until somebody marks it. An
+  edition's tool without `contentAccess` is `required`.
+- An operation that calls another (`OperationContext.call`) gets the other's own check.
+- `tools/list` lists each tool, as it does for the scopes of a key: the call is refused, not the
+  listing.
+- A query that is not RQL text has its check in `runnableQuery` (`synthesis/metrics/content-access.ts`):
+  a filter, a group-by, a funnel step on a captured key, the start `intent` and the kind `clusters`
+  are refused. In a dashboard, only the widget that reads them is.
+- A card of `show` keeps what its blocks read, so the keys with no content access have cards of their
+  own (`show/cards.ts` `cardOwner`).
+
+`operations/contract.test.ts` pins the value of each tool. `operations/content-marks.integration.test.ts`
+puts a marker in each place that stores captured text, calls the `none` and `checked` tools with two
+keys that have no content access, and finds no marker.
+
 ## Explore through MCP
 
 Explore (`views/explore`) stores nothing, so an agent has it with three operations that take the same
@@ -124,7 +156,9 @@ A secret is named, never valued: no result carries a value.
 ## Adding an operation
 
 The parity rule is in the repository's `AGENTS.md`. Declare the operation with `defineOperation` and
-list it in `operations/index.ts`, `stages.ts` and `operations/contract.test.ts`. Map the console
+list it in `operations/index.ts`, `stages.ts` and `operations/contract.test.ts`. Decide its
+`contentAccess` from its code, and give `operations/content-marks.integration.test.ts` its params:
+when you are not sure, it is `required`. Map the console
 action it stands for in `operations/monitoring/parity.ts`. Regenerate the tool list with
 `UPDATE_MCP_TOOLS_FIXTURE=1` on `route-handler.test.ts`. A figure the person looks at is a block of
 `show` (`show/blocks.ts`).

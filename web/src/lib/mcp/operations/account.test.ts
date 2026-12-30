@@ -278,6 +278,31 @@ test("get_job_status refuses a job id that is not a UUID as the other id params 
   assert.match(JSON.stringify(result), /Must be a UUID\./);
 });
 
+test("get_job_status gives the error of a job to a caller with content access", async () => {
+  const failed = { id: "j", kind: "assign_topics", status: "failed", error: "Failed: an ask" };
+  const errorFor = async (auth: McpAuthContext) => {
+    const operations = accountOperations(deps({ getJobForProject: async () => failed as never }));
+    const result = await dispatchOperation(
+      "get_job_status",
+      { projectId: PROJECT, jobId: "11111111-1111-4111-8111-111111111112" },
+      {
+        registry: buildRegistry(operations),
+        auth,
+        projectOwner: async () => ({ organizationId: "org-1" }),
+        logger: quiet,
+      },
+    );
+    assert.ok(result.ok, JSON.stringify(result));
+    return result.data as { job: { status: string; error: string | null } };
+  };
+  assert.equal((await errorFor(keyAuth)).job.error, failed.error);
+  const withheld = await errorFor({ ...keyAuth, scopes: ["mcp:read"] } as McpAuthContext);
+  assert.deepEqual(withheld, {
+    job: { ...withheld.job, status: "failed", error: null },
+    contentWithheld: true,
+  });
+});
+
 test("get_flag_status reports each switch as the flags port decides it for this project and caller", async () => {
   const asked: unknown[] = [];
   const result = await run("get_flag_status", {

@@ -263,3 +263,80 @@ test("an alert is saved on captured text only by a caller with the access", asyn
   ])
     assert.ok((await ask("change_alert", alert(text), WRITE_KEY)).ok, text);
 });
+
+test("the other kinds of query follow the access of an API key, also in a stored widget", async () => {
+  const metric = {
+    version: 1,
+    kind: "metric",
+    measures: [{ measure: "trace_count", aggregation: "count" }],
+  };
+  const captured = {
+    filter: { ...metric, filters: { properties: { tool_response: ["x"] } } },
+    group: { ...metric, dimensions: [{ property: "tool_response" }] },
+    funnel: {
+      version: 1,
+      kind: "funnel",
+      steps: [
+        {
+          name: "Asked",
+          condition: { type: "attribute", path: "attributes.user_prompt", op: "contains", value: "x" },
+        },
+        { name: "No error", condition: { type: "no_error" } },
+      ],
+    },
+    "grouped funnel": {
+      version: 1,
+      kind: "funnel",
+      groupBy: { property: "tool_response" },
+      steps: [
+        { name: "Fast", condition: { type: "attribute", path: "duration_ms", op: "lt", value: 1 } },
+        { name: "No error", condition: { type: "no_error" } },
+      ],
+    },
+    intents: { version: 1, kind: "step_flow", node: "tool", start: "intent" },
+    clusters: { version: 1, kind: "clusters", view: "asks", clusters: [SECRET] },
+  };
+  optIn(true);
+  for (const [name, query] of Object.entries(captured)) {
+    assertRefused(await ask("query_monitoring", { query }, READ_KEY), name);
+    for (const auth of [CONTENT_KEY, personAuth()]) {
+      const read = await ask("query_monitoring", { query }, auth);
+      assert.ok(read.ok, `${name}: ${JSON.stringify(read)}`);
+    }
+  }
+  assert.ok((await ask("query_monitoring", { query: metric }, READ_KEY)).ok);
+  assertRefused(
+    await ask(
+      "query_monitoring",
+      { query: metric, filters: { properties: { tool_response: ["x"] } } },
+      READ_KEY,
+    ),
+    "the filters of the call",
+  );
+
+  const layout = { x: 0, y: 0, w: 6, h: 6 };
+  const { dashboardId } = await m.data<{ dashboardId: string }>("import_dashboard", {
+    document: {
+      type: "ratel.dashboard",
+      version: 1,
+      name: "Kinds",
+      widgets: [
+        { title: "Intents", chart: "clusters", query: captured.clusters, layout },
+        { title: "Traces", chart: "number", query: metric, layout: { ...layout, x: 6 } },
+      ],
+    },
+  });
+  const read = await ask("get_dashboard", { dashboardId }, READ_KEY);
+  assert.ok(read.ok, JSON.stringify(read));
+  assert.doesNotMatch(JSON.stringify(read), new RegExp(SECRET));
+  const [clusters, traces] = (read.data as { widgets: { summary: string }[] }).widgets;
+  assert.match(clusters?.summary ?? "", /content:read/);
+  assert.match(traces?.summary ?? "", /1/);
+  assert.match(JSON.stringify(await ask("get_dashboard", { dashboardId }, personAuth())), new RegExp(SECRET));
+
+  // The project's agent keeps the kinds that are not RQL text, whatever the setting says.
+  optIn(false);
+  for (const [name, query] of Object.entries(captured))
+    assert.ok((await ask("query_monitoring", { query }, AGENT)).ok, name);
+  assertRefused(await ask("query_monitoring", { query: captured.funnel }, CONTENT_KEY), "opt-in off");
+});

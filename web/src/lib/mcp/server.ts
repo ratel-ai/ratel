@@ -114,6 +114,8 @@ export interface McpServerDeps {
   /** Resolves a project's owning organization, for OAuth membership checks. */
   projectOwner?: DispatchDeps["projectOwner"];
   onOutcome?: DispatchDeps["onOutcome"];
+  /** The project's content setting; absent, the stored one. */
+  contentOptIn?: DispatchDeps["contentOptIn"];
   /**
    * The MCP Apps views to publish (`mcpApps`). Absent, the server
    * declares no resources and no tool carries a view: exactly the server
@@ -343,6 +345,7 @@ export function createRatelMcpServer(deps: McpServerDeps): McpServer {
           auth: deps.auth,
           projectOwner: deps.projectOwner,
           onOutcome: deps.onOutcome,
+          contentOptIn: deps.contentOptIn,
           // A view's own reads only for a client that shows views (lib/mcp/apps/client-views.ts); an
           // app-only tool is only ever called by a view.
           forView:
@@ -391,7 +394,8 @@ function registerShow(
     const { auth } = deps;
     if (auth.kind === "oauth") return cardOwner(auth, true);
     const { projectId } = auth;
-    return cardOwner(auth, await mayReadContent({ auth, projectId }, defaultContentAccessDeps));
+    const { contentOptIn = defaultContentAccessDeps.contentOptIn } = deps;
+    return cardOwner(auth, await mayReadContent({ auth, projectId }, { contentOptIn }));
   };
   const params = z.object({
     projectId: z.string().optional().describe("Default: the project of the credential."),
@@ -408,6 +412,7 @@ function registerShow(
         registry: deps.registry,
         auth: deps.auth,
         projectOwner: deps.projectOwner,
+        contentOptIn: deps.contentOptIn,
         ...(options.forView ? { forView: true } : {}),
       });
   const reaches = async (projectId: string) => {
