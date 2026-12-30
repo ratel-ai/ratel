@@ -296,6 +296,17 @@
     opacity: 0;
   }
 }
+/* An engraved picture takes its ink one time, from its middle to its edges. The picture is drawn once. */
+@property --plate-ink {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 130%;
+}
+@keyframes card-plate-in {
+  from {
+    --plate-ink: 0%;
+  }
+}
 @keyframes card-bar-in {
   from {
     opacity: 0;
@@ -304,6 +315,14 @@
 @media (prefers-reduced-motion: no-preference) {
   .card-picture-in {
     animation: card-picture-in 200ms ease-out;
+  }
+  .card-plate-in {
+    mask-image: radial-gradient(
+      farthest-corner at var(--plate-x) var(--plate-y),
+      #000 calc(var(--plate-ink) - 30%),
+      transparent var(--plate-ink)
+    );
+    animation: card-plate-in 700ms cubic-bezier(0.3, 0.2, 0.2, 1);
   }
   .card-bar-in {
     animation: card-bar-in 120ms ease-out;
