@@ -341,7 +341,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean, ContentAccess]> = [
   ["evals_list", false, "required"],
   ["evals_get", false, "required"],
   ["evals_create", true, "required"],
-  ["evals_list_cases", false, "none"],
+  ["evals_list_cases", false, "checked"],
   ["evals_get_case", false, "checked"],
   ["evals_create_case", true, "required"],
   ["evals_start_run", true, "required"],

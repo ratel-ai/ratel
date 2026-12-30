@@ -226,7 +226,7 @@ async function prepare(): Promise<void> {
     "evals_add_dataset_row",
     {
       dataset,
-      name: "a row",
+      name: "zqmark.eval.name",
       values: { input: "zqmark.eval.input", expectedOutput: "zqmark.eval.expected" },
     },
     "rowId",

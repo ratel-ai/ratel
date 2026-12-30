@@ -638,7 +638,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "eval cases"],
       scope: "project",
       mutates: false,
-      contentAccess: "none",
+      contentAccess: "checked",
       apiKeyScope: "evals:read",
       params: z.object({
         ...projectScoped,
@@ -649,21 +649,24 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
         const definition = params.eval ? await findEval(deps, ctx.projectId, params.eval) : null;
         if (params.eval && !definition) throw notFound("eval");
         const read = capRows(await deps.listCases(ctx.projectId, definition?.id), CASES_SHOWN);
+        const named = read.rows.length === 0 || (await mayReadCaseNames(deps, ctx));
         const cases = read.rows.map((evalCase) => ({
           caseId: evalCase.id,
           evalId: evalCase.evalId,
-          name: evalCase.name,
+          name: named ? evalCase.name : null,
           labels: evalCase.labels,
           version: currentRow(evalCase)?.number ?? null,
           createdAt: evalCase.createdAt.toISOString(),
         }));
         return {
-          data: { cases },
+          data: { cases, ...(named ? {} : { contentWithheld: true }) },
           ...(read.truncated ? { truncated: true } : {}),
           hint:
             cases.length === 0
               ? "No case yet. Create one with evals_create_case."
-              : "Call evals_get_case to read a case, or evals_start_run to run the cases.",
+              : named
+                ? "Call evals_get_case to read a case, or evals_start_run to run the cases."
+                : contentWithheldHint(ctx.projectId, deps.consoleUrl ?? defaultConsoleLink),
         };
       },
     }),
@@ -689,7 +692,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
           data: {
             caseId: evalCase.id,
             evalId: evalCase.evalId,
-            name: evalCase.name,
+            name: (await mayReadCaseNames(deps, ctx)) ? evalCase.name : null,
             labels: evalCase.labels,
             version: current ? versionView(current, readable) : null,
             ...(readable ? {} : { contentWithheld: true }),
@@ -1258,6 +1261,14 @@ async function drive(experiment: Experiment): Promise<void> {
 /** The MCP server that an eval runs, for an eval that runs one. */
 function serverOf({ target }: EvalVersion) {
   return isMcpTarget(target) ? { mcpServer: { serverId: target.serverId, kind: target.kind } } : {};
+}
+
+/** A case can take its name from the input it was saved from, so a key needs content access for it. */
+async function mayReadCaseNames(
+  deps: EvalsOperationDeps,
+  ctx: Pick<OperationContext, "auth" | "projectId">,
+): Promise<boolean> {
+  return ctx.auth.kind !== "api-key" || (await deps.mayReadContent(ctx));
 }
 
 export function requester(auth: McpAuthContext): string {

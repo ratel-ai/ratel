@@ -436,6 +436,16 @@ test("evals_list_cases: each case with the version that counts", async () => {
   assert.match(result.hint ?? "", /evals_start_run/);
 });
 
+test("evals_list_cases: withholds the case names from a key without content access", async () => {
+  const result = ok<{ cases: Array<Record<string, unknown>>; contentWithheld?: boolean }>(
+    await call("evals_list_cases", {}, { mayReadContent: async () => false }),
+  );
+  assert.equal(result.data.cases[0]?.name, null);
+  assert.equal(result.data.cases[0]?.caseId, CASE);
+  assert.equal(result.data.contentWithheld, true);
+  assert.match(result.hint ?? "", /Settings/);
+});
+
 test("evals_create_case: copies the input and the answer of a sandbox run", async () => {
   let saved: NewCase | undefined;
   let made: NewEval | undefined;
@@ -572,9 +582,12 @@ test("evals_create_case: a check that reads a path a trial does not have is refu
 });
 
 test("evals_get_case: withholds captured text from a key without content access", async () => {
-  const result = ok<{ version: { input: unknown }; contentWithheld?: boolean }>(
-    await call("evals_get_case", { caseId: CASE }, { mayReadContent: async () => false }),
-  );
+  const result = ok<{
+    name: string | null;
+    version: { input: unknown };
+    contentWithheld?: boolean;
+  }>(await call("evals_get_case", { caseId: CASE }, { mayReadContent: async () => false }));
+  assert.equal(result.data.name, null);
   assert.equal(result.data.version.input, null);
   assert.equal(result.data.contentWithheld, true);
 });
