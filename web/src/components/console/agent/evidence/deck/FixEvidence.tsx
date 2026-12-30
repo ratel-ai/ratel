@@ -232,7 +232,7 @@ function Answer({
           after ? "text-fg" : "text-fg-subtle",
         )}
       >
-        {text ?? "No answer."}
+        {text ?? "No answer"}
       </dd>
     </div>
   );

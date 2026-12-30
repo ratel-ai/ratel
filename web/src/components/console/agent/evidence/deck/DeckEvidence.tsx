@@ -37,7 +37,12 @@ export function DeckEvidence(props: CardEvidenceProps) {
       title={plan.body.kind === "fix" ? "What changes" : titleOf(plan, data)}
       // The number of an alert says its days itself.
       fact={details || data?.kind === "alert" ? null : factOf(data)}
-      className={cn("transition-opacity duration-200", updating && "opacity-40")}
+      className={cn(
+        "transition-opacity duration-200",
+        // In a split card (the floating agent) it stands in a surface, not on the page.
+        "in-data-split-evidence:py-6",
+        updating && "opacity-40",
+      )}
       aria-busy={read?.state === "reading" || updating || undefined}
       data-card-evidence={plan.body.kind}
       footer={

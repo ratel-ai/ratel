@@ -24,7 +24,7 @@ import {
   formatMetric,
   lineSegments,
 } from "@/lib/views/dashboards/chart-model";
-import { gridUpTo, timeTicks } from "@/lib/views/home/evidence-reading";
+import { chartForm, gridUpTo, timeTicks } from "@/lib/views/home/evidence-reading";
 import { usePointAt } from "../../CardPointer";
 
 /**
@@ -90,6 +90,12 @@ export function TimeChart({
   const { series } = model;
   const active = hover ?? cursor;
   const last = buckets.length - 1;
+  const subject = series[0]?.values ?? [];
+  const needles = chartForm(subject) === "needles";
+  // Between needles there is nothing to read: the mouse and the keys go from one to the next.
+  const stops = needles
+    ? subject.flatMap((value, index) => (value === null ? [] : [index]))
+    : buckets.map((_, index) => index);
 
   useLayoutEffect(() => {
     const box = host.current;
@@ -128,11 +134,18 @@ export function TimeChart({
   const read = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     const share = (event.clientX - box.left - left) / Math.max(1, right - left);
-    setHover(Math.round(Math.min(1, Math.max(0, share)) * last));
+    const at = share * last;
+    setHover(
+      stops.reduce<number | null>(
+        (near, stop) => (near === null || Math.abs(stop - at) < Math.abs(near - at) ? stop : near),
+        null,
+      ),
+    );
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const next = cursorAfter(event.key, cursor, last);
-    if (next === null) return;
+    const from = cursor === null ? null : stops.indexOf(cursor);
+    const next = stops[cursorAfter(event.key, from, stops.length - 1) ?? -1];
+    if (next === undefined) return;
     event.preventDefault();
     // An arrow in a card reads the chart, and does not move the pile.
     event.stopPropagation();
@@ -201,14 +214,15 @@ export function TimeChart({
           {limit ? (
             <LimitLine
               id={id}
-              values={series[0]?.values ?? []}
+              values={subject}
               limit={limit}
+              needles={needles}
               x={x}
               y={y}
               box={{ left, right, base, width }}
             />
           ) : (
-            <Lines id={id} series={series} x={x} y={y} base={base} />
+            <Lines id={id} series={series} needles={needles} x={x} y={y} base={base} />
           )}
           {active === null ? null : (
             <Reading
@@ -322,10 +336,11 @@ type Scale = { x: (index: number) => number; y: (value: number) => number };
 function Lines({
   id,
   series,
+  needles,
   x,
   y,
   base,
-}: Scale & { id: string; series: readonly ChartSeries[]; base: number }) {
+}: Scale & { id: string; series: readonly ChartSeries[]; needles: boolean; base: number }) {
   const [first] = series;
   // Hours of a week: a thick line would fill the space between two of them.
   const dense = x(1) - x(0) < DENSE_ROOM;
@@ -342,6 +357,18 @@ function Lines({
       {[...series].reverse().map((item) => {
         const subject = item === first;
         const color = lineColor(series, item);
+        if (subject && needles) {
+          return (
+            <Needles
+              key={item.key}
+              values={item.values}
+              from={base}
+              x={x}
+              y={y}
+              colorOf={() => color}
+            />
+          );
+        }
         const end = item.values.findLastIndex((value) => value !== null);
         const value = item.values[end];
         return (
@@ -369,6 +396,7 @@ function LimitLine({
   id,
   values,
   limit,
+  needles,
   x,
   y,
   box: { left, right, base, width },
@@ -376,11 +404,24 @@ function LimitLine({
   id: string;
   values: readonly (number | null)[];
   limit: ChartLimit;
+  needles: boolean;
   box: { left: number; right: number; base: number; width: number };
 }) {
   const at = y(limit.value);
   const end = values.findLastIndex((value) => value !== null);
   const value = values[end];
+  const line = (
+    <line x1={left} x2={width - 4} y1={at} y2={at} stroke="var(--ds-fg)" strokeWidth={1.25} />
+  );
+  if (needles) {
+    const colorOf = (reading: number) => sideColor(reading, limit);
+    return (
+      <>
+        <Needles values={values} from={at} x={x} y={y} colorOf={colorOf} />
+        {line}
+      </>
+    );
+  }
   return (
     <>
       <clipPath id={`${id}-wrong`}>
@@ -396,7 +437,7 @@ function LimitLine({
         <path d={areaOf(values, { x, y }, at)} fill={CORAL} fillOpacity={0.32} />
         <Stroke values={values} x={x} y={y} color={CORAL} width={2.5} />
       </g>
-      <line x1={left} x2={width - 4} y1={at} y2={at} stroke="var(--ds-fg)" strokeWidth={1.25} />
+      {line}
       <Marks values={values} x={x} y={y} colorOf={(reading) => sideColor(reading, limit)} />
       {typeof value === "number" ? (
         <EndDot cx={x(end)} cy={y(value)} color={sideColor(value, limit)} />
@@ -430,6 +471,44 @@ function Stroke({
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    );
+  });
+}
+
+/** Each reading as a dot on a thin line from one height; the last one has its halo. */
+function Needles({
+  values,
+  from,
+  x,
+  y,
+  colorOf,
+}: Scale & {
+  values: readonly (number | null)[];
+  from: number;
+  colorOf: (value: number) => string;
+}) {
+  const end = values.findLastIndex((value) => value !== null);
+  return values.map((value, index) => {
+    if (value === null) return null;
+    const [cx, cy, color] = [x(index), y(value), colorOf(value)];
+    return (
+      // biome-ignore lint/suspicious/noArrayIndexKey: a reading is its place.
+      <g key={index}>
+        <line
+          x1={cx}
+          x2={cx}
+          y1={from}
+          y2={cy}
+          stroke={color}
+          strokeOpacity={0.7}
+          strokeWidth={1.5}
+        />
+        {index === end ? (
+          <EndDot cx={cx} cy={cy} color={color} />
+        ) : (
+          <circle cx={cx} cy={cy} r={3.5} fill={color} />
+        )}
+      </g>
     );
   });
 }

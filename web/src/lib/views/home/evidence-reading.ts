@@ -1,6 +1,6 @@
 import type { MetricUnit } from "@/lib/synthesis/metrics/catalog";
 import type { MetricResult } from "@/lib/synthesis/metrics/query";
-import { axisTicks, formatMetric } from "@/lib/views/dashboards/chart-model";
+import { axisTicks, formatMetric, lineSegments } from "@/lib/views/dashboards/chart-model";
 
 /**
  * What the large chart of a card says in words and figures: its last reading and the change, the
@@ -49,6 +49,23 @@ export function chartNote({
         ? "The only reading"
         : `${changeWords(to - from, unit)} on ${dayName(start, bucket)}`,
   };
+}
+
+/** A line in more pieces than this, each of fewer readings than `PIECE` on average, is no line. */
+const PIECES = 5;
+const PIECE = 3;
+
+/**
+ * A curve needs readings next to each other. When most of them have no neighbor, or the line is in
+ * many short pieces (the hours of an agent with few runs), each one is a needle: a dot on a thin
+ * line from the limit, or from zero.
+ */
+export function chartForm(values: readonly (number | null)[]): "curve" | "needles" {
+  const runs = lineSegments(values);
+  const readings = runs.reduce((sum, run) => sum + run.length, 0);
+  const alone = runs.filter((run) => run.length === 1).length;
+  const broken = runs.length > PIECES && readings < runs.length * PIECE;
+  return alone * 2 > readings || broken ? "needles" : "curve";
 }
 
 /** How many days have a reading on the wrong side of the limit, and the reading furthest that way. */

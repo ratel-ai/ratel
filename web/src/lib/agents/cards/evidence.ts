@@ -211,7 +211,9 @@ function aroundChange(text: string, other: string | undefined): string {
     : shorten(text, EXCERPT_CHARS);
 }
 
-function exampleOf({ change, withheld, ...texts }: FixExample): EvidenceExample {
+/** Null when neither side has an answer: an ask alone does not show what the fix does. */
+function exampleOf({ change, withheld, ...texts }: FixExample): EvidenceExample | null {
+  if (!withheld && !texts.current && !texts.candidate) return null;
   const part = (text: string | null, max: number) => text && shorten(text, max);
   return {
     change,

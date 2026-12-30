@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  chartForm,
   chartNote,
   factFigure,
   figureParts,
@@ -136,6 +137,22 @@ test("the days on the wrong side of a limit count one time each", () => {
   );
   assert.equal(wrongSideNote(3, false), "days over the limit in the last 7 days");
   assert.equal(wrongSideNote(1, true), "day under the limit in the last 7 days");
+});
+
+test("a chart is needles when its readings are alone, or its line is in many short pieces", () => {
+  const form = (values: (number | null)[]) => chartForm(values);
+  assert.equal(form([1, 2, 3, 4]), "curve");
+  assert.equal(form([1, 2, null, 4, null, 5, 6]), "curve", "one of five is alone");
+  assert.equal(form([1, null, 2, null, 3]), "needles");
+  assert.equal(form([1, null, 2, 3, null, 4]), "curve", "half of them is not most");
+  assert.equal(form([null, 3, null]), "needles");
+  const pieces = (count: number, size: number) =>
+    Array.from({ length: count }, () => [...Array<number>(size).fill(2), null]).flat();
+  assert.equal(form(pieces(8, 2)), "needles", "eight pairs of hours");
+  assert.equal(form(pieces(3, 2)), "curve", "a few pieces still read as a line");
+  assert.equal(form(pieces(8, 12)), "curve", "the working hours of each day");
+  assert.equal(form([null, null]), "curve");
+  assert.equal(form([]), "curve");
 });
 
 test("each line of the grid has a label of its own", () => {

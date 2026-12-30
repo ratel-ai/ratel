@@ -174,6 +174,10 @@ test("a tested fix has one ask with its two answers, cut, and a failed read cost
     withheld: true,
   }));
   assert.ok(hidden?.kind === "fix" && hidden.example?.withheld);
+  const half = await reading(async () => ({ ...example, current: null }));
+  assert.ok(half?.kind === "fix" && half.example?.current === null && half.example.candidate);
+  const silent = await reading(async () => ({ ...example, current: null, candidate: null }));
+  assert.ok(silent?.kind === "fix" && silent.example === null, "two empty answers say nothing");
   const failed = await reading(async () => Promise.reject(new Error("no answer")));
   assert.ok(failed?.kind === "fix" && failed.example === null && failed.lines?.length === 2);
 });
