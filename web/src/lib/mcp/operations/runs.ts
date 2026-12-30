@@ -22,12 +22,12 @@ import {
 } from "@/lib/mcp/windows";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
-import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/gate";
 import {
   type MissingParentRunsRead,
   missingParentRunsFor,
   readMissingParentRuns,
 } from "@/lib/readings/trace-signals/missing-parent-gate";
+import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/gate";
 import {
   readUnifiedRunStatus,
   type UnifiedRunStatusRead,
