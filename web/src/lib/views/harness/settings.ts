@@ -73,12 +73,12 @@ export async function loadSettings(
     whyNoPrompt(projectId, deps),
   ]);
   const few = tooFewRules(rules.length);
-  const rates = await ruleRates(projectId, rules, now(), deps);
+  const warning = ruleWarning(await ruleRates(projectId, rules, now(), deps));
   return {
     ...settings,
     budget,
     rules: rules.map(({ scorer }) => scorer.name),
-    ruleWarning: ruleWarning(rates),
+    ruleWarning: warning,
     replyOnly: rules.flatMap(({ scorer }) => (readsOf(scorer) === "reply" ? scorer.name : [])),
     minRules: MIN_RULES,
     blocked: { prompt: few ?? noPrompt, playbook: few },

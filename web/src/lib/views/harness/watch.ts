@@ -13,6 +13,7 @@ import {
   dropText,
   fell,
   placeId,
+  underFloorText,
   weakPlace,
 } from "./decide";
 import { verdictOf, waitingRuns } from "./home-model";
@@ -206,9 +207,12 @@ async function decide(
     }
     // Without a normal level only a rate below the floor is a drop.
     const isNew = levels.every(({ normal }) => normal.runs < MIN_SCORED);
+    const under = underFloorText(levels);
     const reason = isNew
-      ? `No rule is below ${Math.round(FLOOR * 100)}%. Ratel has no earlier level to compare with yet.${since}`
-      : "Quality is normal.";
+      ? `${under || `No rule is below ${Math.round(FLOOR * 100)}%.`} Ratel has no earlier level to compare with yet.${since}`
+      : under
+        ? `Quality did not fall. ${under}`
+        : "Quality is normal.";
     return { outcome: "normal", code: "normal", reason, numbers };
   }
   const { cause, text } = seen;

@@ -18,6 +18,7 @@ import {
   harnessMeasurements,
   harnessRuns,
 } from "@/lib/views/harness/schema";
+import { loadSettings, type SettingsDeps } from "@/lib/views/harness/settings";
 import { loadShares } from "@/lib/views/harness/shares";
 import { sharesView } from "@/lib/views/harness/shares-view";
 import { every, seedTraffic } from "@/lib/views/harness/tests/live-world";
@@ -50,6 +51,13 @@ async function setup({ enabled = true, optIn = true, funds = freeFunds } = {}) {
       new Map(ids.map((id) => [id, { costUsd: 0.02, tokens: 10, priced: true, source: "events" }])),
   };
   const track = { db, now: () => new Date(), scores: async () => LIVE };
+  const settingsDeps: SettingsDeps = {
+    db,
+    client: telemetryReadClient,
+    enabled: async () => enabled,
+    now: () => new Date(),
+    tracesSharePrompt: async () => false,
+  };
   const registry = buildRegistry(
     harnessOperations({
       db: () => db,
@@ -64,13 +72,7 @@ async function setup({ enabled = true, optIn = true, funds = freeFunds } = {}) {
       costs: () => costDeps,
       ownAgent: async () => ({ ok: true, evalId: "e" }),
       ship: () => ({ db, enabled: async () => enabled, now: () => new Date() }),
-      settings: () => ({
-        db,
-        client: telemetryReadClient,
-        enabled: async () => enabled,
-        now: () => new Date(),
-        tracesSharePrompt: async () => false,
-      }),
+      settings: () => settingsDeps,
       organizationIdOf: async () => ORGANIZATION_ID,
       contentOptIn: async () => optIn,
     }),
@@ -95,7 +97,7 @@ async function setup({ enabled = true, optIn = true, funds = freeFunds } = {}) {
     // biome-ignore lint/suspicious/noExplicitAny: the JSON that a client reads
     return answer.data as any;
   };
-  return { db, prompt, queued, costDeps, track, call, read };
+  return { db, prompt, queued, costDeps, settingsDeps, track, call, read };
 }
 
 type T = Awaited<ReturnType<typeof setup>>;
@@ -422,6 +424,18 @@ test("the answer that turns a part on warns about a rule that fails often", asyn
     [[strict, 0.5, 50]],
   );
   assert.match(ratesNotKnown, /“Cheap”, “No error”/);
+
+  const page = (await loadSettings(PROJECT_ID, t.settingsDeps)).ruleWarning;
+  const settings = await t.read("get_harness_settings");
+  assert.deepEqual(
+    settings.warning.rules.map((rule: Record<string, unknown>) => [
+      rule.scorerId,
+      rule.passRate,
+      rule.scoredTasks,
+    ]),
+    page.low?.rules.map(({ id, passRate, scored }) => [id, passRate, scored]),
+    "the page and MCP give the same rates",
+  );
 });
 
 test("the list says what a new run costs at most, as the page does", async () => {

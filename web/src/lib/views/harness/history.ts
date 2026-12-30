@@ -1,4 +1,4 @@
-import type { DecisionCode } from "./decide";
+import { type DecisionCode, isUnderFloor } from "./decide";
 import { fmtPercent } from "./percent";
 import type { HarnessDecisionRow, HarnessLiveTextRow } from "./schema";
 import type { Sides } from "./track";
@@ -64,7 +64,9 @@ function decisionItems(
       at: one.decidedAt,
       tone: isQuiet ? "success" : one.outcome === "started" ? "info" : "warning",
       text: isQuiet
-        ? "Quality is normal again."
+        ? one.numbers.rules.some(isUnderFloor)
+          ? "Quality does not fall any more, but it is still low."
+          : "Quality is normal again."
         : [one.reason, round && roundText(round)].filter(Boolean).join(" "),
     });
   }
@@ -134,6 +136,7 @@ export function statusOf({
   waits,
   round,
   live,
+  lowRules = 0,
 }: {
   part: CandidateKind;
   isOn: boolean;
@@ -147,6 +150,8 @@ export function statusOf({
   round?: RoundEnd | undefined;
   /** The newest text of Harness that is live, of any part: it changes the quality of the whole agent. */
   live?: LiveNow | undefined;
+  /** The rules that the page warns about now. The status cannot say that all is normal with one. */
+  lowRules?: number;
 }): { tone: Tone; text: string } {
   if (isWorse) return { tone: "danger", text: `Live quality is worse with the new ${part}.` };
   if (!isOn) return { tone: "neutral", text: `Ratel does not train the ${part} by itself.` };
@@ -159,6 +164,10 @@ export function statusOf({
   if (latest.code === "started" && round) return roundStatus(round, latest.part ?? part);
   const short = SHORT[latest.code];
   if (latest.code === "normal") {
+    if (lowRules > 0) {
+      const low = lowRules === 1 ? "1 rule is low" : `${lowRules} rules are low`;
+      return { tone: "warning", text: `Quality did not fall, but ${low}.` };
+    }
     return { tone: "success", text: "Quality is normal. Nothing to do." };
   }
   return short ?? { tone: "warning", text: latest.reason };

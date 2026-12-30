@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { eq, sql } from "drizzle-orm";
 import { ossHarnessTraining } from "@/lib/adapters/oss/harness-training";
+import { updatePrompt } from "@/lib/catalog/agent-config/queries";
 import type { HarnessTrainingPort } from "@/lib/contracts/harness-training";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
@@ -256,4 +257,31 @@ test("a rule under 80% is named with its rate and its link, and the part can sti
   const changed = (await loadSettings(PROJECT_ID, t.deps)).ruleWarning;
   assert.equal(changed.low, null);
   assert.match(changed.unknown ?? "", /“Strict”, “Fresh”/);
+});
+
+test("the rates count from the last change of the live prompt, and a prompt that is only added changes nothing", async () => {
+  const t = await setup();
+  const rules = await seedRules(t.db, ["One", "Two", "Three"]);
+  await t.db.execute(sql`update trace_scorers set updated_at = ${"2026-10-01"}`);
+  await seedTraffic(
+    { db: t.db, projectId: PROJECT_ID, now: NOW, rules },
+    { days: [20, 10], tasks: 60, fails: every(2) },
+  );
+  const low = async () =>
+    (await loadSettings(PROJECT_ID, t.deps)).ruleWarning.low?.rules.map(({ scored }) => scored);
+  const prompt = await seedPrompt(t.db);
+  assert.deepEqual(await low(), [60, 60, 60]);
+
+  const edited = await updatePrompt(
+    PROJECT_ID,
+    prompt.id,
+    prompt.version,
+    { text: "Another text." },
+    t.db,
+  );
+  assert.ok(edited.ok);
+  await t.db.execute(
+    sql`update prompt_versions set published_at = ${"2026-11-08"} where version = ${edited.row.version}`,
+  );
+  assert.equal(await low(), undefined, "too few tasks since the edit");
 });

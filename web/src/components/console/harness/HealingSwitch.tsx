@@ -15,7 +15,7 @@ import type { Tone } from "@/lib/views/harness/history";
 import type { SettingsView } from "@/lib/views/harness/settings";
 import type { ChangeSettingsInput } from "@/lib/views/harness/settings-as-member";
 import type { CandidateKind } from "@/lib/views/harness/types";
-import { LowRules } from "./RuleWarnings";
+import { LowRules, LowRulesLine } from "./RuleWarnings";
 
 const FAILED = { ok: false as const, message: "The settings did not change. Try again." };
 
@@ -172,7 +172,7 @@ export function HealingSwitch({
   return (
     <div className="flex flex-col gap-3">
       {row}
-      {low ? <LowRules low={low} /> : null}
+      {low ? <LowRulesLine low={low} /> : null}
       {settings.replyOnly.length > 0 ? (
         <Callout title="These rules read only the reply">
           {settings.replyOnly.join(", ")}. Open each one on the Scorers page and save it. Then its
