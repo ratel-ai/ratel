@@ -22,7 +22,7 @@ export type PressSetting = {
   madeFor?: "dark" | "light" | "middle";
   /** How much the shadows of clouds move the width of the lines. */
   clouds?: number;
-  /** The brightest lines take the light ink. */
+  /** The brightest lines take the light ink. False: only a moon and its light do. */
   peaks?: boolean;
 };
 
@@ -102,7 +102,7 @@ export function engrave(to: Print, lines: Lines, inks: Inks, setting: PressSetti
   const widths = widthsOf(lines, inks, setting, to);
   const turn = turnOf(inks, setting);
   const peaks = Array.from({ length: STEPS + 1 }, (_, i) =>
-    pack(between(inks.bright, setting.peaks === false ? inks.bright : inks.peak, i / STEPS)),
+    pack(between(inks.bright, inks.peak, i / STEPS)),
   );
   const dark = pack(inks.dark);
   const pixels = new Uint32Array(to.data.buffer, to.data.byteOffset, to.width * to.height);
@@ -136,7 +136,9 @@ export function engrave(to: Print, lines: Lines, inks: Inks, setting: PressSetti
             width + (widths[i - 1] as number) < 0
               ? dark
               : (peaks[
-                  Math.round(smooth(0.6, 0.84, seenLight(light, line, turn, inks)) * STEPS)
+                  setting.peaks === false && !line.isTrue
+                    ? 0
+                    : Math.round(smooth(0.6, 0.84, seenLight(light, line, turn, inks)) * STEPS)
                 ] as number);
         }
         step(pixels, to.width, to.height, bare, ink, a, b);
@@ -194,6 +196,7 @@ const INK_OF: Record<Exclude<Line["ink"], "tone">, (inks: Inks) => string> = {
   ink: (inks) => inks.ink,
   accent: (inks) => inks.accent,
   clear: (inks) => inks.clear,
+  plain: (inks) => inks.plain,
   bare: (inks) => inks.dark,
 };
 
@@ -308,7 +311,7 @@ function seenLight(light: number, { isTrue }: Line, turn: Turn, inks: Inks): num
     // Bare dark paper becomes bare light paper, and a bright line becomes a dark one.
     const { paper, dark, bright } = inks.tone;
     const bare = Math.sqrt((paper - dark) / Math.max(0.001, bright - dark));
-    return light < 0.2 ? bare + (0.2 - light) * 0.2 : Math.max(0.05, bare - (light - 0.2) * 0.84);
+    return light < 0.2 ? bare + (0.2 - light) * 0.2 : Math.max(0.05, bare - (light - 0.2) * 0.7);
   }
   if (turn === "open") return light - 0.2 * (1 - smooth(0.62, 0.95, light));
   return turn === "to-dark" ? clamp(0.2 + (0.93 - light) * 1.3, 0.2, 0.95) : light;

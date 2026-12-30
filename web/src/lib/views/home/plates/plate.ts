@@ -1,4 +1,6 @@
+import type { PlateFrame, Window } from "./frame";
 import type { Lines } from "./lines";
+import { smooth } from "./noise";
 import type { PressSetting } from "./press";
 import type { Spot } from "./series";
 
@@ -37,6 +39,22 @@ export function dot(lines: Lines, ink: "ink" | "accent", { x, y }: Spot, r: numb
   for (let i = 0; i <= 10; i++) {
     const s = Math.cos((i / 10) * Math.PI);
     lines.add(x - s * r, y, 2 * r * Math.sqrt(1 - s * s), 1);
+  }
+  lines.end();
+}
+
+/** The limit of an alert. Beside words the line ends in a point. On a card it runs from edge to edge. */
+export function drawLimit(
+  lines: Lines,
+  { x: left, w }: Window,
+  y: number,
+  frame: PlateFrame,
+): void {
+  const right = left + w;
+  const open = frame.place === "side" ? 46 : 0;
+  lines.begin("rule", "accent", { hold: 1 });
+  for (let x = left - 4; x <= right + 4; x += 6) {
+    lines.add(x, y, 1.6, open ? smooth(right - 2, right - open, x) : 1);
   }
   lines.end();
 }

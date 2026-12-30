@@ -16,6 +16,8 @@ export type Inks = {
   ink: string;
   accent: string;
   clear: string;
+  /** Data that the picture is not about. It is never the accent, which on one paper is the light ink. */
+  plain: string;
   /** The luminance of the paper, of the dark lines and of the bright ones. */
   tone: { paper: number; dark: number; bright: number };
   isDark: boolean;
@@ -50,6 +52,7 @@ export function inksOf(colors: PlateColors): Inks {
     ink: colors.ink,
     accent: colors.accent,
     clear: isWeak ? colors.ink : colors.light,
+    plain: isWeak || colors.light === colors.accent ? colors.ink : colors.light,
     tone,
     isDark,
     isWeak,

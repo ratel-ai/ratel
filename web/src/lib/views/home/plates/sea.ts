@@ -3,7 +3,7 @@ import { type HillsPicture, type SeriesForm, seaForm } from "./forms";
 import { fadeOf, type PlateFrame, quietOf } from "./frame";
 import { Lines, rankOf } from "./lines";
 import { chance, clamp, createNoise, mix, smooth } from "./noise";
-import { dot, type Plate, STILL } from "./plate";
+import { dot, drawLimit, type Plate, STILL } from "./plate";
 import { type Spot, slopeAt } from "./series";
 
 /**
@@ -46,7 +46,7 @@ export function seaPlate(picture: HillsPicture, frame: PlateFrame): Plate {
     } else drawSpray(foam, sea, limitY);
   }
   drawCrest(foam, sea);
-  if (limitY !== null) drawLimit(foam, sea, limitY, frame);
+  if (limitY !== null) drawLimit(foam, window, limitY, frame);
   const spots = series.readings.filter((spot) => spot !== null);
   const worst = spots.reduce<Spot | null>(
     (best, spot) =>
@@ -263,17 +263,6 @@ function drawCrest(lines: Lines, sea: Sea): void {
 const isBeyond = (side: HillsLimit["side"], limitY: number, y: number) =>
   side === "above" ? y < limitY : y > limitY;
 
-function drawLimit(lines: Lines, { window }: Sea, limitY: number, frame: PlateFrame): void {
-  const right = window.x + window.w;
-  // Beside words the line ends in a point. On a card it runs from edge to edge.
-  const open = frame.place === "side" ? 46 : 0;
-  lines.begin("rule", "accent", { hold: 1 });
-  for (let x = window.x - 4; x <= right + 4; x += 6) {
-    lines.add(x, limitY, 1.6, open ? smooth(right - 2, right - open, x) : 1);
-  }
-  lines.end();
-}
-
 /** Dense lines in the part of a wave that is over the limit. */
 function drawFoam(lines: Lines, { rows, shades, columns, xAt }: Sea, limitY: number): void {
   for (let k = 1; k < rows.length; k++) {
@@ -360,57 +349,38 @@ function wavesOver({ series }: Sea, limitY: number): Wave[] {
   return waves;
 }
 
+/** The most claws of a wave, and how much smaller each one is than the one before it. */
+const CLAWS = 4;
+const SMALLER = 0.76;
+
 /**
- * The lip of a wave over the limit: claws of foam along the crest. On the slow side they are a short
- * fringe. At the top and on the steep side they grow, bend over and fall. None of them goes over the
- * top of its wave or under the limit. Only on the highest wave they hang a little past its end.
+ * The lip of a wave over the limit: a few claws of foam at its crest, which bend over and fall. The first
+ * one is the largest. None of them goes over the top of its wave or under the limit. Only on the highest
+ * wave they hang a little past its end.
  */
 function drawClaws(lines: Lines, sea: Sea, limitY: number): void {
   const { yAt } = sea.series;
-  let count = 0;
   for (const wave of wavesOver(sea, limitY)) {
-    const size = clamp((limitY - wave.y) / 30, 0, 1.5);
+    const size = clamp((limitY - wave.y) / 26, 0, 1.35);
     // Only a wave that falls has a lip.
-    if (size >= 0.3 && yAt(wave.x + 12) - wave.y > 1.5) {
-      for (let i = 0; i < 5; i++) {
-        const x = wave.x + (i - 0.6) * 2.3 * size;
-        if (x < wave.from || x > wave.to || yAt(x) > limitY - 3) continue;
-        const sway = Math.sin(i * 0.8 + wave.x * 0.1);
-        claw(lines, wave, limitY, {
-          x: x - 0.6,
-          y: yAt(x) + 0.8,
-          slope: -0.1 + i * 0.16,
-          size: 15 * size * (1 - 0.13 * i),
-          steep: 0.62,
-          sway,
-        });
-      }
-    }
-    let nextAt = 1;
-    let travelled = 0;
-    let last: Spot = { x: wave.from, y: limitY };
-    for (let x = wave.from; x <= wave.to; x += 0.5) {
+    if (size < 0.25 || yAt(wave.x + 12) - wave.y < 1.5) continue;
+    let x = wave.x - 1.5;
+    for (let i = 0; i < CLAWS; i++) {
       const y = yAt(x);
-      travelled += Math.hypot(x - last.x, y - last.y);
-      last = { x, y };
-      if (y > limitY - 0.6 || travelled < nextAt) continue;
-      count++;
-      const slope = (yAt(x + 0.8) - yAt(x - 0.8)) / 1.6;
-      const steep = smooth(-1.4, 0.9, slope);
-      nextAt = travelled + mix(2.6, 3.7, steep);
+      const own = 13 * size * SMALLER ** i;
+      if (x > wave.to || y > limitY - 2.5 || y - wave.y > 26) break;
       claw(lines, wave, limitY, {
-        x,
-        y,
-        slope: Math.atan(slope),
-        size:
-          mix(3.6, 13, steep) *
-          // Calm water has no lip.
-          smooth(0, 0.35, Math.abs(slope)) *
-          mix(0.45, 1, smooth(0, 22, limitY - y)) *
-          mix(0.62, 1.15, chance(count, 115)),
-        steep,
-        sway: Math.sin(count * 0.9),
+        x: x - 0.5,
+        y: y + 0.6,
+        slope: -0.1 + i * 0.2,
+        size: own,
+        steep: 0.62,
+        sway: Math.sin(i * 0.8 + wave.x * 0.1),
       });
+      // The next one is a little further along the crest.
+      for (let gone = 0; gone < 2.6 + own * 0.2; x += 0.25) {
+        gone += Math.hypot(0.25, yAt(x + 0.25) - yAt(x));
+      }
     }
   }
 }
@@ -435,10 +405,12 @@ function claw(
   lines.begin("rule", "accent");
   for (let i = 0; i <= parts; i++) {
     const t = i / parts;
+    const wide = (1 + long * 0.17) * (1 - t) ** 0.75;
     lines.add(
       clamp(x, wave.from, wave.to + wave.over),
-      clamp(y, wave.y - 0.5, limitY - 0.4),
-      (1 + long * 0.17) * (1 - t) ** 0.75,
+      // Not even its edge stands over the top of the wave.
+      clamp(y, wave.y - 0.8 + wide / 2, limitY - 0.4),
+      wide,
       1,
     );
     x += Math.cos(turn) * length;

@@ -35,6 +35,9 @@ const STARS = [
   [-100, 1.27, 0.5],
 ] as const;
 
+/** The middle of a star is this far from the edges, so all of it is 12 px or more from them. */
+const EDGE = 16;
+
 const noise = createNoise(83);
 
 export function ringPlate(picture: RingPicture, frame: PlateFrame): Plate {
@@ -113,11 +116,14 @@ function drawSky(form: RingForm): Sky {
     Math.max(centre.x - window.x, window.x + window.w - centre.x),
     window.h / 2,
   );
-  const stars = STARS.map(([turn, far, size]) => ({
-    x: centre.x + Math.cos((turn * Math.PI) / 180) * far * outer,
-    y: centre.y + Math.sin((turn * Math.PI) / 180) * far * outer,
-    size,
-  }));
+  const stars = STARS.flatMap(([turn, far, size]) => {
+    const x = centre.x + Math.cos((turn * Math.PI) / 180) * far * outer;
+    const y = centre.y + Math.sin((turn * Math.PI) / 180) * far * outer;
+    const [left, right] = [window.x + EDGE, window.x + window.w - EDGE];
+    // A star that is a little too far out comes in. One that is far out is not in the picture.
+    if (x < left - 30 || x > right + 30 || y < window.y + EDGE) return [];
+    return y > window.y + window.h - EDGE ? [] : [{ x: clamp(x, left, right), y, size }];
+  });
   const apart = (Math.PI * 2) / count;
   // Ticks stand close together: each one gives less, so the light of all of them is the same.
   const power = isTicks ? Math.min(1, (apart * radius) / (2 * r)) : 1;
@@ -301,7 +307,7 @@ function drawTicks(form: RingForm, { pointed, filled }: PlateState): Lines {
     const phase = phases[index] as number;
     const long = form.r * mix(0.62, 1, phase) * (index === pointed ? 1.2 : 1);
     const wide = mix(0.9, Math.min(4.2, room * 0.5), phase);
-    const ink = phase < 0.5 ? "ink" : mark === "fixed" ? "accent" : "clear";
+    const ink = phase < 0.5 ? "ink" : mark === "fixed" ? "accent" : "plain";
     lines.begin("rule", ink, { hold: 1 });
     for (let i = 0; i <= 8; i++) {
       const s = i / 4 - 1;
