@@ -27,6 +27,7 @@ import { type AgentChange, type AgentFacts, changedAgents } from "./agents";
  *    (`waiting_image`) until `wait_until` (decision image-wait); a push of that commit renews the
  *    wait and queues the job again, also when the check is `timed_out` and still the newest one of
  *    its pull request; the drain step times it out;
+ *    With `Build on Ratel`, the check waits for the build of each agent that the change touches;
  * 4. the before version, of the same sandbox: the version of the base commit, else the newest
  *    ready version of the default branch;
  * 5. the runs: the same evals, with their own rows and params, on each version. A finished run
@@ -82,6 +83,8 @@ export type CheckSelection = Selection & {
   withVersion?: boolean;
   /** The sandbox whose evals it holds; absent when the head commit had no version yet. */
   sandbox?: string;
+  /** A source build of the same commit that failed: the evals of its agent did not run. */
+  failedBuildId?: string;
   /** The agents the change changes; absent when the change is not known. */
   agents?: AgentChange[];
 };
@@ -198,7 +201,8 @@ export type CheckLink = {
 
 /**
  * How the image of a repository's commit comes: `ci` (`ratel push --ci`), or `ratel_build` with the
- * source build of that commit (null: no build, the change does not touch the agent's folder).
+ * source build of that commit that decides (null: no build, the change touches no agent's folder). A
+ * change can touch more than one agent: a build that still runs comes first, then a failed one.
  */
 export type SourceBuildFacts =
   | { mode: "ci" }
@@ -289,39 +293,49 @@ async function advance(
 
   const head = await deps.commits.find(projectId, key.repositoryId, key.headSha);
   const targets = await deps.evals.targets(projectId);
-  const { after, selection } = await chooseVersion(check, link, head, targets, deps);
-  if (selection.mode === "none") {
-    // Until this image is ready, an image for another sandbox with evals can still come.
-    const otherCanCome =
-      after !== null &&
-      COMING.includes(after.status) &&
-      targets.some((one) => !runsOn(one, after.sandbox));
-    if (!otherCanCome) return end(deps, check, "skipped", selection.reason, selection);
-  }
-
+  const chosen = await chooseVersion(check, link, head, targets, deps);
+  const { after } = chosen;
   const source = deps.sourceBuild
     ? await deps.sourceBuild(projectId, key.repositoryId, key.headSha)
     : ({ mode: "ci" } as const);
+  // One that still runs, of any agent that the change touches: `sourceBuildFacts` gives it first.
+  const building =
+    source.mode === "ratel_build" && source.build && isOpen(source.build) ? source.build : null;
+  const failed =
+    source.mode === "ratel_build" && source.build?.state === "failed" ? source.build : null;
+  const { failedBuildId: _, ...read } = chosen.selection;
+  const selection = failed ? { ...read, failedBuildId: failed.id } : read;
+  if (selection.mode === "none") {
+    // Until each image is ready, an image for another sandbox with evals can still come.
+    const otherCanCome =
+      after !== null &&
+      (building !== null || COMING.includes(after.status)) &&
+      targets.some((one) => !runsOn(one, after.sandbox));
+    if (!otherCanCome) {
+      // The evals that the change touches can be the ones of the agent whose build failed.
+      const other = after !== null && targets.some((one) => !runsOn(one, after.sandbox));
+      if (failed && other) return failedBuild(deps, check, failed, selection);
+      return end(deps, check, "skipped", selection.reason, selection);
+    }
+  }
+
+  if (building) {
+    const reason = `Ratel builds the image of ${short(key.headSha)}`;
+    await deps.checks.update(check.id, {
+      reason,
+      selection,
+      sourceBuildId: building.id,
+      waitUntil: new Date(now.getTime() + SOURCE_BUILD_WAIT_MS),
+    });
+    return { checkId: check.id, state: "waiting_image", reason };
+  }
   if (source.mode === "ratel_build" && after?.status !== "ready") {
     const build = source.build;
     if (!build) {
       const reason = `Ratel has no build of ${short(key.headSha)}`;
       return end(deps, check, "skipped", reason, selection);
     }
-    if (build.state === "failed") {
-      const reason = REASON_TEXT[build.reason ?? "error"];
-      return end(deps, check, "failed", reason, selection, { sourceBuildId: build.id });
-    }
-    if (build.state !== "ready") {
-      const reason = `Ratel builds the image of ${short(key.headSha)}`;
-      await deps.checks.update(check.id, {
-        reason,
-        selection,
-        sourceBuildId: build.id,
-        waitUntil: new Date(now.getTime() + SOURCE_BUILD_WAIT_MS),
-      });
-      return { checkId: check.id, state: "waiting_image", reason };
-    }
+    if (failed) return failedBuild(deps, check, failed, selection);
   }
 
   if (after?.status === "failed") {
@@ -383,6 +397,17 @@ async function end(
     ...extra,
   });
   return { checkId: check.id, state, reason };
+}
+
+/** Ends the check with the reason of a source build that failed. */
+function failedBuild(
+  deps: BeforeAfterDeps,
+  check: Check,
+  build: { id: string; reason: BuildReason | null },
+  selection: CheckSelection,
+) {
+  const reason = REASON_TEXT[build.reason ?? "error"];
+  return end(deps, check, "failed", reason, selection, { sourceBuildId: build.id });
 }
 
 /**
@@ -534,6 +559,9 @@ function patchLines(patch: string | undefined, sign: "+" | "-"): string[] {
     .map((line) => line.slice(1));
 }
 
+/** Whether a source build still runs. */
+const isOpen = ({ state }: { state: string }) => state !== "ready" && state !== "failed";
+
 /** The states of a version whose image is not ready yet. */
 const COMING = ["uploading", "uploaded", "preparing"];
 /** An eval with no sandbox runs on each one. */
@@ -552,12 +580,17 @@ async function versionsOfHead(
 
 /**
  * The version of the head commit that a waiting check needs, for the drain step: the newest one of
- * the sandbox that the check chose, else the newest one.
+ * the sandbox that the check chose, else the newest one. While a source build still runs, its image
+ * counts as `preparing`: the end of the build queues the check.
  */
 export async function versionToWaitFor(
   check: Pick<Check, "projectId" | "repositoryId" | "headSha" | "selection">,
-  deps: Pick<BeforeAfterDeps, "commits" | "versions">,
-): Promise<VersionFacts | null> {
+  deps: Pick<BeforeAfterDeps, "commits" | "versions" | "sourceBuild">,
+): Promise<(Pick<VersionFacts, "status"> & { id?: string }) | null> {
+  const source = await deps.sourceBuild?.(check.projectId, check.repositoryId, check.headSha);
+  if (source?.mode === "ratel_build" && source.build && isOpen(source.build)) {
+    return { status: "preparing" };
+  }
   const versions = await versionsOfHead(check, deps);
   const chosen = versions.find(({ sandbox }) => sandbox === check.selection?.sandbox);
   return chosen ?? versions[0] ?? null;

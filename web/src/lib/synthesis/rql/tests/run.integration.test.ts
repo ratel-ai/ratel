@@ -79,6 +79,64 @@ test("a row of the views reads with a compiled query", async () => {
   }
 });
 
+test("a boolean column gives true, false or null, computed or stored", async () => {
+  const one = `from traces where trace_id = '${a.trace}'`;
+  const inner =
+    "(select trace_id, started_at, cost_usd > 0.1 as yes, cost_usd > 9 as no from traces) as t";
+  const cases: [string, unknown[][]][] = [
+    [
+      `select has_error, not has_error, cost_usd > 0, cost_usd > 9 ${one}`,
+      [[true, false, true, false]],
+    ],
+    [
+      `select cost_usd between 0 and 1, cost_usd between 1 and 2, session_id in ('sess-1'), session_id in ('x', 'y') ${one}`,
+      [[true, false, true, false]],
+    ],
+    [
+      `select session_id like 'sess%', session_id like 'x%', session_id is null, session_id is not null, contains(models, 'x') ${one}`,
+      [[true, false, false, true, false]],
+    ],
+    [
+      `select cost_usd > 0 and has_error, cost_usd > 9 or not has_error, not (cost_usd > 9), (cost_usd > 9) is true, (cost_usd > 9) is not true ${one}`,
+      [[true, false, true, false, true]],
+    ],
+    // No environment: the comparison is unknown, and stays null.
+    [
+      `select environment = 'x', not (environment = 'x'), environment in ('x'), environment like 'x%', coalesce(environment = 'x', cost_usd > 9), coalesce(environment = 'x', true) ${one}`,
+      [[null, null, null, null, false, true]],
+    ],
+    [
+      "select sum(cost_usd) between 1 and 2, sum(cost_usd) between 5 and 6, count(*) > 1, count(*) = 0 from traces",
+      [[true, false, true, false]],
+    ],
+    [
+      "select first(cost_usd > 0.1), last(cost_usd > 9), arg_max(cost_usd > 0.1, started_at), arg_min(cost_usd > 9, started_at), last(environment = 'x') from traces",
+      [[true, false, true, false, null]],
+    ],
+    [
+      `select yes, no, arg_max(yes, started_at), arg_min(no, started_at), yes = no from ${inner} group by yes, no`,
+      [[true, false, true, false, false]],
+    ],
+    [
+      `select lag(no) over (order by started_at), lead(yes) over (order by started_at) from ${inner} order by started_at`,
+      [
+        [null, true],
+        [false, null],
+      ],
+    ],
+    // A number stays a number: the count of a false condition is 0.
+    [
+      "select count_if(cost_usd > 9), count_if(cost_usd > 0.1), rate(cost_usd > 9), rate(cost_usd > 0.1), count(*) - 1 from traces",
+      [[0, 2, 0, 1, 1]],
+    ],
+  ];
+  for (const [query, rows] of cases) {
+    const result = await run(a.project, query);
+    assert.ok(result.ok, `${query}: ${JSON.stringify(result)}`);
+    assert.deepEqual(result.rows, rows, query);
+  }
+});
+
 test("events give exactly the five types, one per kind of span", async () => {
   const result = await run(
     a.project,
