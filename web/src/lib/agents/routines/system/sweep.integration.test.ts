@@ -8,6 +8,7 @@ import { seedTraceEvents, seedTraceSummaries } from "@/lib/platform/clickhouse/s
 import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { FIX_RULE } from "./definitions";
 import { readSweepDigest, sweepCandidates, sweepTriage } from "./sweep";
 import { systemTriage } from "./triage";
 
@@ -77,7 +78,7 @@ before(async () => {
 beforeEach(async () => {
   const clickHouse = testProcessClickHouse()?.client;
   await clickHouse?.command({ query: "TRUNCATE TABLE traces" });
-  await clickHouse?.command({ query: "TRUNCATE TABLE trace_events" });
+  await clickHouse?.command({ query: "TRUNCATE TABLE tool_calls" });
   await client.exec("delete from agent_events; delete from agent_cards");
 });
 
@@ -129,26 +130,36 @@ test("a tool that fails at a steady rate: the sweep investigates it with no tria
   assert.match(triage?.context ?? "", /search_orders-0-4/, "with failing traces");
 });
 
-test("a steady failure starts one investigation for each tool in 7 days", async () => {
+const HOUR_MS = 3_600_000;
+const afterHours = (hours: number) => sweepAt(new Date(NOW.getTime() + hours * HOUR_MS));
+
+test("a steady failure gets one investigation for each tool in 7 days", async () => {
   await seed(30, 30, 5);
   await seed(10, 30, 5);
   await seedCalls("search_orders", 7, 30, 5);
   await seedCalls("refund_order", 7, 30, 4);
-  const at = async (hours: number) => await sweepAt(new Date(NOW.getTime() + hours * 3_600_000));
-  assert.match((await at(0))?.context ?? "", /- search_orders: /);
-  assert.match((await at(6))?.context ?? "", /- refund_order: /);
-  assert.match((await at(12))?.quiet ?? "", /^All is well/);
+  const first = await sweepAt(NOW);
+  assert.match(first?.context ?? "", /- search_orders: /);
+  await first?.done?.();
+  const second = await afterHours(6);
+  assert.match(second?.context ?? "", /- refund_order: /);
+  await second?.done?.();
+  assert.match((await afterHours(12))?.quiet ?? "", /^All is well/);
+  await client.exec(
+    "update agent_events set occurred_at = occurred_at - interval '7 days 6 hours'",
+  );
+  assert.match((await afterHours(13))?.context ?? "", /- search_orders: /, "the 7 days ended");
 });
 
-test("the 7 days of a tool end: a failure that goes on is investigated again", async () => {
+test("a run that failed or stopped does not use the turn of the tool, for three starts at most", async () => {
   await seed(30, 30, 5);
   await seed(10, 30, 5);
   await seedCalls("search_orders", 7, 30, 5);
   assert.ok((await sweepAt(NOW))?.investigate);
-  await client.exec(
-    "update agent_events set occurred_at = occurred_at - interval '7 days 1 minute'",
-  );
-  assert.ok((await sweepAt(new Date(NOW.getTime() + 60_000)))?.investigate);
+  assert.match((await afterHours(0.5))?.quiet ?? "", /^All is well/, "the run may still work");
+  assert.ok((await afterHours(4))?.investigate);
+  assert.ok((await afterHours(8))?.investigate);
+  assert.match((await afterHours(12))?.quiet ?? "", /^All is well/);
 });
 
 test("a healthy project, a rare failure and a failure that ended start nothing", async () => {
@@ -164,7 +175,7 @@ test("a healthy project, a rare failure and a failure that ended start nothing",
   await seedCalls("send_invoice", 7, 30, 10);
   await testProcessClickHouse()?.client.command({
     query:
-      "DELETE FROM trace_events WHERE tool_id = 'send_invoice' AND trace_id LIKE 'send_invoice-0-%'",
+      "DELETE FROM tool_calls WHERE tool = 'send_invoice' AND trace_id LIKE 'send_invoice-0-%'",
   });
   assert.match((await sweepAt(NOW))?.quiet ?? "", /^All is well/);
 });
@@ -206,4 +217,19 @@ test("the sample project starts no investigation of its steady failure", async (
   const triage = await sweepAt(NOW);
   await client.exec("update projects set is_demo = false");
   assert.match(triage?.quiet ?? "", /^All is well/);
+});
+
+test("each routine that looks for problems gets the rule for a known fix and the project's cards", async () => {
+  await seed(30, 30, 5);
+  await seed(10, 30, 5);
+  await seedCalls("search_orders", 7, 30, 5);
+  for (const systemKey of ["trace_sweep", "scorer_watch", "event_triage"]) {
+    const triage = await systemTriage(
+      { systemKey, projectId: PROJECT, organizationId: ORG },
+      db,
+      NOW,
+    );
+    assert.equal(triage?.rules, FIX_RULE, systemKey);
+    assert.match(triage?.context ?? "", /The project has no card yet/, systemKey);
+  }
 });

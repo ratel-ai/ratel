@@ -11,7 +11,7 @@ import type { AgentModel, StepResult } from "@/lib/agents/runtime/model";
 import { type RunDeps, runAgentTurn } from "@/lib/agents/runtime/run";
 import { createMemoryThreadStore } from "@/lib/agents/threads/test-support";
 import { messageText } from "@/lib/agents/threads/types";
-import { PROPOSE_TOOL_ID, withCardTools } from "@/lib/agents/tools/cards";
+import { NOTIFY_TOOL_ID, PROPOSE_TOOL_ID, withCardTools } from "@/lib/agents/tools/cards";
 import { buildAgentToolset } from "@/lib/agents/tools/toolset";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { defineOperation } from "@/lib/mcp/registry";
@@ -359,4 +359,50 @@ test("a reject whose card is gone stops every card of the finding", async () => 
   await rejectAs(await proposal("change_alert"));
   await client.exec("delete from agent_cards");
   assert.ok(await memory.rejectedFinding(PROJECT, FINDING, "fix", NOW));
+});
+
+test("after a rejected alert, the agent's card tools take a fix of the finding and refuse the alert", async () => {
+  await rejectAs(await proposal("change_alert"));
+  const threads = createMemoryThreadStore();
+  const { threadId } = await threads.store.postMessage({
+    projectId: PROJECT,
+    organizationId: ORG,
+    authorId: "ben",
+    text: "Sweep",
+  });
+  const thread = await threads.store.getThread(threadId);
+  assert.ok(thread);
+  const operation = (id: string) => defineOperation({ ...changeScorer, id });
+  const { tools } = withCardTools(
+    await buildAgentToolset(
+      { auth },
+      {
+        operations: () => [operation("change_alert"), operation("edit_prompt")],
+        evalsEnabled: async () => false,
+      },
+    ),
+    {
+      thread: { ...thread, id: THREAD },
+      store: cards,
+      limits: { dailyCap: 50, minSeverity: "low" },
+      now: () => NOW,
+      memory,
+    },
+  );
+  const make = async (tool: string, operationId?: string) =>
+    (await (tools as unknown as Tools)[tool]?.execute?.(
+      {
+        title: "Refunds",
+        summary: "The fix.",
+        severity: "low",
+        evidence: [],
+        dedupeKey: FINDING,
+        ...(operationId ? { operationId, params: { name: "refunds" } } : {}),
+      },
+      { toolCallId: "c1", messages: [], context: {} },
+    )) as { error?: string; outcome?: string };
+  assert.equal((await make(PROPOSE_TOOL_ID, "change_alert")).error, "rejected_before");
+  assert.equal((await make(PROPOSE_TOOL_ID, "edit_prompt")).outcome, "created");
+  await client.exec("update agent_cards set status = 'expired' where status = 'open'");
+  assert.equal((await make(NOTIFY_TOOL_ID)).outcome, "created");
 });

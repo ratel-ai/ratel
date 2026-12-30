@@ -244,3 +244,19 @@ test("a triage that decides by itself: the strong model starts with no triage ca
   assert.match(seen.at(-1) ?? "", /^Investigate now/);
   assert.match(seen.at(-1) ?? "", /Make a card for a known fix\.$/);
 });
+
+test("the triage's `done` runs when the run ends by itself, not when it stops or fails", async () => {
+  let done = 0;
+  const triage: RunTriage = {
+    system: "triage",
+    investigate: "x",
+    done: async () => {
+      done += 1;
+    },
+  };
+  await run(model([say("Done.")]).agentModel, triage);
+  assert.equal(done, 1);
+  await run(model([say("never")]).agentModel, triage, 0.001);
+  await assert.rejects(run(model([]).agentModel, triage));
+  assert.equal(done, 1);
+});

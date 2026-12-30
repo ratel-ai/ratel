@@ -5,7 +5,7 @@ import { ch, chRows, fromChDateTime, raw } from "@/lib/platform/clickhouse/read-
  * The trace reads of the agents (ADR-0025): the trace summary and score reads of the event
  * sources (`events/sources/traces.ts`, `scorers.ts`) and of the trace sweep's digest
  * (`routines/system/sweep.ts`), and the tool calls of its steady failures
- * (`routines/system/steady.ts`). They read `traces`, `scores` and `trace_events` with FINAL; the
+ * (`routines/system/steady.ts`). They read `traces`, `scores` and `tool_calls` with FINAL; the
  * scorers' names stay in Postgres. A percentile is `quantileExactInclusive`.
  */
 
@@ -208,19 +208,18 @@ export async function steadyToolFailuresCh(
 ): Promise<{ tool: string; calls: number; errors: number; sampleTraceIds: string[] }[]> {
   const rows = await chRows<{ tool: string; calls: number; errors: number; sample: string[] }>(
     client,
-    ch`SELECT assumeNotNull(tool_id) AS tool, count() AS calls,
-        countIf(type = 'invoke_error') AS errors,
+    ch`SELECT tool, count() AS calls, countIf(status = 'error') AS errors,
         arraySlice(arrayDistinct(arrayMap(x -> x.2, arrayReverseSort(x -> x.1,
-          groupArrayIf((event_time, assumeNotNull(trace_id)),
-            type = 'invoke_error' AND trace_id IS NOT NULL)))),
+          groupArrayIf((occurred_at, assumeNotNull(trace_id)),
+            status = 'error' AND trace_id IS NOT NULL)))),
           1, ${raw(String(Math.trunc(limits.samples)))}) AS sample
-      FROM trace_events FINAL
-      WHERE project_id = ${projectId} AND type IN ('invoke_end', 'invoke_error')
-        AND tool_id IS NOT NULL AND event_time >= ${from} AND event_time < ${now}
+      FROM tool_calls FINAL
+      WHERE project_id = ${projectId} AND is_deleted = 0
+        AND occurred_at >= ${from} AND occurred_at < ${now}
       GROUP BY tool
       HAVING errors >= ${limits.minErrors} AND errors >= calls * ${limits.minShare}
-        AND uniqExactIf(toDate(event_time, 'UTC'), type = 'invoke_error') >= ${limits.minDays}
-        AND countIf(type = 'invoke_error' AND event_time >= ${recent}) > 0
+        AND uniqExactIf(toDate(occurred_at, 'UTC'), status = 'error') >= ${limits.minDays}
+        AND countIf(status = 'error' AND occurred_at >= ${recent}) > 0
       ORDER BY errors DESC, tool
       LIMIT ${raw(String(Math.trunc(limits.limit)))}`,
   );

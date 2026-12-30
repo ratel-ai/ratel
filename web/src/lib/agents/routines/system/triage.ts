@@ -34,8 +34,16 @@ export async function systemTriage(
         : null;
     const triage = sweepTriage(digest, steady);
     if (triage.quiet) return triage;
-    const cards = await findingCards(db, routine.projectId, now);
-    return { ...triage, context: `${triage.context}\n${cards}`, rules: FIX_RULE };
+    return {
+      ...triage,
+      context: `${triage.context}\n${await findingCards(db, routine.projectId, now)}`,
+      rules: FIX_RULE,
+      ...(steady ? { done: steady.done } : {}),
+    };
   }
-  return { system: system.triage, rules: FIX_RULE };
+  return {
+    system: system.triage,
+    context: await findingCards(db, routine.projectId, now),
+    rules: FIX_RULE,
+  };
 }

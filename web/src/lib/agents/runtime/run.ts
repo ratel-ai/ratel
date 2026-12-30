@@ -66,6 +66,8 @@ export type RunTriage = {
   investigate?: string;
   /** What the strong model must follow at the end, with the last word over the instructions. */
   rules?: string;
+  /** Called when the run ended by itself: not when it failed or stopped. */
+  done?: () => Promise<void>;
   /** The cheap model's instructions. */
   system: string;
 };
@@ -203,6 +205,7 @@ class Run {
   private userId: string | null = null;
   private toolset: AgentToolset | undefined;
   private held: HeldPrompt | null = null;
+  private triaged: RunTriage | null = null;
   /** The run's last answer: the text of its last step with text. */
   private answer: string | null = null;
 
@@ -232,6 +235,7 @@ class Run {
     );
     const triage = await this.deps.triage?.(this.thread);
     if (triage) {
+      this.triaged = triage;
       const ended = await this.triage(triage, conversation);
       if (ended) return ended;
     }
@@ -387,6 +391,11 @@ class Run {
     error?: string;
     triaged?: boolean;
   }) {
+    try {
+      if (outcome.status === "idle") await this.triaged?.done?.();
+    } catch (error) {
+      log.error({ err: error, threadId: this.thread.id }, "agent run: the triage's done failed");
+    }
     try {
       await this.deps.onFinish?.(this.thread, {
         ...outcome,
