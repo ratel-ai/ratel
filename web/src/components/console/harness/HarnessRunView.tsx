@@ -148,7 +148,7 @@ function Progress({ model }: { model: RunPageModel }) {
 
 /** Who made the scores, when it was not the project's own agent, and how far to trust them. */
 function StandIn({ standIn }: { standIn: StandInView }) {
-  const { fidelity, madeUpShare, models, warnings } = standIn;
+  const { fidelity, madeUpShare, models, oneStep, warnings } = standIn;
   return (
     <Callout title="A stand-in agent made these scores, not your own agent">
       <p data-fidelity="">
@@ -160,6 +160,11 @@ function StandIn({ standIn }: { standIn: StandInView }) {
           ? ""
           : ` A model made up ${formatPercent(madeUpShare)} of the tool answers, because no trace had them.`}
       </p>
+      {oneStep ? (
+        <p data-one-step="">
+          {`${oneStep.cases} of ${oneStep.of} cases are long tasks, scored on one step each. That score says that the next action is right. It does not say that the whole task succeeds.`}
+        </p>
+      ) : null}
       {warnings.map((warning) => (
         <p key={warning}>{warning}</p>
       ))}

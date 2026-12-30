@@ -18,7 +18,13 @@ import {
 } from "@/lib/views/evals/tests/support";
 import type { RecordedRun } from "../evaluators/stand-in";
 import { createHarnessDeps } from "../pipeline";
-import { armResultsOf, candidatesOf, getHarnessRun, harnessSpendSince } from "../queries";
+import {
+  agentAnswersOf,
+  armResultsOf,
+  candidatesOf,
+  getHarnessRun,
+  harnessSpendSince,
+} from "../queries";
 import { advanceHarnessRun } from "../run";
 import { type HarnessEvaluationRow, harnessEvaluations } from "../schema";
 import { shipHarnessCandidate, shipStatesOf } from "../ship";
@@ -55,8 +61,11 @@ const SAYS_DATE: EvalScorer = {
 
 const LOOKUP = { name: "lookup_order", args: { order: "A1" } };
 
-/** A recorded run: it looks up the order, and then it answers. */
-function recorded(turnId: string, over: { system?: string; tools?: boolean }): RecordedRun {
+/** A recorded run: it looks up the order, one time or more, and then it answers. */
+function recorded(
+  turnId: string,
+  over: { system?: string; tools?: boolean; lookups?: number },
+): RecordedRun {
   const at = new Date(Date.UTC(2026, 10, 1));
   const payload = (messages: CloudMessage[], finish: CloudEvent["finish_reason"]): CloudEvent => ({
     provider: "anthropic",
@@ -79,11 +88,16 @@ function recorded(turnId: string, over: { system?: string; tools?: boolean }): R
     role: "user",
     content: [{ type: "text", text: "Where is my order A1?" }],
   };
-  const lookup: CloudMessage = {
-    role: "assistant",
-    content: [{ type: "tool_call", id: "call_1", name: LOOKUP.name, arguments: LOOKUP.args }],
-  };
-  const found: CloudMessage = { role: "tool", tool_call_id: "call_1", content: '{"day":"Mon"}' };
+  const lookups = Array.from({ length: over.lookups ?? 1 }, (_, index): CloudMessage[] => {
+    const id = `call_${index + 1}`;
+    return [
+      {
+        role: "assistant",
+        content: [{ type: "tool_call", id, name: LOOKUP.name, arguments: LOOKUP.args }],
+      },
+      { role: "tool", tool_call_id: id, content: '{"day":"Mon"}' },
+    ];
+  });
   const answer: CloudMessage = { role: "assistant", content: [{ type: "text", text: "Soon." }] };
   const call = (event: CloudEvent): ModelCall => ({
     turnId,
@@ -106,8 +120,12 @@ function recorded(turnId: string, over: { system?: string; tools?: boolean }): R
       steps: [{ kind: "invoke", ordinal: 1, targetId: LOOKUP.name, outcome: "ok" }],
     },
     calls: [
-      call(payload([ask, lookup], "tool_call")),
-      call(payload([ask, lookup, found, answer], "stop")),
+      ...lookups.map(([lookup], index) =>
+        call(
+          payload([ask, ...lookups.slice(0, index).flat(), lookup as CloudMessage], "tool_call"),
+        ),
+      ),
+      call(payload([ask, ...lookups.flat(), answer], "stop")),
     ],
   };
 }
@@ -116,11 +134,12 @@ function recorded(turnId: string, over: { system?: string; tools?: boolean }): R
  * An agent that looks up the order, as the recording did. With the rewrite it also asks for the
  * carrier, which no recording has. With the rewrite and with the lesson it says the date.
  */
-function agentOf(prompts: string[], drifts: () => boolean): () => AgentModel {
+function agentOf(prompts: string[], drifts: () => boolean, asked: number[]): () => AgentModel {
   return () => ({
     model: "claude-opus-5-5",
     standIn: false,
     async next({ system = "", messages }) {
+      asked.push(messages.length);
       const steps = [
         ...(drifts() ? [{ name: "find_carrier", args: {} }] : [LOOKUP]),
         ...(system.includes(REWRITE) ? [{ name: "find_carrier", args: {} }] : []),
@@ -148,6 +167,8 @@ type Setup = {
   /** The system prompt that the traces recorded, by turn. */
   system?: (turnId: string) => string | null;
   tools?: boolean;
+  /** The lookups of each recorded run. It makes one model call more. */
+  lookups?: number;
   captured?: boolean;
   consent?: boolean;
   sandboxesOn?: boolean;
@@ -167,10 +188,12 @@ async function setup(over: Setup = {}) {
   await seedEval(db, { name: "Dates", content: { scorers: [SAYS_DATE] } });
   const system = over.system ?? (() => `${BASE_TEXT}\nToday is Sunday.`);
   const prompts: string[] = [];
+  /** The size of the conversation at each call of the agent. */
+  const asked: number[] = [];
   const knobs = { dailyBudgetUsd: over.dailyBudgetUsd ?? 10, now: () => new Date() };
   const models: EvalModels = {
     ...standInModels(),
-    agent: over.model === false ? null : agentOf(prompts, () => over.drifts ?? false),
+    agent: over.model === false ? null : agentOf(prompts, () => over.drifts ?? false, asked),
   };
   const experiments: ExperimentDeps = {
     cases: createDrizzleCaseStore(db),
@@ -237,7 +260,11 @@ async function setup(over: Setup = {}) {
               ? []
               : ids.map((id) => [
                   id,
-                  recorded(id, { system: system(id) ?? undefined, tools: over.tools }),
+                  recorded(id, {
+                    system: system(id) ?? undefined,
+                    tools: over.tools,
+                    lookups: over.lookups,
+                  }),
                 ]),
           ),
         prices: async () => ({ overrides: {} }),
@@ -270,7 +297,7 @@ async function setup(over: Setup = {}) {
     };
     return { id, advance };
   };
-  return { db, start, run, prompts, knobs };
+  return { db, start, run, prompts, asked, knobs };
 }
 
 /** A prompt for each turn, so that no text is the same in most of the traces. */
@@ -302,6 +329,7 @@ test("a Catalog prompt trains only GEPA, and each arm gets one stand-in result w
       fidelity: { matched: TEST_CASES, total: TEST_CASES },
       madeUpShare,
       promptRecorded: true,
+      oneStep: { cases: 0, of: TEST_CASES },
       notes: [],
     });
   }
@@ -422,6 +450,52 @@ test("without an eval, a judge scores the answers, also when no sandbox eval cov
     Object.fromEntries((await armResultsOf(id, t.db)).map(({ arm, passed }) => [arm, passed])),
     { baseline: 0, prompt: TEST_CASES },
   );
+});
+
+test("a long run costs one agent call for each variant, at the same step, and the result says so", async () => {
+  // Seven lookups and the answer: eight model calls.
+  const t = await setup({ judge: true, lookups: 7 });
+  const { id, advance } = await t.run(null);
+  const ended = await advance();
+  assert.equal(ended.status, "completed", ended.outcomeMessage ?? "");
+  const arms = await armResultsOf(id, t.db);
+  assert.deepEqual(Object.fromEntries(arms.map(({ arm, passed }) => [arm, passed])), {
+    baseline: 0,
+    prompt: TEST_CASES,
+  });
+  for (const { standIn } of arms) {
+    assert.deepEqual(standIn?.oneStep, { cases: TEST_CASES, of: TEST_CASES });
+    assert.deepEqual(standIn?.fidelity, { matched: TEST_CASES, total: TEST_CASES });
+    assert.deepEqual(standIn?.notes, []);
+  }
+  // One call for each answer of the run: the question and seven lookups with their answers.
+  const { training, test: tested } = await agentAnswersOf(id, t.db);
+  assert.equal(tested, 2 * TEST_CASES);
+  assert.deepEqual(t.asked, Array(training + tested).fill(15));
+});
+
+test("six model calls replay in full", async () => {
+  const t = await setup({ judge: true, lookups: 5 });
+  const { id, advance } = await t.run(null);
+  await advance();
+  for (const { standIn } of await armResultsOf(id, t.db)) {
+    assert.deepEqual(standIn?.oneStep, { cases: 0, of: TEST_CASES });
+  }
+  assert.ok(t.asked.includes(1), "it starts at the question");
+});
+
+test("a scorer that needs the final answer runs the long case in full, and the notes say so", async () => {
+  const t = await setup({ lookups: 7 });
+  const { id, advance } = await t.run();
+  await advance();
+  for (const { standIn } of await armResultsOf(id, t.db)) {
+    assert.deepEqual(standIn?.oneStep, { cases: 0, of: TEST_CASES });
+    assert.match(
+      standIn?.notes[0] ?? "",
+      /^6 of 6 cases have more than 6 model calls and ran in full/,
+    );
+  }
+  assert.ok(t.asked.includes(1));
 });
 
 test("with the daily budget used, the run waits, pays nothing, and goes on later", async () => {

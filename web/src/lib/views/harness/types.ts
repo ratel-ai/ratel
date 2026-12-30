@@ -96,6 +96,11 @@ export type StandInFacts = {
   madeUpShare: number | null;
   /** False: the traces have no system prompt, so the agent ran without its real one. */
   promptRecorded: boolean;
+  /**
+   * The cases that were scored on one step of a long task. Such a score says that the next action is
+   * better, not that the whole task succeeds. Absent on older results.
+   */
+  oneStep?: { cases: number; of: number };
   notes: string[];
 };
 
@@ -113,6 +118,8 @@ export type StandInCase = {
     madeUpAnswers: number;
     /** The recorded prompt does not have the base prompt of the run: the candidate took its whole place. */
     replacedWholePrompt: boolean;
+    /** `long-in-full`: one step of it was enough to run, but not enough to score. */
+    extent: "full" | "one-step" | "long-in-full";
   } | null;
 };
 

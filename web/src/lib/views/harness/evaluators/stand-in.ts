@@ -3,7 +3,13 @@ import { getLogger } from "@/lib/platform/logger";
 import type { ModelCall } from "@/lib/views/eval-gate/calls";
 import { CANT_SIMULATE } from "@/lib/views/eval-gate/method";
 import { type EvalModels, SpendMeter } from "@/lib/views/eval-gate/models";
-import { type Recording, readRecording, replayAsRecorded } from "@/lib/views/eval-gate/replay";
+import { MAX_FULL_CALLS, replayStep, stepOf } from "@/lib/views/eval-gate/one-step";
+import {
+  type Recording,
+  type ReplayDeps,
+  readRecording,
+  replayAsRecorded,
+} from "@/lib/views/eval-gate/replay";
 import type { ReplayFacts, RunRecord, SideTrace } from "@/lib/views/eval-gate/types";
 import type { EvalScorer } from "@/lib/views/evals/domain/eval";
 import type { TrialRecord } from "@/lib/views/evals/domain/score";
@@ -22,6 +28,7 @@ import type {
   VariantScore,
 } from "../types";
 import { caseScoreOf, variantScoreOf } from "../variant-score";
+import { needsWholeTask, scoreStep } from "./one-step";
 
 /**
  * Scores a variant when the project has no agent that Ratel can run: Ratel's own agent runs each
@@ -29,6 +36,9 @@ import { caseScoreOf, variantScoreOf } from "../variant-score";
  * the model of the trace. The variant changes the system prompt only. The recording answers a tool
  * call that it has, and a model makes up the other answers. Nothing calls the project's agent or
  * its tools.
+ *
+ * A long run (more than `MAX_FULL_CALLS` model calls) replays one step in place of all of them, when
+ * the scorers can judge one.
  *
  * The cases run in slices: a job runs some, and the ref keeps each one for the next job.
  */
@@ -179,27 +189,49 @@ export function createStandInEvaluator(
     if (!one.content) return invalid(one, "The case has no captured text.");
     // In each arm, so the arms keep the same cases.
     if (run.promptRecorded && !recording.system?.trim()) return invalid(one, NO_PROMPT);
+    const long = stepOf(recorded.run, recorded.calls);
+    const step = long && !needsWholeTask(scorers, one.content) ? long : null;
     const candidate = variant.prompt
-      ? withCandidate(recording.system ?? "", run.baseText, variant.prompt.text)
+      ? withCandidate(
+          (step?.recording ?? recording).system ?? "",
+          run.baseText,
+          variant.prompt.text,
+        )
       : null;
-    const outcome = await replayAsRecorded(
-      recorded.run,
-      recorded.calls,
-      {
-        models: call.models,
-        spend: call.meter,
-        maxSteps: deps.maxSteps,
-        toolDefs: new Map(),
-        halt: call.halt,
-        budgetNote: OVER_CAP,
-        trace: { keepText: true },
-        ...(call.prices ? { prices: call.prices } : {}),
-      },
-      {
-        prompt: { text: candidate?.text ?? null, append: playbookSection(variant.playbook) },
-        facts: true,
-      },
-    );
+    const prompt = { text: candidate?.text ?? null, append: playbookSection(variant.playbook) };
+    const replayDeps: ReplayDeps = {
+      models: call.models,
+      spend: call.meter,
+      maxSteps: deps.maxSteps,
+      toolDefs: new Map(),
+      halt: call.halt,
+      budgetNote: OVER_CAP,
+      trace: { keepText: true },
+      ...(call.prices ? { prices: call.prices } : {}),
+    };
+    if (step) {
+      const next = await replayStep(recorded.run, step, replayDeps, prompt);
+      if (!next.ok) return invalid(one, next.reason);
+      const { model, replacedModel, tookRecordedPath, costUsd, latencyMs } = next;
+      return {
+        score: await scoreStep(run, one.id, one.content, step, next, scorers, deps.judge),
+        costUsd,
+        latencyMs,
+        replay: {
+          model,
+          replacedModel,
+          tookRecordedPath,
+          toolAnswers: 0,
+          madeUpAnswers: 0,
+          replacedWholePrompt: candidate?.whole ?? false,
+          extent: "one-step",
+        },
+      };
+    }
+    const outcome = await replayAsRecorded(recorded.run, recorded.calls, replayDeps, {
+      prompt,
+      facts: true,
+    });
     if (!outcome.ok) return invalid(one, outcome.reason);
     const { view, trace, facts } = outcome;
     if (!trace || !facts) throw new Error("the replay has no trace");
@@ -231,7 +263,10 @@ export function createStandInEvaluator(
       }),
       costUsd,
       latencyMs,
-      replay: replayOf(facts, trace, candidate?.whole ?? false),
+      replay: {
+        ...replayOf(facts, trace, candidate?.whole ?? false),
+        extent: long ? "long-in-full" : "full",
+      },
     };
   }
 }
@@ -269,7 +304,7 @@ function replayOf(
   facts: ReplayFacts,
   { answers }: SideTrace,
   replacedWholePrompt: boolean,
-): StandInCase["replay"] {
+): Omit<NonNullable<StandInCase["replay"]>, "extent"> {
   return {
     model: facts.model,
     replacedModel: facts.recordedModel,
@@ -307,6 +342,8 @@ function scoreOf(
     replays.reduce((total, replay) => total + of(replay), 0);
   const answers = sum(({ toolAnswers }) => toolAnswers);
   const whole = replays.filter(({ replacedWholePrompt }) => replacedWholePrompt).length;
+  const extents = (extent: string) => replays.filter((replay) => replay.extent === extent).length;
+  const longInFull = extents("long-in-full");
   const isBaseline = !variant.prompt && !playbookSection(variant.playbook);
   const promptRecorded = run.promptRecorded ?? false;
   const standIn: StandInFacts = {
@@ -320,6 +357,7 @@ function scoreOf(
       : null,
     madeUpShare: answers > 0 ? sum(({ madeUpAnswers }) => madeUpAnswers) / answers : null,
     promptRecorded,
+    oneStep: { cases: extents("one-step"), of: replays.length },
     notes: [
       ...(promptRecorded
         ? []
@@ -327,6 +365,11 @@ function scoreOf(
       ...(whole > 0
         ? [
             `In ${whole} of ${replays.length} cases the recorded system prompt does not have the prompt that the run improves, so the candidate took the place of all of it.`,
+          ]
+        : []),
+      ...(longInFull > 0
+        ? [
+            `${longInFull} of ${replays.length} cases have more than ${MAX_FULL_CALLS} model calls and ran in full, because a scorer needs the final answer of the task.`,
           ]
         : []),
     ],

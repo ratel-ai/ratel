@@ -133,6 +133,8 @@ export type StandInView = {
   fidelity: { matched: number; total: number } | null;
   madeUpShare: number | null;
   models: string[];
+  /** The cases that were scored on one step of a long task. Null: none was. */
+  oneStep: { cases: number; of: number } | null;
   warnings: string[];
 };
 
@@ -455,6 +457,7 @@ function standInOf(arms: readonly HarnessArmResultRow[]): StandInView | null {
     fidelity: baseline.fidelity,
     madeUpShare: baseline.madeUpShare,
     models: all(({ models }) => models),
+    oneStep: baseline.oneStep?.cases ? baseline.oneStep : null,
     warnings: [
       ...(baseline.promptRecorded
         ? []

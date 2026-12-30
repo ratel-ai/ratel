@@ -395,6 +395,7 @@ function armView(row: HarnessArmResultRow, arms: readonly HarnessArmResultRow[])
     interval: interval && { low: round(interval.low), high: round(interval.high) },
     costUsd: round(row.costUsd, 6),
     latencyMs: round(row.latencyMs, 0),
+    // `oneStep`: the cases that were scored on the next action of a long task, not on all of it.
     standIn: row.standIn,
     // The turns that changed against the baseline.
     changed: row.arm === "baseline" ? null : changedCases(arms, row.arm),

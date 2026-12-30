@@ -1,10 +1,12 @@
 import { and, eq, like } from "drizzle-orm";
 import { callTotals } from "@/lib/views/eval-gate/calls";
+import { stepOf } from "@/lib/views/eval-gate/one-step";
 import { readRecording } from "@/lib/views/eval-gate/replay";
 import type { EvalScorer } from "@/lib/views/evals/domain/eval";
 import type { TrialRecord } from "@/lib/views/evals/domain/score";
 import type { JudgeDeps } from "@/lib/views/evals/judge";
 import { scoreRecord } from "@/lib/views/evals/score-record";
+import { needsWholeTask, scoreStep } from "./evaluators/one-step";
 import { jsonOr, type RecordedRun } from "./evaluators/stand-in";
 import { addModelSpend, holdModelSpend, type ModelSpendDeps } from "./model";
 import type { HarnessDb } from "./queries";
@@ -80,9 +82,16 @@ async function scoreCase(
   deps: RecordedDeps,
 ): Promise<CaseScore> {
   const recorded = (await deps.recordings(run.projectId, [one.id])).get(one.id);
+  // The stand-in agent runs one step of a long run, so the recorded score is about the same step.
+  const step =
+    recorded && one.content && run.evaluator === "stand-in" && !needsWholeTask(scorers, one.content)
+      ? stepOf(recorded.run, recorded.calls)
+      : null;
   const record = recorded && recordOf(one, recorded);
   let score: CaseScore;
-  if (!record || !one.content) {
+  if (step && one.content) {
+    score = await scoreStep(run, one.id, one.content, step, step, scorers, judge);
+  } else if (!record || !one.content) {
     const reason = one.recordedOutput?.trim() ? NO_RUN : NO_ANSWER;
     const trials = [{ reason, scorers: [] }];
     score = caseScoreOf({ caseId: one.id, result: "invalid", trials, scorers: [], shown: null });

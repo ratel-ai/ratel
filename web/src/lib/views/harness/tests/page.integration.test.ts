@@ -330,7 +330,7 @@ test("a stand-in agent is named with its fidelity, and unreliable scores name no
   const t = await setup();
   const runId = await t.started();
   await finish(t, runId, NEW_PROMPT, {
-    standIn: STAND_IN,
+    standIn: { ...STAND_IN, oneStep: { cases: 5, of: 12 } },
     outcome: {
       outcomeCode: "unreliable",
       outcomeMessage: "It did what the traces show too rarely.",
@@ -340,6 +340,7 @@ test("a stand-in agent is named with its fidelity, and unreliable scores name no
   assert.match(text, /A stand-in agent made these scores, not your own agent/);
   assert.match(text, /in 9 of 12 cases \(75%\)/);
   assert.match(text, /made up 45% of the tool answers/);
+  assert.match(text, /5 of 12 cases are long tasks, scored on one step each/);
   assert.match(text, /The scores are not reliable/);
   assert.ok(model.arms?.every(({ verdict }) => verdict === null));
 });

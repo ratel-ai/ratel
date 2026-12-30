@@ -106,6 +106,14 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
     that text is not there, the candidate takes the place of the whole prompt, and the result says so.
     Nothing calls the project's agent or its tools: the recording answers a tool call that it has,
     and a model makes up the other answers.
+    - A run of more than 6 model calls (`MAX_FULL_CALLS`) replays one step in place of the whole task,
+      and costs one agent call for each variant. The step is the model call just before the first tool
+      error, or the last call when no tool failed. Only the recording chooses it, so each variant gets
+      the same step. No tool runs. The judge reads the calls before the step and the new step. The
+      recorded answers of training get the same rule.
+    - A one-step score says that the next action is better. It does not say that the whole task
+      succeeds, so the result says how many cases were scored that way. A check, and a case with an
+      expected answer, need the end of the task: these cases replay in full and a note says so.
     - Both evaluators score with `scoreRecord` (`views/evals`). A named eval gives its scorers. With
       no eval, one judge asks if the answer follows the instructions.
     - Both give a method the same evidence of a case (`caseScoreOf`): the answer, the broken rules
