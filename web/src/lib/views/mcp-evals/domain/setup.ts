@@ -1,4 +1,5 @@
 import type { ServerEvalView } from "../service";
+import { stopsRun } from "./hosts";
 
 /**
  * Where a person is on the way to the first eval of a server: settings, build, tools, first eval.
@@ -34,8 +35,8 @@ export function setupOf(server: Server): SetupState {
   if (!image.readyVersionId) return at("settings");
   if (image.outdated) return at("build");
   if (check.state === "running") return at("tools", "running");
-  const blocked = hosts.some(({ state }) => state === "refused") || secrets.some(({ set }) => !set);
-  // A run needs each secret and no refused host, so no tool read can start.
+  const blocked = hosts.some(stopsRun) || secrets.some(({ set }) => !set);
+  // A run needs each secret and no host that stops it, so no tool read can start.
   if (blocked) return at("settings");
   if (check.state === "failed") return at("tools", "failed");
   if (tools.length === 0) return at("tools");
