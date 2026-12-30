@@ -7,10 +7,20 @@ import {
   DeckCardTopic,
   isLongTitle,
 } from "@ratel/design-system/deck-card";
+import dynamic from "next/dynamic";
 import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
 import { topicWords } from "@/lib/views/home/card-topic";
 import type { CardParts } from "../AgentCard";
+import { CardPointerProvider } from "../CardPointer";
 import { DeckWords } from "./DeckWords";
+
+/** The pictures come after the page, with the press that draws them. */
+const DeckPicture = dynamic(() => import("./DeckPicture").then((all) => all.DeckPicture), {
+  ssr: false,
+});
+const DeckMarks = dynamic(() => import("./DeckPicture").then((all) => all.DeckMarks), {
+  ssr: false,
+});
 
 /**
  * One card of the deck in its place: `depth` 0 is the front card, which has its evidence beside it.
@@ -32,8 +42,9 @@ export function DeckSeat({
   const { card, title, summary, severe, severity, state } = parts;
   const front = depth === 0;
   const worded = depth < 2;
+  const picture = { card, view: parts.view };
   return (
-    <>
+    <CardPointerProvider>
       <div
         className="card-deck-seat"
         data-depth={depth}
@@ -66,6 +77,8 @@ export function DeckSeat({
             ) : null
           }
           actions={worded ? parts.actions : null}
+          picture={(room) => <DeckPicture {...picture} room={room} still={!front} />}
+          marks={worded ? (room) => <DeckMarks {...picture} room={room} /> : undefined}
         >
           {worded ? (
             <>
@@ -98,6 +111,6 @@ export function DeckSeat({
           {parts.evidence ?? <DeckWords projectId={projectId} card={card} cut={parts.cut} />}
         </div>
       ) : null}
-    </>
+    </CardPointerProvider>
   );
 }

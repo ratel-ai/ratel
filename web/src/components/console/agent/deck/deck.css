@@ -66,6 +66,10 @@
   --deck-turn: -4.6deg;
   --deck-shade: 0.15;
 }
+/* The pill of a card that is not in front lies on its card, so nothing stands out of the pile. */
+.card-deck-seat:not([data-front]) .deck-limit {
+  right: calc(14 * var(--card-w) / 408);
+}
 .card-deck-show {
   position: absolute;
   inset: 0;
@@ -96,15 +100,13 @@
 
 /* The evidence ----------------------------------------------------------------------------------- */
 .card-deck-stage {
-  container: split / inline-size;
   grid-area: 1 / 2;
   min-width: 0;
-  min-height: var(--card-h);
-  display: flex;
-  flex-direction: column;
+  /* The title stands level with the first line of the card. */
+  height: calc(var(--card-h) - 8px);
+  margin-top: 8px;
 }
 .card-deck-words {
-  padding-top: 8px;
   display: flex;
   flex-direction: column;
   gap: 24px;
@@ -280,11 +282,16 @@ button.card-deck-done:is(:hover, [data-popup-open]) {
   }
   .card-deck-stage {
     grid-area: 2 / 1;
-    min-height: 0;
+    height: auto;
+    margin-top: 0;
   }
 }
 
 @container deck (max-width: 479px) {
+  /* The margin beside the card is small, so most of the pill lies on the card. */
+  .card-deck-seat[data-front] .deck-limit {
+    right: calc(-9 * var(--card-w) / 408);
+  }
   .card-deck-line,
   .card-deck-side {
     gap: 12px;

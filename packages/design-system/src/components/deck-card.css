@@ -291,3 +291,55 @@
   width: max(32px, 32 * var(--card-u));
   margin-inline: calc(-6 * var(--card-u));
 }
+
+/* Marks over the picture ---------------------------------------------------------------------- */
+.deck-count {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  text-align: center;
+}
+.deck-count > b {
+  font-family: var(--font-pixel);
+  font-weight: 400;
+  font-size: calc(76 * var(--card-u));
+  line-height: calc(70 * var(--card-u));
+  letter-spacing: -0.03em;
+}
+.deck-count > span {
+  margin-top: calc(4 * var(--card-u));
+  font-size: calc(13 * var(--card-u));
+  line-height: calc(18 * var(--card-u));
+  letter-spacing: -0.01em;
+  color: var(--ds-fg-muted);
+}
+/* The value of a limit: a pill at the end of its line, over the edge of the card. */
+.deck-limit {
+  position: absolute;
+  right: calc(-28 * var(--card-u));
+  height: calc(32 * var(--card-u));
+  margin-top: calc(-16 * var(--card-u));
+  padding: 0 calc(12 * var(--card-u));
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--paper-light);
+  color: #170803;
+  font-family: var(--font-pixel);
+  font-size: calc(20 * var(--card-u));
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.34),
+    0 4px 10px rgb(0 0 0 / 0.2);
+}
+.deck-limit-name {
+  position: absolute;
+  transform: translateY(calc(-100% - 4 * var(--card-u)));
+  font-weight: 500;
+  font-size: calc(12.5 * var(--card-u));
+  line-height: calc(16 * var(--card-u));
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
