@@ -118,7 +118,7 @@ export interface AttentionInput {
   /** Description updates ready to apply; null when Quality is off or not on the plan. */
   pendingRewrites: { count: number; href: string } | null;
   /** Context heuristics from the SDK's token split, and the split they read. */
-  contextSuggestions: readonly Pick<Suggestion, "source" | "severity">[];
+  contextSuggestions: readonly Pick<Suggestion, "source" | "severity" | "growing">[];
   contextSplit: ContextSplit | null;
   /** The Panel the context rows open. */
   contextPeek: string;
@@ -372,7 +372,7 @@ const CONTEXT_ROWS: Partial<Record<ContextSource, { waste: string; share: string
  * the source's share of the context. Null without a split to read it from.
  */
 function contextItem(
-  suggestion: Pick<Suggestion, "source" | "severity">,
+  suggestion: Pick<Suggestion, "source" | "severity" | "growing">,
   split: ContextSplit | null,
   peek: string,
 ): AttentionItem | null {
@@ -389,7 +389,9 @@ function contextItem(
       ? `Reported ${words.waste.charAt(0).toLowerCase()}${words.waste.slice(1)}`
       : waste
         ? words.waste
-        : words.share,
+        : suggestion.growing
+          ? "History keeps growing"
+          : words.share,
     subject: null,
     figure: waste
       ? {

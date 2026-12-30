@@ -269,6 +269,7 @@ test("history says it is read uncached only on calls that reported their cache u
   const [suggestion] = buildSuggestions(silent);
   assert.equal(silent.trend.history, "flat");
   assert.equal(suggestion?.title, "History fills the prompt", "nothing says that it grows");
+  assert.equal(suggestion?.growing, false);
   assert.doesNotMatch(`${suggestion?.hint} ${suggestion?.body}`, /uncached|grow/);
 
   const zero = buildDashboardModel(

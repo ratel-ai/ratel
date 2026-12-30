@@ -805,6 +805,8 @@ export type Suggestion = {
   perRunTokens: number;
   manual: string;
   ratel: string;
+  /** History only: its tokens trend up in the window. */
+  growing?: boolean;
 };
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -900,6 +902,7 @@ export function buildSuggestions(model: DashboardModel): Suggestion[] {
       perRunTokens: perRun("history"),
       manual: "Add a summarization step",
       ratel: "prune dead history with Ratel",
+      growing,
     });
   }
 

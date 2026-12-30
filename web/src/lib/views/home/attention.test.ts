@@ -287,6 +287,13 @@ test("one description update reads in the singular; a context row without waste 
     [items[1]!.title, items[1]!.tone, items[1]!.figure],
     ["History fills the prompt", "info", { value: "30%", caption: "of context" }],
   );
+  const growing = buildAttention(
+    input({
+      contextSuggestions: [{ source: "history", severity: "high", growing: true }],
+      contextSplit: SPLIT,
+    }),
+  );
+  assert.equal(growing.items[0]?.title, "History keeps growing");
   const partial = buildAttention(
     input({
       contextSuggestions: [{ source: "history", severity: "high" }],
