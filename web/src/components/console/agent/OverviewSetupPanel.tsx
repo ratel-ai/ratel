@@ -150,6 +150,10 @@ export function OverviewSetupPanel({
   const inFront = cards.find((card) => card.id === asks?.pileFront) ?? cards[0];
   const progress = inFront?.setup?.progress;
   const counted = countedCards(cards).length;
+  // The deck has what was done in its header line, so nothing stands over it or under it.
+  // It stays while its last card gets a seal and leaves; then the page says that all is quiet.
+  const [leaving, setLeaving] = useState(false);
+  const deck = inDeck(look ?? "plain", cards) || (look === "deck" && leaving);
   // The page can have read a card again that was finished on this visit.
   const finished = [
     ...doneHere,
@@ -160,13 +164,10 @@ export function OverviewSetupPanel({
     waiting: counted,
     cards: cards.length,
     working: (asks?.state.asks.length ?? 0) + Object.keys(revisions?.working ?? {}).length,
-    done: finished.length,
+    // The old look counts such a card two times, and it stays as it was.
+    done: deck ? finished.length : recent.length + doneHere.length,
     doneCapped: recent.length >= RECENT_LIMIT,
   });
-  // The deck has what was done in its header line, so nothing stands over it or under it.
-  // It stays while its last card gets a seal and leaves; then the page says that all is quiet.
-  const [leaving, setLeaving] = useState(false);
-  const deck = inDeck(look ?? "plain", cards) || (look === "deck" && leaving);
   const pinned = deck ? top : undefined;
   const setPileFront = asks?.setPileFront;
   useEffect(() => {

@@ -33,14 +33,12 @@ export type SeatStage = "front" | "leaving" | null;
 
 /**
  * One card of the deck in its place: `depth` 0 is the front card, which has its evidence beside it.
- * The first card behind has its words, because the next movement shows them, and so has a card in the
- * air or in the spread (`worded`). A card further back is its paper and its picture.
+ * A card behind has its words too: they give the picture its room, so it is drawn one time.
  */
 export function DeckSeat({
   projectId,
   parts,
   depth,
-  worded,
   stage,
   moved,
   backed,
@@ -55,7 +53,6 @@ export function DeckSeat({
   projectId: string;
   parts: CardParts;
   depth: number;
-  worded: boolean;
   stage: SeatStage;
   /** The deck changed since the page came: the evidence comes up, and does not stand there at once. */
   moved: boolean;
@@ -99,23 +96,21 @@ export function DeckSeat({
           inert={picks || gone}
           {...parts.article}
           head={
-            worded ? (
-              <>
-                <DeckCardTopic
-                  words={topicWords(card)}
-                  pictogram={cardPictogram(card)}
-                  onTurn={hasBack(card) ? onTurn : undefined}
-                />
-                <div className="deck-card-end">
-                  {severe ? null : severity}
-                  {parts.age}
-                  {parts.menu}
-                </div>
-              </>
-            ) : null
+            <>
+              <DeckCardTopic
+                words={topicWords(card)}
+                pictogram={cardPictogram(card)}
+                onTurn={hasBack(card) ? onTurn : undefined}
+              />
+              <div className="deck-card-end">
+                {severe ? null : severity}
+                {parts.age}
+                {parts.menu}
+              </div>
+            </>
           }
           over={
-            worded && (severe || state || parts.version) ? (
+            severe || state || parts.version ? (
               <>
                 {severe ? severity : null}
                 {state}
@@ -123,31 +118,27 @@ export function DeckSeat({
               </>
             ) : null
           }
-          actions={worded ? parts.actions : null}
+          actions={parts.actions}
           picture={
             inTime
               ? (room) => <DeckPicture {...picture} room={room} still={!front || picks} />
               : undefined
           }
-          marks={worded ? (room) => <DeckMarks {...picture} room={room} /> : undefined}
+          marks={(room) => <DeckMarks {...picture} room={room} />}
           back={backed ? <DeckBack parts={parts} onTurn={onTurn} /> : null}
         >
-          {worded ? (
-            <>
-              <DeckCardTitle
-                ref={title.ref}
-                id={title.id}
-                title={card.title}
-                long={isLongTitle(card.title)}
-              >
-                <span data-card-words>{card.title}</span>
-              </DeckCardTitle>
-              <DeckCardText ref={summary.ref} id={summary.id}>
-                <span data-card-words>{card.summary}</span>
-              </DeckCardText>
-              {parts.outcome}
-            </>
-          ) : null}
+          <DeckCardTitle
+            ref={title.ref}
+            id={title.id}
+            title={card.title}
+            long={isLongTitle(card.title)}
+          >
+            <span data-card-words>{card.title}</span>
+          </DeckCardTitle>
+          <DeckCardText ref={summary.ref} id={summary.id}>
+            <span data-card-words>{card.summary}</span>
+          </DeckCardText>
+          {parts.outcome}
         </DeckCard>
         {picks && !gone ? (
           <button

@@ -85,34 +85,36 @@ export function CardPlate({
       full.current = filled;
       engine.printPlate(context, plate, colors, { filled, pointed: now.current }, DENSITY, region);
     };
-    node.width = Math.round(size.width * DENSITY);
-    node.height = Math.round(size.height * DENSITY);
-    // A card that lay behind shows its picture already: only its last moons fill, the ink stays.
-    const isNew = shown.current === null;
+    // A card that changes its place in the pile has its picture already: it stays on the canvas.
+    const was = shown.current;
+    const isThere = was?.plate === plate && was.paper === paper;
+    if (!isThere) {
+      node.width = Math.round(size.width * DENSITY);
+      node.height = Math.round(size.height * DENSITY);
+    }
     shown.current = { plate, paper, pointed: now.current };
     const moves =
       !still && !moved.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (moves) moved.current = true;
-    draw(moves ? 0 : plate.fills);
+    const start = moves ? 0 : plate.fills;
+    if (!isThere) draw(start);
+    else for (const region of changedBetween(plate, start, full.current)) draw(start, region);
     if (!moves) return;
     node.style.setProperty("--plate-x", `${plate.focus.x}px`);
     node.style.setProperty("--plate-y", `${plate.focus.y}px`);
-    if (isNew) node.classList.add("card-plate-in");
+    if (!was) node.classList.add("card-plate-in");
     if (plate.fills === 0) return;
     // One moon after the other. Only what stands near a moon that changes is drawn again.
     let from: number | null = null;
     let last = 0;
-    let frame = requestAnimationFrame(function fill(time) {
-      from ??= time;
-      const filled = filledAt(plate.fills, time - from);
-      if (filled >= plate.fills) {
-        frame = 0;
-        draw(plate.fills);
-        return;
-      }
+    const fillTo = (filled: number) => {
       for (const region of changedBetween(plate, last, filled)) draw(filled, region);
       last = filled;
-      frame = requestAnimationFrame(fill);
+    };
+    let frame = requestAnimationFrame(function fill(time) {
+      from ??= time;
+      fillTo(filledAt(plate.fills, time - from));
+      frame = last < plate.fills ? requestAnimationFrame(fill) : 0;
     });
     return () => {
       if (frame === 0) return;
@@ -120,7 +122,7 @@ export function CardPlate({
       // Not one frame came: the next picture of this card still moves.
       if (from === null) moved.current = false;
       // The movement stopped before its end: the picture still says all that the data says.
-      draw(plate.fills);
+      fillTo(plate.fills);
     };
   }, [engine, plate, paper, size, still]);
 

@@ -117,7 +117,7 @@
 }
 /* The hand can take the front card and throw it. A vertical move of a finger scrolls the page. */
 .card-deck-seat .deck-card {
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
   user-select: none;
 }
 .card-deck-seat[data-front]:not(:only-of-type) .deck-card {
