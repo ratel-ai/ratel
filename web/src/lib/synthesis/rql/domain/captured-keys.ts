@@ -15,22 +15,39 @@ import { standardPropertyOf } from "@/lib/ingest/properties/standard";
  *   that a convention writes with no namespace (`tool_arguments`).
  */
 
-/** Content keys of the conventions that have no namespace, or no namespace of their own. */
-const CONTENT_KEYS: ReadonlySet<string> = new Set([
-  ...ARGUMENT_KEYS,
-  ...RESULT_KEYS,
-  "all_messages_events",
-  "evaluation.explanation",
-  "final_result",
-  "inputs",
-  "outputs",
-  "tool.parameters",
-]);
+/**
+ * The content keys that each instrumentation writes with no namespace of its own. A new one goes in
+ * the block of its writer, from the docs of the writer.
+ */
+const KEYS_BY_WRITER = {
+  "tool calls that ingest reads": [...ARGUMENT_KEYS, ...RESULT_KEYS],
+  // code.claude.com/docs/en/monitoring-usage: the spans, with detailed tracing too.
+  "Claude Code and the Claude Agent SDK": [
+    "bash_command",
+    "file_path",
+    "full_command",
+    "new_context",
+    "response.model_output",
+    "system_prompt_preview",
+    "system_reminders",
+    "tool_input",
+    "user_prompt",
+    "user_system_prompt",
+  ],
+  "Pydantic AI": ["all_messages_events", "events", "final_result", "model_request_parameters"],
+  "Logfire for model clients": ["request_data", "response_data"],
+  OpenInference: ["crew_inputs", "evaluation.explanation", "flow_inputs", "tool.parameters"],
+  "Strands Agents": ["system_prompt"],
+  "MLflow and LangSmith": ["inputs", "outputs"],
+} as const;
+const CONTENT_KEYS: ReadonlySet<string> = new Set(Object.values(KEYS_BY_WRITER).flat());
 /** Instrumentation namespaces that `isCustomAttributeKey` takes for the project's own. */
 const MORE_NAMESPACES = [
   "adk.",
+  "braintrust.",
   "crewai.",
   "embedding.",
+  "haystack.",
   "lk.",
   "mlflow.",
   "pydantic_ai.",
@@ -38,7 +55,11 @@ const MORE_NAMESPACES = [
   "retrieval.",
 ] as const;
 /** Keys of an instrumentation that hold what the project set, as `ai.telemetry.metadata.*` does. */
-const METADATA_PREFIXES = ["langfuse.trace.metadata.", "langfuse.observation.metadata."] as const;
+const METADATA_PREFIXES = [
+  "braintrust.metadata.",
+  "langfuse.observation.metadata.",
+  "langfuse.trace.metadata.",
+] as const;
 /** Counts and costs whose last segment can be `prompt` or `completion`. */
 const MEASURE_PREFIXES = [
   "gen_ai.usage.",

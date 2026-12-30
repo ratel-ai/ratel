@@ -97,7 +97,8 @@ says who reads. The check runs one time, after the parse and the types, on the w
   - The namespace of another instrumentation (`ai.*`, `llm.*`, `gcp.vertex.agent.*`, `lk.*`): every
     key but a measure or an identity (`llm.token_count.prompt`, `llm.model_name`).
   - The project's own keys: only a name of content (`isContentNamedKey`: `app.message`) and the keys
-    that a convention writes with no namespace (`tool_arguments`, `final_result`).
+    that an instrumentation writes with no namespace (`tool_arguments`, `user_prompt`), listed by
+    writer in `KEYS_BY_WRITER`.
   - A trace property follows its name in the same way, also in the page filter.
 - The whole object (`select attributes`, `select *` from `events`, `attributes is null`) can hold
   captured text, so it reads only with `allowed`.
