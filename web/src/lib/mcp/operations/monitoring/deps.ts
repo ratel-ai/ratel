@@ -113,7 +113,6 @@ const RQL_ERROR_CODES: Readonly<Record<string, McpErrorCode>> = {
   rql_busy: "rate_limited",
   rql_timeout: "timeout",
   rql_unavailable: "unavailable",
-  no_content_access: "forbidden",
 };
 
 /**
@@ -124,10 +123,19 @@ export function queryRefusal(error: unknown): unknown {
   if (!(error instanceof QueryError)) return error;
   if (!error.detail) return invalidParams(error.message);
   const { code, fix } = error.detail;
+  if (code === "no_content_access") return contentRefusal(error.message, fix);
   return new McpOperationError(RQL_ERROR_CODES[code] ?? "invalid_params", error.message, {
     reason: code,
     fix,
-    ...(code === "no_content_access" ? { personStep: CONTENT_PERSON_STEP } : {}),
+  });
+}
+
+/** RQL text that reads captured text, for a caller with no access to it. */
+export function contentRefusal(message: string, fix?: string): McpOperationError {
+  return new McpOperationError("forbidden", message, {
+    reason: "no_content_access",
+    ...(fix ? { fix } : {}),
+    personStep: CONTENT_PERSON_STEP,
   });
 }
 

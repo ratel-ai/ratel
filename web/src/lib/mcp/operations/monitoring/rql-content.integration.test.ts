@@ -83,12 +83,9 @@ before(async () => {
 });
 after(() => m.client.close());
 
-/** The project's content reading, as Settings stores it. */
-async function optIn(on: boolean) {
-  await m.client.exec(
-    `insert into session_replay_settings (project_id, read_content) values ('${PROJECT}', ${on})
-     on conflict (project_id) do update set read_content = ${on}`,
-  );
+/** The content reading of the project, as an admin sets it in Settings. */
+function optIn(on: boolean) {
+  m.set.contentOptIn = on;
 }
 
 /** A call on the project, as any credential makes it. */
@@ -110,7 +107,7 @@ function assertRefused(result: DispatchResult, what: string) {
 }
 
 test("run_rql refuses captured text for a key with no content permission, in each clause", async () => {
-  await optIn(true);
+  optIn(true);
   for (const text of [
     `select ${RESULT} from events`,
     `select ${ARGUMENTS} as a from events`,
@@ -137,7 +134,7 @@ test("run_rql refuses captured text for a key with no content permission, in eac
 });
 
 test("a key with no content permission still reads the keys that hold no captured text", async () => {
-  await optIn(true);
+  optIn(true);
   const text =
     "select attributes['gen_ai.tool.name'] as tool, attributes['error.type'] as error from events";
   assert.deepEqual(rows(await ask("run_rql", { text }, READ_KEY)), [["lookup", "timeout"]]);
@@ -145,17 +142,17 @@ test("a key with no content permission still reads the keys that hold no capture
 
 test("a member, a content key and the project's agent read captured text as the opt-in says", async () => {
   const text = `select ${RESULT} as result from events where ${ARGUMENTS} = '${SECRET}'`;
-  await optIn(true);
+  optIn(true);
   for (const auth of [personAuth(), CONTENT_KEY, AGENT])
     assert.deepEqual(rows(await ask("run_rql", { text }, auth)), [[SECRET]], auth.kind);
-  await optIn(false);
+  optIn(false);
   assert.deepEqual(rows(await ask("run_rql", { text }, personAuth())), [[SECRET]]);
   for (const auth of [CONTENT_KEY, AGENT])
     assertRefused(await ask("run_rql", { text }, auth), auth.kind);
 });
 
 test("query_monitoring and get_dashboard follow the caller too", async () => {
-  await optIn(true);
+  optIn(true);
   const query = {
     version: 1 as const,
     kind: "sql" as const,
@@ -183,7 +180,7 @@ test("query_monitoring and get_dashboard follow the caller too", async () => {
 });
 
 test("an alert on captured text is saved only by a caller with the access", async () => {
-  await optIn(true);
+  optIn(true);
   const alert = (text: string) => ({
     action: "create",
     alert: {
@@ -195,16 +192,14 @@ test("an alert on captured text is saved only by a caller with the access", asyn
     },
   });
   const captured = alert(`select count_if(${RESULT} like 'syn%') from events`);
-  const refused = await ask("change_alert", captured, WRITE_KEY);
-  assert.ok(!refused.ok);
-  assert.match(refused.message, /content:read/);
+  assertRefused(await ask("change_alert", captured, WRITE_KEY), "change_alert");
   assert.ok((await ask("change_alert", captured, personAuth())).ok);
   const plain = alert("select count_if(attributes['error.type'] = 'timeout') from events");
   assert.ok((await ask("change_alert", plain, WRITE_KEY)).ok);
 });
 
 test("the filter of a query on a trace property follows the caller", async () => {
-  await optIn(true);
+  optIn(true);
   await m.client.exec(
     `insert into trace_property_keys (project_id, name, state, source, seen_count)
      values ('${PROJECT}', 'app.plan', 'indexed', 'user', 1)`,

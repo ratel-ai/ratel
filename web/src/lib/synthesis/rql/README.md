@@ -95,7 +95,8 @@ says who reads. The check runs one time, after the parse and the types, on the w
   `isContentFreeAttributeKey` (`gen_ai.tool.name`, `error.type`, `mcp.server.name`), and the
   environment and release keys that ingest keeps (`service.version`, `vcs.ref.head.revision`).
 - A key of captured text (`isContentAttributeKey`), a key under one, and a key with a name of content
-  (`isContentNamedKey`: `input.value`, `app.message`) read only with `allowed`. The whole object
+  (`input.value`, `app.message`, `tool_arguments`, but not a measure such as `input_tokens`) read
+  only with `allowed`. A property with such a name does too. The whole object
   (`select attributes`, `select *` from `events`, `attributes is null`) does too.
 - The project's own attribute keys and `properties['name']` follow `get_span`: a caller with
   `withheld` does not read them. The page filter on a property is refused for it too.

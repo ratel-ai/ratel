@@ -27,7 +27,6 @@ import "@/lib/views/dashboards/data";
 import { scorePresetTraces } from "@/lib/views/scorers/preset";
 import { countLastWeek, previewScorer } from "@/lib/views/scorers/preview";
 import { countMatchingTraces, latestMatchingTraces } from "@/lib/views/scorers/traces";
-import { contentOptIn } from "@/lib/views/session-replay/runs";
 import type { MonitoringDeps } from "./deps";
 
 export const ORG = "22222222-2222-4222-8222-222222222222";
@@ -71,6 +70,8 @@ export interface Monitoring {
     post: Awaited<ReturnType<MonitoringDeps["slack"]["post"]>>;
     /** `alertInvestigation`, off unless a test turns it on. */
     investigation: boolean;
+    /** The content reading of the project, on unless a test turns it off. */
+    contentOptIn: boolean;
   };
   posted: { destination: SealedDestination; text: string }[];
   events: { event: string; fields: Record<string, unknown> }[];
@@ -96,6 +97,7 @@ export async function monitoring(
     access: { ok: true, teamId: "T1", name: "alerts" },
     post: { ok: true },
     investigation: false,
+    contentOptIn: true,
   };
   const events: Monitoring["events"] = [];
   const posted: Monitoring["posted"] = [];
@@ -135,7 +137,7 @@ export async function monitoring(
     },
     now: () => NOW,
     investigationEnabled: async () => set.investigation,
-    contentOptIn: (projectId) => contentOptIn(projectId, db),
+    contentOptIn: async () => set.contentOptIn,
   };
   await runRqlOn(db);
   const registry = buildRegistry(operationsOf(deps));

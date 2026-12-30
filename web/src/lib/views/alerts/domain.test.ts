@@ -179,5 +179,9 @@ test("RQL text is an alert when it gives one row with one number", async () => {
     ["select cost_usd from traces", /can give many rows/],
     ["select nope from traces", /Fix: /],
   ] as const)
-    assert.match((await sqlAlertProblem(text, { now, content: "allowed" })) ?? "", problem, text);
+    assert.match(
+      (await sqlAlertProblem(text, { now, content: "allowed" }))?.error ?? "",
+      problem,
+      text,
+    );
 });

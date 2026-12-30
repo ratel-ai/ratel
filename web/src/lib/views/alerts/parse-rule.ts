@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isOneLine, ONE_LINE_PROBLEM } from "@/lib/contracts/json-text";
 import { type MetricForm, parseQuery } from "@/lib/contracts/query";
-import { compileRql, type RqlContentAccess } from "@/lib/synthesis/rql/compile";
+import { compileRql, type RqlContentAccess, type RqlErrorCode } from "@/lib/synthesis/rql/compile";
 import {
   ALERT_OPERATORS,
   ALERT_WINDOWS,
@@ -26,7 +26,13 @@ const draftShape = z
   })
   .strict();
 
-export type ParsedRule = { ok: true; draft: AlertDraft } | { ok: false; error: string };
+export type ParsedRule = { ok: true; draft: AlertDraft } | ({ ok: false } & RuleProblem);
+
+/** Why a rule is refused. `code` is the code of RQL, when RQL refused its text. */
+export interface RuleProblem {
+  error: string;
+  code?: RqlErrorCode;
+}
 
 const NUMERIC_TYPES: readonly string[] = ["number", "integer"];
 
@@ -68,7 +74,7 @@ export async function parseRule(
   const parsedQuery = parseAlertQuery(rawQuery);
   if (!parsedQuery.ok) return parsedQuery;
   const problem = await sqlAlertProblem(parsedQuery.query.text, { now, content, project });
-  if (problem) return { ok: false, error: problem };
+  if (problem) return { ok: false, ...problem };
   return { ok: true, draft: { ...condition, name, query: parsedQuery.query } };
 }
 
@@ -119,7 +125,7 @@ export function storedQuery(
 export async function sqlAlertProblem(
   text: string,
   { now, content, project }: { now: Date; content: RqlContentAccess; project?: string },
-): Promise<string | null> {
+): Promise<RuleProblem | null> {
   // The shape alone: each run checks the project's indexed properties again.
   const compiled = await compileRql(text, {
     now,
@@ -127,13 +133,23 @@ export async function sqlAlertProblem(
     properties: "any",
     ...(project ? { project } : {}),
   });
-  if (!compiled.ok) return `${compiled.error.message} Fix: ${compiled.error.fix}`;
+  if (!compiled.ok) {
+    const { code, message, fix } = compiled.error;
+    return { error: `${message} Fix: ${fix}`, code };
+  }
   const { columns, oneRow } = compiled;
   if (columns.length !== 1)
-    return `An alert compares one number: the query gives ${columns.length} columns. Select one aggregate, for example count(*).`;
+    return {
+      error: `An alert compares one number: the query gives ${columns.length} columns. Select one aggregate, for example count(*).`,
+    };
   if (!NUMERIC_TYPES.includes(columns[0].type))
-    return `An alert compares one number: the column ${columns[0].name} is ${columns[0].type}. Select a number, for example count(*).`;
+    return {
+      error: `An alert compares one number: the column ${columns[0].name} is ${columns[0].type}. Select a number, for example count(*).`,
+    };
   if (!oneRow)
-    return "An alert compares one number: the query can give many rows. Remove the GROUP BY, and select an aggregate such as count(*) or avg(...).";
+    return {
+      error:
+        "An alert compares one number: the query can give many rows. Remove the GROUP BY, and select an aggregate such as count(*) or avg(...).",
+    };
   return null;
 }

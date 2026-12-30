@@ -1,6 +1,6 @@
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
 import type { RqlContentAccess } from "@/lib/synthesis/rql/compile";
-import { parseRule } from "@/lib/views/alerts/parse-rule";
+import { parseRule, type RuleProblem } from "@/lib/views/alerts/parse-rule";
 import type * as store from "@/lib/views/alerts/store";
 import { type AlertDraft, MAX_ALERT_RULES } from "@/lib/views/alerts/types";
 
@@ -11,7 +11,7 @@ export type AlertActionInput = { projectId: string } & (
   | { action: "delete"; ruleId: string }
 );
 
-export type AlertActionResult = { ok: true; ruleId: string } | { ok: false; error: string };
+export type AlertActionResult = { ok: true; ruleId: string } | ({ ok: false } & RuleProblem);
 
 /** Who may act on which project: every alert action passes through it. */
 export interface AlertAccessDeps {

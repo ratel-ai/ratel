@@ -1,4 +1,6 @@
+import { RATEL_PROMPT } from "@/lib/ingest/otlp/constants";
 import { isContentAttributeKey, isContentFreeAttributeKey } from "@/lib/ingest/otlp/content-keys";
+import { ARGUMENT_KEYS, RESULT_KEYS } from "@/lib/ingest/otlp/derive-tools";
 import { isContentNamedKey } from "@/lib/ingest/properties/keys";
 import type { CheckedSelect } from "./check";
 import { RqlCompileError, type RqlError } from "./errors";
@@ -28,8 +30,25 @@ const RELEASE_KEYS: ReadonlySet<string> = new Set([
   "vcs.ref.head.revision",
   "vcs.repository.name",
 ]);
-/** Names of a prompt under the legacy content key `gen_ai.prompt`. */
-const PROMPT_NAMES: ReadonlySet<string> = new Set(["gen_ai.prompt.name", "gen_ai.prompt.version"]);
+/** Which prompt and version ran: names, never the text of a prompt. */
+const PROMPT_NAMES: ReadonlySet<string> = new Set([
+  "gen_ai.prompt.name",
+  "gen_ai.prompt.version",
+  ...Object.values(RATEL_PROMPT),
+]);
+/** The keys of captured text of the other conventions that ingest reads. */
+const OTHER_CONTENT_KEYS: ReadonlySet<string> = new Set([
+  ...ARGUMENT_KEYS,
+  ...RESULT_KEYS,
+  "gcp.vertex.agent.llm_request",
+  "gcp.vertex.agent.llm_response",
+]);
+/** A word of a key that names captured text, as in `tool_arguments` or `ai.prompt.tools`. */
+const CONTENT_WORD =
+  /^(prompts?|completions?|messages?|contents?|text|body|input|output|response|query|queries|instructions?|arguments|args|parameters|results?|documents?|choices?|questions?|answers?|transcripts?)$/;
+/** A last word that names a measure or an identity of the text, as in `input_tokens`. */
+const MEASURE_WORD =
+  /^(tokens?|counts?|total|size|length|chars|bytes|ms|duration|cost|usd|ids?|name|version|model|type|kind|role|format|status|code|hash|reasons?)$/;
 
 /** Refuses a checked query that reads more than `access` allows. */
 export function refuseWithheldContent(
@@ -53,7 +72,10 @@ function withheldRead(node: unknown, access: RqlContentAccess): string | null {
     // One readable key of the column. Any other target is a read of the whole object.
     return target.kind === "column" ? null : withheldRead(target, access);
   }
-  if (kind === "property") return access === "unattended" ? null : `properties['${key?.value}']`;
+  if (kind === "property") {
+    const name = String(key?.value);
+    return access === "unattended" && !holdsCapturedText(name) ? null : `properties['${name}']`;
+  }
   // The whole object: a select of it, `*`, a count or a test of it, or a column of a subquery.
   if (kind === "column" && type === "attributes") return "attributes";
   for (const child of Object.values(node)) {
@@ -80,14 +102,26 @@ function readable(key: string, access: RqlContentAccess): boolean {
   return access === "unattended" || isContentFreeAttributeKey(key) || RELEASE_KEYS.has(key);
 }
 
-/** A key of captured text, a key under one (`gen_ai.input.messages.0.parts`), or one named as content. */
+/**
+ * A key of captured text, a key under one (`gen_ai.input.messages.0.parts`), or a key whose name
+ * says so. An agent names its keys as it wants, so the name decides for a key Ratel does not know.
+ */
 function holdsCapturedText(key: string): boolean {
   if (PROMPT_NAMES.has(key)) return false;
+  if (isContentNamedKey(key) || namesContent(key)) return true;
   const parts = key.split(".");
-  return (
-    isContentNamedKey(key) ||
-    parts.some((_, index) => isContentAttributeKey(parts.slice(0, index + 1).join(".")))
-  );
+  return parts.some((_, index) => {
+    const parent = parts.slice(0, index + 1).join(".");
+    return isContentAttributeKey(parent) || OTHER_CONTENT_KEYS.has(parent);
+  });
+}
+
+function namesContent(key: string): boolean {
+  const words = key
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[._-]+/);
+  return words.some((word) => CONTENT_WORD.test(word)) && !MEASURE_WORD.test(words.at(-1) ?? "");
 }
 
 function refusal(read: string, access: RqlContentAccess): RqlError {

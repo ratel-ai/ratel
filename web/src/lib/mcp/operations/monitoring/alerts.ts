@@ -5,6 +5,7 @@ import { notFound } from "@/lib/mcp/errors";
 import {
   callerAccess,
   callerRole,
+  contentRefusal,
   defaultMonitoringDeps,
   type MonitoringCaller,
   type MonitoringDeps,
@@ -461,7 +462,10 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
             observeIncidentResolved: observeChange(deps, ctx, "feature.alerts.incident_resolved"),
           },
         );
-        if (!result.ok) throw refusal(result.error);
+        if (!result.ok)
+          throw result.code === "no_content_access"
+            ? contentRefusal(result.error)
+            : refusal(result.error);
         const saved = await store.getAlertRule(projectId, result.ruleId, db);
         return {
           data: {
