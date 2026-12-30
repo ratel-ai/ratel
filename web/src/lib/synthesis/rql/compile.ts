@@ -14,6 +14,7 @@ import type { RqlParser } from "./ports/parser";
 export type { RqlTableName, RqlType } from "./domain/catalog";
 export { RQL_VERSION } from "./domain/catalog";
 export type { RqlCompileOptions, RqlCompileResult } from "./domain/compile";
+export type { RqlContentAccess } from "./domain/content-access";
 export type { RqlSchemaDescription } from "./domain/describe";
 export { describeRqlSchema } from "./domain/describe";
 export type { RqlError, RqlErrorCode } from "./domain/errors";

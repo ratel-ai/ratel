@@ -6,7 +6,7 @@ import { chTime, printed } from "./test-support";
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 
 test("the default window is the last defaultWindowHours before now", async () => {
-  const result = await compileRql("select trace_id from traces", { now: NOW });
+  const result = await compileRql("select trace_id from traces", { now: NOW, content: "allowed" });
   assert.ok(result.ok);
   const hours = (Date.parse(result.window.to) - Date.parse(result.window.from)) / 3_600_000;
   assert.equal(hours, RQL_LIMITS.defaultWindowHours);
@@ -19,7 +19,11 @@ test("the default window is the last defaultWindowHours before now", async () =>
 
 test("a window the caller gives is the first two parameters", async () => {
   const window = { from: new Date("2026-11-01T00:00:00Z"), to: new Date("2026-11-08T00:00:00Z") };
-  const result = await compileRql("select trace_id from traces", { now: NOW, window });
+  const result = await compileRql("select trace_id from traces", {
+    now: NOW,
+    content: "allowed",
+    window,
+  });
   assert.ok(result.ok);
   assert.deepEqual(result.window, {
     from: "2026-11-01T00:00:00.000Z",
@@ -39,7 +43,11 @@ test("a reversed, empty or invalid window is refused", async () => {
     { from: new Date("2026-11-02T00:00:00Z"), to: at },
     { from: new Date("not a date"), to: at },
   ]) {
-    const result = await compileRql("select trace_id from traces", { now: NOW, window });
+    const result = await compileRql("select trace_id from traces", {
+      now: NOW,
+      content: "allowed",
+      window,
+    });
     assert.ok(!result.ok && result.error.code === "invalid_window");
   }
 });
@@ -47,6 +55,7 @@ test("a reversed, empty or invalid window is refused", async () => {
 test("a time filter in WHERE narrows inside the window, and never widens it", async () => {
   const result = await compileRql("select trace_id from traces where started_at >= '2020-01-01'", {
     now: NOW,
+    content: "allowed",
   });
   assert.ok(result.ok);
   // The window stays the first two parameters; the condition is one more, inside it.
@@ -58,7 +67,7 @@ test("a time filter in WHERE narrows inside the window, and never widens it", as
 });
 
 test("a query without LIMIT gets defaultLimit", async () => {
-  const result = await compileRql("select trace_id from traces", { now: NOW });
+  const result = await compileRql("select trace_id from traces", { now: NOW, content: "allowed" });
   assert.ok(result.ok);
   assert.equal(result.limit, RQL_LIMITS.defaultLimit);
   const print = printed(result);
@@ -68,7 +77,7 @@ test("a query without LIMIT gets defaultLimit", async () => {
 test("the LIMIT is its own parameter, never shared with a literal of equal value", async () => {
   const result = await compileRql(
     "select trace_id from traces where duration_ms = 100 and input_tokens = 7 limit 100",
-    { now: NOW },
+    { now: NOW, content: "allowed" },
   );
   assert.ok(result.ok);
   const print = printed(result);
@@ -81,6 +90,7 @@ test("the LIMIT is its own parameter, never shared with a literal of equal value
 test("a LIMIT above maxLimit is lowered to maxLimit", async () => {
   const result = await compileRql(`select trace_id from traces limit ${RQL_LIMITS.maxLimit + 1}`, {
     now: NOW,
+    content: "allowed",
   });
   assert.ok(result.ok);
   assert.equal(result.limit, RQL_LIMITS.maxLimit);
@@ -90,7 +100,10 @@ test("a LIMIT above maxLimit is lowered to maxLimit", async () => {
 
 test("a LIMIT that is not a whole number of rows is refused", async () => {
   for (const limit of ["-1", "2.5", "'10'", "all_rows", "1 + 1"]) {
-    const result = await compileRql(`select trace_id from traces limit ${limit}`, { now: NOW });
+    const result = await compileRql(`select trace_id from traces limit ${limit}`, {
+      now: NOW,
+      content: "allowed",
+    });
     assert.ok(!result.ok, limit);
     assert.ok(
       ["invalid_limit", "syntax_error"].includes(result.error.code),
@@ -102,14 +115,17 @@ test("a LIMIT that is not a whole number of rows is refused", async () => {
 test("sessions group the traces of the window by session, before the outer filter", async () => {
   const result = await compileRql(
     "select session_id, trace_count from sessions where cost_usd > 1 order by trace_count desc limit 10",
-    { now: NOW },
+    { now: NOW, content: "allowed" },
   );
   assert.ok(result.ok);
   assert.equal(result.table, "sessions");
 });
 
 test("users group the traces of the window by end user, and aggregate over the users", async () => {
-  const result = await compileRql("select count(*), avg(session_count) from users", { now: NOW });
+  const result = await compileRql("select count(*), avg(session_count) from users", {
+    now: NOW,
+    content: "allowed",
+  });
   assert.ok(result.ok);
 });
 
@@ -119,6 +135,7 @@ test("an agent's window over maxWindowDays by the tolerance is read whole, a lon
     const from = new Date(NOW.getTime() - days * 86_400_000 - overMs);
     return compileRql("select trace_id from traces", {
       now: NOW,
+      content: "allowed",
       window: { from, to: NOW },
       console,
     }).then((result) => ({ result, from }));

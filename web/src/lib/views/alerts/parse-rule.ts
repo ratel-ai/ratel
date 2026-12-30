@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isOneLine, ONE_LINE_PROBLEM } from "@/lib/contracts/json-text";
 import { type MetricForm, parseQuery } from "@/lib/contracts/query";
-import { compileRql } from "@/lib/synthesis/rql/compile";
+import { compileRql, type RqlContentAccess } from "@/lib/synthesis/rql/compile";
 import {
   ALERT_OPERATORS,
   ALERT_WINDOWS,
@@ -37,7 +37,16 @@ const NUMERIC_TYPES: readonly string[] = ["number", "integer"];
  */
 export async function parseRule(
   raw: unknown,
-  { now = new Date(), project }: { now?: Date; project?: string } = {},
+  {
+    content,
+    now = new Date(),
+    project,
+  }: {
+    /** What the person or the key that saves the rule may read of captured text. */
+    content: RqlContentAccess;
+    now?: Date;
+    project?: string;
+  },
 ): Promise<ParsedRule> {
   const parsed = draftShape.safeParse(raw);
   if (!parsed.success) {
@@ -58,7 +67,7 @@ export async function parseRule(
   if (!isOneLine(name)) return { ok: false, error: ONE_LINE_PROBLEM };
   const parsedQuery = parseAlertQuery(rawQuery);
   if (!parsedQuery.ok) return parsedQuery;
-  const problem = await sqlAlertProblem(parsedQuery.query.text, now, project);
+  const problem = await sqlAlertProblem(parsedQuery.query.text, { now, content, project });
   if (problem) return { ok: false, error: problem };
   return { ok: true, draft: { ...condition, name, query: parsedQuery.query } };
 }
@@ -109,12 +118,12 @@ export function storedQuery(
  */
 export async function sqlAlertProblem(
   text: string,
-  now: Date,
-  project?: string,
+  { now, content, project }: { now: Date; content: RqlContentAccess; project?: string },
 ): Promise<string | null> {
   // The shape alone: each run checks the project's indexed properties again.
   const compiled = await compileRql(text, {
     now,
+    content,
     properties: "any",
     ...(project ? { project } : {}),
   });

@@ -39,6 +39,8 @@ async function widgetProblem(widget: TemplateWidget, property = PROPERTY): Promi
   if (input.query.kind !== "sql" || !isMetricChart(input.chart)) return null;
   const compiled = await compileRql(input.query.text, {
     now: NOW,
+    // No template reads captured text.
+    content: "unattended",
     console: true,
     properties: { indexed: [property] },
   });

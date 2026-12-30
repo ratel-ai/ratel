@@ -1,6 +1,6 @@
 import type { SqlQuery } from "@/lib/contracts/query";
 import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
-import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
+import type { SqlScope } from "@/lib/synthesis/metrics/catalog";
 import { metricSeams, QueryError, type SqlResult } from "@/lib/synthesis/metrics/query";
 import { pgsqlAstParser } from "./adapters/pgsql-ast-parser";
 import { compileRql, RQL_VERSION } from "./compile";
@@ -80,7 +80,7 @@ export function sqlQueryRunner(deps: Partial<SqlQueryDeps> = {}): SqlRunner {
 async function runSqlQuery(
   projectId: string,
   query: SqlQuery,
-  scope: QueryScope,
+  scope: SqlScope,
   { run, rqlVersion, agentGate, alertGate, properties, parser }: SqlQueryDeps,
 ): Promise<SqlResult> {
   if (query.rqlVersion > rqlVersion)
@@ -113,6 +113,7 @@ async function runSqlQuery(
       query.text,
       {
         project: projectId,
+        content: scope.content,
         ...(named ? { properties: named } : {}),
         now: scope.until,
         // The window of the page, by known time for an alert rule, as the metric form reads it.

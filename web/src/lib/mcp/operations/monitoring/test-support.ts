@@ -27,6 +27,7 @@ import "@/lib/views/dashboards/data";
 import { scorePresetTraces } from "@/lib/views/scorers/preset";
 import { countLastWeek, previewScorer } from "@/lib/views/scorers/preview";
 import { countMatchingTraces, latestMatchingTraces } from "@/lib/views/scorers/traces";
+import { contentOptIn } from "@/lib/views/session-replay/runs";
 import type { MonitoringDeps } from "./deps";
 
 export const ORG = "22222222-2222-4222-8222-222222222222";
@@ -134,6 +135,7 @@ export async function monitoring(
     },
     now: () => NOW,
     investigationEnabled: async () => set.investigation,
+    contentOptIn: (projectId) => contentOptIn(projectId, db),
   };
   await runRqlOn(db);
   const registry = buildRegistry(operationsOf(deps));

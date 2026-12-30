@@ -12,6 +12,7 @@ import {
   observeChange,
   refusal,
   required,
+  rqlContent,
 } from "@/lib/mcp/operations/monitoring/deps";
 import { countOf } from "@/lib/mcp/operations/monitoring/results";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
@@ -446,6 +447,7 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
           { projectId, ...(await changeOf(params, projectId, deps)) },
           {
             ...callerAccess(ctx, caller),
+            content: await rqlContent(ctx, deps),
             store: {
               createAlertRule: (project, draft, actor) =>
                 store.createAlertRule(project, draft, actor, db),

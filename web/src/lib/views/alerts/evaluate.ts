@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { notOnHold } from "@/lib/platform/org-hold/sql";
+import type { RqlContentAccess } from "@/lib/synthesis/rql/compile";
 import {
   evaluationIntervalMs,
   evaluationWindow,
@@ -13,6 +14,7 @@ import { alertEvents, alertRules } from "@/lib/views/alerts/schema";
 import { measureSqlValue } from "@/lib/views/alerts/sql-value";
 import { ALERT_WINDOWS, type AlertNoticeKind, type AlertState } from "@/lib/views/alerts/types";
 import { openIncident, recordIncidentValue, resolveIncident } from "@/lib/views/incidents/store";
+import { contentOptIn } from "@/lib/views/session-replay/runs";
 // The scorer metrics read through the source this module registers.
 import "@/lib/views/scorers/metrics";
 
@@ -169,10 +171,22 @@ async function readSqlFirst(db: Db, ruleId: string, now: Date): Promise<SqlRead 
     measured: await measureSqlValue(
       rule.projectId,
       query,
-      evaluationWindow(rule.windowMinutes, now),
+      {
+        ...evaluationWindow(rule.windowMinutes, now),
+        content: await ruleContent(db, rule.projectId),
+      },
       { reserved: true },
     ),
   };
+}
+
+/**
+ * What a rule may read of captured text: a rule has no reader, so the project's content reading
+ * decides, at each evaluation. With it off, a rule on captured text shows the refusal as its error
+ * and keeps its state; every other rule runs.
+ */
+async function ruleContent(db: Db, projectId: string): Promise<RqlContentAccess> {
+  return (await contentOptIn(projectId, db)) ? "allowed" : "unattended";
 }
 
 async function evaluateOne(

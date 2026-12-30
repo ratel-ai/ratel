@@ -4,7 +4,7 @@ import { metricQuery } from "@/lib/contracts/query";
 import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
 import { tableSummary } from "@/lib/mcp/operations/monitoring/results";
 import type { getDb } from "@/lib/platform/db/client";
-import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
+import type { SqlScope } from "@/lib/synthesis/metrics/catalog";
 import { metricSeams, type SqlResult } from "@/lib/synthesis/metrics/query";
 import { ORG, PROJECT, traceDatabase } from "@/lib/synthesis/metrics/test-support";
 import { inProcessAstParser } from "@/lib/synthesis/rql/adapters/pgsql-ast-parser";
@@ -36,7 +36,11 @@ import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
 const OTHER = "33333333-3333-4333-8333-333333333333";
 const DAY_MS = 86_400_000;
 const NOW = new Date("2026-11-24T12:00:00Z");
-const SCOPE: QueryScope = { since: new Date(NOW.getTime() - DAY_MS), until: NOW };
+const SCOPE: SqlScope = {
+  content: "allowed",
+  since: new Date(NOW.getTime() - DAY_MS),
+  until: NOW,
+};
 type Db = ReturnType<typeof getDb>;
 
 let database: Awaited<ReturnType<typeof traceDatabase>>;
@@ -210,7 +214,11 @@ test("major 3: a metric has its text on any range: a console run reads up to 372
 });
 
 test("a stored sql widget on a 3 month range reads the whole range, as a metric widget does", async () => {
-  const scope = { since: new Date(NOW.getTime() - 90 * DAY_MS), until: NOW };
+  const scope: SqlScope = {
+    content: "allowed",
+    since: new Date(NOW.getTime() - 90 * DAY_MS),
+    until: NOW,
+  };
   const result = await loadWidget(PROJECT, sqlWidget("select count(*) from traces"), scope, db());
   assert.equal(result?.kind, "sql");
   // The fixture has 60 days of traces: all of them, not the last 30 days.
@@ -257,7 +265,7 @@ test("major 6: a dashboard of wide sql widgets stays under the result cap of eac
   const results = await loadWidgets(
     PROJECT,
     Array.from({ length: 6 }, () => wide),
-    { since: new Date(NOW.getTime() - 30 * DAY_MS), until: NOW },
+    { since: new Date(NOW.getTime() - 30 * DAY_MS), until: NOW, content: "allowed" },
     (project, widget, scope) => loadWidget(project, widget, scope, db()),
   );
   for (const result of results) {
@@ -276,7 +284,7 @@ test("minor: the text of a metric prints a filter number RQL can read", async ()
       "number",
       "hour",
     );
-    assert.ok((await compileRql(rql, { now: NOW })).ok, rql);
+    assert.ok((await compileRql(rql, { now: NOW, content: "allowed" })).ok, rql);
   }
 });
 
@@ -292,10 +300,14 @@ test("minor: an output name over maxAliasChars is refused", async () => {
     (
       await compileRql(`select count(*) as ${name(RQL_LIMITS.maxAliasChars)} from traces`, {
         now: NOW,
+        content: "allowed",
       })
     ).ok,
   );
-  const long = await compileRql(`select count(*) as ${name(500)} from traces`, { now: NOW });
+  const long = await compileRql(`select count(*) as ${name(500)} from traces`, {
+    now: NOW,
+    content: "allowed",
+  });
   assert.ok(!long.ok);
   assert.match(long.error.message, new RegExp(`at most ${RQL_LIMITS.maxAliasChars}`));
 });

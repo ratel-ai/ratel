@@ -6,7 +6,9 @@ import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support"
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import type { SqlScope } from "@/lib/synthesis/metrics/catalog";
 import { metricSeams } from "@/lib/synthesis/metrics/query";
+import type { RqlContentAccess } from "@/lib/synthesis/rql/compile";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate } from "@/lib/synthesis/rql/run";
 import {
@@ -124,6 +126,7 @@ const board = async (projectId = PROJECT) => {
 
 async function overview(layout: OverviewLayout, window: 7 | 30 = 7) {
   const { dashboards } = await loadFocusedOverview({
+    content: "allowed",
     project: { id: PROJECT, name: "Agent", slug: "agent", isDemo: false },
     organization: { id: ORG } as Parameters<typeof loadFocusedOverview>[0]["organization"],
     window,
@@ -159,7 +162,7 @@ test("the same rows as on the dashboard, for the same range and filters", async 
     const [result] = await loadWidgets(
       PROJECT,
       dashboard.widgets,
-      { ...range, filter: dashboard.filters },
+      { ...range, filter: dashboard.filters, content: "allowed" },
       (project, widget, at) => loadWidget(project, widget, at, db),
     );
     assert.deepEqual(item.result, result);
@@ -235,6 +238,7 @@ test("nothing is read without an entry, and a failed read is not an empty one", 
     null,
   );
   const failed = await loadFocusedOverview({
+    content: "allowed",
     project: { id: PROJECT, name: "Agent", slug: "agent", isDemo: false },
     organization: { id: ORG } as Parameters<typeof loadFocusedOverview>[0]["organization"],
     window: 7,
@@ -286,18 +290,28 @@ test("an RQL widget shows its rows", async () => {
     db,
   };
   const id = dashboardItemId(made.id, "rql");
-  const read = () =>
+  const asked: SqlScope[] = [];
+  const read = (content: RqlContentAccess = "allowed") =>
     readDashboardItems(
-      at,
+      { ...at, content },
       [id],
       { preset: "7d", from: "", to: "" },
       {
         dashboards: getDashboards,
-        widget: async () => rows,
+        widget: async (_project, _widget, scope) => {
+          asked.push(scope);
+          return rows;
+        },
       },
     );
   const item = (await read())[id];
   assert.equal(item?.kind === "widget" && item.result, rows);
+  // The read of a widget has the content access of the reader of the Overview.
+  await read("withheld");
+  assert.deepEqual(
+    asked.map(({ content }) => content),
+    ["allowed", "withheld"],
+  );
 });
 
 test("the picker offers the project's own widgets, by dashboard", async () => {

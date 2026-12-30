@@ -114,6 +114,7 @@ async function load(over: Partial<FocusedReads> = {}, layout: OverviewLayout = D
     ]),
   ) as unknown as FocusedReads;
   const data = await loadFocusedOverview({
+    content: "allowed",
     project: PROJECT,
     organization: ORGANIZATION,
     window: 7,
@@ -172,6 +173,7 @@ function widgetLoaders(over: Partial<FocusedReads> = {}) {
     ]),
   ) as unknown as FocusedReads;
   const at = overviewAt({
+    content: "allowed",
     project: PROJECT,
     organization: ORGANIZATION,
     window: 7,

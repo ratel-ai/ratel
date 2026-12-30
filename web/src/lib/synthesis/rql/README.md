@@ -10,7 +10,7 @@ and every path (the console, `run_rql`, alert rules) reads it.
 `register.ts`.
 
 ```ts
-compileRql(text, { now, window?: { from, to, by? }, filter?, console?, properties?: { indexed, detected? } | "any", project? }): Promise<
+compileRql(text, { now, content, window?: { from, to, by? }, filter?, console?, properties?: { indexed, detected? } | "any", project? }): Promise<
   | { ok: true, query, columns: { name, type }[], table, window: { from, to }, limit, ownLimit, oneRow }
   | { ok: false, error: { code, message, fix, at?, property?, retryAfterMs? } }>
 describeRqlSchema(properties?): RqlSchemaDescription   // for describe_rql_schema
@@ -33,6 +33,7 @@ runRql(compiled, { projectId }, deps?):
 | `domain/version.ts` | `RQL_VERSION` alone, so a browser bundle that writes a query of kind sql does not take the catalog |
 | `domain/page-filter.ts` | pure: `RqlPageFilter` (the console's trace filter, trace properties included), its conditions on `rql.traces`, and the values it keeps of each list for `each` |
 | `domain/properties.ts` | pure: `RqlProperties` (the project's indexed and detected names, which the caller reads: the compiler has no database), `propertyRefusal` (a name over 100 characters, a column property such as `user` with its column as the fix, a name that is not indexed) and `notIndexed` (code `property_not_indexed`: the name and the fix. A detected name gets "index it in project settings". A name the detected names leave out gets "Ratel has not seen the property yet", a near name if one exists, and no Settings link. Without the detected names, the refusal says only "not indexed") and `customAttributeRefusal` (`attributes['key']` of a key of the project's own in `WHERE`, `GROUP BY` or `HAVING`, read through an alias or a position: `property_not_indexed` with the fix "index it, then write `properties['key']`", or `attribute_is_property` when it is indexed; a select reads it with no index; a key no one can index, an instrumentation or a content key, is not refused). `"any"` is a check of the shape alone (an alert's columns at save, an old widget's chart): every name reads, and each run checks the project's names again |
+| `domain/content-access.ts` | pure: `RqlContentAccess` and `refuseWithheldContent(select, filter, access)`, the one check of what a query may read of captured text (section "Content access"). `tests/content-access.test.ts` |
 | `domain/window.ts`, `domain/compile.ts`, `domain/errors.ts` | the window rules; parse and check in one call; the error codes and `nearestName` (edit distance) |
 | `domain/describe.ts` | pure: the schema description (tables, columns, functions, operators, limits, rules, examples), and with the project's properties a `properties` part: the indexed names, apart the detected ones, and a note |
 | `domain/editor.ts` | pure: what the console's RQL field offers, from the same catalog: `rqlEditorData` (tables, columns, functions, `RQL_KEYWORDS`, the operators of the description) and `rqlCompletions` (tables after FROM, the columns of the table in FROM, else of every table; nothing in a string or a comment, except the project's keys inside `properties['` (the indexed ones, then the detected ones marked `needsIndex: "always"`) and inside `attributes['` (the span attribute keys, a custom one that is not indexed marked `needsIndex: "filter"`); `attributes` and `properties` only on a table with that column; a key's `apply` writes it, closes the quote and the bracket, and turns a `"` or a curly quote into `'`). The project's names are an input of `rqlEditorData(properties, attributeKeys)`, not part of the catalog. `rqlKeysToIndex(text, properties)` gives the keys of a text that the compiler refuses until they are indexed (a detected property anywhere; a custom attribute in WHERE, GROUP BY or HAVING, also through an alias or a position): the console names them under the field; `key-suggest.test.ts` checks it against the compiler. The list opens without a key press after a space, a comma, `(` or an operator, never in a string or a comment. `rankRqlCompletions(text, found, usage)` orders each kind by the project's usage (decision `completion-ranking`): data first, then use together with the names of the text, then use; no history keeps the catalog order. `editor.test.ts` fails when it and the catalog or `describe_rql_schema` differ, and compiles every keyword; `completion-rank.test.ts` covers the score |
@@ -76,6 +77,35 @@ runRql(compiled, { projectId }, deps?):
   (`select properties`, `properties is null`) is refused, and `select *` leaves it out.
 - `tasks` is a list, as `models`: the sorted ids of the tasks (Agent health workflows) the trace
   ran in. `contains(tasks, 'id')` filters, `each(tasks) as task` groups.
+
+## Content access
+
+RQL follows the content access of its caller, as the other read tools do
+(`lib/mcp/operations/content-access.ts`). `compileRql` takes it as `content`, and the scope of
+`runQuery` takes it for each query that can be RQL text (`SqlScope`). Both are required, so each path
+says who reads. The check runs one time, after the parse and the types, on the whole checked tree.
+
+| `content` | Who | Reads |
+|---|---|---|
+| `allowed` | a signed-in member (the console, MCP over OAuth); an API key with `content:read`, and the Project Agent, in a project with content reading on; an alert rule and an RQL dataset in such a project | every key |
+| `withheld` | each other API key and the Project Agent | only the keys that Ratel knows to hold no captured text |
+| `unattended` | an alert rule in a project with content reading off, and the chart of an alert message | the same, and the project's own keys and `properties['name']` |
+
+- A key with no captured text reads for each caller: the `gen_ai.*`, `ratel.*` and safe keys of
+  `isContentFreeAttributeKey` (`gen_ai.tool.name`, `error.type`, `mcp.server.name`), and the
+  environment and release keys that ingest keeps (`service.version`, `vcs.ref.head.revision`).
+- A key of captured text (`isContentAttributeKey`), a key under one, and a key with a name of content
+  (`isContentNamedKey`: `input.value`, `app.message`) read only with `allowed`. The whole object
+  (`select attributes`, `select *` from `events`, `attributes is null`) does too.
+- The project's own attribute keys and `properties['name']` follow `get_span`: a caller with
+  `withheld` does not read them. The page filter on a property is refused for it too.
+- The rule is the same in each clause: `SELECT`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, a
+  function, a window and a subquery.
+- A refusal has the code `no_content_access` and names what is necessary. It is never a null value.
+  MCP gives it as `forbidden`.
+
+An alert rule reads the setting of the project at each evaluation. The person or the key that saves a
+rule needs the access for its text.
 
 ## What the `rql` views must expose
 
@@ -215,7 +245,7 @@ executor's cases: rows, the limit, the cell and byte caps, isolation, the timeou
 something imports `synthesis/rql/query`. The text is compiled at every run, so a
 saved query is checked again at load: a version newer than `RQL_VERSION` is `rql_version`, an older
 one is compiled with today's RQL and, when it no longer compiles, the compile error says so. The
-window of the query is the scope's (`since`, `until`, and `by: "known"` for an alert rule), up to
+content access of the query is the scope's (`content`). The window of the query is the scope's (`since`, `until`, and `by: "known"` for an alert rule), up to
 `consoleMaxWindowDays` (372); `run_rql` gives `scope.purpose: "agent"` and keeps `maxWindowDays` (30),
 with `agentWindowToleranceMinutes` (10) for the time between the plan of the agent and its call: the query
 reads that window whole. The filter of the scope (the page filter of a

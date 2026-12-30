@@ -25,6 +25,8 @@ import {
   nothingIsZero,
   type QueryScope,
   type QueryWindow,
+  type ScopeOf,
+  type SqlScope,
 } from "@/lib/synthesis/metrics/catalog";
 import {
   aggregateCh,
@@ -158,7 +160,7 @@ const CONTEXT_MEASURES: Partial<Record<MeasureId, SQL>> = {
 type Runner<K extends Query["kind"]> = (
   projectId: string,
   query: Extract<Query, { kind: K }>,
-  scope: QueryScope,
+  scope: ScopeOf<Extract<Query, { kind: K }>>,
   db: MetricsDb,
 ) => Promise<Extract<QueryResult, { kind: K }>>;
 
@@ -180,7 +182,7 @@ export const metricSeams: {
 export async function runQuery<Q extends Query>(
   projectId: string,
   query: Q,
-  scope: QueryScope,
+  scope: ScopeOf<Q>,
   db: MetricsDb = getDb(),
 ): Promise<ResultOf<Q>> {
   const checked = await runnableQuery(projectId, query, scope, db);
@@ -226,7 +228,7 @@ async function refuseUnindexed(
 function runParsed(
   projectId: string,
   query: Query,
-  scope: QueryScope,
+  scope: QueryScope & Partial<SqlScope>,
   db: MetricsDb,
 ): Promise<QueryResult> {
   switch (query.kind) {
@@ -243,7 +245,8 @@ function runParsed(
     case "geography":
       return runGeography(projectId, query, scope);
     case "sql":
-      return seam("sql")(projectId, query, scope, db);
+      // The types ask each caller for it. A caller that gets past them reads no captured text.
+      return seam("sql")(projectId, query, { ...scope, content: scope.content ?? "withheld" }, db);
   }
 }
 

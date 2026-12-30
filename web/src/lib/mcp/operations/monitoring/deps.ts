@@ -2,15 +2,22 @@ import { alertInvestigationEnabled } from "@/lib/agents/alert-investigations/gat
 import type { FlagSubject } from "@/lib/contracts/feature-flags";
 import { isGrouped, type Query } from "@/lib/contracts/query";
 import { forbidden, invalidParams, type McpErrorCode, McpOperationError } from "@/lib/mcp/errors";
+import {
+  CONTENT_PERSON_STEP,
+  type ContentAccessDeps,
+  defaultContentAccessDeps,
+  mayReadContent,
+} from "@/lib/mcp/operations/content-access";
 import { mcpActor, mcpEventContext, mcpSessionDeps } from "@/lib/mcp/operations/loop/tasks";
 import type { OperationContext } from "@/lib/mcp/registry";
 import { getDb } from "@/lib/platform/db/client";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { secretBoxConfigured } from "@/lib/platform/secret-box";
 import { type ServerEventName, trackServerEvent } from "@/lib/platform/telemetry";
-import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
+import type { SqlScope } from "@/lib/synthesis/metrics/catalog";
 import type { GroupedResult } from "@/lib/synthesis/metrics/groups";
 import { QueryError, type QueryResult, runQuery } from "@/lib/synthesis/metrics/query";
+import type { RqlContentAccess } from "@/lib/synthesis/rql/compile";
 // Fills `metricSeams.sql`: kind sql (run_rql, query_monitoring).
 import "@/lib/synthesis/rql/query";
 import { postTo } from "@/lib/views/alerts/slack";
@@ -24,16 +31,12 @@ import { slackWorkspace } from "@/lib/views/slack/workspace";
  * What the monitoring tools (scorers, alerts, Slack destinations, dashboards) stand on. Each tool
  * calls the same action as the console's server action; the MCP caller stands in for the session.
  */
-export interface MonitoringDeps {
+export interface MonitoringDeps extends ContentAccessDeps {
   db(): ReturnType<typeof getDb>;
   previewScorer(...args: Parameters<typeof previewScorer>): ReturnType<typeof previewScorer>;
   countLastWeek(...args: Parameters<typeof countLastWeek>): ReturnType<typeof countLastWeek>;
   /** A query's numbers, under the read timeout; with a group-by, each value's (`runGroupedQuery`). */
-  runQuery(
-    projectId: string,
-    query: Query,
-    scope: QueryScope,
-  ): Promise<QueryResult | GroupedResult>;
+  runQuery(projectId: string, query: Query, scope: SqlScope): Promise<QueryResult | GroupedResult>;
   /** A widget's numbers, or null when the read failed. */
   loadWidget: typeof loadWidget;
   canSeal(): boolean;
@@ -53,6 +56,7 @@ export interface MonitoringDeps {
 }
 
 export const defaultMonitoringDeps: MonitoringDeps = {
+  ...defaultContentAccessDeps,
   db: () => getDb(),
   previewScorer: (...args) => previewScorer(...args),
   countLastWeek: (...args) => countLastWeek(...args),
@@ -96,11 +100,20 @@ export function monitoringCaller(ctx: OperationContext): MonitoringCaller {
   };
 }
 
+/** What RQL may read of captured text for this caller: the rule of the other read tools. */
+export async function rqlContent(
+  ctx: Pick<OperationContext, "auth" | "projectId">,
+  deps: ContentAccessDeps,
+): Promise<RqlContentAccess> {
+  return (await mayReadContent(ctx, deps)) ? "allowed" : "withheld";
+}
+
 /** The RQL codes that are not a problem of the query text. */
 const RQL_ERROR_CODES: Readonly<Record<string, McpErrorCode>> = {
   rql_busy: "rate_limited",
   rql_timeout: "timeout",
   rql_unavailable: "unavailable",
+  no_content_access: "forbidden",
 };
 
 /**
@@ -114,6 +127,7 @@ export function queryRefusal(error: unknown): unknown {
   return new McpOperationError(RQL_ERROR_CODES[code] ?? "invalid_params", error.message, {
     reason: code,
     fix,
+    ...(code === "no_content_access" ? { personStep: CONTENT_PERSON_STEP } : {}),
   });
 }
 

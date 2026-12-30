@@ -1,5 +1,5 @@
 import type { SqlQuery } from "@/lib/contracts/query";
-import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
+import type { SqlScope } from "@/lib/synthesis/metrics/catalog";
 import { type MetricsDb, QueryError, runQuery } from "@/lib/synthesis/metrics/query";
 import type { Measurement } from "@/lib/views/alerts/domain";
 // Kind sql runs through the seam this module registers.
@@ -22,7 +22,7 @@ const RQL_ONLY = {
 export async function measureSqlValue(
   projectId: string,
   query: SqlQuery,
-  { since, until, by }: QueryScope,
+  { since, until, by, content }: SqlScope,
   /** The evaluator's read: the reserved path. A preview of the form stays on the interactive one. */
   { reserved = false }: { reserved?: boolean } = {},
 ): Promise<Measurement | { error: string }> {
@@ -30,7 +30,13 @@ export async function measureSqlValue(
     const { columns, rows } = await runQuery(
       projectId,
       query,
-      { since, until, ...(reserved ? { purpose: "alert" as const } : {}), ...(by ? { by } : {}) },
+      {
+        since,
+        until,
+        content,
+        ...(reserved ? { purpose: "alert" as const } : {}),
+        ...(by ? { by } : {}),
+      },
       RQL_ONLY,
     );
     if (columns.length !== 1 || !NUMERIC_TYPES.includes(columns[0].type))

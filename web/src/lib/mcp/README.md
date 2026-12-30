@@ -100,7 +100,7 @@ the filters of a dashboard and of `query_monitoring`) and in a metric's group-by
 that is not indexed is refused with the reason `property_not_indexed`, its name and the fix, by
 `run_rql` and by `query_monitoring`. `describe_monitoring_schema` lists kind `sql` in its catalog.
 
-An RQL error reaches the agent as the compiler or the runner wrote it: its code as `reason`, its message, and its `fix` (`deps.ts`, `queryRefusal`). The console
+An RQL error reaches the agent as the compiler or the runner wrote it: its code as `reason`, its message, and its `fix` (`deps.ts`, `queryRefusal`). RQL text follows the content access of the caller (`rqlContent`, the rule of `content-access.ts`): a read of captured text without it is `forbidden` with the reason `no_content_access` (`synthesis/rql/README.md`, Content access). The console
 has no RQL page yet, so `MCP_ONLY` in `parity.ts` lists the three tools with that reason.
 
 ## When a person must act

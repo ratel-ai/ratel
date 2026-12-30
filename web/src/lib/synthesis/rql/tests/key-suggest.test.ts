@@ -196,7 +196,7 @@ test("the note agrees with the compiler: a text with a key to index is refused f
   ];
   for (const text of texts) {
     const keys = rqlKeysToIndex(text, PROPS);
-    const result = await compileRql(text, { now: NOW, properties: PROPS });
+    const result = await compileRql(text, { now: NOW, content: "allowed", properties: PROPS });
     const refusal = result.ok ? null : result.error;
     if (keys.length === 0) assert.notEqual(refusal?.code, "property_not_indexed", text);
     else {

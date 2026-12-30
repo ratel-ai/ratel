@@ -5,6 +5,7 @@ import {
   defaultMonitoringDeps,
   type MonitoringDeps,
   queryRefusal,
+  rqlContent,
 } from "@/lib/mcp/operations/monitoring/deps";
 import { tableSummary } from "@/lib/mcp/operations/monitoring/results";
 import { projectScoped } from "@/lib/mcp/operations/params";
@@ -173,9 +174,10 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
           text: params.text,
           rqlVersion: params.rqlVersion ?? RQL_VERSION,
         };
+        const content = await rqlContent(ctx, deps);
         const result = (await deps
           // An agent's run: RQL reads at most `maxWindowDays`, not the console's long range.
-          .runQuery(projectId, query, { since, until: window.until, purpose: "agent" })
+          .runQuery(projectId, query, { since, until: window.until, purpose: "agent", content })
           .catch((error: unknown) => {
             throw queryRefusal(error);
           })) as SqlResult;

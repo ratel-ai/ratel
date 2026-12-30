@@ -1,4 +1,5 @@
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
+import type { RqlContentAccess } from "@/lib/synthesis/rql/compile";
 import { parseRule } from "@/lib/views/alerts/parse-rule";
 import type * as store from "@/lib/views/alerts/store";
 import { type AlertDraft, MAX_ALERT_RULES } from "@/lib/views/alerts/types";
@@ -30,6 +31,8 @@ export interface AlertSubject {
 }
 
 export interface AlertActionDeps extends AlertAccessDeps {
+  /** What the caller may read of captured text: a rule on it is saved only with the access. */
+  content: RqlContentAccess;
   store: Pick<
     typeof store,
     "createAlertRule" | "updateAlertRule" | "setAlertRuleEnabled" | "deleteAlertRule"
@@ -67,7 +70,7 @@ export async function changeAlert(raw: unknown, deps: AlertActionDeps): Promise<
   switch (input.action) {
     case "create":
     case "update": {
-      const parsed = await parseRule(input.draft, { project: projectId });
+      const parsed = await parseRule(input.draft, { content: deps.content, project: projectId });
       if (!parsed.ok) return parsed;
       if (input.action === "create") {
         const created = await deps.store.createAlertRule(projectId, parsed.draft, actor);
