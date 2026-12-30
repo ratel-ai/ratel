@@ -16,15 +16,15 @@ export function LowRules({ low }: LowRulesProps) {
 }
 
 /**
- * The same on the page: one line that opens the details. It sits in the space that is there without it,
- * so the result keeps its place.
+ * The same on the page: one line that opens the details. It is the last child of a column with `gap-3`:
+ * its margins take back its height and that gap, so the result keeps its place.
  */
 export function LowRulesLine({ low }: LowRulesProps) {
   return (
     <Dialog>
       <DialogTrigger
         data-low-rules=""
-        className="-mt-3 h-5 max-w-full self-start truncate rounded-md text-ui text-warning underline underline-offset-2 last:-mb-5 outline-none focus-visible:ring-2 focus-visible:ring-focus"
+        className="-mt-2 -mb-6 h-5 max-w-full self-start truncate rounded-md text-ui text-warning underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
         {low.title}
       </DialogTrigger>

@@ -172,13 +172,13 @@ export function HealingSwitch({
   return (
     <div className="flex flex-col gap-3">
       {row}
-      {low ? <LowRulesLine low={low} /> : null}
       {settings.replyOnly.length > 0 ? (
         <Callout title="These rules read only the reply">
           {settings.replyOnly.join(", ")}. Open each one on the Scorers page and save it. Then its
           judge reads the tool calls, as the tests of Harness do.
         </Callout>
       ) : null}
+      {low ? <LowRulesLine low={low} /> : null}
     </div>
   );
 }

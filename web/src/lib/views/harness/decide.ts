@@ -6,6 +6,7 @@ import {
   MODEL_SHARE,
   NEW_TOOL_SHARE,
   ONE_PLACE_SHARE,
+  RECENT_DAYS,
   SIMILAR_FAILURES,
   SURE_Z,
   TOOL_ERRORS_ROSE,
@@ -250,7 +251,7 @@ export function dropText(rules: readonly RuleLevel[]): string {
   const { name, recent, normal } = first;
   const said = drops.includes(first)
     ? `"${name}" fell from ${fmtPercent(normal.passRate)} to ${fmtPercent(recent.passRate)}`
-    : `"${name}" passes only ${fmtPercent(recent.passRate)}, and Ratel wants ${fmtPercent(FLOOR)}`;
+    : `"${name}" passes only ${fmtPercent(recent.passRate)} in the last ${RECENT_DAYS} days, and Ratel wants ${fmtPercent(FLOOR)}`;
   if (others.length === 0) return `${said}.`;
   const many = others.length === 1 ? "rule" : "rules";
   if (drops.length === rules.length) return `${said}, and ${others.length} more ${many} fell.`;
