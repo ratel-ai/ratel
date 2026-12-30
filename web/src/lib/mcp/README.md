@@ -70,7 +70,8 @@ Project Agent use each tool.
 - `tools/list` lists each tool, as it does for the scopes of a key: the call is refused, not the
   listing.
 - A query that is not RQL text has its check in `runnableQuery` (`synthesis/metrics/content-access.ts`):
-  a funnel step on a span attribute, the start `intent` and the kind `clusters` are refused. In a dashboard, only the widget that reads them is.
+  a funnel step on a key that is not safe or indexed, the start `intent` and the kind `clusters` are
+  refused. In a dashboard, only the widget that reads them is.
 - A card of `show` keeps what its blocks read, so the keys with no content access have cards of their
   own (`show/cards.ts` `cardOwner`).
 
