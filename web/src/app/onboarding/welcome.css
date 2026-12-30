@@ -106,7 +106,8 @@
   flex-direction: column;
   gap: 18px;
 }
-.welcome-fields label {
+/* The name of a group of choices is a label too. */
+.welcome-fields :is(label, legend, :is([role="radiogroup"], [role="group"]) > span) {
   font-size: 14px;
   line-height: 20px;
   font-weight: 500;
