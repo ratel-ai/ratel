@@ -167,13 +167,7 @@ export function AgentSmallChat({
           <ul aria-label="Proposed in this chat" className="mt-2 flex flex-col gap-2">
             {cards.map((card) => (
               <li key={card.id} data-entity={`card:${card.id}`}>
-                <AgentCard
-                  projectId={projectId}
-                  card={card}
-                  size="compact"
-                  onAct={onAct}
-                  onDismiss={onDismiss}
-                />
+                <AgentCard projectId={projectId} card={card} onAct={onAct} onDismiss={onDismiss} />
               </li>
             ))}
           </ul>

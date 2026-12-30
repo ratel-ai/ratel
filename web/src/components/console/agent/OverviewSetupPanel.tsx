@@ -13,42 +13,30 @@ import { settleOnboardingTourAction } from "@/app/(console)/tour-actions";
 import { SetupStateContext, useSetupState } from "@/components/console/onboarding/setup/hold";
 import { SetupArc } from "@/components/console/onboarding/setup/SetupArc";
 import type { SetupNode } from "@/components/console/onboarding/setup/SetupNodes";
-import { SetupProgress } from "@/components/console/onboarding/setup/SetupProgress";
 import { withSetup } from "@/lib/agents/cards/list";
 import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/agents/cards/recent-work";
 import { AGENT_LAYOUT_CLIENT } from "@/lib/agents/overview/source";
-import type { CardLook } from "@/lib/contracts/card-look";
 import { pileWords } from "@/lib/views/home/agent-recap";
 import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
-import { AFTER_SEAL, inDeck } from "@/lib/views/home/deck/in-deck";
+import { AFTER_SEAL } from "@/lib/views/home/deck/places";
 import { type DoneNote, doneNote } from "@/lib/views/home/done-note";
 import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import type { LayoutHistoryEntry } from "@/lib/views/overview-layout/actions";
 import { type OverviewLayout, touchedItems } from "@/lib/views/overview-layout/domain/layout";
 import { type AgentAsks, useAgentAsks } from "./AgentAsks";
 import { AgentDoneLine } from "./AgentDoneLine";
-import { AllQuiet } from "./AllQuiet";
-import { CardLookProvider } from "./CardLook";
 import { DeckQuiet } from "./deck/DeckQuiet";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { RecentWork } from "./OverviewBriefing";
 import { AskAgentButton } from "./PileHeader";
 
-/**
- * The styles of the deck, for the look `deck` only. They are here with the page, so the quiet state
- * needs nothing when the last card leaves.
- */
+/** The styles of the deck. They are here with the page, so the quiet state needs nothing when the last card leaves. */
 const DeckStyles = dynamic(() => import("./deck/DeckStyles").then((module) => module.DeckStyles));
 
 /** While the agent works, how often the page looks for its changes of the layout. */
 const LIVE_POLL_MS = 2_000;
 /** How long a widget the agent touched shows it. */
 const TOUCHED_MS = 2_600;
-/**
- * The page goes to a widget that the agent touched after this time, in ms: the refreshed layout takes
- * a moment to draw, and in the deck the card gets its seal and leaves first.
- */
-const SHOW_WIDGET = { plain: 450, deck: AFTER_SEAL };
 
 /**
  * The Overview's agent as a setup, not a chat: the cards under a row that counts them. The
@@ -69,7 +57,6 @@ export function OverviewSetupPanel({
   unread = false,
   notice,
   recent = [],
-  look,
 }: {
   projectId: string;
   /** The cards the server read, shown until the page reads them itself. */
@@ -87,8 +74,6 @@ export function OverviewSetupPanel({
   recent?: readonly RecentWorkRow[];
   /** The agent's limit state, when a cap warns or refused. */
   notice?: ReactNode;
-  /** The look of the cards, as the server read it. */
-  look?: CardLook;
 }) {
   const asks = useAgentAsks();
   const setSetup = asks?.setOverviewSetup;
@@ -124,7 +109,6 @@ export function OverviewSetupPanel({
   useAgentLayoutChanges(
     asks?.projectId ?? "",
     (asks?.state.asks.length ?? 0) > 0 || asks?.state.session?.working === true,
-    look === "deck" ? SHOW_WIDGET.deck : SHOW_WIDGET.plain,
   );
 
   // The setup is what the page read: its cards and what they draw always come together. A card that
@@ -162,7 +146,7 @@ export function OverviewSetupPanel({
   // The deck has what was done in its header line, so nothing stands over it or under it.
   // It stays while its last card gets a seal and leaves; then the page says that all is quiet.
   const [leaving, setLeaving] = useState(false);
-  const deck = inDeck(look ?? "plain", cards) || (look === "deck" && leaving);
+  const deck = cards.length > 0 || leaving;
   // The page can have read a card again that was finished on this visit.
   const finished = [
     ...doneHere,
@@ -173,8 +157,7 @@ export function OverviewSetupPanel({
     waiting: counted,
     cards: cards.length,
     working: (asks?.state.asks.length ?? 0) + Object.keys(revisions?.working ?? {}).length,
-    // The old look counts such a card two times, and it stays as it was.
-    done: deck ? finished.length : recent.length + doneHere.length,
+    done: finished.length,
     doneCapped: recent.length >= RECENT_LIMIT,
   });
   const pinned = deck ? top : undefined;
@@ -183,21 +166,17 @@ export function OverviewSetupPanel({
     if (pinned) setPileFront?.(pinned);
   }, [pinned, setPileFront]);
   const working = words.notes.filter((text) => text !== words.done?.note);
-  const said = deck ? working : words.notes;
-  const notes =
-    progress && deck ? (
-      <SetupArc
-        progress={progress}
-        sunny={inFront?.setup?.hasRun ?? false}
-        complete={hold === "complete"}
-      />
-    ) : progress ? (
-      <SetupProgress progress={progress} complete={hold === "complete"} />
-    ) : said.length > 0 ? (
-      said.map((text) => <span key={text}>{text}</span>)
-    ) : undefined;
-  // With the look of the deck and no card left, the quiet state has all of that.
-  const quiet = look === "deck" && !deck && !unread;
+  const notes = progress ? (
+    <SetupArc
+      progress={progress}
+      sunny={inFront?.setup?.hasRun ?? false}
+      complete={hold === "complete"}
+    />
+  ) : working.length > 0 ? (
+    working.map((text) => <span key={text}>{text}</span>)
+  ) : undefined;
+  // With no card left, the quiet state has all of that.
+  const quiet = !deck && !unread;
   const doneSaid = note ? (
     <AgentDoneLine key={note.title + note.word} note={note} onClose={closeNote} inline />
   ) : undefined;
@@ -231,58 +210,54 @@ export function OverviewSetupPanel({
         // A card of the agent acts through the agent's state; one of the setup acts on its own.
         inert={!asks && !progress}
       >
-        <CardLookProvider look={look}>
-          {look === "deck" ? <DeckStyles /> : null}
-          <SetupStateContext.Provider value={state}>
-            <NeedsYouCards
-              // A card that arrives, or a card's next version, opens the stack again at the top.
-              // The deck stays, and brings that card to the front (`pileFront`).
-              key={deck ? "deck" : (top ?? "stack")}
-              projectId={projectId}
-              cards={cards}
-              asDeck={deck}
-              onLeaving={setLeaving}
-              front={asks?.pileFront}
-              onFront={asks?.setPileFront}
-              onAct={actAndSay}
-              onDismiss={asks?.dismiss ?? NO_DISMISS}
-              linkedId={null}
-              dismissErrors={asks?.dismissErrors}
-              title={progress ? GETTING_STARTED : words.title}
-              live={progress ? true : undefined}
-              ownCard={drawn}
-              notes={notes}
-              done={{
-                count: words.done?.count ?? null,
-                rows: finished,
-                note: doneSaid,
-              }}
-              actions={ask}
-              empty={
-                unread ? (
-                  <SetupUnread />
-                ) : quiet ? (
-                  <DeckQuiet rows={finished} count={words.done?.count ?? null} note={doneSaid}>
-                    {ask}
-                  </DeckQuiet>
-                ) : (
-                  <AllQuiet>{ask}</AllQuiet>
-                )
-              }
-              // Reply opens the HUD on this card: its box takes the reply, and the agent makes the
-              // card's next version.
-              onReply={(card) => {
-                if (!asks) return;
-                asks.linkReply(card);
-                openHud(asks);
-              }}
-              revisionFor={(card) => ({
-                revising: card.id in (revisions?.working ?? {}),
-                replaced: revisions?.replaced.includes(card.id) ?? false,
-              })}
-            />
-          </SetupStateContext.Provider>
-        </CardLookProvider>
+        <DeckStyles />
+        <SetupStateContext.Provider value={state}>
+          <NeedsYouCards
+            // A card that arrives, or a card's next version, opens the stack again at the top.
+            // The deck stays, and brings that card to the front (`pileFront`).
+            key={deck ? "deck" : (top ?? "stack")}
+            projectId={projectId}
+            cards={cards}
+            asDeck={deck}
+            onLeaving={setLeaving}
+            front={asks?.pileFront}
+            onFront={asks?.setPileFront}
+            onAct={actAndSay}
+            onDismiss={asks?.dismiss ?? NO_DISMISS}
+            linkedId={null}
+            dismissErrors={asks?.dismissErrors}
+            title={progress ? GETTING_STARTED : words.title}
+            live={progress ? true : undefined}
+            ownCard={drawn}
+            notes={notes}
+            done={{
+              count: words.done?.count ?? null,
+              rows: finished,
+              note: doneSaid,
+            }}
+            actions={ask}
+            empty={
+              unread ? (
+                <SetupUnread />
+              ) : (
+                <DeckQuiet rows={finished} count={words.done?.count ?? null} note={doneSaid}>
+                  {ask}
+                </DeckQuiet>
+              )
+            }
+            // Reply opens the HUD on this card: its box takes the reply, and the agent makes the
+            // card's next version.
+            onReply={(card) => {
+              if (!asks) return;
+              asks.linkReply(card);
+              openHud(asks);
+            }}
+            revisionFor={(card) => ({
+              revising: card.id in (revisions?.working ?? {}),
+              replaced: revisions?.replaced.includes(card.id) ?? false,
+            })}
+          />
+        </SetupStateContext.Provider>
       </div>
       {deck || quiet ? null : <RecentWork rows={recent} className="mt-6" />}
     </section>
@@ -389,7 +364,7 @@ const stepsOf = (cards: readonly NeedsYouCard[]) =>
  * agent's shows at once, and the widgets it touched light up (`flashWidgets`). When the work
  * ends, its changes are said with Undo, which takes them all back.
  */
-function useAgentLayoutChanges(projectId: string, active: boolean, showAfter: number) {
+function useAgentLayoutChanges(projectId: string, active: boolean) {
   const router = useRouter();
   // The newest entry of the history the page knows, and the layout it shows; null until read.
   const seen = useRef<number | null>(null);
@@ -434,8 +409,8 @@ function useAgentLayoutChanges(projectId: string, active: boolean, showAfter: nu
     if (added.length === 0) return;
     made.current = [...made.current, ...added];
     router.refresh();
-    if (before) flashWidgets(touchedItems(before, history.snapshot.layout), showAfter);
-  }, [read, router, showAfter]);
+    if (before) flashWidgets(touchedItems(before, history.snapshot.layout));
+  }, [read, router]);
   const pull = useCallback(() => {
     queue.current = queue.current.then(pullOnce, pullOnce);
     return queue.current;
@@ -488,7 +463,7 @@ function useAgentLayoutChanges(projectId: string, active: boolean, showAfter: nu
 }
 
 /** The widgets the agent just moved, sized or added: a ring and a word, once the page shows them. */
-function flashWidgets(ids: readonly string[], after: number) {
+function flashWidgets(ids: readonly string[]) {
   if (ids.length === 0) return;
   window.setTimeout(() => {
     const cells = ids.flatMap((id) => {
@@ -502,7 +477,8 @@ function flashWidgets(ids: readonly string[], after: number) {
       cell.dataset.agentTouched = "";
       window.setTimeout(() => delete cell.dataset.agentTouched, TOUCHED_MS);
     }
-  }, after);
+    // The card gets its seal and leaves first.
+  }, AFTER_SEAL);
 }
 
 /** Opens the HUD, when it is closed, and gives its box the focus. */

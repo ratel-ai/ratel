@@ -1,6 +1,5 @@
 "use client";
 
-import { Badge } from "@ratel/design-system/badge";
 import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
@@ -35,10 +34,10 @@ import {
   isNewChatKey,
   isToggleKey,
   ownsShortcut,
-  pillMore,
   pillPhase,
   pillText,
 } from "@/lib/views/agent-widget/machine";
+import { cardPaper } from "@/lib/views/home/card-paper";
 import { cardTopic, topicWords } from "@/lib/views/home/card-topic";
 import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
@@ -48,7 +47,6 @@ import { AgentComposer, useIsMac, useModKey } from "./AgentComposer";
 import { AgentEdge } from "./AgentEdge";
 import { CardToast, ContextHint } from "./AgentEdgeNotes";
 import { AgentSmallChat } from "./AgentSmallChat";
-import { useCardLook, usePaperOf } from "./CardLook";
 import { PillPile } from "./hud/PillPile";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { useToastDock } from "./toast-dock";
@@ -75,8 +73,6 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const modKey = useModKey();
   const pathname = usePathname();
   const asks = useAgentAsks();
-  const look = useCardLook();
-  const paperOf = usePaperOf();
   const root = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLButtonElement>(null);
   const view = asks?.state.view ?? "closed";
@@ -179,8 +175,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [view, dispatch]);
 
-  const holdsPile = look === "deck";
-  const { words, more } = usePillWords(asks, holdsPile);
+  const words = usePillWords(asks);
   // The pile is the HUD's only while it has cards: the last one gone, the page shows that
   // nothing waits, in its own place, and the HUD keeps the box alone.
   const hudCards = view === "cards" && count > 0;
@@ -226,10 +221,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const toastsInFront = useToastCount();
   // Only a change moves them: the pill coming back into view does not replay it.
   const wordsBox = useRef<HTMLSpanElement>(null);
-  const moreBox = useRef<HTMLSpanElement>(null);
   // New words come in: the system's ease-out. The count's pop has its own curve.
   useChangeMotion(wordsBox, words, WORDS_IN, 200, reducedMotion, "cubic-bezier(0.22, 1, 0.36, 1)");
-  useChangeMotion(moreBox, more, COUNT_POP, 320, reducedMotion);
 
   // Closing hands the focus back to the pill when it was inside the widget.
   const wasOpen = useRef(false);
@@ -253,8 +246,11 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     replyTo: asks.replyTo
       ? {
           // The words of the card it answers.
-          topic: { ...cardTopic(asks.replyTo), label: topicWords(asks.replyTo, look)[0] },
-          paper: paperOf(asks.replyTo),
+          topic: {
+            ...cardTopic(asks.replyTo),
+            label: topicWords(asks.replyTo, { named: true })[0],
+          },
+          paper: cardPaper(asks.replyTo),
           title: asks.replyTo.title,
         }
       : null,
@@ -281,9 +277,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   return (
     <>
       {/* On a phone the open agent takes the page: the page steps back, and keeps its touches. */}
-      {holdsPile && !hidden && state.view !== "closed" ? (
-        <div aria-hidden className="hud-page-dim" />
-      ) : null}
+      {!hidden && state.view !== "closed" ? <div aria-hidden className="hud-page-dim" /> : null}
       <div
         ref={root}
         className={cn(
@@ -414,7 +408,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             // As wide as the pill, so the badge stays on the pill's corner: the bound sits here, on
             // a box sized by the page. On the pill, a % bound does not count when this box measures
             // its content, so a long title made the box as wide as the whole title.
-            "relative pointer-events-auto max-w-[min(22rem,100%)]",
+            "relative isolate pointer-events-auto max-w-[min(22rem,100%)]",
             // Hide: down through the bottom edge of the window, as fast as things leave; back up
             // with the system's ease-out.
             tucked
@@ -423,10 +417,9 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             // Shown from the edge: a second click of the same press does not open it.
             tuck.settling && "pointer-events-none",
             "motion-reduce:transition-none",
-            holdsPile && "isolate",
           )}
         >
-          {holdsPile && !pillAway ? <PillPile cards={waiting} front={asks.pileFront} /> : null}
+          {pillAway ? null : <PillPile cards={waiting} front={asks.pileFront} />}
           <button
             ref={pill}
             type="button"
@@ -446,8 +439,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
               // as far from the right edge as from the top: the right padding is half the room left
               // around it; the mark, lighter, gets a little more on the left. Under the pointer or
               // the keyboard's focus it is 4 px higher, up from its bottom; its words stay put.
-              "pill-in surface-glass pointer-events-auto flex h-10 w-max max-w-full min-w-56 items-center gap-2.5 rounded-full pr-2.5 pl-3.5 text-sm text-fg outline-none [interpolate-size:allow-keywords] focus-visible:ring-2 focus-visible:ring-focus data-active:h-11",
-              holdsPile && "h-11 min-w-62 data-active:h-12",
+              "pill-in surface-glass pointer-events-auto flex h-11 w-max max-w-full min-w-62 items-center gap-2.5 rounded-full pr-2.5 pl-3.5 text-sm text-fg outline-none [interpolate-size:allow-keywords] focus-visible:ring-2 focus-visible:ring-focus data-active:h-12",
               // It answers the pointer: down a little when pressed, on an ease-out. A new width or
               // height is a change of shape on the screen: it eases in and out.
               "[transition:translate_200ms_var(--ease-enter),scale_160ms_var(--ease-enter),width_220ms_cubic-bezier(0.77,0,0.175,1),height_240ms_var(--ease-enter)] active:scale-[0.97] motion-reduce:transition-none",
@@ -463,14 +455,6 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             <span ref={wordsBox} className="min-w-0 flex-1 truncate text-left" aria-live="polite">
               {words}
             </span>
-            {more > 0 ? (
-              // The other cards that wait, after the one the pill names; a new count pops.
-              <span ref={moreBox} className="inline-flex shrink-0">
-                <Badge tone="accent" className="px-1.5">
-                  +{more}
-                </Badge>
-              </span>
-            ) : null}
             <Kbd
               className={cn(
                 // Round as the pill, and quiet: a hint, not a second control.
@@ -869,11 +853,6 @@ const WORDS_IN: Keyframe[] = [
   { opacity: 0, translate: "0 3px" },
   { opacity: 1, translate: "0 0" },
 ];
-const COUNT_POP: Keyframe[] = [
-  { scale: 1, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" },
-  { scale: 1.2, offset: 0.4 },
-  { scale: 1 },
-];
 
 /**
  * A short motion when `value` changes while the element shows. Not on its first draw, and not
@@ -911,11 +890,7 @@ const NOT_READ = { title: "", index: 0, total: 0, here: true };
  * chat, the cards, or that it is idle. The words change at most once in
  * `STEADY_MS`, so the pill does not flicker.
  */
-function usePillWords(
-  asks: ReturnType<typeof useAgentAsks>,
-  /** The pile shows on the pill (the look `deck`). */
-  holdsPile: boolean,
-): { words: string; more: number } {
+function usePillWords(asks: ReturnType<typeof useAgentAsks>): string {
   const state = asks?.state;
   const session = state?.session ?? null;
   const thread = asks?.session?.threadId === session?.threadId ? asks?.session : null;
@@ -930,8 +905,7 @@ function usePillWords(
   // A work that ends says so for a moment: where its answer is.
   const busy = working.length > 0;
   const chat = session !== null && !session.working;
-  const asked = countedCards(asks?.waiting ?? NO_CARDS);
-  const cards = asked.length;
+  const cards = countedCards(asks?.waiting ?? NO_CARDS).length;
   const [done, setDone] = useState<string | null>(null);
   const wasBusy = useRef(busy);
   // Read at the moment the work ends: the cards there were while it ran, and the chat.
@@ -954,8 +928,6 @@ function usePillWords(
     if (!busy) cardsBefore.current = cards;
   }, [busy, cards]);
 
-  const top = asked[0];
-  const card = top ? { title: top.title, decide: top.kind === "proposal" } : null;
   // Idle, the pill takes turns between a few ways of saying so, slowly, while the tab shows.
   const step = asks?.waiting.find(({ setup }) => setup?.progress);
   const setup = step?.setup?.progress
@@ -972,9 +944,8 @@ function usePillWords(
     }, IDLE_TURN_MS);
     return () => window.clearInterval(timer);
   }, [still]);
-  const facts = { approval, working, done, chat, cards, card, holdsPile, setup, idle };
+  const facts = { approval, working, done, chat, cards, setup, idle };
   const text = pillText(facts);
-  const more = pillMore(facts);
 
   const [shown, setShown] = useState(text);
   const changed = useRef(0);
@@ -987,7 +958,7 @@ function usePillWords(
     }, wait);
     return () => window.clearTimeout(timer);
   }, [text, shown, approval]);
-  return { words: shown, more: shown === text ? more : 0 };
+  return shown;
 }
 
 const APPROVAL_WAITS = "Waits for your approval";

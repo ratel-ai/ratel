@@ -17,6 +17,9 @@ const PILE: readonly Place[] = [
   { x: -7, y: 14, turn: -4.6, shade: 0.15 },
 ];
 
+/** The page shows what a decision changed after this time, in ms: the card gets its seal and leaves first. */
+export const AFTER_SEAL = 1500;
+
 /** The front card and the ones that show under it. */
 export const PILE_SHOWN = PILE.length;
 /** The most cards of a spread. */

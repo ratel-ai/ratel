@@ -1,7 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { NeedsYouSetup } from "@/lib/views/home/needs-you";
-import { inDeck } from "./in-deck";
 import {
   fanOf,
   isSent,
@@ -113,12 +111,4 @@ test("a card that goes out clears the pile in each direction", () => {
     const { x, y } = wayOut({ x: Math.cos(angle), y: Math.sin(angle) }, slot);
     assert.ok(Math.abs(x) >= slot.w || Math.abs(y) >= slot.h);
   }
-});
-
-test("the deck is there with its look and a card, also one of the setup; without the look never", () => {
-  const [agent, setup] = [{ setup: null }, { setup: {} as NeedsYouSetup }];
-  assert.equal(inDeck("deck", [setup, agent]), true);
-  assert.equal(inDeck("deck", [setup]), true);
-  assert.equal(inDeck("deck", []), false);
-  assert.equal(inDeck("plain", [setup, agent]), false);
 });
