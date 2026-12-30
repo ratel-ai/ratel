@@ -1,14 +1,12 @@
 import { getMetric } from "@/lib/synthesis/metrics/catalog";
 import { type MetricResult, QueryError, runQuery } from "@/lib/synthesis/metrics/query";
-import { evaluationWindow } from "@/lib/views/alerts/domain";
+import { evaluationWindow, previewWindow } from "@/lib/views/alerts/domain";
 import { measureSqlValue } from "@/lib/views/alerts/sql-value";
 import type { AlertQuery, AlertWindow } from "@/lib/views/alerts/types";
 import { formQuery } from "@/lib/views/dashboards/metric-rql";
 import { formAsMetric } from "@/lib/views/dashboards/sql-chart";
 // Kind sql runs through the seam this module registers.
 import "@/lib/synthesis/rql/query";
-
-const PREVIEW_MS = 7 * 86_400_000;
 
 /** What RQL text gives now over the alert's window, or why it gives nothing the rule can compare. */
 export interface SqlAlertValue {
@@ -58,9 +56,4 @@ export async function loadAlertPreview(
     if (error instanceof QueryError) return null;
     throw error;
   }
-}
-
-/** The time that the chart of a rule covers. */
-export function previewWindow(now: Date): { since: Date; until: Date } {
-  return { since: new Date(now.getTime() - PREVIEW_MS), until: now };
 }

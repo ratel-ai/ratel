@@ -71,3 +71,8 @@ export function evaluationWindow(windowMinutes: AlertWindow, now: Date) {
     by: "known",
   } as const;
 }
+
+/** The time that the chart of a rule covers: the last 7 days. */
+export function previewWindow(now: Date): { since: Date; until: Date } {
+  return { since: new Date(now.getTime() - 7 * 86_400_000), until: now };
+}
