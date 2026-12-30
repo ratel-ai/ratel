@@ -157,11 +157,7 @@ const CardDeck = dynamic(() => import("./deck/CardDeck").then((module) => module
 export function NeedsYouCards(props: NeedsYouCardsProps) {
   const look = useCardLook();
   const page = props.size !== "compact" && !props.bare;
-  return page && inDeck(look, props.cards) ? (
-    <CardDeck {...props} />
-  ) : (
-    <CardPile {...props} />
-  );
+  return page && inDeck(look, props.cards) ? <CardDeck {...props} /> : <CardPile {...props} />;
 }
 
 function CardPile({
