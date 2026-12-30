@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
@@ -13,6 +14,7 @@ import type { ProjectRepositoryRow } from "../schema";
 import { detectMcpServers } from "./detect";
 import { REGISTRY_REPO, TS_SDK_REPO } from "./fixtures";
 import { linkMcpServers } from "./link";
+import { codeMcpServers } from "./schema";
 import { listCodeMcpServers, setMcpServerLink } from "./service";
 import { codeMcpServerLinkStore, codeMcpServerStore } from "./store";
 
@@ -194,6 +196,17 @@ describe("the MCP servers of the code", () => {
     const { servers, serverKeys } = await list();
     assert.deepEqual(serverKeys, ["acme-prod", "billing"], "only servers that report their calls");
     const [server] = servers;
+    const [row] = await db.select().from(codeMcpServers).where(eq(codeMcpServers.id, server.id));
+    assert.deepEqual(row.container, {
+      dockerfiles: [
+        {
+          path: "web/Dockerfile",
+          stages: [{ name: "app", port: 3000 }],
+          context: { path: ".", certain: true },
+        },
+      ],
+      endpoint: { path: "/api/mcp", file: "web/src/app/api/mcp/route.ts", certain: true },
+    });
     assert.deepEqual(
       {
         repository: server.repository,

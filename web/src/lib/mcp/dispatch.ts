@@ -1,5 +1,6 @@
 import type { Logger } from "pino";
 import { reservedKeyProblem } from "@/lib/contracts/json-text";
+import { withAgentText } from "@/lib/contracts/self-telemetry";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { authOrganizationId, membershipFor } from "@/lib/mcp/auth";
 import {
@@ -17,7 +18,12 @@ import { traceMcpToolCall } from "@/lib/mcp/telemetry/trace-tool-call";
 import { apiKeyPolicy } from "@/lib/platform/api-keys/policy";
 import { mcpOperationScope } from "@/lib/platform/api-keys/routes";
 import { missingScopeMessage } from "@/lib/platform/api-keys/scopes";
-import { getLogger } from "@/lib/platform/logger";
+import {
+  currentLogContext,
+  getLogger,
+  type LogContext,
+  runWithLogContext,
+} from "@/lib/platform/logger";
 import { organizationOnHold, projectOnHold } from "@/lib/platform/org-hold/state";
 
 export interface DispatchSuccess {
@@ -241,9 +247,14 @@ export async function dispatchOperation(
       auth: deps.auth,
       ...scope,
     };
-    const result: OperationResult = await traceMcpToolCall(call, () =>
-      operation.execute(ctx, parsed.data),
-    );
+    const traced = () =>
+      traceMcpToolCall(call, () =>
+        runWithLogContext(logContextOf(scope), () => operation.execute(ctx, parsed.data)),
+      );
+    const result: OperationResult =
+      operation.agentText || deps.auth.kind === "project-agent"
+        ? await withAgentText(traced)
+        : await traced();
 
     return finish({
       ok: true,
@@ -285,6 +296,23 @@ export function apiKeyScopeRefusal(
     if (needed && !policy.allows(needed)) return forbidden(missingScopeMessage(needed));
   }
   return null;
+}
+
+/**
+ * The log context of one operation: each log line and model call names its project. The request of
+ * an OAuth caller does not, because it can reach many. The names of an outer project (an agent's
+ * job) are not kept for another one.
+ */
+function logContextOf({ projectId, organizationId }: ResolvedScope): LogContext {
+  const { org_slug, project_path, ...outer } = currentLogContext();
+  const other = Boolean(projectId) && projectId !== outer.project_id;
+  return {
+    ...outer,
+    ...(!other && org_slug ? { org_slug } : {}),
+    ...(!other && project_path ? { project_path } : {}),
+    ...(projectId ? { project_id: projectId } : {}),
+    ...(organizationId ? { org_id: organizationId } : {}),
+  };
 }
 
 /** The args as telemetry records them. */

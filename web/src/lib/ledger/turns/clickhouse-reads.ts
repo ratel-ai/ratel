@@ -16,6 +16,7 @@ import type { getDb } from "@/lib/platform/db/client";
 import { AGENT_RUN_EVENT_TYPE, TURN_EVENT_TYPES } from "../constants";
 import type { TurnEventHit } from "../types";
 import type { TurnEventPageRow } from "./queries";
+import type { SdkCall } from "./run-traces";
 
 /**
  * The ledger's reads of trace events on ClickHouse, their only store (RTL-2271): Postgres holds
@@ -165,6 +166,29 @@ export async function chTurnEventHits(
     out.set(row.traceEventId, list);
   }
   return out;
+}
+
+/**
+ * The SDK's calls (the runtime lane's turn events) of these traces, and those of these sessions
+ * that carry no trace id, in a range of event time.
+ */
+export async function chSdkCalls(
+  client: ClickHouseClient,
+  projectId: string,
+  of: { traceIds: readonly string[]; sessionIds: readonly string[]; from: Date; to: Date },
+): Promise<SdkCall[]> {
+  if (of.traceIds.length === 0) return [];
+  const rows = await chRows<{ sessionId: string | null; traceId: string | null; at: string }>(
+    client,
+    ch`SELECT session_id AS sessionId, trace_id AS traceId, toString(event_time) AS at
+      FROM trace_events FINAL
+      WHERE project_id = ${projectId} AND ${TURN_TYPES}
+        AND ifNull(ingest_source, 'runtime') != 'otlp'
+        AND event_time >= ${of.from} AND event_time <= ${of.to}
+        AND (trace_id IN ${[...of.traceIds]}
+          OR (trace_id IS NULL AND session_id IN ${[...of.sessionIds]}))`,
+  );
+  return rows.map((row) => ({ ...row, at: fromChDateTime(row.at).getTime() }));
 }
 
 /** Turn events received after `since`, counted up to `cap`. */

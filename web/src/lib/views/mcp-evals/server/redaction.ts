@@ -18,6 +18,11 @@ export type Redaction = {
   secrets: boolean;
   /** The text with each secret replaced, as Postgres can keep it. */
   text(value: string): string;
+  /**
+   * The end of a longer text that began before this one. A cut can go through a secret, and the
+   * rest of it is no form that `text` knows: so the first characters go, as many as the longest form.
+   */
+  cut(value: string): string;
   /** The value with each secret replaced: in its texts and in its keys. */
   deep(value: unknown): unknown;
 };
@@ -40,19 +45,20 @@ export function redactionOf(secrets: readonly string[]): Redaction {
   const escaped = [...starts].map((start) => start.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"));
   const hidden = escaped.length > 0 ? new RegExp(escaped.join("|"), "g") : null;
   // What Postgres cannot keep goes first: a NUL inside a secret would hide it.
-  const text = (value: string) => {
+  // `from`: what is before this place goes, and a secret that goes over it goes in full.
+  const text = (value: string, from = 0) => {
     const kept = storable(value);
-    if (!hidden) return kept;
+    if (!hidden) return kept.slice(from);
     hidden.lastIndex = 0;
     let out = "";
     let at = 0;
     for (let found = hidden.exec(kept); found; found = hidden.exec(kept)) {
       const [start] = found;
-      out += kept.slice(at, found.index) + REDACTED;
+      if (found.index >= from) out += kept.slice(Math.max(at, from), found.index) + REDACTED;
       at = found.index + sharedLength(kept, found.index, start, long.get(start) ?? []);
       hidden.lastIndex = at;
     }
-    return at === 0 ? kept : out + kept.slice(at);
+    return out + kept.slice(Math.max(at, from));
   };
   const deep = (value: unknown, depth = 0): unknown => {
     if (depth > MAX_DEPTH) return "[too deep]";
@@ -63,7 +69,14 @@ export function redactionOf(secrets: readonly string[]): Redaction {
       Object.entries(value).map(([key, item]) => [text(key), deep(item, depth + 1)]),
     );
   };
-  return { secrets: forms.length > 0, text, deep: (value) => deep(value) };
+  const longest = forms[0]?.length ?? 0;
+  const cut = (value: string) => text(value, longest);
+  return {
+    secrets: forms.length > 0,
+    text: (value) => text(value),
+    cut,
+    deep: (value) => deep(value),
+  };
 }
 
 /**

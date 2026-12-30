@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assembleOperations } from "@/lib/mcp/operations";
+import { EVALS_SETUP_GUIDE } from "@/lib/views/evals/setup-guide";
 import {
   AGENT_INTRO,
   CONNECT_COMMAND,
@@ -32,6 +33,18 @@ test("the tools a step names exist", () => {
       assert.ok(ALL_TOOLS.has(tool), `${step} names ${tool}, which is no tool`);
     }
   }
+});
+
+test("the steps of the evals setup guide that a step names are the ones it describes", () => {
+  const titleOf = (n: string | undefined) =>
+    new RegExp(`^## ${n}\\. (.*)$`, "m").exec(EVALS_SETUP_GUIDE)?.[1];
+  const range = (step: "sandbox" | "evals") => {
+    const [, first, last] =
+      /steps (\d+) to (\d+) of evals_setup_guide/.exec(STEP_GUIDANCE[step].action) ?? [];
+    return [titleOf(first), titleOf(last)];
+  };
+  assert.deepEqual(range("sandbox"), ["Lift the agent out of its app", "Run `ratel push`"]);
+  assert.deepEqual(range("evals"), ["Build a dataset from recent traces", "Pin the baseline"]);
 });
 
 test("the tools the setup guide names exist", () => {

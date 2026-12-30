@@ -10,6 +10,7 @@ import {
   loadCoverage,
   loadLastRead,
   loadPageFindings,
+  loadReplyShare,
   type PageDb,
 } from "@/lib/views/health/hallucinations/page-queries";
 import type { HallucinationsQuery } from "@/lib/views/health/hallucinations/paths";
@@ -38,11 +39,13 @@ export async function loadHallucinationsPage(
     loadLastRead(options.projectId, db),
     loadCoverage(options.projectId, window, db),
   ]);
+  const none = found.findings.length === 0 && turns > 0;
   // Tools the rules have nothing to read for are checked by name instead.
-  const toolNames =
-    found.findings.length === 0 && turns > 0 && uncheckedReason("tool", coverage) !== null
-      ? toolNameCheck(await loadToolNames(options.projectId, window, db))
-      : null;
+  const byName = none && uncheckedReason("tool", coverage) !== null;
+  const [names, replyShare] = await Promise.all([
+    byName ? loadToolNames(options.projectId, window, db) : [],
+    none ? loadReplyShare(options.projectId, window, db).catch(() => null) : null,
+  ]);
   return buildHallucinationsPage(
     {
       projectId: options.projectId,
@@ -54,7 +57,8 @@ export async function loadHallucinationsPage(
       capped: found.capped,
       coverage,
       aliases: lastRead.aliases,
-      toolNames,
+      toolNames: byName ? toolNameCheck(names) : null,
+      replyShare,
     },
     options.query,
   );

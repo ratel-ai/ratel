@@ -81,19 +81,20 @@ test("JSON in JSON in a string, and a number under a field name", () => {
 });
 
 test("a number that is a card is masked, as an attribute and in JSON; a count stays a number", () => {
-  // In JSON in a string, under a name that says nothing.
+  // In JSON in a string: the name says what it is, or the number stays.
   assert.equal(
-    redactText('{"n":4111111111111111,"count":4111111111111112,"ms":1796643310021}', policy()),
-    '{"n":"[CARD]","count":4111111111111112,"ms":1796643310021}',
+    redactText('{"pan":4111111111111111,"count":4111111111111111,"ms":1796643310021}', policy()),
+    '{"pan":"[CARD]","count":4111111111111111,"ms":1796643310021}',
   );
   // The id of a record is still that id, with a check digit or not.
   assert.equal(
     redactText('{"order_id":4111111111111111}', policy()),
     '{"order_id":4111111111111111}',
   );
-  // A span's own numbers: a card under any name, a phone under a person's name, nothing else.
+  // A span's own numbers: a card under a card's name, a phone under a person's name, nothing else.
   const attributes: Record<string, unknown> = {
     card_number: 4111111111111111,
+    "payment.card": 5555555555554444,
     "payment.reference": 5555555555554444,
     "user.phone": 14155552671,
     "gen_ai.usage.input_tokens": 1200,
@@ -109,7 +110,8 @@ test("a number that is a card is masked, as an attribute and in JSON; a count st
   collector.finish();
   assert.deepEqual(attributes, {
     card_number: "[CARD]",
-    "payment.reference": "[CARD]",
+    "payment.card": "[CARD]",
+    "payment.reference": 5555555555554444,
     "user.phone": "[PHONE]",
     "gen_ai.usage.input_tokens": 1200,
     "gen_ai.request.max_tokens": 4096,
@@ -327,6 +329,38 @@ test("mask styles: label, partial, hashed; a secret is a label in each", () => {
   }
 });
 
+test("hashed: a CVV stays a label, since its three digits could be guessed from nothing else", () => {
+  assert.equal(maskValue("CARD_CVV", "123", policy({ style: "hashed" })), "[CVV]");
+});
+
+test("hashed: a value from a short list of possible ones gets no token", () => {
+  const hashed = policy({ style: "hashed" });
+  assert.equal(maskValue("DATE_OF_BIRTH", "1985-12-10", hashed), "[DATE_OF_BIRTH]");
+  assert.equal(maskValue("CREDIT_CARD", "4111 1111 1111 1111", hashed), "[CARD]");
+  assert.equal(maskValue("CARD_EXPIRY", "08/27", hashed), "[CARD_EXPIRY]");
+  assert.equal(maskValue("US_SSN", "536-90-4399", hashed), "[US_SSN]");
+  assert.equal(maskValue("PASSPORT", "L898902C3", hashed), "[PASSPORT]");
+  assert.match(maskValue("PHONE", "+34 612 345 678", hashed), /^\[PHONE_[0-9a-f]{6}\]$/);
+  // Nor as the name of a field; two of them stay two fields.
+  assert.equal(
+    redactText('{"4111 1111 1111 1111":1,"5555 5555 5555 4444":2}', hashed),
+    '{"[CARD]":1,"[CARD]#2":2}',
+  );
+  // An id that groups sessions or users keeps its token.
+  const attributes: Record<string, unknown> = { "user.id": "536-90-4399" };
+  const collector = createCollector();
+  collector.text(
+    "536-90-4399",
+    (text) => {
+      attributes["user.id"] = text;
+    },
+    { identity: true },
+  );
+  redactCollectedSync(collector, hashed);
+  collector.finish();
+  assert.match(String(attributes["user.id"]), /^\[US_SSN_[0-9a-f]{16}\]$/);
+});
+
 test("hashed: one token per value and project, whatever the spelling", () => {
   const hashed = policy({ style: "hashed" });
   const token = maskValue("EMAIL", "ana@example.com", hashed);
@@ -387,7 +421,7 @@ test("merge: a finding that overlaps a part of another keeps the part that is it
   );
   assert.match(
     redactText(text, policy({ style: "hashed" })),
-    /^account number \[BANK_ACCOUNT\] \[CARD_[0-9a-f]{6}\]$/,
+    /^account number \[BANK_ACCOUNT\] \[CARD\]$/,
   );
 });
 
@@ -486,7 +520,7 @@ test("a second detector adds findings; the pipeline pauses between chunks", asyn
 
 test("preview: the masked text in parts, each found value with its type", () => {
   const preview = previewRedaction(
-    'Mail ana@example.com. {"city": "Madrid"} and {"result":"{\\"phone\\":\\"+34 612 345 678\\"}"}',
+    'Mail ana@example.com. {"user_city": "Madrid"} and {"result":"{\\"phone\\":\\"+34 612 345 678\\"}"}',
     policy({ strict: true }),
   );
   assert.deepEqual(
@@ -504,7 +538,7 @@ test("preview: the masked text in parts, each found value with its type", () => 
   ]);
   assert.equal(
     preview.parts.map((part) => part.text).join(""),
-    'Mail [EMAIL]. {"city": "[CITY]"} and {"result":"{\\"phone\\":\\"[PHONE]\\"}"}',
+    'Mail [EMAIL]. {"user_city": "[CITY]"} and {"result":"{\\"phone\\":\\"[PHONE]\\"}"}',
   );
 });
 

@@ -1,7 +1,7 @@
 import { DEFAULT_TURN_CONFIG, type TurnConfig } from "@/lib/ledger/constants";
 import { aggregateTurn } from "@/lib/ledger/turns/aggregate";
 import { attributeTurn } from "@/lib/ledger/turns/attribute";
-import { alignRunTraces } from "@/lib/ledger/turns/run-traces";
+import { alignRunTraces, runEnd, withoutSdkRuns } from "@/lib/ledger/turns/run-traces";
 import { OTLP_RUN_PREFIX, segmentEvents } from "@/lib/ledger/turns/segment";
 import type {
   NormalizedEvent,
@@ -27,7 +27,8 @@ import type {
  *
  * `orphanedTurnIds` lists stored turns whose key the rebuild no longer produced
  * in their session. A run that takes its session from a later export moves its
- * trace's turn ({@link alignRunTraces}), and the turn it leaves is one. Keys are
+ * trace's turn ({@link alignRunTraces}), and the turn it leaves is one; so is the
+ * turn of a run whose SDK calls arrive after it ({@link withoutSdkRuns}). Keys are
  * stable otherwise. The writer deletes them, so no stale duplicate stays behind.
  */
 
@@ -36,6 +37,8 @@ export interface BuildTurnsInput {
   events: readonly NormalizedEvent[];
   now: Date;
   config?: TurnConfig;
+  /** The traces whose run the SDK reported too (`sdkRunTraces`): the run makes no turn of its own. */
+  sdkTraces?: ReadonlySet<string>;
 }
 
 export interface BuildTurnsResult {
@@ -56,7 +59,8 @@ export function buildTurns(input: BuildTurnsInput): BuildTurnsResult {
     else if (event.role === "run") byId.set(event.id, { ...stored, sessionId: event.sessionId });
   }
 
-  const turns = segmentEvents(alignRunTraces([...byId.values()]), input.now, config).map(draftTurn);
+  const events = withoutSdkRuns([...byId.values()], input.sdkTraces ?? new Set());
+  const turns = segmentEvents(alignRunTraces(events), input.now, config).map(draftTurn);
   const produced = new Set(turns.map((t) => `${t.sessionId}\u0000${t.turnKey}`));
   const orphanedTurnIds = input.stored
     .filter((t) => !produced.has(`${t.sessionId}\u0000${t.turnKey}`))
@@ -128,9 +132,7 @@ export function draftTurn(turn: SegmentedTurn): TurnDraft {
  * is a point in time.
  */
 function eventEnd(event: NormalizedEvent): number {
-  return event.role === "run"
-    ? event.occurredAt + Math.max(0, event.tookMs ?? 0)
-    : event.occurredAt;
+  return event.role === "run" ? runEnd(event) : event.occurredAt;
 }
 
 /**

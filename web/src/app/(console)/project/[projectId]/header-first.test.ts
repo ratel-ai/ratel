@@ -44,6 +44,8 @@ import * as intentsPage from "@/app/(console)/project/[projectId]/intents/page";
 import * as mcpServerPage from "@/app/(console)/project/[projectId]/mcp/[server]/page";
 import * as mcpServersPage from "@/app/(console)/project/[projectId]/mcp/page";
 import * as mcpSetupPage from "@/app/(console)/project/[projectId]/mcp-setup/page";
+import { EditionProjectSkeleton } from "@/app/(console)/project/[projectId]/models/[page]/edition-page";
+import * as editionProjectPage from "@/app/(console)/project/[projectId]/models/[page]/page";
 import * as overviewPage from "@/app/(console)/project/[projectId]/page";
 import * as qualityDescriptionsPage from "@/app/(console)/project/[projectId]/quality/descriptions/page";
 import * as qualityExperimentsPage from "@/app/(console)/project/[projectId]/quality/experiments/page";
@@ -318,6 +320,21 @@ for (const [name, page, Header, Skeleton] of OWN_HEADER_PAGES) {
     assert.doesNotMatch(html, /<h1|<header/, "a body skeleton draws no header");
   });
 }
+
+test("an edition's project page draws its header outside its Suspense, the edition's body skeleton inside", () => {
+  assert.equal("instant" in editionProjectPage, false);
+  // The edition's page draws only its body: the title, sentence and actions are the route's.
+  const tree = editionProjectPage.default(props) as ReactElement;
+  assert.equal(tree.type, PageFrame);
+  const { outside, boundaries } = walk(tree, { outside: [], boundaries: [] });
+  assert.ok(outside.some((element) => element.type === ConsoleHeader));
+  assert.ok(
+    boundaries.some(
+      (boundary) =>
+        (boundary.props as { fallback: ReactElement }).fallback.type === EditionProjectSkeleton,
+    ),
+  );
+});
 
 for (const [name, page, Skeleton] of DETAIL_HEADER_PAGES) {
   test(`${name} draws its detail header outside its Suspense, its body skeleton inside`, () => {

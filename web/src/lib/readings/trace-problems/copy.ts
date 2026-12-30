@@ -37,6 +37,8 @@ export const PROBLEM_KIND_LABELS: Readonly<Record<ProblemKind, string>> = {
   costlier_model: "A cheaper model does the same task",
   never_works: "Tool never works",
   time_limit_cut: "Runs cut at a time limit",
+  tool_pending: "Stopped before a tool ran",
+  empty_answer: "Ended on an empty answer",
 };
 
 /** Errors that are named for what they are, in place of "Error". */
@@ -96,6 +98,10 @@ export const PROBLEM_KIND_MEANING: Readonly<Record<ProblemKind, string>> = {
     "A tool whose every finished call failed, in several sessions: nothing it was called for got done.",
   time_limit_cut:
     "Runs that stop at the same length, far over the usual run, while still working: a time limit ends them, not the work.",
+  tool_pending:
+    "Runs whose last model call asked for a tool that never started: the run ended first, with no answer and no error.",
+  empty_answer:
+    "Runs whose last model call ended normally but returned no visible text, so the person got nothing.",
 };
 
 export const ERROR_CLASS_LABELS: Readonly<Record<ErrorClass, string>> = {
@@ -396,6 +402,12 @@ export function problemSummary(problem: Problem): string {
       return `${problem.toolIds[0] ?? "A tool"} failed all ${plural(num(m.failures) || problem.calls, "call")} in ${plural(problem.sessions, "session")}; ${plural(num(m.endedSessions), "session")} ended on it.`;
     case "time_limit_cut":
       return `${plural(num(m.cutRuns), "run")} of ${count(num(m.runs))} stopped at ${duration(num(m.limitMs))} while still working, where the median run takes ${duration(num(m.medianRunMs))}.`;
+    case "tool_pending":
+      return `${plural(problem.occurrences, "run")} of ${count(num(m.runs))} asked for a tool and stopped before it ran, with no answer.`;
+    case "empty_answer": {
+      const reasoning = num(m.reasoningOnlyRuns);
+      return `${plural(problem.occurrences, "run")} of ${count(num(m.runs))} ended with no visible text${reasoning > 0 ? `; ${count(reasoning)} of them wrote only reasoning` : ""}.`;
+    }
   }
 }
 
@@ -495,5 +507,11 @@ export function problemAdvice(problem: Problem): string {
       return `Remove ${problem.toolIds[0] ?? "the tool"} from the agent, or make its call work first: no call of it worked in the window.`;
     case "time_limit_cut":
       return `Find the limit that stops runs at ${duration(num(m.limitMs))} (a gateway, a function timeout or the agent's own budget), and what keeps these runs working that long.`;
+    case "tool_pending":
+      return "Find what ends these runs right after the model asks for a tool: a step limit, a crash or a restart. Raise the step limit, or keep the last step for an answer, and return an error when a run is stopped.";
+    case "empty_answer":
+      return num(m.reasoningOnlyRuns) > 0
+        ? "Check for an empty last message before the run ends, and ask the model again for an answer. Where the output is only reasoning, leave room for the answer after it."
+        : "Check for an empty last message before the run ends, and ask the model again for an answer.";
   }
 }

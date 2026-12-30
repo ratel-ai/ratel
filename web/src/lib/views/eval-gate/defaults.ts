@@ -77,6 +77,16 @@ export function defaultExpected(
 }
 
 /**
+ * What a tool that does not exist yet should change. An ask the agent replied it cannot do: it
+ * does the request with the tool. A task it completed: it leaves the tool alone and still ends well.
+ */
+export function newToolExpected(tool: string, role: "ask" | "control"): Expected {
+  return role === "ask"
+    ? { ...NO_EXPECTATION, avoidTools: [], useTool: tool }
+    : { ...NO_EXPECTATION, avoidTools: [tool], endsWell: true };
+}
+
+/**
  * RC-76: a replayed run's drafted cost and time limits, read against the
  * replay's own baseline (`rebaseScorers`). `drafted` says which limits were
  * drafted (`draftedLimit`); a limit a person set stays as set.
@@ -143,6 +153,7 @@ export function describeExpected(
         ? "no failed call"
         : `at most ${expected.maxFailedCalls} failed`,
     );
+  if (expected.useTool) parts.push(`does the request with ${name(expected.useTool)}`);
   if (expected.avoidTools.length > 0)
     parts.push(`never calls ${expected.avoidTools.map(name).join(", ")}`);
   if (expected.endsWell) parts.push(SCORER_LABELS.ends_well.toLowerCase());
@@ -190,6 +201,10 @@ export function parseExpected(value: unknown): Expected {
           ),
         ]
       : [],
+    // Absent unless a fix set it, so an expectation without it reads as it always did.
+    ...(typeof record.useTool === "string" && record.useTool.trim().length > 0
+      ? { useTool: record.useTool.trim() }
+      : {}),
     endsWell: typeof record.endsWell === "boolean" ? record.endsWell : null,
     maxSelfCorrections: num(record.maxSelfCorrections),
     maxCostUsd: money(record.maxCostUsd),

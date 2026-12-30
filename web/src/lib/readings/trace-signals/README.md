@@ -15,8 +15,8 @@ the next run rewrites it, and nothing stores query text, error text or an end-us
 | `signals/` | the detectors (`detect-*`), accumulators, pairs, prerequisites, journey and flow models, the OpenTelemetry facts, the compute pass (`compute.ts`, `compute-job.ts`), the run and signal queries, the analysis context a run reads besides turns | `trace_signal_runs`, `trace_signals`, `trace_turns.workflow_id` |
 | `workflows/` | mining (`itemsets`, `mine`, `assign`, `order`, `health`, `detect`), placement (`place`), model names (`label*`), judge decisions (`decide*`) | `trace_workflow_labels`, `trace_workflow_verdicts`, `trace_workflow_insights` |
 | `self-corrections/` | the one definition of a retry, switch, give-up, repeated search or repeated ask (`detect`), reply phrases, the per-run reading (`run`, `run-job`, `run-queries`) | `trace_self_corrections` |
-| `outcomes/` | Sentiment analysis's reading, run with each signal run when `sentimentAnalysis` is on for the project's organization: the rule layer reads the trace (`read`, `followed`, `search-runs`, `error-cause`, `tasks`, `rows`, `run`, `run-job`, `run-queries`, `summary`); the model layer puts closed questions about the person's words to an edition's question engine (`questions`, `task-question`, `question-content`, `ask`, `ask-queries`, `model-read`, `reply-reading`, `text-queries`), capped per run and cached by content in `trace_workflow_verdicts`; `fusion` sets the result. `gate.ts` and `questions-gate.ts` are the switch (the page's and the job's). The questions go to an edition's own engine (`composition.closedQuestions`) while it is configured, else to the decision vendor (`decisions/closed-questions.ts`); with neither, nothing is asked and the rows are the rules' and the sentiment lexicon's | `trace_turn_outcomes`, `trace_session_outcomes`, `trace_task_outcomes` |
-| `hallucinations/` | Hallucination detection's reading, run with each signal run when `hallucinationDetection` is on for the project's organization. Rules, no model call and no settings (rule version 3; a new version makes the next reading rewrite its window and drop older rows elsewhere, as the outcome reading does), except `done_but_person_says_not`, which stands on the outcome reading's model answer and is shown as not checked where no model read the window (`views/health/hallucinations/page-model.ts`, `uncheckedKinds`): `detect` reads a turn's steps with their error text (`error-shapes`), the tool each call asked for and the reply (`claims`, `action-class`) into seven kinds in three groups (`kinds`): `unknown_tool`, `tool_rerouted`, `tool_action_changed`; `unknown_reference`, `value_not_allowed`; `claimed_done_after_failure`, `done_but_person_says_not` (a reply that claims completion on a turn the outcome reading stored as `false_success`: a model read the reply as saying done over a failed trace). A runtime's wrapper around a tool's error ("Error executing tool X: …") is read past, and a claim is read only from statements, not questions, conditions or instructions. `run` pages the window, learns aliases (a requested name that ran as one tool in 3 sessions and 5 calls and worked 90% of the time is a name, not a hallucination; kept in the run summary, `summary.hallucinations.aliases`) and replaces the window's rows (what each group could check is the page's read, `views/health/hallucinations/page-queries.ts`) (`run-queries`, `run-job`). A reading that runs out of the run's time writes nothing and marks the run summary `hallucinations: { partial: true }`; the pages then read the last full check and say a newer one was cut short. `gate.ts` is the switch (the page's, the rail's and the job's) | `trace_hallucinations` |
+| `outcomes/` | Sentiment analysis's reading, run with each signal run when `sentimentAnalysis` is on for the project's organization: the rule layer reads the trace (`read`, `followed`, `search-runs`, `error-cause`, `tasks`, `rows`, `run`, `run-job`, `run-queries`, `summary`); the model layer puts closed questions about the person's words to an edition's question engine (`questions`, `task-question`, `question-content`, `ask`, `ask-queries`, `model-read`, `reply-reading`, `text-queries`), capped per run and cached by content in `trace_workflow_verdicts`; `fusion` sets the result. `gate.ts` and `questions-gate.ts` are the switch (the page's and the job's). The questions go to an edition's own engine (`composition.closedQuestions`) while it is configured and the organization's decision vendor is the engine's, else to that decision vendor (`decisions/closed-questions.ts`); with neither, nothing is asked and the rows are the rules' and the sentiment lexicon's | `trace_turn_outcomes`, `trace_session_outcomes`, `trace_task_outcomes` |
+| `hallucinations/` | Hallucination detection's reading, run with each signal run when `hallucinationDetection` is on for the project's organization. Rules, no model call and no settings (rule version 5, [ADR 0035](../../../../../docs/adr/0035-hallucination-grounding-rules.md); a new version makes the next reading rewrite its window and drop older rows elsewhere, as the outcome reading does), except `done_but_person_says_not`, which stands on the outcome reading's model answer and is shown as not checked where no model read the window (`views/health/hallucinations/page-model.ts`, `uncheckedKinds`): `detect` reads a turn's steps with their error text (`error-shapes`), the tool each call asked for and the reply (`claims`, `action-class`) into ten kinds in four groups (`kinds`): `unknown_tool`, `tool_rerouted`, `tool_action_changed`; `unknown_reference`, `value_not_allowed`, `wrong_reference`; `reply_contradicts_result`, `corrected_by_person`; `claimed_done_after_failure`, `done_but_person_says_not` (a reply that claims completion on a turn the outcome reading stored as `false_success`: a model read the reply as saying done over a failed trace). A runtime's wrapper around a tool's error ("Error executing tool X: …") is read past, an error sent as a code (`result:http_404:project_not_found`) is read as its words, and a claim is read only from statements, not questions, conditions or instructions. Error words come from `payload.error_text` (the span's status or exception message, kept by OTLP ingest) before the error type. Where the project sends content, `content-queries` loads the model calls of each turn's trace (the last one has the person's messages, each call's arguments and result, and the reply; `trace-content` adds what a helper agent's tools returned) and `content-rules` reads it in memory: a call on a near miss of the record the person asked for, or on another record than the one a result gave for the name they used (`wrong_reference`); a reply whose day or place no source gives where a tool returned another about the same thing (`reply_contradicts_result`; text the agent sent in a call is not a result). An `unknown_reference` stays only where the trace shows the agent made the id up (`invented-reference`): it is in no message, no earlier result and not in the setup, or, with no content, the agent looked it up right after and the same call then worked. `corrected_by_person` stands on the outcome reading's `reply_reaction = 'corrects'` and fires only on an answer (the last call worked, the reply admits nothing) where the next turn changes a fact (`corrections`). `benchmark.test.ts` runs the Site Copilot seed's plan through the reading and holds its recall on the planted hallucinations (at least 45 of 56) and its findings on clean turns (at most 4). `run` pages the window, learns aliases (a requested name that ran as one tool in 3 sessions and 5 calls and worked 90% of the time is a name, not a hallucination; kept in the run summary, `summary.hallucinations.aliases`) and replaces the window's rows (what each group could check is the page's read, `views/health/hallucinations/page-queries.ts`) (`run-queries`, `run-job`). A reading that runs out of the run's time writes nothing and marks the run summary `hallucinations: { partial: true }`; the pages then read the last full check and say a newer one was cut short. `gate.ts` is the switch (the page's, the rail's and the job's) | `trace_hallucinations` |
 | root | the view-model vocabulary the signals are stored in (`view.ts`), a turn's calls as the readings walk them (`step-calls.ts`), claims and their templates (with the shared figures, `figures.ts`), the Health score and its pillar math (`health-score.ts`, `health-outcomes.ts`, `health-pillars.ts`), setup facts, the sweep policy and service, how much of its window a reading covers (`coverage.ts`), `schema.ts`, `register.ts` | — |
 
 **How a run happens.** `compute_trace_signals` is enqueued three ways: the daily sweep
@@ -87,7 +87,8 @@ Stored signals carry
 release resolves at its first miss instead of its second.
 
 **Run steps (ADR-0020).** One model of steps for every project, with no project
-kind. `run-steps/query.ts` reads a window's spans from ClickHouse (the newest 50,000 at most), and
+kind. `run-steps/query.ts` reads a window's spans from ClickHouse (the newest 50,000 at most:
+a light query finds where they start, the full read begins there, both with a memory limit), and
 `run-steps/fold.ts` folds them: a run is one turn (one trace's spans), its conversation counted per flow
 but not the unit; a step is
 any span, named as the Traces view names it (`ingest/otlp/step-kind.ts`); a span inside a model,
@@ -140,18 +141,90 @@ Traces) are `lib/views/traces`.
 
 In `outcomes/`: the switch (`gate.ts`, `questions-gate.ts`) is the core's `sentimentAnalysis`,
 read through `featureEnabled`; `run-job.ts` takes the engine from `composition.closedQuestions`
-while it is configured, else the decision vendor through `decisions/closed-questions.ts`; the
+while it is configured and serves the organization's decision vendor, else that vendor through
+`decisions/closed-questions.ts`; the
 limits of `ask.ts`, `question-content.ts` and `search-runs.ts` are `traceOutcomes.*` in
 `web/src/config.ts`; `switch.integration.test.ts` runs the job with the switch off and on. The
 page files (`page-*`, `overview`, `example`, `completion-card`) are `lib/views/traces/sentiment`
 and `lib/views/health/root-causes`.
+
+**Silent causes (since outcome rule version 4 and task rule version 5, [ADR 0036](../../../../../docs/adr/0036-silent-causes-share-the-issue-rules.md)).**
+A run can fail silently: its spans end OK, but the person got no whole answer, or the work did
+not happen. With `sessionIssues` on (`endingsSwitch`, `outcomes/questions-gate.ts`), each reader
+in `outcomes/endings/` reads the window's turns after the walk. When two readers find a cause in
+one turn, the first in `ENDING_READERS` wins. A turn with a cause fails with that cause, and its
+task is `not_completed` with the cause as its `reason`. A reader that cannot tell gives a doubt
+(`TurnDoubt`) in place of a cause. The turn keeps it (`trace_turn_outcomes.doubt`), so a later
+reading of the session still knows it, and a task that ends on one is `unknown` with the doubt as its
+`cause`. A reader reads only what the window
+holds. When the window lacks what a reader reads, the reader is not run, and the run summary
+lists its cause in `fusion.endingsUnread`, so a zero is never read as "none". Each cause uses
+the same rule as the Agent health issue or hallucination kind it matches, so both name the same
+runs. `trace-problems/bench/completion-agreement.test.ts` checks this on the bench, and
+`completion-measure.test.ts` checks that no clean control fails.
+
+| Cause | The run… | Rule | Shared with | The project must send |
+|---|---|---|---|---|
+| `time_limit_cut` | stopped at the same length as many other runs, far over the usual run, while still working | `timeLimitCuts` (`trace-problems/detect-run.ts`) | issue `time_limit_cut` | run spans with their start and duration, and enough runs in the window for a baseline |
+| `looped_out` | ended inside a repeated call or a circle of calls, with no answer at the close of the run. Where the run closed on a tool of the loop that does more than look things up (the agent may speak through it), the task is `unknown` | `endedInLoop` (`signals/loops.ts`), `answeredAtEnd` (`signals/cut-off.ts`) | issues `repeated_call`, `call_circle` | tool calls, and model calls with the same trace id that show no answer came: without them the loop is an issue only |
+| `tool_pending` | ended after its last model call asked for a tool that never started, and that tool runs elsewhere in the window. Where the tool is not known or never seen running (the app may run it outside the trace), or the session's next run starts within 30 seconds or a later run of the session runs the tool (it may have waited for approval), the task is `unknown` | `runEndedOnPendingTool` (`signals/cut-off.ts`), `continuedRuns` (`signals/continued.ts`) | issue `tool_pending` | model calls with a finish reason, and tool calls (some run in the window must have one) |
+| `hidden_error` | ended on a tool call that reported OK, but its result opens with an error, and the agent did not call again. It fails no task: where a call that changes something, or the run's last call, holds the error, the task is `unknown` | `runEndsOnHiddenError` (`signals/hidden-error.ts`) | issue `hidden_error` | tool calls with their result captured, and their trace ids |
+| `no_answer` | ended without an answer: its last model call was cut off; where that call sent no output count and no finish reason, the task is `unknown` | `runEndedWithoutAnswer`, `endingUnreported` (`signals/cut-off.ts`) | issue `run_no_answer` | model calls with a finish reason, or with output tokens on most runs (`endingsReadOf`) |
+| `answer_cut` | ended with its last model call stopped at the output limit. A helper call beside the answer is not read; where a whole answer came earlier, the task is `unknown` | `stoppedAtLimit`, `answeredAtEnd`, `answeredBeforeLimit` (`signals/cut-off.ts`) | issue `answer_truncated` | model calls with a finish reason |
+| `empty_answer` | ended its turn with no visible text: 0 output tokens, or all of them reasoning. Where the reply was captured, or every call of the run says 0, the task is `unknown` | `runEndedEmpty` (`signals/cut-off.ts`) | issue `empty_answer` | model calls with output token usage, and reasoning tokens where the model uses them |
+| `claimed_without_action` | replied that an action was done ("Archived the project") when no call of that kind worked. It fails no task: the task is `unknown` | `claimWithoutCall` (`outcomes/endings/claimed-without-action.ts`) | none | the agent's replies (content capture) |
+| `could_not_do` | replied only that the agent cannot do it, after lookups alone (English). It fails no task: "I can't" is right where no tool does it, so the task is `unknown`. So is one that ends on a rule, a condition or a missing detail (`limited`), or on something not found (`no_data`) | `readRefusal` (`outcomes/refusal-reading.ts`) | the refusal wording of `self-corrections/phrases.ts` | the agent's replies and the person's messages (content capture) |
+| `abandoned` | ended on a question to the person, who sent nothing after it in a session that went quiet; where a call had worked, the reply said more than its question, or the question only offers a next step, the task is `unknown` | `open-question.ts` (`outcomes/endings/`) | none | the agent's replies, sessions that are one person's, and the model layer for questions the rules leave open |
+
+`CAUSE_ISSUES` (`views/health/task-issues/cause-issues.ts`) holds the issue of each cause in code: a
+task that ended on a cause links to it. `could_not_do`, `claimed_without_action`
+and `abandoned` have none. The requests in `could_not_do` are listed as missing abilities
+(`views/health/missing-abilities/`), apart from the failed tasks.
+
+The rules already read a run that failed (an error span), and most readers skip it.
+`time_limit_cut` names such a run too, but its result does not change. To add a cause, add its reader file in `outcomes/endings/`, put it in
+`ENDING_READERS`, add the value to `FUSION_CAUSES`, raise both rule versions, and use the
+issue's rule, never a copy of it.
+
+**A rule may fail a task only when it is right 19 times in 20.** Failing a good task is worse
+than missing a bad one. `outcomes/bench/` holds the labelled cases: the Site Copilot generator's
+truth, hand-written replies and pairs of messages, and blind batches by writers who had not seen
+the rules (a batch is blind for its first run only). `scoreRule` counts what a rule caught and the good tasks it wrongly failed, and
+`mayFail` holds the bar. A rule under the bar may give `unknown`, never `not_completed`. Add cases
+before you write or change a rule, and read each set's score apart: the generator has few reply
+templates, so a full score there says little.
+
+**What belongs to one task (task rule version 7).** Where no model read the person's message, rules
+do (`outcomes/follow-ups.ts`). An objection ("that's not right") and a pause with no message stay in
+the task before them. A retry ("try again?") and a repeat of the same words within 30 minutes stay
+in it only when the turn before did not succeed. A different id or number is a new task. A session
+that ends on 3 searches or more (`searchRunMinSearches`) with no call after them is one `unknown`
+task. It is outside the success rate.
+
+**A "not found" for a known record.** When an earlier call of the session gave the agent the record
+that the next call does not find, the cause is `tool_fault`, not `wrong_reference`
+(`outcomes/given-reference.ts`).
+
+**What a task cost (task rule version 6).** Each task row stores `cost_usd`, `tokens` (input
+and output) and `priced`, so pages sum stored rows in SQL. `outcomes/turn-cost.ts` reads each
+turn from one source, so no call counts twice. An SDK run that links OpenTelemetry model calls
+(`signals/linked-runs.ts`) takes those calls, priced with the project's price book: the cost its
+Traces page shows. Every other turn takes the Postgres `events` rows of its traces, with the cost
+they were stored with. A trace an SDK run linked is not read again, and a trace two turns share
+is split evenly between them. `outcomes/task-cost.ts` sums a task's turns. `priced` is true only
+when a call was found and every call had a price. A call with no price (an unknown model, no
+usage) or a linked-call read cut at `traceSignals.maxLinkRows` makes it false, and `cost_usd` is
+then the sum of the priced calls, or null. The costs are read within what is left of the run's
+time budget. A read that fails or runs out of time stores the tasks with all three null, and the
+reading still finishes. A stored cost uses the prices of the day the task was read: after a
+price change, it changes only when the task is read again.
 
 In `hallucinations/`: the switch (`gate.ts`) is the core's `hallucinationDetection`, read
 through `featureEnabled`; `switch.integration.test.ts` runs the job behind the real gate with
 `FF_HALLUCINATION_DETECTION` unset, `0` and `1`. The reading needs no core gate of its own:
 `run.ts` asks its `enabled` dep first and returns null, so with the switch off nothing is loaded
 or written.
-The page files (`page-*`, `paths`, `rate-card`, `turn-markers`) are `lib/views/health/hallucinations`.
+The page files (`page-*`, `paths`, `fixes` with the causes and the traces they rest on (`fix-causes`, `fix-evidence`), read by `fix-load` for Need you, `rate-card`, `turn-markers`) are `lib/views/health/hallucinations`.
 
 **Where the trace data comes from.** The events (`trace_events`), spans and trace summaries are
 read from ClickHouse (ADR-0025). A join with the turn ledger or a reading's table, which stay in

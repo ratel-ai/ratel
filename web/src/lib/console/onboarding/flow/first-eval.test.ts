@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MAX_EVAL_NAME_CHARS } from "@/lib/views/evals/domain/eval";
 import type { FormContext } from "@/lib/views/evals/eval-form";
-import type { LibraryEntry } from "@/lib/views/evals/scorer-library";
+import { type LibraryEntry, listScorerLibrary } from "@/lib/views/evals/scorer-library";
 import { firstEvalBody, firstEvalSetup } from "./first-eval";
 
 const entry = (over: Partial<LibraryEntry>): LibraryEntry => ({
@@ -15,6 +15,7 @@ const entry = (over: Partial<LibraryEntry>): LibraryEntry => ({
   why: null,
   settings: [],
   evalName: null,
+  needsExpected: false,
   ...over,
 });
 const SANDBOX = {
@@ -47,6 +48,19 @@ test("only the scorers a trial can run with no settings, the project's own first
   assert.deepEqual(
     setup.scorers.map(({ name }) => name),
     ["Answers the request", "Runs without errors"],
+  );
+});
+
+test("with no own scorer the first eval checks the instructions; no scorer that needs an expected answer is offered", async () => {
+  const library = await listScorerLibrary("p", {
+    library: { projectScorers: async () => [] },
+    evals: { list: async () => [] },
+  });
+  const setup = firstEvalSetup({ sandboxes: [SANDBOX], library });
+  assert.ok(setup.kind === "ready");
+  assert.deepEqual(
+    setup.scorers.map(({ key }) => key),
+    ["predefined:follows_instructions", "predefined:is_safe"],
   );
 });
 

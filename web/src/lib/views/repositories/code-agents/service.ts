@@ -130,12 +130,12 @@ export async function listDetectionStatuses(
   return latestByRepository(rows);
 }
 
-/** The project's code agents with their links, missing ones last. */
-export async function listCodeAgents(
+/** The project's code agents with their links, missing ones last. It reads no trace. */
+export async function readCodeAgents(
   projectId: string,
-  options: { repositoryId?: number; now?: Date } = {},
+  options: { repositoryId?: number } = {},
   db: Db = getDb(),
-): Promise<CodeAgentList> {
+): Promise<CodeAgentView[]> {
   const rows = await db
     .select({
       agent: codeAgents,
@@ -174,12 +174,20 @@ export async function listCodeAgents(
       codeAgents.language,
       codeAgents.agentKey,
     );
+  return rows.map(viewOf);
+}
+
+/** The project's code agents, with the agent keys of its traces and the last detections. */
+export async function listCodeAgents(
+  projectId: string,
+  options: { repositoryId?: number; now?: Date } = {},
+  db: Db = getDb(),
+): Promise<CodeAgentList> {
+  const agents = await readCodeAgents(projectId, options, db);
   const since = new Date((options.now ?? new Date()).getTime() - KEY_WINDOW_MS);
   const keys = await chAgentKeys(await telemetryReadClient(), projectId, since, MAX_KEYS);
   return {
-    agents: rows.map((row) => ({
-      ...viewOf(row),
-    })),
+    agents,
     agentKeys: [...keys].sort(),
     detections: Object.fromEntries(
       Object.entries(await listDetectionStatuses(projectId, db)).filter(

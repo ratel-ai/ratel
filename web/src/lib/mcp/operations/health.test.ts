@@ -20,6 +20,7 @@ import type { SelfCorrectionsPageModel } from "@/lib/views/health/self-correctio
 import type { ProblemsPageRequest } from "@/lib/views/health/session-issues/page-load";
 import { buildProblemsPage } from "@/lib/views/health/session-issues/page-model";
 import { DEFAULT_PROBLEMS_QUERY } from "@/lib/views/health/session-issues/paths";
+import { taskIssuesReportOf } from "@/lib/views/health/task-issues/test-support";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import { type HealthOperationDeps, healthOperations, rowAbout } from "./health";
 import { shownOpenSignals } from "./loop/read";
@@ -1005,6 +1006,63 @@ test("get_session_issues leaves out the text read from errors when captured cont
     assert.equal(issue.evidence, undefined);
     assert.ok(issue.label.length > 0);
   }
+});
+
+test("get_session_issues reads the list where issues happened once, and matches it as Agent health does", async () => {
+  const pages: unknown[] = [];
+  const asked: unknown[] = [];
+  const over: Partial<HealthOperationDeps> = {
+    taskIssuesEnabled: async () => true,
+    loadSessionIssues: async (request) => {
+      pages.push(request.whereabouts ?? false);
+      return sessionIssuesPage(request);
+    },
+    loadTaskIssues: async (request) => {
+      asked.push([request.windowDays, request.mayRead, request.page !== undefined]);
+      return null;
+    },
+  };
+  await harness(over).run("get_session_issues", { windowDays: 30 });
+  await harness({ ...over, contentOptIn: async () => false }).run("get_session_issues", {});
+  // One group, or a list the judge changed, is not Agent health's list: it is read apart.
+  await harness(over).run("get_session_issues", { group: "errors" });
+  await harness({ ...over, sessionIssueJudgeEnabled: async () => true }).run(
+    "get_session_issues",
+    {},
+  );
+  assert.deepEqual(pages, [true, true, false, false]);
+  assert.deepEqual(asked, [
+    [30, true, true],
+    [7, false, true],
+    [7, true, false],
+    [7, true, false],
+  ]);
+  // Not read: nothing of the tasks is in the answer.
+  const out = data<Record<string, unknown>>(await harness(over).run("get_session_issues", {}));
+  assert.equal(out.missingAbilities, undefined);
+  assert.equal(out.tasks, undefined);
+});
+
+test("get_session_issues tells apart an error only the tasks list, with what it does to them", async () => {
+  const report = taskIssuesReportOf([
+    { issue: "error_group:track|boom", result: "completed_after_friction", count: 6 },
+  ]);
+  const { run } = harness({
+    taskIssuesEnabled: async () => true,
+    loadTaskIssues: async () => ({
+      ...report,
+      issues: report.issues.map((one) => ({ ...one, calls: 6, occurrences: 6, lastSeenAt: 0 })),
+    }),
+  });
+  const out = data<{
+    issues: { id: string }[];
+    errorsBehindTasks?: { id: string; taskImpact?: { slowedDown: number } }[];
+  }>(await run("get_session_issues", {}));
+  assert.deepEqual(
+    out.errorsBehindTasks?.map((one) => [one.id, one.taskImpact?.slowedDown]),
+    [["error_group:track|boom", 6]],
+  );
+  assert.ok(!out.issues.some(({ id }) => id === "error_group:track|boom"));
 });
 
 test("Session issues off for the organization refuses as forbidden and reads nothing", async () => {

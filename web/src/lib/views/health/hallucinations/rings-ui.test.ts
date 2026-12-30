@@ -36,6 +36,7 @@ function finding(kind: string, i: number): PageFinding {
     kind,
     toolId: "update_task",
     requestedToolId: null,
+    evidence: "entity_not_found",
     repeats: 1,
     worked: false,
     occurredAt: new Date(Date.UTC(2026, 8, 1, 9, i)),
@@ -79,11 +80,45 @@ test("the group ring: a linked slice per group with findings, the groups beside 
   // Every group is listed beside the ring, the empty one too.
   assert.deepEqual(
     [...html.matchAll(/data-hallucination-group="([a-z]+)"/g)].map((match) => match[1]),
-    ["tool", "input", "completion"],
+    ["tool", "input", "answer", "completion"],
   );
   const [tool, input] = arcs(html);
   assert.ok(Math.abs(tool! - (0.25 * CIRCUMFERENCE - 2)) < 0.01);
   assert.ok(Math.abs(input! - (0.75 * CIRCUMFERENCE - 2)) < 0.01);
+});
+
+test("an open group's kinds: a ribbon to each, as thick as its share of the group, beside the row and under it", () => {
+  const model = buildHallucinationsPage(
+    {
+      projectId: "p1",
+      windowDays: 30,
+      findings: [
+        finding("unknown_reference", 1),
+        finding("unknown_reference", 2),
+        finding("unknown_reference", 3),
+        finding("value_not_allowed", 4),
+      ],
+      turns: 100,
+      lastReadAt: new Date("2026-09-02T00:00:00Z"),
+      capped: false,
+    },
+    parseHallucinationsQuery({ group: "input" }),
+  );
+  const html = render(createElement(GroupDonut, { links: hallucinationsLinks(model), total: 4 }), {
+    pathname: "/project/p1/health/hallucinations",
+  });
+  // Two drawings (beside the row, and under it on a narrow page), one ribbon per kind in each.
+  assert.equal((html.match(/data-hallucination-ribbons="input"/g) ?? []).length, 2);
+  assert.deepEqual(
+    [...html.matchAll(/data-hallucination-ribbon="([a-z_]+)"/g)].map((match) => match[1]),
+    ["unknown_reference", "value_not_allowed", "unknown_reference", "value_not_allowed"],
+  );
+  assert.match(html, /<path[^>]*data-hallucination-ribbon="unknown_reference"[^>]*fill-chart-3/);
+  assert.doesNotMatch(
+    html,
+    /data-hallucination-kinds[^]*lucide-chevron-right/,
+    "no arrows to the kinds",
+  );
 });
 
 test("the rings' arcs: each starts where the ones before it end, less a gap between two slices", () => {

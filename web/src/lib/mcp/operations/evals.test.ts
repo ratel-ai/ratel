@@ -980,6 +980,30 @@ test("evals_get_trial: withholds the output and the scorer reasons without conte
   assert.equal(result.data.scorers[0]?.reason, null);
 });
 
+test("evals_get_trial: says what the judge did not see, also without content access", async () => {
+  const notSeen = "The judge did not see 9 characters of the output.";
+  const [scorer] = trial({}).scorers;
+  assert.ok(scorer);
+  const scorers = [{ ...scorer, reason: `No. ${notSeen}`, notSeen }];
+  const read = ok<{ scorers: unknown[] }>(
+    await call(
+      "evals_get_trial",
+      { runId: RUN, trialId: TRIAL },
+      { trials: async () => [trial({ scorers })], mayReadContent: async () => false },
+    ),
+  );
+  assert.deepEqual(read.data.scorers, [
+    {
+      name: scorer.name,
+      kind: scorer.kind,
+      gating: scorer.gating,
+      status: scorer.status,
+      reason: null,
+      notSeen,
+    },
+  ]);
+});
+
 test("evals_get_trial: withholds the agent error text without content access, keeps the reason of an invalid trial", async () => {
   const read = async (one: Trial, readable: boolean) =>
     ok<{ reason: unknown }>(
@@ -1061,6 +1085,7 @@ test("evals_create: an eval with its scorers; a name that is taken is a conflict
         trials: 2,
         scorers: [
           { kind: "check", name: "says status", path: "output", op: "contains", value: "shipped" },
+          { kind: "check", name: "exact", path: "output.status", op: "equals_expected" },
         ],
       },
       {
@@ -1073,6 +1098,10 @@ test("evals_create: an eval with its scorers; a name that is taken is a conflict
   );
   assert.equal(result.data.evalId, EVAL);
   assert.deepEqual([made?.name, made?.taskId, made?.content.trials], ["Status", "wf-status", 2]);
+  assert.deepEqual(made?.content.scorers[1]?.definition, {
+    kind: "check",
+    config: { path: "output.status", op: "equals_expected" },
+  });
   const taken = failure(
     await call(
       "evals_create",

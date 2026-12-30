@@ -7,6 +7,8 @@ import Link from "next/link";
 import { type ReactNode, useId } from "react";
 import { FixSource } from "@/components/console/lineage/FixSource";
 import { formatStamp } from "@/lib/console/settings/format";
+import { formatCount } from "@/lib/readings/trace-signals/claims";
+import { testText } from "@/lib/views/fixes/ability-fixes";
 import { type FixMeasured, type FixVerdict, weekly } from "@/lib/views/fixes/session-effect";
 import type { SessionSuggestion } from "@/lib/views/fixes/session-suggestions";
 import { type FixShipped, shippedLabel } from "@/lib/views/fixes/shipped";
@@ -15,6 +17,7 @@ import type {
   CraftDetail,
   Fix,
   FixSessionEvidence,
+  HallucinationDetail,
   IssueDetail,
   RewriteDetail,
   SessionIssueDetail,
@@ -135,6 +138,7 @@ export function FixDetail({
         <IssueChange detail={detail} />
       ) : null}
       {fix.session ? <SessionEvidence session={fix.session} short={proven} /> : null}
+      {detail.source === "hallucination" ? <HallucinationChange detail={detail} /> : null}
       {detail.source === "craft" ? <CraftDetails detail={detail} fix={fix} /> : null}
     </div>
   );
@@ -383,8 +387,19 @@ function Hero({ fix, actions }: { fix: Fix; actions: ReactNode }) {
           ) : null}
         </div>
       </div>
+      {measured ? null : <ToolTest fix={fix} />}
       {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </section>
+  );
+}
+
+/** What a test on past runs proved of a tool to build. */
+function ToolTest({ fix }: { fix: Fix }) {
+  if (!fix.toolTest) return null;
+  return (
+    <p className="border-t border-line pt-3 text-xs text-fg-subtle" data-tool-test="">
+      Tested on past runs with simulated answers. {testText(fix.toolTest)}
+    </p>
   );
 }
 
@@ -450,11 +465,18 @@ function ProvenHero({
               {today.display} {today.caption}
             </p>
             <p className="text-xs text-fg-subtle">Today, before the fix</p>
+            {fix.friction ? <EffectList effect={null} gain={null} friction={fix.friction} /> : null}
           </>
         ) : (
-          <EffectList effect={fix.effect} gain={fix.gain} />
+          <>
+            <EffectList effect={fix.effect} gain={fix.gain} friction={fix.friction} />
+            {fix.source === "hallucination" && fix.effect?.detail ? (
+              <p className="text-xs text-fg-subtle tabular-nums">{fix.effect.detail}</p>
+            ) : null}
+          </>
         )}
       </div>
+      {measured ? null : <ToolTest fix={fix} />}
       <div className="flex flex-wrap items-center gap-2">{actions}</div>
     </section>
   );
@@ -806,6 +828,74 @@ function Suggestion({ suggestion, lead }: { suggestion: SessionSuggestion; lead:
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** A hallucination's fix: the change, how to know it worked, and the conversations that prove it. */
+function HallucinationChange({ detail }: { detail: HallucinationDetail }) {
+  return (
+    <>
+      <DetailSection title="The change">
+        <p className="text-ui font-medium wrap-anywhere text-fg" data-fix-change-lead="">
+          {detail.change}
+        </p>
+        <Steps steps={detail.steps} />
+      </DetailSection>
+      <DetailSection title="Where it happens in your agent">
+        <ul
+          className="divide-y divide-line overflow-hidden rounded-lg border border-line"
+          data-fix-places={detail.places.length}
+        >
+          {detail.places.map((place) => (
+            <li
+              key={`${place.tool}:${place.change}`}
+              className="flex items-start justify-between gap-3 px-3 py-2"
+            >
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="font-mono text-xs wrap-anywhere text-fg">{place.tool}</span>
+                <span className="text-xs wrap-anywhere text-fg-muted">{place.change}</span>
+              </span>
+              <span className="shrink-0 text-xs text-fg-subtle tabular-nums">
+                {place.occurrences === 1 ? "1 time" : `${formatCount(place.occurrences)} times`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </DetailSection>
+      <DetailSection title="Test it">
+        <p className="text-ui wrap-anywhere text-fg-muted">{detail.test}</p>
+        <ol
+          className="divide-y divide-line overflow-hidden rounded-lg border border-line"
+          data-fix-cases={detail.cases.length}
+        >
+          {detail.cases.map((one) => (
+            <li key={one.turnId} className="flex flex-col gap-2 px-3 py-2.5 text-xs">
+              <dl className="grid grid-cols-[5rem_minmax(0,1fr)] gap-x-3 gap-y-1">
+                {one.ask ? (
+                  <>
+                    <dt className="text-fg-subtle">Request</dt>
+                    <dd className="wrap-anywhere text-fg">{one.ask}</dd>
+                  </>
+                ) : null}
+                <dt className="text-fg-subtle">Happened</dt>
+                <dd className="wrap-anywhere text-fg">{one.got}</dd>
+                <dt className="text-fg-subtle">Should be</dt>
+                <dd className="wrap-anywhere text-fg">{one.want}</dd>
+              </dl>
+              <span className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-fg-subtle">
+                  <span className="font-mono">{one.tool}</span> · {one.kind}
+                </span>
+                <Link href={one.href} prefetch={false} className={LINK}>
+                  Open in Traces
+                  <ArrowUpRight aria-hidden className="size-3" />
+                </Link>
+              </span>
+            </li>
+          ))}
+        </ol>
+      </DetailSection>
+    </>
   );
 }
 

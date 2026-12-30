@@ -17,11 +17,14 @@ import { createDrizzleJudgeBudget } from "../adapters/drizzle-judge-budget";
 import type { CaseContent } from "../domain/case";
 import type { EvalScorer } from "../domain/eval";
 import { countTrials, unscored } from "../domain/experiment";
+import { buildPredefined } from "../domain/predefined-scorers";
 import {
   advanceExperiment,
   CLAIM_STOPPED_MS,
   type ExperimentDeps,
   MAX_RUNNING_EXPERIMENTS,
+  MAX_SCORING_TRIES,
+  MAX_START_WAIT_MS,
   OPEN_TRIALS,
   startExperiment,
 } from "../experiments";
@@ -396,6 +399,103 @@ test("the results: pass with an advisory judge, fail of a check, fail of the age
   assert.deepEqual([stored?.state, stored?.finishedAt !== null], ["completed", true]);
 });
 
+test("each trial compares with the expected answer of its row, and no judge runs", async () => {
+  const t = await setup();
+  let asked = 0;
+  t.deps.judge.judge = {
+    judgeFor: async () => {
+      asked += 1;
+      return null;
+    },
+  };
+  const exact = await t.evalWith("exact", [
+    {
+      id: "route",
+      name: "Right route",
+      gating: true,
+      definition: { kind: "check", config: { path: "output.route", op: "equals_expected" } },
+    },
+  ]);
+  await t.addCase("right", { expectedOutput: "refund" }, [], exact);
+  await t.addCase("wrong", { expectedOutput: "reject" }, [], exact);
+  await t.addCase("no answer", {}, [], exact);
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  for (const run of t.runs.values()) t.end(run, {}, { route: "refund" });
+  await t.step(experiment);
+  const names = new Map(experiment.caseVersions.map((one) => [one.versionId, one.name]));
+  const results = (await t.trials(experiment.id)).map(({ caseVersionId, result, scorers }) => [
+    names.get(caseVersionId),
+    { result, status: scorers[0]?.status, reason: scorers[0]?.reason },
+  ]);
+  assert.deepEqual(Object.fromEntries(results), {
+    right: {
+      result: "pass",
+      status: "pass",
+      reason: 'The expected answer is "refund". The value of output.route is "refund".',
+    },
+    wrong: {
+      result: "fail",
+      status: "fail",
+      reason: 'The expected answer is "reject". The value of output.route is "refund".',
+    },
+    "no answer": {
+      result: "invalid",
+      status: "not_scored",
+      reason: "The row has no expected answer.",
+    },
+  });
+  assert.equal(asked, 0);
+});
+
+test("the judge of the expected answer is not asked for a row with none; an own judge is", async () => {
+  const t = await setup();
+  const judge = await t.deps.judge.judge.judgeFor(SUBJECT);
+  const asked: string[] = [];
+  t.deps.judge.judge = {
+    judgeFor: async () =>
+      judge && {
+        ...judge,
+        ask: async (request) => {
+          asked.push(request.instructions);
+          return judge.ask(request);
+        },
+      },
+  };
+  const matches = buildPredefined("matches_expected", {});
+  assert.ok(matches.ok);
+  const judged = await t.evalWith("judged", [
+    {
+      id: "matches",
+      name: "Matches",
+      gating: true,
+      definition: matches.definition,
+      ref: { source: "predefined", key: "matches_expected", settings: {} },
+    },
+    // An own judge scorer, also when it asks the same question.
+    { id: "own", name: "Own", gating: false, definition: matches.definition },
+  ]);
+  await t.addCase("with", { expectedOutput: "No." }, [], judged);
+  await t.addCase("without", {}, [], judged);
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  for (const run of t.runs.values()) t.end(run);
+  await t.step(experiment);
+  const names = new Map(experiment.caseVersions.map((one) => [one.versionId, one.name]));
+  const results = (await t.trials(experiment.id)).map(({ caseVersionId, result, scorers }) => [
+    names.get(caseVersionId),
+    [result, ...scorers.map(({ status }) => status)],
+  ]);
+  assert.deepEqual(Object.fromEntries(results), {
+    with: ["pass", "pass", "pass"],
+    without: ["invalid", "not_scored", "pass"],
+  });
+  const without = (await t.trials(experiment.id)).find(({ result }) => result === "invalid");
+  assert.equal(without?.scorers[0]?.reason, "The row has no expected answer.");
+  // Two questions for each judge that is asked: both judges of one row, one judge of the other.
+  assert.equal(asked.length, 6);
+});
+
 test("the row and its frozen lists do not change after the start", async () => {
   const t = await setup();
   const made = await t.addCase("one");
@@ -541,11 +641,321 @@ test("a scoring of an ended process starts again, and two steps score a trial on
   for (const run of t.runs.values()) t.end(run);
   const [trial] = await t.trials(experiment.id);
   assert.ok(trial);
-  assert.equal(await t.deps.experiments.claimScoring(trial.id, t.deps.now()), true);
-  assert.equal(await t.deps.experiments.claimScoring(trial.id, t.deps.now()), false);
+  assert.equal(await t.deps.experiments.claimScoring(trial, t.deps.now()), 1);
+  assert.equal(await t.deps.experiments.claimScoring(trial, t.deps.now()), null);
   assert.equal((await t.step(experiment)).finished, 0);
   t.pass(CLAIM_STOPPED_MS + 1000);
   assert.deepEqual(await t.step(experiment), { started: 0, finished: 1, closed: true });
+});
+
+type Setup = Awaited<ReturnType<typeof setup>>;
+
+/** The provider fails for each run that goes on, before its agent starts. */
+function failOpen(t: Setup, over: Partial<SandboxRun> = {}) {
+  for (const run of t.runs.values()) {
+    if (run.status !== "running" && run.status !== "queued") continue;
+    const failed = { status: "infra_error", notStarted: true, reason: "The service is down." };
+    Object.assign(run, failed, { finishedAt: t.deps.now(), ...over });
+  }
+}
+
+test("an outage with no end closes the run after 10 tries, with the provider error", async () => {
+  const t = await setup();
+  for (const name of ["one", "two", "three"]) await t.addCase(name);
+  const experiment = await t.start({ trialsPerCase: 10 });
+  await t.step(experiment);
+  assert.equal(t.started.length, OPEN_TRIALS);
+  const from = t.deps.now().getTime();
+  for (let closed = false; !closed; t.pass(15_000)) {
+    failOpen(t);
+    closed = (await t.step(experiment)).closed;
+    // The next try gets a VM each time, and a step sees it before it fails.
+    for (const run of t.runs.values()) {
+      if (run.status === "running") Object.assign(run, { startedAt: t.deps.now() });
+    }
+    await t.step(experiment);
+    assert.ok(t.deps.now().getTime() - from < 45 * 60_000, "the run ends");
+  }
+  assert.ok(t.deps.now().getTime() - from >= 25 * 60_000, "it waits for about half an hour");
+  const trials = await t.trials(experiment.id);
+  assert.deepEqual(countTrials(trials), { pass: 0, fail: 0, invalid: 30, open: 0 });
+  for (const { reason } of trials) {
+    assert.equal(reason, "No machine started in 10 tries. The service is down.");
+  }
+});
+
+test("in an outage one trial tries the provider after a pause, and the others start when it has a VM", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const experiment = await t.start({ trialsPerCase: 10 });
+  await t.step(experiment);
+  failOpen(t);
+  await t.step(experiment);
+  assert.equal(t.started.length, 10, "no try at once");
+  t.pass(15_000);
+  await t.step(experiment);
+  assert.equal(t.started.length, 11);
+  for (const run of t.runs.values()) if (run.status === "running") run.status = "queued";
+  t.pass(60_000);
+  await t.step(experiment);
+  assert.equal(t.started.length, 11, "the others wait while the VM starts");
+  for (const run of t.runs.values()) {
+    if (run.status === "queued") Object.assign(run, { status: "running", startedAt: t.deps.now() });
+  }
+  await t.step(experiment);
+  assert.equal(t.started.length, 20);
+  for (const run of t.runs.values())
+    if (run.status === "running") t.end(run, { startedAt: t.deps.now() });
+  assert.equal((await t.step(experiment)).closed, true);
+  assert.equal(await t.deps.experiments.outageOf(experiment.id), null);
+});
+
+test("in an outage, a failure of no known kind ends its own trial only, and a refused account ends the run", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const experiment = await t.start({ trialsPerCase: 10 });
+  await t.step(experiment);
+  failOpen(t);
+  await t.step(experiment);
+  t.pass(15_000);
+  await t.step(experiment);
+  // As a process of the version before this one stores each failure.
+  failOpen(t, { notStarted: undefined, startedAt: null, errorCode: "infra_error" });
+  await t.step(experiment);
+  assert.equal(countTrials(await t.trials(experiment.id)).invalid, 1);
+  failOpen(t, { notStarted: undefined, startedAt: null, errorCode: "provider_refused" });
+  assert.equal((await t.step(experiment)).closed, true);
+  assert.equal(countTrials(await t.trials(experiment.id)).invalid, 10);
+});
+
+test("a full VM between two failures is no failure, and each step can take the next free place", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const experiment = await t.start({ trialsPerCase: 10 });
+  await t.step(experiment);
+  failOpen(t);
+  await t.step(experiment);
+  t.setRefuse(() => ({ ok: false, reason: "vm_busy", message: "full" }));
+  for (let step = 0; step < 40; step += 1) {
+    t.pass(60_000);
+    await t.step(experiment);
+  }
+  t.setRefuse(null);
+  await t.step(experiment);
+  failOpen(t);
+  await t.step(experiment);
+  assert.equal(countTrials(await t.trials(experiment.id)).invalid, 0);
+  assert.equal((await t.deps.experiments.outageOf(experiment.id))?.failures, 2);
+});
+
+test("a slow step does not put a trial back whose next sandbox run goes on", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  failOpen(t);
+  const { getRun } = t.deps.sandboxes;
+  const hasRead = Promise.withResolvers<void>();
+  const goOn = Promise.withResolvers<void>();
+  const slowDeps: ExperimentDeps = {
+    ...t.deps,
+    sandboxes: {
+      ...t.deps.sandboxes,
+      getRun: async (projectId, id) => {
+        const run = structuredClone(await getRun(projectId, id));
+        hasRead.resolve();
+        await goOn.promise;
+        return run;
+      },
+    },
+  };
+  const slow = advanceExperiment(experiment, slowDeps);
+  await hasRead.promise;
+  await t.step(experiment);
+  t.pass(15_000);
+  await t.step(experiment);
+  assert.equal(t.runs.size, 2);
+  goOn.resolve();
+  await slow;
+  t.pass(60_000);
+  await t.step(experiment);
+  assert.equal(t.runs.size, 2, "no third run");
+  assert.equal((await t.trials(experiment.id))[0]?.state, "running");
+});
+
+test("a scoring that always fails ends its trial after 3 tries, with the error, and the run ends", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  for (const run of t.runs.values()) t.end(run);
+  let tries = 0;
+  t.deps.experiments = {
+    ...t.deps.experiments,
+    caseVersion: async () => {
+      tries += 1;
+      throw new RangeError("the captured text of the trial");
+    },
+  };
+  for (let step = 1; step < MAX_SCORING_TRIES; step += 1) {
+    assert.deepEqual(await t.step(experiment), { started: 0, finished: 0, closed: false });
+    t.pass(CLAIM_STOPPED_MS + 1000);
+  }
+  assert.deepEqual(await t.step(experiment), { started: 0, finished: 1, closed: true });
+  assert.equal(tries, 3);
+  const [trial] = await t.trials(experiment.id);
+  assert.equal(trial?.result, "invalid");
+  assert.equal(trial?.reason, "The scoring failed 3 times (RangeError).");
+});
+
+test("a scoring that fails one time is tried again, and its trial gets its result", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  for (const run of t.runs.values()) t.end(run);
+  const { caseVersion } = t.deps.experiments;
+  let failed = false;
+  t.deps.experiments = {
+    ...t.deps.experiments,
+    caseVersion: async (id) => {
+      if (failed) return caseVersion(id);
+      failed = true;
+      throw new Error("database gone");
+    },
+  };
+  assert.equal((await t.step(experiment)).finished, 0);
+  t.pass(CLAIM_STOPPED_MS + 1000);
+  assert.deepEqual(await t.step(experiment), { started: 0, finished: 1, closed: true });
+  assert.equal((await t.trials(experiment.id))[0]?.result, "pass");
+});
+
+test("an exact scorer follows the limits: 3 scorings, and a failure of the provider is no result", async () => {
+  const t = await setup();
+  const definition = { kind: "check", config: { path: "output.route", op: "equals_expected" } };
+  const scorer = { id: "route", name: "Right route", gating: true, definition } as EvalScorer;
+  const exact = await t.evalWith("exact", [scorer]);
+  await t.addCase("one", { expectedOutput: "refund" }, [], exact);
+  const experiment = await t.start({ trialsPerCase: 2 });
+  await t.step(experiment);
+  failOpen(t);
+  await t.step(experiment);
+  const waiting = await t.trials(experiment.id);
+  assert.deepEqual(countTrials(waiting), { pass: 0, fail: 0, invalid: 0, open: 2 });
+  t.pass(15_000);
+  // One trial tries the provider, and the other one starts when it has a VM.
+  for (const _ of [1, 2]) {
+    await t.step(experiment);
+    for (const run of t.runs.values()) {
+      if (run.status === "running") Object.assign(run, { startedAt: t.deps.now() });
+    }
+  }
+  await t.step(experiment);
+  for (const run of t.runs.values()) {
+    if (run.status === "running") t.end(run, { startedAt: t.deps.now() }, { route: "refund" });
+  }
+  const broken = waiting[0]?.id;
+  const { finish } = t.deps.experiments;
+  const scored: unknown[] = [];
+  t.deps.experiments.finish = async (id, outcome) => {
+    if (id !== broken || !outcome.scorers.length) return finish(id, outcome);
+    scored.push(outcome.scorers[0]?.status);
+    throw new Error("database gone");
+  };
+  for (let step = 0; step < MAX_SCORING_TRIES; step += 1) {
+    await t.step(experiment).catch(() => {});
+    t.pass(CLAIM_STOPPED_MS + 1000);
+  }
+  assert.deepEqual(scored, ["pass", "pass", "pass"]);
+  const ended = (await t.trials(experiment.id)).map(({ id, result, reason, scorers }) => [
+    id === broken,
+    result,
+    reason,
+    scorers.map(({ status }) => status),
+  ]);
+  assert.deepEqual(
+    new Map(ended.map(([key, ...rest]) => [key, rest])),
+    new Map<unknown, unknown>([
+      [true, ["invalid", "The scoring failed 3 times (Error).", []]],
+      [false, ["pass", null, ["pass"]]],
+    ]),
+  );
+});
+
+test("a trial that is scored again gives the judge each tool call again", async () => {
+  const t = await setup();
+  t.deps.judge.limits = { dailyBudgetUsd: async () => null };
+  await t.addCase("one", {}, [], await t.evalWith("judged", [NO_REFUND, JUDGE]));
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  for (const run of t.runs.values()) {
+    t.end(run);
+    run.result?.toolCalls.push(
+      { name: "search", arguments: {}, result: "x".repeat(200_000), source: "fake" },
+      { name: "cancel_order", arguments: { id: "A200" }, result: "cancelled", source: "fake" },
+    );
+  }
+  const read: string[] = [];
+  const judge = await t.deps.judge.judge.judgeFor(SUBJECT);
+  assert.ok(judge);
+  t.deps.judge.judge.judgeFor = async () => ({
+    ...judge,
+    ask: async (request) => {
+      read.push(request.input);
+      if (read.length === 1) throw new Error("the judge is away");
+      return judge.ask(request);
+    },
+  });
+  const { finish } = t.deps.experiments;
+  t.deps.experiments.finish = async () => {
+    throw new Error("database gone");
+  };
+  assert.equal((await t.step(experiment)).finished, 0);
+  assert.equal(read.length, 1);
+  t.deps.experiments.finish = finish;
+  t.pass(CLAIM_STOPPED_MS + 1000);
+  assert.deepEqual(await t.step(experiment), { started: 0, finished: 1, closed: true });
+  assert.ok(read.length > 1);
+  for (const input of read) {
+    assert.match(input, /search/);
+    assert.match(input, /cancel_order.*A200/);
+    assert.match(input, /cancelled/);
+  }
+  const [trial] = await t.trials(experiment.id);
+  assert.equal(trial?.scorers.find(({ kind }) => kind === "judge")?.status, "pass");
+});
+
+test("a run that cannot be read, and a scoring whose process always ends, close their run too", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const unreadable = await t.start({ trialsPerCase: 1 });
+  await t.step(unreadable);
+  const { getRun } = t.deps.sandboxes;
+  t.deps.sandboxes.getRun = async () => {
+    throw new TypeError("no such column");
+  };
+  for (let step = 0; step < MAX_SCORING_TRIES; step += 1) {
+    await t.step(unreadable);
+    t.pass(CLAIM_STOPPED_MS + 1000);
+  }
+  assert.equal(
+    (await t.trials(unreadable.id))[0]?.reason,
+    "The scoring failed 3 times (TypeError).",
+  );
+  t.deps.sandboxes.getRun = getRun;
+
+  const killed = await t.start({ trialsPerCase: 1 });
+  await t.step(killed);
+  for (const run of t.runs.values()) t.end(run);
+  const [trial] = await t.trials(killed.id);
+  assert.ok(trial);
+  for (let step = 0; step < MAX_SCORING_TRIES; step += 1) {
+    await t.deps.experiments.claimScoring(trial, t.deps.now());
+    t.pass(CLAIM_STOPPED_MS + 1000);
+    await t.deps.experiments.releaseStoppedScorings(killed.id, t.deps.now());
+  }
+  assert.equal((await t.step(killed)).closed, true);
+  assert.equal((await t.trials(killed.id))[0]?.reason, "The scoring was interrupted 3 times.");
 });
 
 test("a large experiment has a limited number of open trials", async () => {
@@ -638,6 +1048,29 @@ test("a key starts an experiment and reads the counts, with no captured text", a
   assert.ok(!text.includes("captured answer"));
   const list = await (await handleListByKey(deps)).json();
   assert.equal(list.experiments[0].experimentId, body.experimentId);
+});
+
+test("a judge that did not see all says it in the stored reason and in the read of a key", async () => {
+  const t = await setup();
+  t.deps.judge.limits = { dailyBudgetUsd: async () => null };
+  await t.addCase("one", {}, [], await t.evalWith("judged", [NO_REFUND, JUDGE]));
+  const experiment = await t.start({ trialsPerCase: 1 });
+  await t.step(experiment);
+  for (const run of t.runs.values()) {
+    t.end(run);
+    const secret = `captured ${"x".repeat(200_000)}`;
+    run.result?.toolCalls.push({ name: "search", arguments: {}, result: secret, source: "fake" });
+  }
+  await t.step(experiment);
+  const [trial] = await t.trials(experiment.id);
+  const judged = trial?.scorers.find(({ kind }) => kind === "judge");
+  const sentence = /The judge did not see 100,\d{3} characters of the tool results\.$/;
+  assert.match(judged?.reason ?? "", sentence);
+  const text = await (await handleGetByKey(experiment.id, keyDeps(t))).text();
+  const [check, judge] = JSON.parse(text).cases[0].trials[0].scorers;
+  assert.match(judge.notSeen, sentence);
+  assert.ok(!("notSeen" in check));
+  assert.ok(!text.includes("captured"));
 });
 
 test("a suite run takes each eval of the sandbox, with the trials and the params of each eval", async () => {
@@ -1145,6 +1578,34 @@ test("a trial that the concurrency limit refused waits for the next step", async
   t.setRefuse(() => full(0));
   await t.step(none);
   assert.equal((await t.trials(none.id))[0]?.result, "invalid");
+});
+
+test("a run that waits for a VM start budget tries one start in each step, and its next trials wait together", async () => {
+  const t = await setup();
+  await t.addCase("a");
+  const experiment = await t.start({ trialsPerCase: 10 });
+  t.setRefuse(() => ({
+    ok: false,
+    reason: "limit_reached",
+    limit: "sandbox_account_vm_starts_per_minute",
+    max: 1,
+    current: 1,
+    message: "later",
+  }));
+  for (let step = 1; step <= 3; step += 1) {
+    await t.step(experiment);
+    assert.equal(t.started.length, step);
+    t.pass(3_000);
+  }
+  t.pass(MAX_START_WAIT_MS);
+  // Each step ends the trials that waited too long. None waits for the one before it.
+  for (let step = 0; step < 5; step += 1) await t.step(experiment);
+  assert.deepEqual(countTrials(await t.trials(experiment.id)), {
+    pass: 0,
+    fail: 0,
+    invalid: 10,
+    open: 0,
+  });
 });
 
 test("a member reads the output of a trace row only when the project lets Ratel read captured text", async () => {

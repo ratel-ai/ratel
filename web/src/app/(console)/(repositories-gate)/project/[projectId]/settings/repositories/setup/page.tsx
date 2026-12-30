@@ -12,5 +12,5 @@ export default async function RepositorySetupPage({
 }: {
   params: Promise<{ projectId: string }>;
 }) {
-  redirect(wizardHref((await params).projectId, "repository"));
+  redirect(wizardHref((await params).projectId, "agent"));
 }

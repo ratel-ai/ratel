@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { CHECK_OPERATORS } from "@/lib/contracts/check";
+import { TRIAL_CHECK_OPERATORS } from "@/lib/contracts/check";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, needsPerson, notFound } from "@/lib/mcp/errors";
@@ -53,7 +53,7 @@ import {
   type EvalCase,
 } from "@/lib/views/evals/domain/case";
 import { type CompareRefusal, type Comparison, compare } from "@/lib/views/evals/domain/compare";
-import { datasetQuerySchema } from "@/lib/views/evals/domain/dataset";
+import { datasetQuerySchema, isQueryKind } from "@/lib/views/evals/domain/dataset";
 import {
   currentVersion,
   datasetOf,
@@ -98,6 +98,7 @@ import type { CaseStore, NewCase } from "@/lib/views/evals/ports/case-store";
 import type { EvalStore, NewEval } from "@/lib/views/evals/ports/eval-store";
 import { rowOfSandboxRun } from "@/lib/views/evals/sandbox-rows";
 import { type SaveOptions, type SaveSource, saveOptions } from "@/lib/views/evals/save-target";
+import { scorerNeedsExpected } from "@/lib/views/evals/scorer-library";
 import { EVALS_SETUP_GUIDE } from "@/lib/views/evals/setup-guide";
 import { suiteTable } from "@/lib/views/evals/suite-view";
 import { loadTurnContent } from "@/lib/views/evals/turn-content";
@@ -277,7 +278,11 @@ const scorerParam = z.discriminatedUnion("kind", [
       .describe(
         "What the check reads: output, output.<field>, tools, duration_ms, cost_usd, input_tokens, output_tokens, total_tokens or tool_arguments.<tool>.<field>.",
       ),
-    op: z.enum(CHECK_OPERATORS),
+    op: z
+      .enum(TRIAL_CHECK_OPERATORS)
+      .describe(
+        "equals_expected compares the output, or one field of it, with the expected answer of the row. It takes no value, and no model runs. Digits with a leading zero, such as 007, compare as text. A row with no expected answer is not scored, and a gating scorer then makes the trial invalid: give each row its expectedOutput.",
+      ),
     value: z.union([z.string(), z.number(), z.boolean()]).optional(),
   }),
   z.object({
@@ -521,11 +526,14 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
         }
         if (created === "dataset_not_found") throw notFound("dataset");
         const problem = runProblem(currentVersion(created));
+        const unscored = await unscoredByTraceRows(deps, ctx.projectId, datasetId, scorers);
         return {
           data: { evalId: created.id, name: created.name, version: 1 },
           hint: problem
             ? `${problem} The eval is saved.`
-            : `Call evals_create_case with eval "${created.name}" to add cases.`,
+            : unscored
+              ? `The eval is saved. ${unscored}`
+              : `Call evals_create_case with eval "${created.name}" to add cases.`,
         };
       },
     }),
@@ -606,12 +614,13 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
           );
         }
         const now = currentVersion(saved);
+        const unscored = await unscoredByTraceRows(deps, ctx.projectId, now.datasetId, now.scorers);
         return {
           data: { evalId: saved.id, name: saved.name, version: now.number },
           hint:
             now.id === version.id
               ? "Nothing changed: the content is the same."
-              : `Version ${now.number} is saved. The next run uses it.`,
+              : `Version ${now.number} is saved. ${unscored ?? "The next run uses it."}`,
         };
       },
     }),
@@ -733,7 +742,9 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
           .string()
           .max(20_000)
           .optional()
-          .describe("The answer that is correct, as text. A judge reads it."),
+          .describe(
+            "The answer that is correct, as text. A judge reads it, and equals_expected compares with it.",
+          ),
         scorers: z
           .array(scorerParam)
           .max(20)
@@ -1039,7 +1050,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       domain: "evals",
       title: "Read an eval trial",
       description:
-        "Sandbox evals, not the run_eval fix gate: use this tool to read one trial of an eval run in full. It returns the output, the tool calls, each scorer result with its reason, and the sandbox run id.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to read one trial of an eval run in full. It returns the output, the tool calls, each scorer result with its reason, and the sandbox run id. A scorer result has notSeen when its judge did not see all of the run: it says how much was cut.",
       keywords: ["evals", "trial detail", "scorer reason"],
       scope: "project",
       mutates: false,
@@ -1618,6 +1629,7 @@ function scorerView(scorer: Trial["scorers"][number], readable: boolean) {
     gating: scorer.gating,
     status: scorer.status,
     reason: readable ? scorer.reason : null,
+    ...(scorer.notSeen ? { notSeen: scorer.notSeen } : {}),
     ...(scorer.model ? { model: scorer.model } : {}),
   };
 }
@@ -1792,6 +1804,25 @@ export async function scorersOf(
   return scorers.map((scorer) =>
     "ref" in scorer ? (resolved.scorers[next++] as EvalScorer) : (inline[own++] as EvalScorer),
   );
+}
+
+/**
+ * What an agent does when a scorer needs an expected answer and a query finds the rows in the
+ * traces, which have none. Null when the scorers and the rows go together.
+ */
+async function unscoredByTraceRows(
+  deps: Pick<EvalsOperationDeps, "actions">,
+  projectId: string,
+  datasetId: string | null,
+  scorers: readonly EvalScorer[],
+): Promise<string | null> {
+  const needing = scorers.filter(scorerNeedsExpected);
+  const scorer = needing.find(({ gating }) => gating) ?? needing[0];
+  if (!scorer || !datasetId) return null;
+  const dataset = await deps.actions().datasets.get(projectId, datasetId);
+  if (!dataset || !isQueryKind(dataset.query)) return null;
+  const result = scorer.gating ? "so each trial is invalid" : "so it does not score them";
+  return `The scorer "${scorer.name}" needs an expected answer, and rows from traces have none, ${result}. Use a fixed dataset whose rows have an expectedOutput, or a scorer such as follows_instructions.`;
 }
 
 /** The dataset of an eval: one named, a new query dataset, or none (null: its own fixed one). */

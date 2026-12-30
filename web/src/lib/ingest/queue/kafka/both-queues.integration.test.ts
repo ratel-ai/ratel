@@ -262,9 +262,13 @@ if (!brokers || !server) {
             consumer = queue.consume(envelopeHandler(deployment));
           }
         }
-        // The waits of minutes are cut; the number of tries and the claim are the real ones.
+        // The waits of minutes are cut; the number of tries and the claim are the real ones. Only the
+        // batches that wait: the update locks its rows, and the claim skips a locked batch, so one lane
+        // worker would take a later batch first.
         await deployment.client
-          .query("update ingest_batches set available_at = now() where status = 'queued'")
+          .query(
+            "update ingest_batches set available_at = now() where status = 'queued' and available_at > now()",
+          )
           .catch(() => undefined);
         await reapStaleIngestBatches(3_000, 50, deployment.db).catch(() => undefined);
         const left = await Promise.all([t.left(), laneLeft().catch(() => 1)]);

@@ -13,7 +13,7 @@ const CHOICE: PiiSettings = {
   enabled: true,
   preset: "standard",
   overrides: { IP_ADDRESS: false, IBAN: false },
-  maskStyle: "label",
+  maskStyle: "hashed",
   rules: [],
 };
 
@@ -22,7 +22,7 @@ test("a project with no row has redaction off, on the template with every type",
     enabled: false,
     preset: "standard",
     overrides: {},
-    maskStyle: "label",
+    maskStyle: "hashed",
     rules: [],
   });
   assert.equal(selectedTypes(DEFAULT_PII_SETTINGS).size, PII_TYPE_IDS.length);
@@ -64,13 +64,13 @@ test("a stored row is read without trust: what is not valid falls back to the de
       enabled: true,
       preset: "standard",
       overrides: { CITY: false },
-      maskStyle: "label",
+      maskStyle: "hashed",
     }),
     {
       enabled: true,
       preset: "standard",
       overrides: { CITY: false },
-      maskStyle: "label",
+      maskStyle: "hashed",
       rules: [],
     },
   );
@@ -82,7 +82,7 @@ test("a stored row is read without trust: what is not valid falls back to the de
       overrides: { GONE: true, CITY: 1 },
       maskStyle: "y",
     }),
-    { enabled: true, preset: "standard", overrides: {}, maskStyle: "label", rules: [] },
+    { enabled: true, preset: "standard", overrides: {}, maskStyle: "hashed", rules: [] },
   );
   // The project's own rules: a rule that no longer passes is dropped, the rest are kept.
   const rule = { kind: "terms", label: "PROJECT", values: ["Bluebird"] } as const;
@@ -91,7 +91,7 @@ test("a stored row is read without trust: what is not valid falls back to the de
       enabled: true,
       preset: "standard",
       overrides: {},
-      maskStyle: "label",
+      maskStyle: "hashed",
       customRules: [rule, { kind: "regex", label: "X", values: [".*"] }],
     }).rules,
     [rule],
@@ -103,20 +103,20 @@ test("a row that names another preset reads as the template, with its own switch
     enabled: true,
     preset: "relaxed",
     overrides: { EMAIL: false },
-    maskStyle: "label",
+    maskStyle: "hashed",
   });
   assert.equal(row.preset, "standard");
   assert.deepEqual(row.overrides, { EMAIL: false });
   assert.equal(selectedTypes(row).size, PII_TYPE_IDS.length - 1);
 });
 
-test("only the label style is saved; a stored other style reads as a label", () => {
-  for (const maskStyle of ["partial", "hashed"]) {
+test("only the hashed style is saved; a stored other style reads as hashed", () => {
+  for (const maskStyle of ["partial", "label"]) {
     const result = parsePiiSettings({ ...CHOICE, maskStyle });
     assert.ok(!result.ok, maskStyle);
     assert.equal(
       settingsOfRow({ enabled: true, preset: "standard", overrides: {}, maskStyle }).maskStyle,
-      "label",
+      "hashed",
     );
   }
 });

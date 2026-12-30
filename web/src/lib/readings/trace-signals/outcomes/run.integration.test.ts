@@ -591,7 +591,8 @@ test("where only the agent's replies are captured, the next reply says how the p
   const tasks = await client.query<{ tier: string; result: string; reason: string | null }>(
     `select tier, result, reason from trace_task_outcomes order by started_at`,
   );
-  assert.deepEqual(tasks.rows[0], { tier: "tr", result: "not_completed", reason: "wrong_action" });
+  // A guess from the next reply fails no task by itself.
+  assert.deepEqual(tasks.rows[0], { tier: "tr", result: "unknown", reason: null });
   const session = await client.query<{ outcome: string }>(
     `select outcome from trace_session_outcomes`,
   );

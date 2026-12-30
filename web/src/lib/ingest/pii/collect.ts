@@ -42,6 +42,7 @@ interface Place {
   scope: Scope | null;
   topLevel: boolean;
   identity: boolean;
+  title?: true;
   depth: number;
   /** Objects and arrays around the value, counted from the value the collector was given. */
   nesting: number;
@@ -73,6 +74,8 @@ export interface PlaceOptions {
   key?: string | null;
   topLevel?: boolean;
   identity?: boolean;
+  /** The text is the name of a thing (`Segment.title`). */
+  title?: true;
   /**
    * Give each segment the place of its text in the string that was passed (`Segment.origin`), so
    * that a finding inside JSON in JSON can be reported as a range of the outer text.
@@ -107,6 +110,7 @@ export function createCollector<Owner = unknown>(): Collector<Owner> {
       numeric,
       identity: place.identity,
       ...(asKey ? { asKey } : {}),
+      ...(place.title ? { title: place.title } : {}),
       ...(tooDeep ? { tooDeep } : {}),
       ...(place.origin ? { origin: place.origin } : {}),
     });
@@ -344,6 +348,7 @@ function placeOf(options: PlaceOptions): Place {
     scope: options.tool ? { name: null, keys: [], tool: true, parent: null } : null,
     topLevel: options.topLevel ?? false,
     identity: options.identity ?? false,
+    ...(options.title ? { title: options.title } : {}),
     depth: 0,
     nesting: 0,
     ...(options.locate ? { origin: (offset: number) => offset } : {}),

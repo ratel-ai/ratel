@@ -5,11 +5,17 @@ import { hashApiKey } from "@/lib/platform/api-keys";
 import { getLogger } from "@/lib/platform/logger";
 import type { SealedSecretsKey } from "@/lib/platform/sealed-secrets";
 import { storable } from "@/lib/platform/storable";
-import { type ContainerRun, DEFAULT_TIMEOUT_S, runContainer } from "./container-run";
+import {
+  type ContainerRun,
+  DEFAULT_TIMEOUT_S,
+  failedBeforeContainer,
+  runContainer,
+} from "./container-run";
 import { secretNamesOf } from "./domain/config";
 import {
   buildRunRequest,
   MAX_REQUEST_BYTES,
+  NOT_STARTED,
   type RunRequest,
   refusedChoice,
   type SandboxRun,
@@ -23,6 +29,7 @@ import {
   accountRefusedReason,
   ProviderAtCapacity,
   ProviderRateLimited,
+  ProviderRefused,
   ProviderUnavailable,
   refusalLogFields,
   type SandboxProvider,
@@ -338,7 +345,7 @@ class VmStartRefused extends Error {
  * The long part of a run: the VM (a new one when the claim made it, else the VM of the claim, when
  * it is ready), a new container, the request and the answer. A provider failure deletes the VM and
  * ends the run `infra_error`, with the code `provider_refused` when the provider refused the account
- * (401, 402, 403). It never throws.
+ * (401, 402, 403), or `not_started` when a later try can work. It never throws.
  */
 async function executeRun(launch: Launch, provider: SandboxProvider, deps: RunDeps): Promise<void> {
   const { run, subject } = launch;
@@ -373,7 +380,7 @@ async function executeRun(launch: Launch, provider: SandboxProvider, deps: RunDe
     else logger.error({ ...logged(run), err: error }, "sandbox run broke");
     // A run that failed before it used the VM leaves it to the run that starts it.
     if (held.used) await deleteVm(held.vm, held.vmRef, deps);
-    const errorCode = accountRefusedReason(error) ? "provider_refused" : "infra_error";
+    const errorCode = errorCodeOf(error, held.used);
     await deps.runs
       .finish(run.id, { status: "infra_error", errorCode, message: infraReason(error) }, deps.now())
       .catch((failure: unknown) => logger.error({ ...logged(run), err: failure }, "run not ended"));
@@ -382,6 +389,19 @@ async function executeRun(launch: Launch, provider: SandboxProvider, deps: RunDe
       .touch(held.vm.id, deps.now())
       .catch((failure: unknown) => logger.warn({ ...logged(run), err: failure }, "vm not touched"));
   }
+}
+
+/**
+ * `not_started` only when the agent did not start for sure, and the same run can work later: no VM
+ * came, or the VM failed before the container. A VM that the service refused to make does not come
+ * later either. A refusal after that means that the VM is gone, and the next run gets another one.
+ */
+function errorCodeOf(error: unknown, vmReady: boolean): string {
+  if (accountRefusedReason(error)) return "provider_refused";
+  const canWork = vmReady
+    ? failedBeforeContainer(error)
+    : !(error instanceof ProviderRefused && vmNotCreated(error));
+  return canWork ? NOT_STARTED : "infra_error";
 }
 
 /**

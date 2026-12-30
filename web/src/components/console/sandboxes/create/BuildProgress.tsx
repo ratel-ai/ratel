@@ -16,6 +16,7 @@ import {
   startSourceBuildAction,
 } from "@/app/(console)/(repositories-gate)/project/[projectId]/settings/repositories/actions";
 import { buildPageHref } from "@/lib/console/sandboxes/create-wizard";
+import { newSandboxEvalHref } from "@/lib/views/evals/paths";
 import type {
   BuildStagesView,
   SandboxBuildPage,
@@ -115,6 +116,14 @@ export function BuildProgress({
         {build.state === "ready" && sandboxHref ? (
           <Link href={sandboxHref} className={buttonVariants({ variant: "primary" })}>
             Open the sandbox
+          </Link>
+        ) : null}
+        {build.state === "ready" && build.sandboxName ? (
+          <Link
+            href={newSandboxEvalHref(projectId, build.sandboxName)}
+            className={buttonVariants({ variant: "secondary" })}
+          >
+            New eval
           </Link>
         ) : null}
         {build.state === "failed" ? (

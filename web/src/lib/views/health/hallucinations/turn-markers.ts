@@ -54,6 +54,12 @@ function detailOf(finding: StoredFinding, kind: HallucinationKind): string {
       return `${tool} was given a record that does not exist.${tries(finding.repeats)}`;
     case "value_not_allowed":
       return `${tool} was given a value it does not take, and answered with the ones it does.${tries(finding.repeats)}`;
+    case "wrong_reference":
+      return `${tool} was given a different record than the one the person named.`;
+    case "reply_contradicts_result":
+      return `The reply states a date or a place that ${tool} did not return.`;
+    case "corrected_by_person":
+      return "The agent's next reply concedes a mistake: the person said this answer was wrong.";
     case "claimed_done_after_failure":
       return `The reply says the work is done, but ${tool} failed and nothing after it made up for it.`;
     case "done_but_person_says_not":
