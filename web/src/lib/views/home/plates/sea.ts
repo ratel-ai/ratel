@@ -188,7 +188,10 @@ function drawWater(lines: Lines, { rows, shades, columns, xAt, side, limitY }: S
       const light = middle - (middle - 0.03) * steep ** 0.7 + 0.06 * slow + 0.05 * run;
       const thin = -0.36 + 0.24 * slow + 0.42 * deep;
       const stroke = mix(smooth(thin, thin + 0.62, run), 1, steep);
-      const over = side === "above" && limitY !== null ? smooth(-0.9, 0.9, limitY - y) : 0;
+      // Over the limit the wave is foam: the line of the water ends there.
+      const cut = side === "above" ? limitY : null;
+      if (cut !== null) meet(lines, row, xAt, i, cut);
+      const over = cut !== null && y <= cut ? 1 : 0;
       lines.add(x, y, clamp(room, 0.1, GAP * 1.35), light, stroke * (1 - over));
     }
     lines.end();
@@ -276,10 +279,19 @@ function drawFoam(lines: Lines, { rows, shades, columns, xAt }: Sea, limitY: num
       const room =
         ((next?.[i] ?? y + HALF) - (before[i] as number)) / 2 / Math.sqrt(1 + slope * slope);
       const cover = mix(0.5, 0.74, shades[k]?.[i] as number);
-      lines.add(xAt(i), y, clamp(room, 0.1, 2.4), cover, smooth(-0.9, 0.9, limitY - y));
+      meet(lines, row, xAt, i, limitY);
+      lines.add(xAt(i), y, clamp(room, 0.1, 2.4), cover, y < limitY ? 1 : 0);
     }
     lines.end();
   }
+}
+
+/** Ends a line in a point where it goes through the limit, before it comes to column `i`. */
+function meet(lines: Lines, row: Float32Array, xAt: Sea["xAt"], i: number, limitY: number): void {
+  if (i < DRAWN) return;
+  const [from, to] = [row[i - DRAWN] as number, row[i] as number];
+  if (from < limitY === to < limitY) return;
+  lines.add(mix(xAt(i - DRAWN), xAt(i), (limitY - from) / (to - from)), limitY, 0, 0, 0);
 }
 
 /** For a limit from below: lines that hang between the limit and the water that is too low. */

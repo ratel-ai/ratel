@@ -129,15 +129,20 @@ test("sea: foam stands only where the value is on the wrong side of the limit", 
     };
     let foam = 0;
     for (const [x, y] of pixelsOf(print(plateOf(picture, CARD), "indigo"), PAPERS.indigo.accent)) {
-      if (Math.abs(y - limit) < 2) continue;
+      // The line of the limit, and the edge of a dot whose reading is just on the wrong side of it.
+      if (Math.abs(y - limit) < 3.2) continue;
       foam++;
       assert.equal(y < limit, side === "above", "on the wrong side of the line");
       const reach = side === "above" ? 8 : 3;
       const near = Array.from({ length: reach * 2 + 1 }, (_, i) => x - reach + i);
       assert.ok(near.some(isWrong), `foam at ${x} ${y}`);
-      // A claw bends over the fall of its wave, and no claw is higher than the top of the wave.
-      const beside = Array.from({ length: 21 }, (_, i) => points.frontAt((x - i) / 408)?.y ?? 0);
-      if (side === "above") assert.ok(y > Math.min(...beside) - 3, `${x} ${y} is over the data`);
+      // A claw bends to the right over the fall of its wave. The front line has a width at both sides.
+      // A needle is steep, so the steps are small; a reading alone is a dot of 2.6 px.
+      const beside = Array.from(
+        { length: 96 },
+        (_, i) => points.frontAt((x + 3 - i / 4) / 408)?.y ?? 0,
+      );
+      if (side === "above") assert.ok(y > Math.min(...beside) - 3.5, `${x} ${y} is over the data`);
     }
     assert.ok(foam > 0);
   });
@@ -217,6 +222,48 @@ test("calm water: the limit stands where it stands in a sea, and with no limit t
     assert.equal(platePoints(plain(0.6), frame).limit?.y, platePoints(sea, frame).limit?.y);
     assert.equal(linesOf(plateOf(plain(0.6), frame), "accent").length, 1);
     assert.equal(linesOf(plateOf(plain(null), frame), "accent").length, 0);
+  }
+});
+
+test("sea: a wave has four claws at most, near its top, each one smaller than the one before", () => {
+  for (const values of [
+    [3, 2, 4, 3, 21, 4, 3, 2],
+    Array.from({ length: 168 }, (_, hour) => (hour === 80 ? 25 : hour % 9 === 0 ? 5 : null)),
+  ]) {
+    const picture = hillsOf(values, { limit: { value: 9, side: "above" } });
+    // The front line and the limit are whole; a claw is a line of ten points.
+    const claws = linesOf(plateOf(picture, CARD), "accent").filter(
+      ({ spots }) => spots.length === 10,
+    );
+    assert.ok(claws.length > 0 && claws.length <= 4);
+    const long = claws.map(({ spots }) =>
+      spots.reduce((sum, [x, y], i) => {
+        const [fromX, fromY] = spots[Math.max(0, i - 1)] as [number, number];
+        return sum + Math.hypot(x - fromX, y - fromY);
+      }, 0),
+    );
+    assert.deepEqual(
+      long,
+      [...long].sort((a, b) => b - a),
+    );
+  }
+});
+
+test("ring: each star is 12 px or more from the edges", () => {
+  for (const frame of [CARD, SIDE, TOP, { ...CARD, width: 330, height: 470 }]) {
+    const stars = plateOf(PICTURES.ring as PlatePicture, frame)
+      .layers({ pointed: null, filled: 6 })
+      .flatMap(({ list, points }) =>
+        list
+          .filter((line) => line.mode === "rule" && line.hold === 0)
+          .map((line) => points.subarray(line.from * POINT, line.to * POINT)),
+      );
+    assert.ok(stars.length > 0);
+    for (const star of stars) {
+      for (let i = 0; i < star.length; i += POINT) {
+        assert.ok((star[i] as number) >= 11.9 && (star[i] as number) <= frame.width - 11.9);
+      }
+    }
   }
 });
 
