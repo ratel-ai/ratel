@@ -80,6 +80,10 @@
   height: auto;
   min-height: calc(var(--card-h) - 8px);
 }
+/* A long list takes the height of the card, and then it scrolls. */
+.setup-stage ul[data-card-scroll] {
+  max-height: max(224px, calc(var(--card-h) - 280px));
+}
 .setup-stage[hidden] {
   display: none;
 }
