@@ -304,9 +304,21 @@ export function OverviewWidgets({
   );
 }
 
-/** The agent's block in the grid: its cell has a height, and what is taller scrolls inside it. */
+/**
+ * The agent's block in the grid: its cell has a height, and what is taller scrolls inside it. A box
+ * that scrolls cuts what goes out of it. So it reaches out of its cell, over the gap, by the shadow
+ * of a card (`surface-split`: 28 px down, 10 px to each side) and by a focus ring at the top. Its
+ * padding gives that back, and nothing moves.
+ */
 function AgentBlock({ children }: { children: ReactNode }) {
-  return <div className="flex h-full min-h-0 flex-col overflow-y-auto">{children}</div>;
+  return (
+    <div
+      data-agent-block=""
+      className="-mx-2.5 -mt-1 -mb-7 flex min-h-0 flex-auto flex-col overflow-y-auto px-2.5 pt-1 pb-7"
+    >
+      {children}
+    </div>
+  );
 }
 
 /* - Header ------------------------------------------------------------------- */
