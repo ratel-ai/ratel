@@ -44,7 +44,7 @@ export async function loadAlertPreview(
   }
   const hourly =
     windowMinutes <= 60 && getMetric(form.measures[0].measure)?.buckets.includes("hour");
-  const window = { since: new Date(now.getTime() - PREVIEW_MS), until: now };
+  const window = previewWindow(now);
   const series = { ...form, bucket: hourly ? ("hour" as const) : ("day" as const) };
   try {
     const result = await runQuery(
@@ -58,4 +58,9 @@ export async function loadAlertPreview(
     if (error instanceof QueryError) return null;
     throw error;
   }
+}
+
+/** The time that the chart of a rule covers. */
+export function previewWindow(now: Date): { since: Date; until: Date } {
+  return { since: new Date(now.getTime() - PREVIEW_MS), until: now };
 }

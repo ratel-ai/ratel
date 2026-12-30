@@ -3,6 +3,7 @@ import { rangeWindow } from "@/lib/views/dashboards/links";
 import { formAsMetric } from "@/lib/views/dashboards/sql-chart";
 import { alertOf, type CardEvidenceData, cardEvidence } from "../card-evidence";
 import { drawnFromCard, hasPicture, liveTrend } from "../card-paper";
+import { limitFits } from "../evidence-reading";
 import type { NeedsYouCard } from "../needs-you";
 import { type FixRing, fixRing, ringOf } from "./fix-ring";
 import type { HillsGaps, HillsLimit } from "./hills";
@@ -44,7 +45,7 @@ export function cardPicture(card: PictureCard, data: CardEvidenceData | null): C
       return ofValues(drawn?.result.series[0]?.values, { unit: drawn?.unit });
     }
     case "alert":
-      return ofAlert(card, data.chart?.result.series[0]?.values, data.threshold);
+      return ofAlert(card, data);
     case "run":
       return ofRun(data);
     case "runs":
@@ -55,7 +56,7 @@ export function cardPicture(card: PictureCard, data: CardEvidenceData | null): C
       );
     default:
       return cardEvidence(card, { look: "deck" })?.body.kind === "alert"
-        ? ofAlert(card, undefined, null)
+        ? ofAlert(card, null)
         : PLAIN;
   }
 }
@@ -74,16 +75,22 @@ function ofFix(fix: NonNullable<NeedsYouCard["fix"]>): CardPicture {
   return fixRing(fix) ?? ofValues(liveTrend(fix) ?? undefined, {});
 }
 
-/** The metric with the limit; with no reading, the limit alone. */
-function ofAlert(
-  card: PictureCard,
-  values: readonly (number | null)[] | undefined,
-  read: number | null,
-): CardPicture {
+/**
+ * The metric with the limit; with no reading, the limit alone. A limit that the large chart leaves
+ * out, because its readings are of another time, is not here either.
+ */
+function ofAlert(card: PictureCard, data: Data<"alert"> | null): CardPicture {
   const alert = alertOf(card);
-  const threshold = read ?? alert?.threshold ?? null;
-  if (threshold === null) return ofValues(values, {});
+  const chart = data?.chart;
+  const values = chart?.result.series[0]?.values;
   const unit = getMetric(alert?.measure ?? "")?.unit;
+  const threshold = data?.threshold ?? alert?.threshold ?? null;
+  const [measure] = chart?.form.measures ?? [];
+  const fits =
+    !chart ||
+    !measure ||
+    limitFits({ ...measure, ...chart.result, windowMinutes: data.windowMinutes });
+  if (threshold === null || !fits) return ofValues(values, { unit });
   const picture = ofValues(values, {
     unit,
     limit: { value: threshold, side: alert?.below ? "below" : "above" },

@@ -85,8 +85,23 @@ test("a fix with only its live runs draws their days", () => {
   });
 });
 
-const alertData = (threshold: number, values: (number | null)[]) =>
-  ({ kind: "alert", threshold, chart: { result: { series: [{ values }] } } }) as CardEvidenceData;
+const alertData = (
+  threshold: number,
+  values: (number | null)[],
+  {
+    aggregation = "p95",
+    windowMinutes = 60,
+  }: { aggregation?: string; windowMinutes?: number } = {},
+) =>
+  ({
+    kind: "alert",
+    threshold,
+    windowMinutes,
+    chart: {
+      form: { measures: [{ aggregation }] },
+      result: { bucket: "hour", series: [{ values }] },
+    },
+  }) as CardEvidenceData;
 
 test("an alert draws its metric with the limit, on the side of its rule", () => {
   assert.deepEqual(cardPicture(alert("above"), alertData(9, [null, 1, null, 12, null])), {
@@ -171,6 +186,22 @@ test("a chart that one line cannot say has no picture, before its read and after
     assert.equal(cardPicture(chartCard(query), null), null);
     assert.equal(cardPicture(chartCard(query), chartData([])), null);
   }
+});
+
+test("a count of 5 minutes has no limit on the hours of its picture, as on the chart", () => {
+  const picture = (values: (number | null)[], windowMinutes: number) =>
+    cardPicture(
+      alert("above", "trace_count", 20),
+      alertData(20, values, { aggregation: "count", windowMinutes }),
+    );
+  const hills = { kind: "hills", values: [90, 120], gaps: "fall" };
+  assert.deepEqual(picture([90, 120], 5), { ...hills, max: 120, limit: null });
+  assert.deepEqual(picture([90, 120], 60), {
+    ...hills,
+    max: 120,
+    limit: { value: 20, side: "above" },
+  });
+  assert.deepEqual(picture([0, 0], 5), { kind: "plain", limit: null });
 });
 
 test("an alert with no reading keeps its limit: a rate at its height from 0% to 100%", () => {

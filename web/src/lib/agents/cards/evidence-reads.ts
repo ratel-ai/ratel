@@ -8,7 +8,7 @@ import { stepKind, stepTitle } from "@/lib/synthesis/traces/v2/span-kind";
 import { buildTraceWaterfall } from "@/lib/synthesis/traces/waterfall";
 import { conditionText } from "@/lib/views/alerts/format";
 import { parseRule } from "@/lib/views/alerts/parse-rule";
-import { loadAlertPreview } from "@/lib/views/alerts/preview";
+import { loadAlertPreview, previewWindow } from "@/lib/views/alerts/preview";
 import { loadWidget } from "@/lib/views/dashboards/data";
 import { parseWidget } from "@/lib/views/dashboards/parse-widget";
 import { resolveWidgetRange } from "@/lib/views/dashboards/range";
@@ -133,7 +133,11 @@ export const cardEvidenceReads: CardEvidenceReads = {
     const parsed = await parseRule(alert, { project: projectId });
     if (!parsed.ok) return null;
     const { name, query, windowMinutes, threshold } = parsed.draft;
-    const preview = query.form ? await loadAlertPreview(projectId, query, windowMinutes) : null;
+    const now = new Date();
+    const { since, until } = previewWindow(now);
+    const preview = query.form
+      ? await loadAlertPreview(projectId, query, windowMinutes, now)
+      : null;
     return {
       kind: "alert",
       name,
@@ -142,7 +146,14 @@ export const cardEvidenceReads: CardEvidenceReads = {
       below: parsed.draft.operator === "below",
       windowMinutes,
       chart:
-        query.form && preview?.kind === "metric" ? { form: query.form, result: preview } : null,
+        query.form && preview?.kind === "metric"
+          ? {
+              form: query.form,
+              result: preview,
+              since: since.toISOString(),
+              until: until.toISOString(),
+            }
+          : null,
     };
   },
 };

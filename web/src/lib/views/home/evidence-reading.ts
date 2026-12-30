@@ -98,12 +98,17 @@ export function wholeOnly({
   values,
   buckets,
   bucket,
-  now,
-}: Readings & { now: Date }): (number | null)[] {
-  const since = now.getTime() - 7 * BUCKET_MS.day;
+  since,
+  until,
+}: Readings & {
+  /** The time that was read: a tab can stay open for long after it. */
+  since: string;
+  until: string;
+}): (number | null)[] {
+  const [from, to] = [Date.parse(since), Date.parse(until)];
   return values.map((value, index) => {
     const start = Date.parse(buckets[index] ?? "");
-    return start >= since && start + BUCKET_MS[bucket] <= now.getTime() ? value : null;
+    return start >= from && start + BUCKET_MS[bucket] <= to ? value : null;
   });
 }
 
