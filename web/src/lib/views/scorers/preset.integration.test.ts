@@ -109,6 +109,7 @@ test("each of the 7 task kinds scores a trace of its task as engine.ts grades th
         loadConversation: async (_projectId, traceId) => ({
           input: `run ${traceId.slice(-1)}`,
           output: "done",
+          toolCalls: [],
         }),
       },
     };
@@ -263,7 +264,7 @@ test("the task criteria judge spends from the daily judge budget, and stops when
               return { answer: { choice: "pass", confidence: 1 }, inputTokens: 100 };
             },
           },
-          loadConversation: async () => ({ input: "hi", output: "done" }),
+          loadConversation: async () => ({ input: "hi", output: "done", toolCalls: [] }),
         },
       },
       db,

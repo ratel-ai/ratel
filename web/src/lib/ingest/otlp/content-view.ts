@@ -131,7 +131,7 @@ export function preferSpanContent(
  * by its call id; a span that carries none (its id is its span id) is matched
  * to the first payload call of the same tool. Each span is used once.
  */
-function joinToolCalls(
+export function joinToolCalls(
   spanCalls: readonly TraceToolCallView[],
   payloadCalls: readonly TraceToolCallView[],
 ): TraceToolCallView[] {
@@ -195,6 +195,33 @@ function stringAttribute(
 ): string | undefined {
   const value = attributes[key];
   return typeof value === "string" ? value : undefined;
+}
+
+/**
+ * The ids of the tool calls of earlier turns: the ones that the first model call with an ask got as
+ * history before that ask.
+ */
+export function earlierToolCallIds(
+  spans: readonly Pick<TraceContentSpan, "attributes">[],
+): Set<string> {
+  for (const { attributes } of spans) {
+    const { messages } = mapMessages(
+      structuredAttribute(attributes, GEN_AI.inputMessages),
+      undefined,
+    );
+    const ask = messages.findLastIndex(({ role, content }) => role === "user" && content !== "");
+    if (ask < 0) continue;
+    return new Set(
+      messages
+        .slice(0, ask)
+        .flatMap(({ role, content }) =>
+          role === "assistant" && typeof content !== "string"
+            ? content.flatMap((block) => (block.type === "tool_call" && block.id ? block.id : []))
+            : [],
+        ),
+    );
+  }
+  return new Set();
 }
 
 /** Each tool result in the messages, by the id of the call it answers. */

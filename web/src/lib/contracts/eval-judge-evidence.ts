@@ -1,8 +1,9 @@
 import type { EvalJudgeEvidence } from "./eval-judge";
 
 /**
- * What the judge of evals reads of one trial, as text, and what of it did not fit. A part that is
- * too long keeps its start and its end, and says how many characters are missing between them.
+ * What a judge reads of one run, as text, and what of it did not fit: the judge of evals and the
+ * judge of live scorers, so a rule about an action means the same in both. A part that is too long
+ * keeps its start and its end, and says how many characters are missing between them.
  */
 export type JudgeReading = {
   text: string;
@@ -14,18 +15,26 @@ type ToolCall = EvalJudgeEvidence["toolCalls"][number];
 
 /** The input, the earlier turns, the expected output and the output are each cut to this. */
 export const JUDGE_PART_CHARS = 8_000;
-/** The space of the arguments and results of all tool calls. One result can be a page of data. */
-export const JUDGE_TOOL_CALLS_CHARS = 100_000;
+/** The space of all tool calls together. */
+export type ToolCallSpace = {
+  chars: number;
+  /** Whether the names are in `chars` too, so the whole part has a fixed size. */
+  countsNames: boolean;
+};
+/** An eval has few trials, and one result can be a page of data. */
+const EVAL_TOOL_CALLS: ToolCallSpace = { chars: 100_000, countsNames: false };
+/** Live scoring reads many runs. The name of a call and whether it failed matter most there. */
+export const LIVE_TOOL_CALLS: ToolCallSpace = { chars: 8_000, countsNames: true };
 /** Of more calls, the judge sees the first half and the last half of this number. */
 const MAX_TOOL_CALLS = 500;
+/** A name is cut to this where the names count. */
+const NAME_CHARS = 100;
+const FAILED = "[failed] ";
 
-export function judgeReading({
-  input,
-  earlierTurns,
-  expectedOutput,
-  output,
-  toolCalls,
-}: EvalJudgeEvidence): JudgeReading {
+export function judgeReading(
+  { input, earlierTurns, expectedOutput, output, toolCalls }: Omit<EvalJudgeEvidence, "question">,
+  space: ToolCallSpace = EVAL_TOOL_CALLS,
+): JudgeReading {
   const missing = new Missing();
   const part = (label: string, value: unknown, what: string) =>
     `${label}:\n${cutMiddle(textOf(value), JUDGE_PART_CHARS, (count) => missing.add(what, count))}`;
@@ -34,7 +43,7 @@ export function judgeReading({
     ...(earlierTurns.length > 0 ? [part("Earlier turns", turns, "earlier turns")] : []),
     part("Input of the run", input, "input"),
     ...(expectedOutput ? [part("Expected output", expectedOutput, "expected output")] : []),
-    `Tool calls of the run:\n${toolCallsText(toolCalls, missing)}`,
+    `Tool calls of the run:\n${toolCallsText(toolCalls, space, missing)}`,
     part("Output of the run", output, "output"),
   ].join("\n\n");
   const notSeen = missing.sentence();
@@ -42,29 +51,45 @@ export function judgeReading({
 }
 
 /** Each call with its share of the space, so a long result cannot hide another call. */
-function toolCallsText(calls: readonly ToolCall[], missing: Missing): string {
+function toolCallsText(
+  calls: readonly ToolCall[],
+  { chars, countsNames }: ToolCallSpace,
+  missing: Missing,
+): string {
   if (calls.length === 0) return "(none)";
-  const over = Math.max(0, calls.length - MAX_TOOL_CALLS);
-  const half = MAX_TOOL_CALLS / 2;
-  const kept = over > 0 ? [...calls.slice(0, half), ...calls.slice(-half)] : calls;
-  const parts = kept.map((call) => ({
-    name: call.name,
-    args: textOf(call.arguments),
-    result: call.error ?? textOf(call.result),
+  const parts = calls.map(({ name, arguments: args, result, error }) => ({
+    name: countsNames ? name.slice(0, NAME_CHARS) : name,
+    args: textOf(args),
+    mark: error === undefined ? "" : FAILED,
+    result: error ?? textOf(result),
   }));
-  const shares = shareOut(
-    parts.map(({ args, result }) => args.length + result.length),
-    JUDGE_TOOL_CALLS_CHARS,
+  /** What a call takes before its first shown character. */
+  const frames = parts.map(({ name, mark }) =>
+    countsNames ? `${name}() -> ${mark}\n`.length + 2 * NO_ROOM.length : 0,
   );
-  const lines = parts.map(({ name, args, result }, index) => {
+  // The calls in the middle are left out until the names of the others fit.
+  let most = Math.min(calls.length, MAX_TOOL_CALLS);
+  const ends = <Item>(items: readonly Item[]) =>
+    items.length > most
+      ? [...items.slice(0, Math.ceil(most / 2)), ...items.slice(items.length - (most >> 1))]
+      : items;
+  const framed = () => ends(frames).reduce((sum, length) => sum + length, 0);
+  while (most > 1 && framed() > chars) most -= 1;
+  const kept = ends(parts);
+  const shares = shareOut(
+    kept.map(({ args, result }) => args.length + result.length),
+    Math.max(0, chars - framed()),
+  );
+  const lines = kept.map(({ name, args, mark, result }, index) => {
     const [forArgs = 0, forResult = 0] = shareOut([args.length, result.length], shares[index] ?? 0);
     const shownArgs = cutMiddle(args, forArgs, (count) => missing.add("tool arguments", count));
     const shownResult = cutMiddle(result, forResult, (count) => missing.add("tool results", count));
-    return `${name}(${shownArgs}) -> ${shownResult}`;
+    return `${name}(${shownArgs}) -> ${mark}${shownResult}`;
   });
+  const over = calls.length - kept.length;
   if (over > 0) {
     missing.calls = over;
-    lines.splice(half, 0, `[${over} tool calls are missing here]`);
+    lines.splice(Math.ceil(most / 2), 0, `[${over} tool calls are missing here]`);
   }
   return lines.join("\n");
 }
@@ -108,6 +133,9 @@ function shareOut(lengths: readonly number[], space: number): number[] {
   return shares;
 }
 
+/** Stands for a text that has no room even for the count of what is missing. */
+const NO_ROOM = "[…]";
+
 /**
  * The start and the end of a text that is longer than `max`, with the count of what is missing. The
  * mark stays on the line: after a line break, the end of a result could look like another call.
@@ -115,6 +143,10 @@ function shareOut(lengths: readonly number[], space: number): number[] {
 function cutMiddle(text: string, max: number, onCut: (count: number) => void): string {
   if (text.length <= max) return text;
   const mark = (count: number) => ` [${count} characters are missing here] `;
+  if (max < mark(text.length).length) {
+    onCut(text.length);
+    return NO_ROOM;
+  }
   const shown = Math.max(0, max - mark(text.length).length);
   const start = Math.ceil(shown / 2);
   const end = shown - start;

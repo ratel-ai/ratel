@@ -28,6 +28,7 @@ import {
   sealedDestination,
 } from "@/lib/views/alerts/destinations";
 import { conditionText, measuredText, STATE_LABELS, unitOf } from "@/lib/views/alerts/format";
+import { judgeChangeWait } from "@/lib/views/alerts/judge-change";
 import {
   alertExploreHref,
   alertHref,
@@ -141,9 +142,10 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
         const db = deps.db();
         const rule = await store.getAlertRule(projectId, params.alertId, db);
         if (!rule) throw notFound("alert");
-        const [events, destinations] = await Promise.all([
+        const [events, destinations, waits] = await Promise.all([
           store.listAlertEvents(projectId, rule.id, db, params.limit + 1),
           listDestinations(projectId, db),
+          judgeChangeWait(projectId, rule, new Date(), db),
         ]);
         const tracker = new TruncationTracker();
         const nameOf = (id: string) => destinations.find((d) => d.id === id)?.name ?? id;
@@ -152,6 +154,8 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
             summary: `${said(rule)}. ${events.length === 0 ? "No state change yet." : `Last change ${events[0].at.toISOString()}: ${STATE_LABELS[events[0].fromState]} to ${STATE_LABELS[events[0].toState]}.`}`,
             alert: {
               ...listed(rule),
+              /** Why it has no data yet, or null. */
+              waits,
               query: rule.query,
               destinations: rule.destinationIds.map((id) => ({ id, name: nameOf(id) })),
               dashboardIds: rule.dashboardIds,

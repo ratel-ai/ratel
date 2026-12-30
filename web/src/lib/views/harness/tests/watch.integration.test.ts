@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { updatePrompt } from "@/lib/catalog/agent-config/queries";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { ProjectNotice } from "@/lib/views/alerts/notices";
 import { createEvalsDb, ORGANIZATION_ID } from "@/lib/views/evals/tests/support";
+import { traceScorers } from "@/lib/views/scorers/schema";
 import type { RoundFunds } from "../month-budget";
 import { updateHarnessRun } from "../queries";
 import { type HarnessRunRow, harnessRuns, harnessSettings } from "../schema";
@@ -154,6 +155,33 @@ test("a drop inside chance, and a healthy week, start nothing", async () => {
   const quiet = await setup();
   await quiet.traffic(HEALTHY, { ...ACROSS, tasks: 20 });
   assert.equal((await quiet.watch())?.code, "too_few_tasks");
+});
+
+test("scores of two readings of a judge are never compared: Ratel sees no drop, and says why it waits", async () => {
+  const t = await setup();
+  const since = new Date(NOW.getTime() - 3 * DAY_MS).toISOString();
+  const config = { prompt: "?", output: "boolean", reads: "tool_calls", readsSince: since };
+  // The time of the change of the rule is old here, so only the reading keeps the scores apart.
+  await t.db
+    .update(traceScorers)
+    .set({ kind: "judge", config, updatedAt: new Date(NOW.getTime() - 60 * DAY_MS) } as never)
+    .where(inArray(traceScorers.id, t.rules));
+  await t.traffic(
+    { ...HEALTHY, judgeReads: "reply" },
+    { ...ACROSS, days: [7, 3], judgeReads: "reply" },
+    lastWeek({ days: [3, 0], tasks: 60, fails: every(6), judgeReads: "tool_calls" }),
+  );
+  const decision = await t.watch();
+  assert.deepEqual([decision?.outcome, decision?.code], ["normal", "normal"], decision?.reason);
+  assert.equal(
+    decision?.reason,
+    `No rule is below 80%. Ratel has no earlier level to compare with yet. The judge also reads the tool calls since ${since.slice(0, 10)}, so earlier scores do not count.`,
+  );
+  assert.deepEqual(
+    decision?.numbers.rules.map(({ recent, normal }) => [recent.runs, normal.runs]),
+    t.rules.map(() => [60, 0]),
+  );
+  assert.equal((await t.runs()).length, 0);
 });
 
 test("many failures in one topic since the last round start a round with no drop", async () => {

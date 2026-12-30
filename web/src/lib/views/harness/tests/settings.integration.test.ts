@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { ossHarnessTraining } from "@/lib/adapters/oss/harness-training";
 import type { HarnessTrainingPort } from "@/lib/contracts/harness-training";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
 import { TASK_SCORERS_ACTOR } from "@/lib/views/scorers/config";
+import { createScorer } from "@/lib/views/scorers/store";
+import { judgeDraft } from "@/lib/views/scorers/test-support";
 import { startMeasurement } from "../measure";
 import { checkFunds, monthBudget, type RoundFunds } from "../month-budget";
 import { markReported, unreportedRuns } from "../queries";
@@ -187,4 +189,30 @@ test("an ended run is reported once with its cost", async () => {
   assert.deepEqual([row?.id, row?.kind, row?.costUsd], [started.run.id, "training", 1.5]);
   await markReported(started.run.id, NOW, t.db);
   assert.deepEqual(await unreportedRuns(10, t.db), []);
+});
+
+test("a part that is turned on makes its old rules read the tool calls, and says which ones before", async () => {
+  const t = await setup();
+  const [old] = await Promise.all(
+    ["Polite", "Honest"].map((name) =>
+      createScorer(PROJECT_ID, judgeDraft({ name }), "user_1", t.db),
+    ),
+  );
+  await seedRules(t.db, ["Fast"]);
+  await t.db.execute(
+    sql`update trace_scorers set config = config - 'reads', updated_at = now() - interval '9 days' where id = ${old}`,
+  );
+  assert.deepEqual((await loadSettings(PROJECT_ID, t.deps)).replyOnly, ["Polite"]);
+  await t.change({ monthlyLimitUsd: 5 });
+  assert.deepEqual(
+    (await loadSettings(PROJECT_ID, t.deps)).replyOnly,
+    ["Polite"],
+    "only the limit",
+  );
+  const others = async () =>
+    (await approvedRules(PROJECT_ID, t.db)).filter(({ scorer }) => scorer.id !== old);
+  const before = await others();
+  assert.equal(codeOf(await t.change({ playbook: true })), "ok");
+  assert.deepEqual((await loadSettings(PROJECT_ID, t.deps)).replyOnly, []);
+  assert.deepEqual(await others(), before, "the other rules keep their scores");
 });

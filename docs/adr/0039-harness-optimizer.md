@@ -293,6 +293,17 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
     - When live quality is worse, Ratel warns, and starts no round while that text is live. **It never
       puts a text live and never takes one back by itself**: a person does both. For a copied text, the page
       gives the text from before to copy.
+21. **A rule reads the same thing on a live task and in a test** (`contracts/eval-judge-evidence.ts`,
+    `scorers/judge.ts`; ClickHouse migration 0015). The live judge read only the input and the output, so
+    it failed replies that did open a ticket.
+    - One builder makes the text for both judges. The live judge gets 8,000 characters for all tool calls
+      together, and an eval 100,000. Each name stays visible, and a failed call has a mark.
+    - A new judge reads the tool calls. One from before keeps its reading until a person saves it or turns
+      a part on. The page and the MCP answer say so at that moment.
+    - Each score keeps what its judge read. Harness compares only scores of the present reading. An alert
+      on a scorer waits until its window has scores of one reading. Both say why they wait.
+    - Limit: an old judge that a person turns on again while a part is on keeps its reading until a save.
+      The page names it.
 
 ## Consequences
 

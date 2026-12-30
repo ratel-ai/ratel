@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { listPrompts } from "@/lib/catalog/agent-config/queries";
+import { readsOf } from "@/lib/views/scorers/config";
 import { scorersHref } from "@/lib/views/scorers/paths";
+import { readToolCalls } from "@/lib/views/scorers/store";
 import { type MonthBudget, monthBudget } from "./month-budget";
 import type { HarnessDb } from "./queries";
 import { approvedRules } from "./rules";
@@ -25,6 +27,8 @@ export type SettingsView = HarnessSettings & {
   budget: MonthBudget;
   /** The names of the approved eval rules. */
   rules: string[];
+  /** The rules that read only the reply until a part is turned on, or a person saves them. */
+  replyOnly: string[];
   minRules: number;
   /** Why a part cannot be on. Null: it can. */
   blocked: Record<CandidateKind, string | null>;
@@ -68,6 +72,7 @@ export async function loadSettings(
     ...settings,
     budget,
     rules: rules.map(({ scorer }) => scorer.name),
+    replyOnly: rules.flatMap(({ scorer }) => (readsOf(scorer) === "reply" ? scorer.name : [])),
     minRules: MIN_RULES,
     blocked: { prompt: few ?? noPrompt, playbook: few },
     rulesHref: scorersHref(projectId),
@@ -102,13 +107,21 @@ export async function changeSettings(
   }
   const before = await settingsOf(projectId, db);
   const turnsOn = (part: CandidateKind) => change[part] === true && !before.parts[part];
-  if (turnsOn("prompt") || turnsOn("playbook")) {
-    const few = tooFewRules((await approvedRules(projectId, db)).length);
+  const isTurnedOn = turnsOn("prompt") || turnsOn("playbook");
+  const rules = isTurnedOn ? await approvedRules(projectId, db) : [];
+  if (isTurnedOn) {
+    const few = tooFewRules(rules.length);
     if (few) return { ok: false, code: "too_few_rules", message: few };
   }
   const noPrompt = turnsOn("prompt") ? await whyNoPrompt(projectId, deps) : null;
   if (noPrompt) return { ok: false, code: "no_prompt", message: noPrompt };
 
+  // A rule must mean the same on a live task and in a test, where the judge reads the tool calls.
+  await readToolCalls(
+    rules.map(({ scorer }) => scorer),
+    actor,
+    db,
+  );
   const parts = {
     prompt: change.prompt ?? before.parts.prompt,
     playbook: change.playbook ?? before.parts.playbook,

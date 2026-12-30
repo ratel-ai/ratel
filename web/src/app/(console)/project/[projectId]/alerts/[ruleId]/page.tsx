@@ -10,8 +10,10 @@ import { ScorerPickerProvider } from "@/components/console/scorers/ScorerPickerP
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { alertsCrumbs } from "@/lib/console/crumbs";
+import { getDb } from "@/lib/platform/db/client";
 import { changesBeforeAlert, lastFiredAt } from "@/lib/views/alerts/changes";
 import { conditionText, unitOf } from "@/lib/views/alerts/format";
+import { judgeChangeWait } from "@/lib/views/alerts/judge-change";
 import { listAlertEvents } from "@/lib/views/alerts/store";
 import { listIncidents } from "@/lib/views/incidents/store";
 import { listGithubEvents } from "@/lib/views/repositories";
@@ -100,10 +102,11 @@ async function AlertBody({ projectId, ruleId }: AlertIds) {
       </DatabaseUnavailableNotice>
     );
   const { page, rule } = read;
-  const [{ scorers, properties, usage, form }, events, incidents] = await Promise.all([
+  const [{ scorers, properties, usage, form }, events, incidents, waits] = await Promise.all([
     loadAlertForm(page),
     listAlertEvents(page.projectId, rule.id),
     listIncidents(page.projectId, undefined, { ruleId: rule.id, limit: INCIDENTS_SHOWN }),
+    judgeChangeWait(page.projectId, rule, new Date(), getDb()),
   ]);
   const firedAt = lastFiredAt(events);
   const changes = firedAt
@@ -116,6 +119,7 @@ async function AlertBody({ projectId, ruleId }: AlertIds) {
       projectId={page.projectId}
       now={new Date().toISOString()}
       alert={alertItem(rule)}
+      waits={waits}
       events={events.map((event) => ({ ...event, at: event.at.toISOString() }))}
       incidents={incidents.map(
         ({ id, openedAt, resolvedAt, resolution, fireValue, peakValue, operator, query }) => ({

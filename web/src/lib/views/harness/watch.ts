@@ -32,6 +32,7 @@ import {
 import { settingsOf } from "./settings";
 import { openRunText, type StartHarnessDeps, startHarnessRun } from "./start";
 import {
+  FLOOR,
   MIN_RULES,
   MIN_SCORED,
   NORMAL_DAYS,
@@ -194,11 +195,17 @@ async function decide(
   const seen = await signalOf(projectId, rules, lower, periods, deps);
   if (!seen) {
     const most = Math.max(...levels.map(({ recent }) => recent.runs));
+    const since = changedText(rules, periods);
     if (most < MIN_SCORED) {
-      const reason = `${most} of ${MIN_SCORED} scored tasks in the last ${RECENT_DAYS} days. Ratel waits for more.`;
+      const reason = `${most} of ${MIN_SCORED} scored tasks in the last ${RECENT_DAYS} days. Ratel waits for more.${since}`;
       return { outcome: "normal", code: "too_few_tasks", reason, numbers };
     }
-    return { outcome: "normal", code: "normal", reason: "Quality is normal.", numbers };
+    // Without a normal level only a rate below the floor is a drop.
+    const isNew = levels.every(({ normal }) => normal.runs < MIN_SCORED);
+    const reason = isNew
+      ? `No rule is below ${Math.round(FLOOR * 100)}%. Ratel has no earlier level to compare with yet.${since}`
+      : "Quality is normal.";
+    return { outcome: "normal", code: "normal", reason, numbers };
   }
   const { cause, text } = seen;
   const [changes, confirms] = await Promise.all([
@@ -263,6 +270,16 @@ async function decide(
     unknown_cost: "unknown_cost",
   };
   return wait(codes[started.code] ?? "not_started", started.message);
+}
+
+/** Why the scores from before do not count. Empty: they do. */
+function changedText(rules: readonly ApprovedRule["scorer"][], { normal }: Periods): string {
+  const last = rules
+    .flatMap((rule) => (rule.kind === "judge" ? (rule.config.readsSince ?? []) : []))
+    .toSorted()
+    .at(-1);
+  if (!last || new Date(last) < normal.from) return "";
+  return ` The judge also reads the tool calls since ${last.slice(0, 10)}, so earlier scores do not count.`;
 }
 
 /** A real drop of a rule, else a place with many failures since the last round. Null: neither. */

@@ -5,6 +5,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { sandboxRuns } from "@/lib/views/sandboxes/schema";
 import { runCheck } from "@/lib/views/scorers/check";
 import { targetConditionCh } from "@/lib/views/scorers/clickhouse-reads";
+import { readsOf } from "@/lib/views/scorers/config";
 import {
   JUDGE_BATCH_SIZE,
   type JudgeDeps,
@@ -216,7 +217,17 @@ async function scoreChosen(
           const outcome = outcomes[index];
           if (outcome?.status === "scored") {
             const { traceId, startedAt: traceStartedAt } = trace;
-            return [{ ...outcome.score, scorerId: scorer.id, projectId, traceId, traceStartedAt }];
+            const judgeReads = readsOf(scorer);
+            return [
+              {
+                ...outcome.score,
+                judgeReads,
+                scorerId: scorer.id,
+                projectId,
+                traceId,
+                traceStartedAt,
+              },
+            ];
           }
           if (outcome?.reason === "budget_spent") open.add(trace.traceId);
           if (outcome?.reason === "call_failed") failed.add(trace.traceId);

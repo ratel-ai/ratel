@@ -16,6 +16,7 @@ import {
   sweepSliceCh,
   tracesOfTasksCh,
 } from "./clickhouse-reads";
+import { readsOf } from "./config";
 import { JUDGE_BATCH_SIZE, type JudgeDeps, judgeTraces, resolveJudgeEngine } from "./judge";
 import { openRunTraces, scorePresetTraces } from "./preset";
 import { inSample } from "./sample";
@@ -501,6 +502,7 @@ function scoresOf(
     if (outcome?.status !== "scored") return [];
     return {
       ...outcome.score,
+      judgeReads: readsOf(scorer),
       scorerId: scorer.id,
       projectId: scorer.projectId,
       traceId: trace.traceId,

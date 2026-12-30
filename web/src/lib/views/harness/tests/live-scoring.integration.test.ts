@@ -45,7 +45,7 @@ async function setup({ on = true } = {}) {
     client: telemetryReadClient,
     now: () => now,
     engine: async () => engine,
-    judge: { loadConversation: async () => ({ input: "Hi", output: "Hello" }) },
+    judge: { loadConversation: async () => ({ input: "Hi", output: "Hello", toolCalls: [] }) },
   };
   /** Live tasks that ended an hour before `from`. */
   const tasks = (count: number, from = at("12:00:00"), prefix = "t") =>

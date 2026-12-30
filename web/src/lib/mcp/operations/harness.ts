@@ -553,11 +553,21 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
   ];
 }
 
-function settingsData({ parts, budget, rules, minRules, blocked, onSince }: SettingsView) {
+function settingsData({
+  parts,
+  budget,
+  rules,
+  replyOnly,
+  minRules,
+  blocked,
+  onSince,
+}: SettingsView) {
   return {
     parts: PARTS.map((part) => ({ part, on: parts[part], blocked: blocked[part] })),
     onSince: onSince?.toISOString() ?? null,
     rules,
+    /** Their judge reads the tool calls too from the moment a part is turned on. */
+    rulesThatReadOnlyTheReply: replyOnly,
     minRules,
     liveTasksADay: LIVE_TASKS_A_DAY,
     month: {

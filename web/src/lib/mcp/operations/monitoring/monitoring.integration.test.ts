@@ -263,7 +263,7 @@ test("change_scorer creates, updates and attaches each task preset; judge_criter
   const judge = await getScorer(PROJECT, scorerId, m.db);
   assert.deepEqual(
     [judge?.kind, judge?.config],
-    ["judge", { prompt: "Did it book?", output: "boolean" }],
+    ["judge", { prompt: "Did it book?", output: "boolean", reads: "tool_calls" }],
   );
   const listed = await m.data<{
     scorers: { usage: { tasks: number; total: number; said: string } }[];

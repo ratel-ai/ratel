@@ -20,9 +20,19 @@ export {
 export const JUDGE_OUTPUTS = ["boolean", "numeric"] as const;
 export type JudgeOutput = (typeof JUDGE_OUTPUTS)[number];
 
+/**
+ * What a judge reads of a run. `reply`: its input and its output. `tool_calls`: its tool calls too,
+ * as the judge of an eval does. The store sets it (`store.ts`), never a draft.
+ */
+export type JudgeReads = "reply" | "tool_calls";
+
 export interface JudgeConfig {
   prompt: string;
   output: JudgeOutput;
+  /** Absent: `reply`, a judge from before the tool calls that no person changed since. */
+  reads?: "tool_calls";
+  /** Set when a judge that read only the reply changed to the tool calls: its scores since then. */
+  readsSince?: string;
 }
 
 /**

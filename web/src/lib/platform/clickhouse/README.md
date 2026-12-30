@@ -96,7 +96,8 @@ down or behind fails the write, and the queue tries the batch again. A failed qu
 row on one replica: the next try finds it stored. `select_sequential_consistency` is not used:
 after a failed quorum it returned no row for writes that were confirmed.
 `read-after-write.integration.test.ts` runs on two replicas (`test-cluster/docker-compose.yml`; run
-it with `--test-force-exit`). Migration `0014_logs_attributes_json` stores the jsonb text of a
+it with `--test-force-exit`). Migration `0015_scores_judge_reads` stores what
+the judge read for each score. Migration `0014_logs_attributes_json` stores the jsonb text of a
 log's attributes, so a read gives their types back (the Map holds text only).
 
 ## Jobs that change stored rows in place

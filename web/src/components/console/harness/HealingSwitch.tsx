@@ -28,7 +28,7 @@ export function HealingSwitch({
 }: {
   projectId: string;
   part: CandidateKind;
-  settings: Pick<SettingsView, "parts" | "budget" | "blocked" | "rulesHref">;
+  settings: Pick<SettingsView, "parts" | "budget" | "blocked" | "rulesHref" | "replyOnly">;
   status: { tone: Tone; text: string };
   /** False in a support session. */
   canChange: boolean;
@@ -129,6 +129,12 @@ export function HealingSwitch({
           {problem ? (
             <Callout tone="danger" title="Not changed">
               {problem}
+            </Callout>
+          ) : null}
+          {!isOn && !why && settings.replyOnly.length > 0 ? (
+            <Callout title="These rules will also read the tool calls">
+              {settings.replyOnly.join(", ")}. Until now they read only the reply, so their results
+              can change. Ratel compares only the scores from now on.
             </Callout>
           ) : null}
           <Field

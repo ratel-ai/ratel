@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { askEvalJudge, type EvalJudgeEvidence, maxEvalJudgeTokens } from "./eval-judge";
+import { judgeReading, LIVE_TOOL_CALLS } from "./eval-judge-evidence";
 
 const EVIDENCE: EvalJudgeEvidence = {
   question: "Does the output only say what the tools returned?",
@@ -151,4 +152,26 @@ test("the reserve of a call covers the text that it sends", async () => {
     toolCalls: [call("search_tools", "\u{1F99C}".repeat(200_000))],
   });
   assert.ok(maxEvalJudgeTokens(evidence) >= 2 * new TextEncoder().encode(text).length);
+});
+
+test("the small space of live scoring holds all calls together: names and failures stay", () => {
+  const read = (toolCalls: Call[]) =>
+    judgeReading({ ...EVIDENCE, input: "", output: "", toolCalls }, LIVE_TOOL_CALLS);
+  const many = Array.from({ length: 60 }, (_, n) => ({
+    name: `tool_${n}_`,
+    arguments: { q: "a".repeat(5_000) },
+    ...(n % 2 ? { error: "e".repeat(9_000) } : { result: "r".repeat(9_000) }),
+  }));
+  const { text, notSeen } = read(many);
+  assert.ok(text.length < 8_200, String(text.length));
+  for (const n of many.keys()) assert.ok(text.includes(`tool_${n}_(`), `tool_${n}_`);
+  assert.equal(text.match(/\) -> \[failed\] /g)?.length, 30);
+  assert.match(notSeen ?? "", /tool results/);
+
+  const tooMany = read(
+    Array.from({ length: 2_000 }, (_, n) => call(`t${n}_${"n".repeat(300)}`, "r")),
+  );
+  assert.ok(tooMany.text.length < 8_200, String(tooMany.text.length));
+  assert.ok(tooMany.text.includes("t0_n") && tooMany.text.includes("t1999_n"));
+  assert.match(tooMany.text, /\[\d+ tool calls are missing here\]/);
 });

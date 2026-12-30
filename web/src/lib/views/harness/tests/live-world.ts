@@ -24,6 +24,8 @@ export type Traffic = {
   model?: (index: number) => string;
   /** The version of the Catalog prompt "support" that the tasks name. */
   promptVersion?: number;
+  /** What the judge read for the scores. */
+  judgeReads?: "reply" | "tool_calls";
 };
 
 /** Every nth task, so a rate is exact. */
@@ -34,7 +36,7 @@ let traces = 0;
 /** Closed turns with their traces and a score of each rule. Returns the trace ids. */
 export async function seedTraffic(
   { db, projectId, now, rules }: { db: HarnessDb; projectId: string; now: Date; rules: string[] },
-  { days, tasks, fails, topic, tool, toolFails, model, promptVersion }: Traffic,
+  { days, tasks, fails, topic, tool, toolFails, model, promptVersion, judgeReads }: Traffic,
 ): Promise<string[]> {
   const [first, last] = days;
   const step = ((first - last) * DAY_MS) / (tasks + 1);
@@ -110,7 +112,7 @@ export async function seedTraffic(
       rows.map(({ index, traceId, at }) => {
         const passed = !fails(index);
         const value = passed ? 1 : 0;
-        return { scorerId, projectId, traceId, traceStartedAt: at, value, passed };
+        return { scorerId, projectId, traceId, traceStartedAt: at, value, passed, judgeReads };
       }),
     ),
   );

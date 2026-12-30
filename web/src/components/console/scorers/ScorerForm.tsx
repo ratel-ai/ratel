@@ -25,7 +25,7 @@ import {
   formatTimestamp,
   shortId,
 } from "@/lib/synthesis/traces/v2/format";
-import { type DraftField, parseScorerDraft } from "@/lib/views/scorers/config";
+import { type DraftField, parseScorerDraft, readsOf } from "@/lib/views/scorers/config";
 import {
   FIELD_LABELS,
   KIND_LABELS,
@@ -203,6 +203,7 @@ export function ScorerFormBody({
               set={set}
               errorOf={errorOf}
               fixedOutput={scorer?.kind === "judge"}
+              changesReading={scorer !== null && readsOf(scorer) === "reply"}
             />
           )}
         </div>
@@ -499,15 +500,18 @@ function JudgeFields({
   set,
   errorOf,
   fixedOutput,
+  changesReading,
 }: Controls & {
   /** An existing scorer keeps its answer, so its results stay on one scale. */
   fixedOutput: boolean;
+  /** A judge from before the tool calls, which reads them after a save. */
+  changesReading: boolean;
 }) {
   return (
     <>
       <Field
         label="Question"
-        description="A model reads the trace's input and output and answers this."
+        description="A model reads the trace's input, tool calls and output, and answers this."
         error={errorOf("prompt")}
       >
         {(control) => (
@@ -519,6 +523,12 @@ function JudgeFields({
           />
         )}
       </Field>
+      {changesReading ? (
+        <Callout title="After you save, this judge also reads the tool calls">
+          Until now it read only the input and the output. Its new results can differ, so Harness
+          and the alerts do not compare them with the earlier ones.
+        </Callout>
+      ) : null}
       <Choice label="Answer">
         <SegmentedControl
           label="Answer"

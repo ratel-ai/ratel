@@ -18,6 +18,7 @@ import { projects } from "@/lib/platform/projects/schema";
 import type {
   CheckConfig,
   JudgeConfig,
+  JudgeReads,
   PresetConfig,
   ScorerFilter,
   ScorerKind,
@@ -122,6 +123,8 @@ export type NewTraceScore = {
   value: number;
   passed?: boolean | null;
   confidence?: number | null;
+  /** What the judge read of the run (`config.ts#readsOf`). */
+  judgeReads?: JudgeReads | "";
   traceStartedAt: Date;
   scoredAt?: Date;
 };

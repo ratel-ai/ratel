@@ -13,7 +13,8 @@ import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
 import { wilsonInterval } from "@/lib/readings/stats";
 import { sandboxRuns } from "@/lib/views/sandboxes/schema";
-import { traceScorers } from "@/lib/views/scorers/schema";
+import { sameScorerCh } from "@/lib/views/scorers/clickhouse-reads";
+import { listScorers } from "@/lib/views/scorers/store";
 import type { HarnessDb } from "./queries";
 import type { HarnessArmResultRow, HarnessLiveTextRow, HarnessRunRow } from "./schema";
 import { SURE_Z } from "./thresholds";
@@ -135,7 +136,7 @@ export function trackOf(
   const named = plan.prompt ? " that name the version of this prompt" : "";
   if (after.runs === 0 && scores.afterAny > 0) {
     return waiting(
-      `No scorer has a pass or a fail from the 7 days before it went live${named ? `, on runs${named}` : ""}.`,
+      `No scorer has a pass or a fail from the 7 days before it went live${named ? `, on runs${named}` : ""}. A scorer that changed counts from its change on.`,
     );
   }
   if (after.runs < ENOUGH_RUNS && !over) {
@@ -243,19 +244,11 @@ export async function readLiveScores(
   { db, client }: { db: HarnessDb; client: ClickHouseClient },
 ): Promise<LiveScores> {
   const [scorers, tests] = await Promise.all([
-    db
-      .select({ id: traceScorers.id, name: traceScorers.name, updatedAt: traceScorers.updatedAt })
-      .from(traceScorers)
-      .where(eq(traceScorers.projectId, projectId)),
+    listScorers(projectId, db),
     testTraces(projectId, plan.before.from, plan.after.to, db),
   ]);
   const empty: LiveScores = { total: sidesOf([]), scorers: [], afterAny: 0 };
-  // A scorer that changed asks another question, so only its results since then count.
-  const sameScorer = chOr(
-    ...scorers.map(
-      ({ id, updatedAt }) => ch`(scorer_id = ${id} AND trace_started_at >= ${updatedAt})`,
-    ),
-  );
+  const sameScorer = sameScorerCh(scorers);
   if (!sameScorer) return empty;
   const live = ch`FROM scores FINAL
     WHERE project_id = ${projectId} AND passed IS NOT NULL AND ${sameScorer}

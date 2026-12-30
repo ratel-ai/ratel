@@ -1,8 +1,9 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
-import { type ChSql, ch, or as chOr, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { type ChSql, ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
 import { traceTurnOutcomes } from "@/lib/readings/trace-signals/schema";
 import { catalogFingerprints } from "@/lib/synthesis/quality/schema";
+import { sameScorerCh } from "@/lib/views/scorers/clickhouse-reads";
 import {
   type ChangeFacts,
   type DecisionNumbers,
@@ -42,12 +43,7 @@ async function scoresIn(
   period: Period,
   db: HarnessDb,
 ): Promise<ChSql | null> {
-  // A rule that changed asks another question, so only its results since then count.
-  const same = chOr(
-    ...rules.map(
-      ({ id, updatedAt }) => ch`(scorer_id = ${id} AND trace_started_at >= ${updatedAt})`,
-    ),
-  );
+  const same = sameScorerCh(rules);
   if (!same) return null;
   const tests = await testTraces(projectId, period.from, period.to, db);
   return ch`FROM scores FINAL
