@@ -10,7 +10,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { useCardLook } from "@/components/console/agent/CardLook";
 import type { OnboardingCardControls } from "@/lib/contracts/onboarding-card";
 import { SetupSeatProvider, useSetupSeat } from "./seat";
 
@@ -40,17 +39,13 @@ export function HelpPair({ card, help }: { card: ReactNode; help: ReactNode }) {
     [],
   );
   // The button that opened or closed it is hidden now: the focus goes to the card that shows.
-  const root = useRef<HTMLDivElement>(null);
   const shown = useRef(open);
   useEffect(() => {
     if (shown.current === open) return;
     shown.current = open;
-    const shows = root.current
-      ? root.current.querySelector<HTMLElement>(
-          ":scope > :not([hidden]) [data-setup-card], :scope > [data-setup-card]",
-        )
-      : document.querySelector<HTMLElement>("[data-front] [data-setup-card]");
-    shows?.focus({ preventScroll: true });
+    document
+      .querySelector<HTMLElement>("[data-front] [data-setup-card]")
+      ?.focus({ preventScroll: true });
   }, [open]);
   const seat = useSetupSeat();
   const { onCover } = seat;
@@ -62,27 +57,17 @@ export function HelpPair({ card, help }: { card: ReactNode; help: ReactNode }) {
   // It was opened one time: from then on what stands beside the cards comes up.
   const [moved, setMoved] = useState(false);
   if (open && !moved) setMoved(true);
-  // In the deck the help card lies on the card that it helps, and both are cards of the table.
-  if (useCardLook() === "deck") {
-    return (
-      <>
-        <SetupSeatProvider value={{ ...seat, depth: open ? 1 : 0, moved: moved || seat.moved }}>
-          <HelpContext.Provider value={forCard}>{card}</HelpContext.Provider>
-        </SetupSeatProvider>
-        {open ? (
-          <SetupSeatProvider value={HELP_SEAT}>
-            <HelpContext.Provider value={forHelp}>{help}</HelpContext.Provider>
-          </SetupSeatProvider>
-        ) : null}
-      </>
-    );
-  }
+  // The help card lies on the card that it helps, and both are cards of the table.
   return (
-    <div ref={root}>
-      <div hidden={open}>
+    <>
+      <SetupSeatProvider value={{ ...seat, depth: open ? 1 : 0, moved: moved || seat.moved }}>
         <HelpContext.Provider value={forCard}>{card}</HelpContext.Provider>
-      </div>
-      {open ? <HelpContext.Provider value={forHelp}>{help}</HelpContext.Provider> : null}
-    </div>
+      </SetupSeatProvider>
+      {open ? (
+        <SetupSeatProvider value={HELP_SEAT}>
+          <HelpContext.Provider value={forHelp}>{help}</HelpContext.Provider>
+        </SetupSeatProvider>
+      ) : null}
+    </>
   );
 }

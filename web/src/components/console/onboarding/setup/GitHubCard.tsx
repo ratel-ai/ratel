@@ -14,7 +14,7 @@ import { githubInstallAction } from "@/app/onboarding/actions";
 import { AccountRow } from "@/components/console/onboarding/setup/AccountRow";
 import { GitHubLogo } from "@/components/console/onboarding/setup/brand-logos";
 import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
-import { SetupRow, SetupRows, useSetupBody } from "./parts";
+import { SETUP_BODY, SetupRow, SetupRows } from "./parts";
 import { SetupCardActions, SetupCardFrame, type SetupCardView } from "./SetupCardFrame";
 
 export type GitHubSetup = {
@@ -45,7 +45,6 @@ export function GitHubCard({
   /** Null while it loads. */
   setup: GitHubSetup | null;
 }) {
-  const room = useSetupBody();
   if (setup?.toLink) {
     return <PickCard projectId={projectId} card={card} setup={setup} repositories={setup.toLink} />;
   }
@@ -68,7 +67,7 @@ export function GitHubCard({
             </p>
           }
         >
-          <div className={cn("flex flex-col", room.centered)}>
+          <div className={cn("flex flex-col", SETUP_BODY)}>
             <WhatItDoes />
           </div>
         </SplitCardEvidence>
@@ -162,7 +161,6 @@ function PickCard({
   setup: GitHubSetup;
   repositories: readonly Repository[];
 }) {
-  const room = useSetupBody();
   const [linking, setLinking] = useState<number | null>(null);
   const only = repositories.length === 1 ? repositories[0] : undefined;
   const owner = setup.account?.login;
@@ -199,7 +197,7 @@ function PickCard({
             ) : undefined
           }
         >
-          <div className={cn("flex flex-col", room.body)}>
+          <div className={cn("flex flex-col", SETUP_BODY)}>
             {setup.account ? (
               <div className="border-b border-line">
                 <AccountRow

@@ -4,13 +4,7 @@ import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { Input } from "@ratel/design-system/input";
-import {
-  SPLIT_CARD_NARROW,
-  SplitCard,
-  SplitCardStage,
-  SplitCardText,
-  SplitCardTitle,
-} from "@ratel/design-system/split-card";
+import { SplitCardStage } from "@ratel/design-system/split-card";
 import { X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -25,16 +19,14 @@ import {
   useTransition,
 } from "react";
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
-import { useCardLook } from "@/components/console/agent/CardLook";
 import { HowIWork } from "@/components/console/onboarding/setup/HowIWork";
-import { plainLook } from "@/components/console/onboarding/setup/look";
 import { QuietButton } from "@/components/console/onboarding/setup/SetupCardFrame";
 import { projectRoot } from "@/lib/console/navigation";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
 import { foldInto } from "./fold";
 
-/** Only the look `deck` loads it, with its styles. */
+/** Loaded with its styles. */
 const WelcomeLandscape = dynamic(() =>
   import("./WelcomeLandscape").then((module) => module.WelcomeLandscape),
 );
@@ -76,8 +68,6 @@ export function WelcomeCard({
   fields?: ReactNode;
 }) {
   const router = useRouter();
-  const deck = useCardLook() === "deck";
-  const form = useId();
   const title = useId();
   const [how, setHow] = useState(false);
   // Held here, not by the form: a form action resets its fields, and an error must keep them.
@@ -92,10 +82,8 @@ export function WelcomeCard({
   useEffect(() => {
     if (!created) return;
     freshKeys.keep(created.id, { apiKey: created.apiKey, keyRevealable: created.keyRevealable });
-    const go = () => router.replace(projectRoot(created.id));
-    if (deck) foldInto(go);
-    else go();
-  }, [created, router, deck]);
+    foldInto(() => router.replace(projectRoot(created.id)));
+  }, [created, router]);
   // Until the Overview is there the card stays as it is, its button busy.
   const busy = pending || created !== null;
   const first = organization?.isFirstProject ?? true;
@@ -110,27 +98,18 @@ export function WelcomeCard({
     <input type="hidden" name="organizationId" value={organization.id} />
   ) : null;
   const close =
-    first || !organization
-      ? undefined
-      : (className: string) => (
-          <Link
-            href={`/org/${encodeURIComponent(organization.slug)}`}
-            aria-label="Close"
-            className={cn(
-              buttonVariants({ size: "icon-sm", variant: "ghost" }),
-              "rounded-full",
-              className,
-            )}
-          >
-            <X aria-hidden />
-          </Link>
-        );
-  const look = plainLook({
-    topic: first ? words.topic : ["New project"],
-    pose: words.pose,
-    className: "h-40",
-    close: close && ((className) => close(cn("-mr-1.5 ml-auto", className))),
-  });
+    first || !organization ? undefined : (
+      <Link
+        href={`/org/${encodeURIComponent(organization.slug)}`}
+        aria-label="Close"
+        className={cn(
+          buttonVariants({ size: "icon-sm", variant: "ghost" }),
+          "welcome-close rounded-full",
+        )}
+      >
+        <X aria-hidden />
+      </Link>
+    );
   const nameInput = (id: string) => (
     <Input
       {...NO_FILL}
@@ -179,83 +158,46 @@ export function WelcomeCard({
     </QuietButton>
   );
 
-  if (deck) {
-    // One field has its button in it. More fields stand one under the other, and the button after them.
-    const alone = !workspaceField && !fields;
-    return (
-      <WelcomeLandscape action={close?.("welcome-close")}>
-        <form id={form} onSubmit={onSubmit} aria-labelledby={title} className="welcome-form">
-          {organizationId}
-          <div className="welcome-words welcome-calm">
-            <h1 id={title} className="welcome-title">
-              {words.title}
-            </h1>
-            <p className="welcome-text">{words.text}</p>
-            <div className="welcome-fields @container/split">
-              <Field label="Name your project">
-                {(id) =>
-                  alone ? (
-                    <div className="welcome-start">
-                      {nameInput(id)}
-                      {create}
-                    </div>
-                  ) : (
-                    nameInput(id)
-                  )
-                }
-              </Field>
-              {workspaceField}
-              {fields}
-              {problem}
-              <div className="welcome-row">
-                {alone ? null : create}
-                <span className={alone ? "-ml-2.5" : undefined}>{seeHow}</span>
-              </div>
+  // One field has its button in it. More fields stand one under the other, and the button after them.
+  const alone = !workspaceField && !fields;
+  return (
+    <WelcomeLandscape action={close}>
+      <form onSubmit={onSubmit} aria-labelledby={title} className="welcome-form">
+        {organizationId}
+        <div className="welcome-words welcome-calm">
+          <h1 id={title} className="welcome-title">
+            {words.title}
+          </h1>
+          <p className="welcome-text">{words.text}</p>
+          <div className="welcome-fields @container/split">
+            <Field label="Name your project">
+              {(id) =>
+                alone ? (
+                  <div className="welcome-start">
+                    {nameInput(id)}
+                    {create}
+                  </div>
+                ) : (
+                  nameInput(id)
+                )
+              }
+            </Field>
+            {workspaceField}
+            {fields}
+            {problem}
+            <div className="welcome-row">
+              {alone ? null : create}
+              <span className={alone ? "-ml-2.5" : undefined}>{seeHow}</span>
             </div>
           </div>
-          {how ? (
-            <SplitCardStage className="welcome-how">
-              <HowIWork />
-            </SplitCardStage>
-          ) : null}
-        </form>
-      </WelcomeLandscape>
-    );
-  }
-
-  return (
-    <form
-      id={form}
-      onSubmit={onSubmit}
-      className={cn("mx-auto w-full", how ? "max-w-[1120px]" : SPLIT_CARD_NARROW)}
-    >
-      {organizationId}
-      <SplitCard
-        aria-labelledby={title}
-        className="card-enter"
-        foldable={false}
-        {...look.card}
-        evidence={how ? <HowIWork /> : undefined}
-        actions={
-          <div className="flex w-full items-center justify-between gap-2 py-2">
-            <span className="-ml-2.5">{seeHow}</span>
-            {create}
-          </div>
-        }
-      >
-        {look.lead}
-        <SplitCardTitle id={title} aria-level={1} className={look.under.title}>
-          {words.title}
-        </SplitCardTitle>
-        <SplitCardText className={look.under.text}>{words.text}</SplitCardText>
-        <div className="mt-6 flex flex-col gap-5">
-          <Field label="Name your project">{nameInput}</Field>
-          {workspaceField}
-          {fields}
-          {problem}
         </div>
-      </SplitCard>
-    </form>
+        {how ? (
+          <SplitCardStage className="welcome-how">
+            <HowIWork />
+          </SplitCardStage>
+        ) : null}
+      </form>
+    </WelcomeLandscape>
   );
 }
 

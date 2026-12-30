@@ -4,7 +4,7 @@ import { paperStyle } from "@ratel/design-system/paper";
 import type { ReactNode } from "react";
 
 /**
- * `/onboarding` with the look `deck`: the night fills the window, and the words of the step stand on
+ * `/onboarding`: the night fills the window, and the words of the step stand on
  * the calm part of its sky. The browser takes one of the two pictures, for a wide window or a phone.
  */
 export function WelcomeLandscape({

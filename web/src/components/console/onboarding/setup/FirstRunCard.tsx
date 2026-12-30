@@ -3,17 +3,12 @@
 import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import { SplitCardEvidence } from "@ratel/design-system/split-card";
 import { toast } from "@ratel/design-system/toast";
-import { Activity } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { addSetupDashboardAction } from "@/app/onboarding/actions";
-import { useCardLook } from "@/components/console/agent/CardLook";
-import { EvidenceBody } from "@/components/console/agent/evidence/bodies";
 import { EvidenceFrame } from "@/components/console/agent/evidence/deck/frame";
-import { useEvidenceRoom } from "@/components/console/agent/evidence/parts";
 import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
 import { dashboardHref } from "@/lib/views/dashboards/links";
 import type { CardEvidenceData } from "@/lib/views/home/card-evidence";
@@ -56,10 +51,8 @@ export function FirstRunCard({
   card: SetupCardView;
   first: FirstRun | null;
 }) {
-  const room = useEvidenceRoom();
   const mood = useSunrise(projectId);
   const run = first?.run.run;
-  const deck = useCardLook() === "deck";
   // With no run yet its spans may still be on their way; a project with SDK events only has none.
   useOpenRun(run ? run.incomplete : true, run ? OPEN_RUN_READS : MISSING_RUN_READS);
   return (
@@ -90,7 +83,7 @@ export function FirstRunCard({
         </SetupCardActions>
       }
       evidence={
-        first && deck ? (
+        first ? (
           <EvidenceFrame
             title="Your first run"
             fact={startedAgo(first.run.run.startedAt)}
@@ -98,19 +91,6 @@ export function FirstRunCard({
           >
             <FirstRunLegs data={first.run} />
           </EvidenceFrame>
-        ) : first ? (
-          <SplitCardEvidence
-            icon={<Activity strokeWidth={1.5} />}
-            title={first.run.run.title}
-            fact={startedAgo(first.run.run.startedAt)}
-            footer={
-              first.note ? <p className="min-w-0 flex-1 text-pretty">{first.note}</p> : undefined
-            }
-          >
-            <div className={room.body}>
-              <EvidenceBody projectId={projectId} data={first.run} />
-            </div>
-          </SplitCardEvidence>
         ) : undefined
       }
     />

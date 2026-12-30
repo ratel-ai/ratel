@@ -3,29 +3,18 @@
 import { cn } from "@ratel/design-system/cn";
 import { Skeleton } from "@ratel/design-system/states";
 import type { ReactNode } from "react";
-import { useCardLook } from "@/components/console/agent/CardLook";
 
 /** What the evidence of the setup cards is built from. */
 
 /**
  * The height of a setup card's evidence, and of its skeleton: a card keeps its size as it loads. In
- * one column the body takes the room it needs. A `centered` body stands in the middle of its room in
- * the `plain` look, and at its top in the deck.
+ * one column the body takes the room it needs.
  */
-const SETUP_BODY = {
-  deck: { body: "@min-[870px]/split:min-h-66", centered: "@min-[870px]/split:min-h-66" },
-  plain: {
-    body: "@min-[870px]/split:min-h-72",
-    centered: "justify-center @min-[870px]/split:min-h-72",
-  },
-} as const;
-
-export const useSetupBody = () => SETUP_BODY[useCardLook()];
+export const SETUP_BODY = "@min-[870px]/split:min-h-66";
 
 export function SetupSkeleton() {
-  const { body } = useSetupBody();
   return (
-    <div role="status" aria-busy="true" className={cn("flex flex-col", body)}>
+    <div role="status" aria-busy="true" className={cn("flex flex-col", SETUP_BODY)}>
       <span className="sr-only">Loading</span>
       <Skeleton className="min-h-40 w-full flex-1" />
     </div>

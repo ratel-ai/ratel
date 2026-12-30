@@ -14,7 +14,6 @@ import { PROJECT_LIMIT_PARAM, PROJECT_LIMIT_VALUE } from "@/lib/platform/project
 import { listProjectsForOrganization } from "@/lib/platform/projects/queries";
 import { getSessionContext } from "@/lib/platform/session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
-import { cardLook } from "@/lib/views/home/card-look-gate";
 import { onboardingScreen } from "./screen";
 
 // @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
@@ -109,6 +108,5 @@ export default async function OnboardingPage({
       isFirstProject: !projects.some((project) => !project.isDemo),
     },
     workspaceName,
-    look: await cardLook({ organizationId: organization.id, actor: ctx.user.externalId }),
   });
 }
