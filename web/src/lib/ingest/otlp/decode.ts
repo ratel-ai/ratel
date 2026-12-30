@@ -154,6 +154,7 @@ function normalizeSpan(
     events: (span.events ?? []).map(normalizeEvent),
     links: (span.links ?? []).map(normalizeLink),
     statusCode: span.status?.code ?? 0,
+    statusMessage: span.status?.message || null,
     resourceAttributes,
     scopeName,
   };

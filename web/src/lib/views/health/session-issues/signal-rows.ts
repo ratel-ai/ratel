@@ -268,10 +268,31 @@ export function sameIssue(
   return session.toolIds.length === 1 && session.toolIds[0] === health.toolIds[0];
 }
 
+/** The share of a tool's failed turns that must be unchanged retries for that issue to tell its error. */
+const RETRIES_TELL_ERROR = 0.5;
+
+/**
+ * Whether an issue of Agent health tells an error that is not listed itself (`unlisted`): the
+ * agent's loop on it, or the same call sent again in most of the turns where the tool failed. Pure.
+ */
+export function tellsError(
+  health: Pick<IssueInput, "kind" | "toolIds" | "subjectKey" | "taskId" | "metrics">,
+  error: MatchableIssue,
+): boolean {
+  if (sameIssue(health, error)) return true;
+  const { share } = health.metrics;
+  return (
+    health.kind === "identical_retry" &&
+    typeof share === "number" &&
+    share >= RETRIES_TELL_ERROR &&
+    sameIssue(health, { ...error, kind: "retry_while_failing" })
+  );
+}
+
 export interface HealthIssueRows {
   /** Agent health's issues no session issue tells, worst first as Agent health orders them. */
   rows: HealthIssueRow[];
-  /** By session issue id: the issues of Agent health it tells too. */
+  /** By session issue id: the issues of Agent health it tells too. An error not listed itself: the ones that tell it. */
   matched: Record<string, HealthMatch[]>;
 }
 
@@ -284,7 +305,7 @@ export function healthIssueRows(
   projectId: string,
   issues: readonly IssueInput[],
   session: readonly MatchableIssue[],
-  options: { oneList?: boolean } = {},
+  options: { oneList?: boolean; unlisted?: readonly MatchableIssue[] } = {},
 ): HealthIssueRows {
   const rows: HealthIssueRow[] = [];
   const matched: Record<string, HealthMatch[]> = {};
@@ -297,14 +318,17 @@ export function healthIssueRows(
         : null;
     if (group === null) continue;
     const href = issueHref(projectId, issue.id);
+    const tell = (one: MatchableIssue) => {
+      matched[one.id] ??= [];
+      matched[one.id]?.push({ signalId: issue.id, title: issue.title, href });
+    };
     const same = session.filter((one) => sameIssue(issue, one));
     if (same.length > 0) {
-      for (const one of same) {
-        matched[one.id] ??= [];
-        matched[one.id]?.push({ signalId: issue.id, title: issue.title, href });
-      }
+      same.forEach(tell);
       continue;
     }
+    // Not listed itself, so the row stays and tells the error.
+    options.unlisted?.filter((one) => tellsError(issue, one)).forEach(tell);
     rows.push({
       id: `health:${issue.id}`,
       signalId: issue.id,

@@ -119,6 +119,34 @@ export function organizationSettingsTabs(
   return tabs;
 }
 
+/** The `/settings` segment right after an `/org/<slug>` or `/project/<id>` root. */
+const SETTINGS_ROOT = /^\/(?:org|project)\/[^/?#]*\/settings(?=[/?#]|$)/;
+
+/** A section's path under its settings root ("" for General, "/api-keys"). */
+function underSettings(path: string): string | null {
+  const root = SETTINGS_ROOT.exec(path);
+  if (!root) return null;
+  const rest = path.slice(root[0].length).split(/[?#]/)[0] ?? "";
+  return rest === "/" ? "" : rest;
+}
+
+/**
+ * The section the address opens, matched by its path under the settings root, so the sections may
+ * be built before the page knows its project or organization (`projectSettingsTabs("")`).
+ */
+export function currentSettingsSection(
+  sections: readonly SettingsSection[],
+  pathname: string,
+): SettingsSection | undefined {
+  const here = underSettings(pathname);
+  if (here === null) return undefined;
+  return sections.find((section) => {
+    const path = underSettings(section.href);
+    if (path === null) return false;
+    return section.exact ? here === path : here === path || here.startsWith(`${path}/`);
+  });
+}
+
 export type SearchParamsRecord = Record<string, string | readonly string[] | undefined>;
 
 /**

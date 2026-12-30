@@ -38,10 +38,14 @@ export function shippedByFix(
   return out;
 }
 
-/** The fix's newest shipment, under its id or any id merged into it; null when it has not shipped. */
+/**
+ * The fix's newest shipment, under its id or any id merged into it; null when it has not shipped.
+ * A hallucination's fix is one for its cause on every tool, so a shipment does not cover a tool
+ * where the cause first showed after it: the fix is open again.
+ */
 export function shippedFor(
   shipped: Readonly<Record<string, FixShipped>> | null | undefined,
-  fix: Pick<Fix, "id" | "aliases">,
+  fix: Pick<Fix, "id" | "aliases"> & Partial<Pick<Fix, "detail">>,
 ): FixShipped | null {
   if (!shipped) return null;
   let best: FixShipped | null = shipped[fix.id] ?? null;
@@ -49,6 +53,14 @@ export function shippedFor(
     const other = shipped[alias];
     if (other && (!best || other.shippedAt > best.shippedAt)) best = other;
   }
+  const { detail } = fix;
+  const since = best?.shippedAt;
+  if (
+    since &&
+    detail?.source === "hallucination" &&
+    detail.places.some(({ firstAt }) => firstAt > since)
+  )
+    return null;
   return best;
 }
 

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { resolveConfig } from "@/config";
 import { type BoatProviderOptions, createBoatProvider } from "../adapters/boat-provider";
+import { sandboxProvider } from "../adapters/provider-from-env";
 import { snapshotName, snapshotPrefix } from "../domain/snapshot-name";
 import {
   accountRefusedReason,
@@ -102,6 +104,34 @@ describe("startVm", () => {
     assert.equal(create?.json?.snapshots, false);
     assert.equal(create?.json?.noEnv, true);
     assert.deepEqual(create?.json?.network, { mode: "deny", inbound: "boat-only" });
+  });
+
+  test("only a VM that builds from source has the size of a build", async () => {
+    const prepare = { ...RUN, purpose: "prepare" as const };
+    await provider().startVm({ ...prepare, buildsSource: true });
+    await provider({ buildVmType: "large" }).startVm({ ...prepare, buildsSource: true });
+    await provider({ vmType: "large" }).startVm({ ...prepare, buildsSource: true });
+    await provider({ buildVmType: "large" }).startVm(prepare);
+    assert.deepEqual(
+      calls("POST", /\/sandboxes$/).map(({ json }) => json?.type),
+      ["default", "large", "large", "small"],
+    );
+  });
+
+  test("BOAT_VM_TYPE and BOAT_BUILD_VM_TYPE give the sizes", async () => {
+    const env = {
+      BOAT_API_KEY: KEY,
+      BOAT_API_URL: server.url,
+      BOAT_VM_TYPE: "default",
+      BOAT_BUILD_VM_TYPE: "large",
+    };
+    const configured = sandboxProvider(resolveConfig({ env }), "test");
+    await configured?.startVm({ ...PREPARE, buildsSource: true });
+    await configured?.startVm(PREPARE);
+    assert.deepEqual(
+      calls("POST", /\/sandboxes$/).map(({ json }) => json?.type),
+      ["large", "default"],
+    );
   });
 
   test("an allow list goes as the allow mode", async () => {

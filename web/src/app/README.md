@@ -6,7 +6,7 @@ The Next.js App Router tree of the platform: pages, layouts and route handlers.
 |---|---|
 | `layout.tsx` | the root layout: the html document, the browser config script and the edition's provider, read per request |
 | `page.tsx` | `/`: redirects to the project the reader was last in, else onboarding |
-| `(console)/` | every console page, under one shell (`(console)/layout.tsx`). Gated areas are nested route groups whose layout calls `notFound()` when their flag is off: `(evals-gate)`, `(sandbox-gate)`. `(repositories-gate)` (Settings > Repositories, on for every project) takes the project and settings layouts itself. `(session-replay)` and `(stage-spine)` (Tasks and Ship) group pages whose layouts take the project layout themselves |
+| `(console)/` | every console page, under one shell (`(console)/layout.tsx`). Gated areas are nested route groups whose layout calls `notFound()` when their flag is off: `(evals-gate)`, `(sandbox-gate)`, `(sentiment-gate)` (Sentiment analysis, `sentimentAnalysis`) and `(connect-gate)` (`/connect`, `agentConnect`). `(repositories-gate)` (Settings > Repositories, on for every project) takes the project and settings layouts itself. `(session-replay)` and `(stage-spine)` (Tasks and Ship) group pages whose layouts take the project layout themselves |
 | `(report)/`, `share/` | the health report and the shared links, outside the console shell |
 | `onboarding/`, `maintenance/` | project creation (`CreateProjectForm`, the naming step, drawn by `screen.tsx` with the edition's backdrop and access gate, the flow's first, with the workspace's name above the project's for the person who made the workspace, on its first project); the naming page also starts the sample project of an organization with no project, after its response; then `onboarding/[projectId]?step=<id>`: the steps of the first run one at a time (a step for later only when asked for by its address) and its closing screen (`?step=ready`), with the pill that follows the first trace and the funnel event of each step shown (`trackOnboardingStepAction`), centred on the edition's backdrop, which gets the flow's level and the step (its `layout.tsx` draws the card, so the card stays mounted from one step to the next); and the page shown while a workspace is on hold |
 | `api/` | route handlers: the REST and MCP endpoints, cron, and the GitHub webhook |
@@ -15,11 +15,14 @@ The Next.js App Router tree of the platform: pages, layouts and route handlers.
 | `not-found.tsx`, `error.tsx`, `global-error.tsx` | the root not-found and error pages |
 | `cache-components.test.ts`, `streamed-status.test.ts` | checks for pages under Cache Components |
 
-A console page draws its own header at once: its default export is synchronous and returns a
-`<Suspense>` whose fallback is the page's skeleton (its real header, a placeholder only where data
-decides the words), around an async component that reads. There is no `loading.tsx`: one would
-show its skeleton for every page below it. A page that only redirects needs no boundary.
-`lib/console/loading-skeletons.test.ts` checks every page and fails on a `loading.tsx`.
+A console page draws its own header at once: its default export is synchronous and draws the
+header (`ConsoleHeader`) outside every `<Suspense>`, then the body in a `<Suspense>` whose fallback
+is the body's skeleton. When several pages share the header, their `layout.tsx` draws it (project
+and organization Settings, a sandbox's sections). A part of the header that is data has its own small Suspense. There is
+no `loading.tsx`: one would show its skeleton for every page below it. A page that only redirects
+needs no boundary. `lib/console/loading-skeletons.test.ts` checks every page and fails on a
+`loading.tsx`; its `HEADER_IN_SKELETON` list names the pages that still draw their header inside
+their skeleton.
 
 A page that is not found, gated off or not allowed answers HTTP 200 with the not-found page and a
 `noindex` tag, because the shell streams first. Do not split a route group out of `(console)` or

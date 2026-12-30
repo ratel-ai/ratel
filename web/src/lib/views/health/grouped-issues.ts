@@ -223,7 +223,7 @@ export function shownTitle(row: Pick<IssueRow, "title" | "tools">): string {
 const shortTool = (toolId: string): string => toolId.replace(/^mcp__.+?__/, "");
 
 /** A session issue's name and the tool it is about. */
-function sessionTitle(issue: SessionIssueRow): string {
+export function sessionTitle(issue: SessionIssueRow): string {
   const label = problemLabel(issue);
   const tool = issue.toolIds[0];
   return tool ? `${label} · ${shortTool(tool)}` : label;

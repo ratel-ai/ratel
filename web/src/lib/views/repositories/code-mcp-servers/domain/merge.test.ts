@@ -24,6 +24,7 @@ const found = (entryPoint: string, over: Partial<DetectedServer> = {}): Detected
   possibleTools: [],
   dynamicTools: false,
   dockerfilePath: null,
+  container: { dockerfiles: [], endpoint: null },
   ...over,
 });
 const plan = (before: StoredServer[], after: DetectedServer[]) => {

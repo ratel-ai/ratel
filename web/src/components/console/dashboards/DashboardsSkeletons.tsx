@@ -8,8 +8,9 @@ function slots(count: number): string[] {
 }
 
 /**
- * The Dashboards pages while they load (DESIGN.md, Loading): each page's real header, a
- * placeholder only where the dashboard decides the words, then the body's shape.
+ * The Dashboards pages while they load (DESIGN.md, Loading). The list and Templates draw their
+ * header outside their Suspense, so theirs are the body alone; one dashboard still draws its real
+ * header, a placeholder where the dashboard decides the words, then the body's shape.
  */
 
 /** Under the Templates title. */
@@ -24,20 +25,17 @@ function Status() {
   );
 }
 
-/** Dashboards: the title, then the list. */
+/** The Dashboards list under the page's header: the rows. */
 export function DashboardsListSkeleton() {
   return (
-    <Page>
+    <>
       <Status />
-      <PageHeader title="Dashboards" actions={<Skeleton className="h-7 w-28" />} />
-      <PageBody wide>
-        <div aria-hidden className="flex flex-col gap-2">
-          {slots(5).map((slot) => (
-            <Skeleton key={slot} className="h-10 w-full" />
-          ))}
-        </div>
-      </PageBody>
-    </Page>
+      <div aria-hidden className="flex flex-col gap-2">
+        {slots(5).map((slot) => (
+          <Skeleton key={slot} className="h-10 w-full" />
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -71,26 +69,19 @@ export function DashboardSkeleton() {
   );
 }
 
-/** Templates: the crumb, title and description, the search, then a grid of cards. */
+/** Templates under the page's header: the search, then a grid of cards. */
 export function TemplatesSkeleton() {
   return (
-    <Page>
+    <>
       <Status />
-      <PageHeader
-        title="Templates"
-        crumbs={dashboardsCrumbs()}
-        description={TEMPLATES_DESCRIPTION}
-      />
-      <PageBody className="gap-5">
-        <div aria-hidden className="flex flex-col gap-5">
-          <Skeleton className="h-8 w-full max-w-md" />
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {slots(6).map((slot) => (
-              <Skeleton key={slot} className="h-40 w-full" />
-            ))}
-          </div>
+      <div aria-hidden className="flex flex-col gap-5">
+        <Skeleton className="h-8 w-full max-w-md" />
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {slots(6).map((slot) => (
+            <Skeleton key={slot} className="h-40 w-full" />
+          ))}
         </div>
-      </PageBody>
-    </Page>
+      </div>
+    </>
   );
 }

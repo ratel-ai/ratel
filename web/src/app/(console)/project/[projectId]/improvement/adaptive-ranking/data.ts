@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { cache } from "react";
 import type {
   RankingClusterRow,
   RankingDetailsData,
@@ -6,6 +7,7 @@ import type {
 } from "@/components/console/adaptive-ranking/RankingDetails";
 import type { RankingGraphView } from "@/components/console/adaptive-ranking/RankingView";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import {
   type CatalogDrift,
@@ -106,6 +108,15 @@ function metricRows(view: BoostView): RankingMetric[] {
     share: metric.id.startsWith("recall"),
   }));
 }
+
+/**
+ * The ranking once per request (React `cache`): a page reads it in the header's actions (and a
+ * graph's name) and in the body, each in its own Suspense. Null without a database.
+ */
+export const readRanking = cache(
+  async (projectId: string, graphKey: string | null, fromPath: boolean) =>
+    (await dbConfigured()) ? loadRanking({ projectId, graphKey, fromPath }) : null,
+);
 
 /**
  * Everything the Adaptive ranking page reads for one graph: the comparison

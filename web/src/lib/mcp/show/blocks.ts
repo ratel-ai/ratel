@@ -30,6 +30,7 @@ import { formAsMetric } from "@/lib/views/dashboards/sql-chart";
 import { metricOfForm } from "@/lib/views/dashboards/widget";
 import { mcpServerHref } from "@/lib/views/evals/paths";
 import { percentChange, pointChange } from "@/lib/views/home/overview-model";
+import { stopsRun } from "@/lib/views/mcp-evals/domain/hosts";
 import type { ServerEvalView } from "@/lib/views/mcp-evals/service";
 import { traceHref } from "@/lib/views/scorers/paths";
 
@@ -850,6 +851,15 @@ async function resolveCards(
   return { block: shown, line };
 }
 
+/** The next step of a server, as its page names it. */
+const SETUP_LINES: Record<NonNullable<ServerEvalView["setup"]["step"]>, string> = {
+  settings: "Next: check the settings.",
+  build: "Next: build the image.",
+  tools: "Next: read the tools.",
+  eval: "Next: make the first eval.",
+  done: "The page of the server says why.",
+};
+
 /** The evals of an MCP server, as its page shows them. The names of its tools stay out of the line. */
 async function resolveServer(
   index: number,
@@ -859,7 +869,7 @@ async function resolveServer(
 ): Promise<{ block: ShownBlock; line: string }> {
   const result = await call("evals_server_get", { serverId: block.serverId });
   const server = ok(index, result) as unknown as ServerEvalView;
-  const refused = server.hosts.filter(({ state }) => state === "refused").length;
+  const refused = server.hosts.filter(stopsRun).length;
   const unset = server.secrets.filter(({ set }) => !set).length;
   const image = server.image.building
     ? "building"
@@ -877,7 +887,8 @@ async function resolveServer(
     ready,
     line: ready
       ? "Evals can run."
-      : (server.problem?.message ?? "Evals cannot run yet. The page of the server says why."),
+      : (server.problem?.message ??
+        `Evals cannot run yet. ${SETUP_LINES[server.setup.step ?? "done"]}`),
     evals,
     moreEvals: server.evals.length - evals.length,
     facts: [

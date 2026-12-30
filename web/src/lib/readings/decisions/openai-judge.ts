@@ -64,6 +64,7 @@ export interface OpenAIJudgeConfig {
   maxInputTokens?: number;
   maxDurationMs?: number;
   concurrency?: number;
+  usdPerInputToken?: number;
   now?: () => number;
   fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;

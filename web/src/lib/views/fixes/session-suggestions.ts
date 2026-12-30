@@ -795,6 +795,34 @@ export function sessionSuggestion(
           watch: `Runs that stop at the limit while still working: ${count(issue.occurrences)} ${over(issue)}.`,
           basis: "kind",
         };
+      case "tool_pending":
+        // Never a fix (`sessionIssueFixKind` gives none): what to look at.
+        return {
+          what: "Find what ends these runs before the tool they asked for starts.",
+          steps: [
+            "Look for a step limit in the agent's loop: a run that stops right after the model asks for a tool has often used its last step.",
+            "Keep the last step for an answer, or raise the limit. If there is no limit, look for a crash or a restart at that time.",
+            "Return an error when a run is stopped, so the run is not silent.",
+          ],
+          rule: "A run must end on an answer or on an error. A request for a tool that never runs is neither.",
+          watch: `Runs that stopped before a tool ran: ${count(issue.occurrences)} ${over(issue)}.`,
+          basis: "kind",
+        };
+      case "empty_answer":
+        // Never a fix (`sessionIssueFixKind` gives none): what to look at.
+        return {
+          what: "Ask the model again when its last message is empty.",
+          steps: [
+            "Check the last message before the run ends. When it has no text, call the model once more and ask for the answer.",
+            num(m.reasoningOnlyRuns) > 0
+              ? `Leave room for the answer after the reasoning: ${plural(num(m.reasoningOnlyRuns), "run", "runs")} wrote only reasoning.`
+              : "Read a few of these runs to see what came before the empty message, such as a tool result that already looked like the answer.",
+            "If there is still no text, tell the person that there is no answer.",
+          ],
+          rule: "A person who gets an empty message got no answer, even when the run ended normally.",
+          watch: `Runs that ended on an empty answer: ${count(issue.occurrences)} ${over(issue)}.`,
+          basis: "kind",
+        };
       case "costlier_model":
         return {
           what: "Find out whether the cheaper model answers this task as well as the costlier one.",

@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { resolveConfig } from "@/config";
 import type { CheckConfig } from "@/lib/contracts/check";
+import { askEvalJudge } from "@/lib/contracts/eval-judge";
 import { evalJudgeContract } from "@/lib/contracts/eval-judge.contract";
+import { resolveDecisionEngine } from "@/lib/readings/decisions/engine";
+import { assertCallsServingVendor } from "@/lib/readings/decisions/test-helpers";
 import { createDecisionJudge } from "../adapters/decision-judge";
-import type { EvalScorer } from "../domain/eval";
+import { type EvalScorer, evalScorerSchema } from "../domain/eval";
 import { freezeEvalRun, freezeSuite } from "../domain/experiment";
 import {
   checkTrial,
@@ -392,6 +396,81 @@ evalJudgeContract("the core's decision engine", ({ fetchImpl }) =>
   ),
 );
 
+test("the judge calls the vendor that serves the organization, and names and logs that one", async () => {
+  const options = [
+    { id: "yes", does: "Yes: the run meets the question." },
+    { id: "no", does: "No: the run does not meet the question." },
+  ];
+  await assertCallsServingVendor(
+    "evals_judge",
+    options[1],
+    async ({ vendor, config, model, provider }, fetchImpl) => {
+      const port = createDecisionJudge(
+        (named) => resolveDecisionEngine(config, named),
+        fetchImpl,
+        async () => ({ decisions: vendor }),
+      );
+      const judge = await port.judgeFor({ organizationId: "o", projectId: "p" });
+      assert.deepEqual([judge?.provider, judge?.model], [provider, model]);
+      const asked = await judge?.ask({ instructions: "Judge it.", input: "A run.", options });
+      assert.equal(asked?.answer?.choice, "no");
+    },
+  );
+});
+
+test("a vendor other than OpenAI reads each tool call too, and its reason says what was cut", async () => {
+  const config = resolveConfig({
+    env: { SAGE_API_KEY: "sage-1", TYPESAFE_API_KEY: "ts-1", GEMINI_API_KEY: "gem-1" },
+  });
+  for (const vendor of ["levanto", "typesafe", "google"] as const) {
+    const read: string[] = [];
+    const fetchImpl = (async (_url: unknown, init: RequestInit) => {
+      const body = JSON.parse(String(init.body)) as { state?: string; input?: string };
+      read.push(body.state ?? body.input ?? "");
+      return Response.json({
+        answers: {
+          tool: { type: "choice", choice: "t0", confidence: 0.98, probabilities: { t0: 0.98 } },
+        },
+        usage: { input_tokens: 100, total_input_tokens: 100 },
+      });
+    }) as typeof fetch;
+    const port = createDecisionJudge(
+      (named) => resolveDecisionEngine(config, named),
+      fetchImpl,
+      async () => ({ decisions: vendor }),
+    );
+    const judge = await port.judgeFor({ organizationId: "o", projectId: "p" });
+    assert.ok(judge, vendor);
+    const { answer, inputTokens } = await askEvalJudge(judge, {
+      question: "Does the output only say what the tools returned?",
+      input: "How many orders are late?",
+      earlierTurns: [],
+      expectedOutput: null,
+      output: "17 orders are late.",
+      toolCalls: [
+        { name: "search_tools", arguments: {}, result: `first${"x".repeat(200_000)}last` },
+        { name: "count_orders", arguments: {}, result: { late: 17 } },
+      ],
+    });
+    assert.equal(read.length, 2, vendor);
+    for (const text of read) {
+      assert.match(text, /-> firstx+ \[\d+ characters are missing here\] x+last\n/, vendor);
+      assert.ok(text.includes('count_orders({}) -> {"late":17}'), vendor);
+    }
+    assert.equal(answer?.passed, true, vendor);
+    assert.match(
+      answer?.notSeen ?? "",
+      /^The judge did not see [\d,]+ characters of the tool results\.$/,
+    );
+    assert.equal(
+      answer?.reason,
+      `Yes, with a confidence of 98%. The agent's output shows it. ${answer?.notSeen}`,
+      vendor,
+    );
+    assert.equal(inputTokens, 200, vendor);
+  }
+});
+
 test("with no engine configured there is no judge and no outbound call", async () => {
   let calls = 0;
   const fetchImpl = (async () => {
@@ -401,4 +480,64 @@ test("with no engine configured there is no judge and no outbound call", async (
   const port = createDecisionJudge(() => null, fetchImpl);
   assert.equal(await port.judgeFor({ organizationId: "o", projectId: "p" }), null);
   assert.equal(calls, 0);
+});
+
+const EXACT: EvalScorer = {
+  id: "exact",
+  name: "Exact",
+  gating: true,
+  definition: { kind: "check", config: { path: "output", op: "equals_expected" } },
+};
+
+test("a failed comparison with the expected answer names both values", () => {
+  const score = scoreTrial(trial({ output: "reject" }), [EXACT], new Map(), "refund");
+  assert.equal(score.result, "fail");
+  assert.equal(
+    score.scorers[0]?.reason,
+    'The expected answer is "refund". The value of output is "reject".',
+  );
+});
+
+test("a row with no expected answer is not scored: a gating scorer makes the trial invalid", () => {
+  for (const expected of [null, "", "  "]) {
+    const score = scoreTrial(trial({ output: null }), [EXACT], new Map(), expected);
+    assert.equal(score.scorers[0]?.status, "not_scored");
+    assert.equal(score.result, "invalid");
+    assert.equal(
+      score.invalidReason,
+      "The gating scorer Exact has no result: The row has no expected answer.",
+    );
+  }
+  const advisory = { ...EXACT, gating: false };
+  assert.equal(scoreTrial(trial(), [NO_REFUND, advisory], new Map(), null).result, "pass");
+});
+
+test("the reason of long values shows the place where they differ", () => {
+  const long = (end: string) => ({ list: Array.from({ length: 200 }, (_, n) => n), z: end });
+  const pairs: [unknown, string][] = [
+    [`${"x".repeat(1_000)}got`, `${"x".repeat(1_000)}want`],
+    [long("got"), JSON.stringify(long("want"))],
+  ];
+  for (const [output, expected] of pairs) {
+    const [result] = scoreTrial(trial({ output }), [EXACT], new Map(), expected).scorers;
+    assert.equal(result?.status, "fail");
+    assert.match(result?.reason ?? "", /expected answer is .*want.*The value of output is .*got/);
+    assert.ok((result?.reason.length ?? 0) < 800);
+  }
+});
+
+test("JSON that is nested too deep to compare is not scored, and the scoring does not throw", () => {
+  const deep = "[".repeat(50_000) + "]".repeat(50_000);
+  const score = scoreTrial(trial({ output: deep }), [EXACT], new Map(), "[1]");
+  assert.equal(score.scorers[0]?.status, "not_scored");
+  assert.match(score.invalidReason ?? "", /nested too deep/);
+});
+
+test("only the output compares with the expected answer, and the check has no value of its own", () => {
+  const parse = (config: object) =>
+    evalScorerSchema.safeParse({ ...EXACT, definition: { kind: "check", config } }).success;
+  assert.ok(parse({ path: "output", op: "equals_expected" }));
+  assert.ok(parse({ path: "output.route", op: "equals_expected" }));
+  assert.ok(!parse({ path: "tools", op: "equals_expected" }));
+  assert.ok(!parse({ path: "output", op: "equals_expected", value: "refund" }));
 });

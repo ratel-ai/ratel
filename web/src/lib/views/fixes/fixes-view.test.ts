@@ -11,14 +11,15 @@ import {
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { FixDetail } from "@/components/console/fixes/FixDetail";
-import { FixesPage } from "@/components/console/fixes/FixesPage";
+import { FIXES_PAGE_HEADER, FixesBody } from "@/components/console/fixes/FixesPage";
 import { FixesSkeleton } from "@/components/console/fixes/FixesSkeleton";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { buildFixes } from "@/lib/views/fixes/build";
 import { findFix, fixStats } from "@/lib/views/fixes/select";
 import { measureFix } from "@/lib/views/fixes/session-effect";
 import { shippedByFix, shippedFor } from "@/lib/views/fixes/shipped";
 import { fixesInput, measuredDrafts, NOW } from "@/lib/views/fixes/test-fixtures";
-import type { FixesModel } from "@/lib/views/fixes/types";
+import type { Fix, FixesModel } from "@/lib/views/fixes/types";
 
 const ROUTER = {
   back() {},
@@ -60,7 +61,7 @@ function visibleText(html: string): string {
 const model = buildFixes(fixesInput());
 const page = (over: Partial<FixesModel> = {}, search = "") =>
   render(
-    createElement(FixesPage, {
+    createElement(FixesBody, {
       projectId: "p1",
       model: { ...model, ...over },
       now: NOW.toISOString(),
@@ -86,7 +87,8 @@ function rows(html: string): string[] {
 }
 
 test("one h1 without the old group, one sentence, the count, the tables, then the savings", () => {
-  const html = page();
+  // The route draws the header, then the body.
+  const html = render(createElement(ConsoleHeader, FIXES_PAGE_HEADER)) + page();
   assert.equal(html.match(/<h1/g)?.length, 1);
   assert.match(html, /<h1[^>]*>Need you<\/h1>/);
   assert.doesNotMatch(html, /<a[^>]*href="\/project\/p1\/improvement"[^>]*>Improvements<\/a>/);
@@ -223,7 +225,7 @@ test("a release menu beside kind and task keeps the fixes found after or before 
   ];
   const withReleases = (search: string) =>
     render(
-      createElement(FixesPage, { projectId: "p1", model, now: NOW.toISOString(), releases }),
+      createElement(FixesBody, { projectId: "p1", model, now: NOW.toISOString(), releases }),
       search,
     );
   const all = withReleases("");
@@ -463,7 +465,7 @@ test("a shipped fix reads Shipped with its version in the list and the panel, li
   });
 
   const on = render(
-    createElement(FixesPage, { projectId: "p1", model, now: NOW.toISOString(), shipped }),
+    createElement(FixesBody, { projectId: "p1", model, now: NOW.toISOString(), shipped }),
   );
   assert.match(table(on, "untested"), /data-fix-shipped="v2\.5\.0"[\s\S]*Shipped in v2\.5\.0/);
   assert.equal(on.match(/data-fix-shipped=/g)?.length, 1, "only the shipped fix");
@@ -589,7 +591,7 @@ test("the URL period scales row and Panel savings and caps excessive shares", ()
 test("each fix carries its eval badge and the panel offers a simulation", () => {
   const evalBadges = { "craft:c-merge": { state: "pending" as const, runs: 4 } };
   const on = render(
-    createElement(FixesPage, { projectId: "p1", model, now: NOW.toISOString(), evalBadges }),
+    createElement(FixesBody, { projectId: "p1", model, now: NOW.toISOString(), evalBadges }),
   );
   assert.match(on, /data-eval-badge="pending"/, "the simulated fix says so");
   assert.match(on, /data-eval-badge="none"/, "a fix never simulated says so");
@@ -656,7 +658,7 @@ test("session fixes marked applied have their own table, with before, since and 
     }),
   );
   const html = render(
-    createElement(FixesPage, { projectId: "p1", model: withApplied, now: NOW.toISOString() }),
+    createElement(FixesBody, { projectId: "p1", model: withApplied, now: NOW.toISOString() }),
   );
   const section = table(html, "applied");
   assert.match(section, /data-fix-measured="1"/);
@@ -686,7 +688,7 @@ test("session fixes marked applied have their own table, with before, since and 
   assert.doesNotMatch(page(), /id="fixes-applied"/);
   assert.equal(
     render(
-      createElement(FixesPage, {
+      createElement(FixesBody, {
         projectId: "p1",
         model: { ...withApplied, measured: [] },
         now: NOW.toISOString(),
@@ -698,7 +700,7 @@ test("session fixes marked applied have their own table, with before, since and 
 
 test("proven fixes: no copy in the rows, and the archive box with the row's action on hover", () => {
   const html = render(
-    createElement(FixesPage, {
+    createElement(FixesBody, {
       projectId: "p1",
       model: { ...model, provenOnly: true },
       now: NOW.toISOString(),
@@ -723,10 +725,77 @@ test("proven fixes: no copy in the rows, and the archive box with the row's acti
   // Off, as before: the copy in the row.
   const off = table(
     render(
-      createElement(FixesPage, { projectId: "p1", model, now: NOW.toISOString(), archived: [] }),
+      createElement(FixesBody, { projectId: "p1", model, now: NOW.toISOString(), archived: [] }),
     ),
     "untested",
   );
   assert.match(off, />Copy prompt</);
   assert.doesNotMatch(off, /Open a fix for the instructions/);
+});
+
+test("a tested fix of an issue that slowed tasks down shows its friction as an icon; an untested one does not", () => {
+  const friction = { from: "7.9%", to: "6.5%" };
+  const fix = { ...findFix(model.open, "craft:c-merge")!, id: "session:abc", friction };
+  const badge = {
+    state: "done" as const,
+    verdict: "better" as const,
+    before: { passed: 4, total: 10, passRate: 0.4, score: null },
+    after: { passed: 7, total: 10, passRate: 0.7, score: null },
+    runs: 10,
+    finishedAt: null,
+    stale: false,
+  };
+  const list = (item: Fix, evals: Record<string, typeof badge>, provenOnly = true) =>
+    render(
+      createElement(FixesBody, {
+        projectId: "p1",
+        model: { ...model, open: [item], ...(provenOnly ? { provenOnly: true as const } : {}) },
+        now: NOW.toISOString(),
+        evalBadges: evals,
+      }),
+    );
+  const html = table(list(fix, { [fix.id]: badge }), "tested");
+  assert.match(html, /data-effect-measure="friction"[\s\S]*lucide-traffic-cone/);
+  assert.match(html, /class="sr-only">Friction from 7\.9% to 6\.5% of tasks</);
+  // The figure waits in the tooltip, as every other effect.
+  assert.doesNotMatch(html.replace(/<span class="sr-only">[^<]*<\/span>/g, ""), /7\.9%/);
+  const plain = { ...fix, friction: undefined };
+  assert.doesNotMatch(list(plain, { [fix.id]: badge }), /traffic-cone/);
+  assert.doesNotMatch(
+    list(fix, { [fix.id]: badge }, false),
+    /traffic-cone/,
+    "behind sessionIssues",
+  );
+  const untested = { ...fix, gain: null, effect: null };
+  assert.doesNotMatch(table(list(untested, {}), "untested"), /traffic-cone/);
+});
+
+test("a tested tool to build shows the refused requests it did, and no gain in tasks", () => {
+  const fix = { ...findFix(model.open, "craft:c-merge")!, id: "ability:abc" };
+  const badge = {
+    state: "done" as const,
+    verdict: "better" as const,
+    before: { passed: 5, total: 13, passRate: 5 / 13, score: null },
+    after: { passed: 12, total: 13, passRate: 12 / 13, score: null },
+    runs: 13,
+    finishedAt: null,
+    stale: false,
+    newTool: { refused: 8, solved: 7, good: 5, broken: 0 },
+  };
+  const list = (broken: number) =>
+    render(
+      createElement(FixesBody, {
+        projectId: "p1",
+        model: { ...model, open: [fix] },
+        now: NOW.toISOString(),
+        evalBadges: { [fix.id]: { ...badge, newTool: { ...badge.newTool, broken } } },
+      }),
+    );
+  const html = table(list(0), "tested");
+  // An icon, as the other effects: its figure is in the tooltip and read out to a screen reader.
+  assert.match(html, /data-effect-measure="requests"/);
+  assert.match(html, /the agent did 7 of 8 requests it had refused/);
+  assert.doesNotMatch(visibleText(html), /Task completion|Cost per successful task/);
+  // One good run broken, and it waits with the others.
+  assert.doesNotMatch(table(list(1), "untested"), /data-test-requests/);
 });

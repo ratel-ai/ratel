@@ -2,13 +2,23 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { metricQuery } from "@/lib/contracts/query";
-import { seedScores, seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
+import { saveModelPrice } from "@/lib/ingest/model-pricing/store";
+import {
+  seedScores,
+  seedSpans,
+  seedTraceSummaries,
+} from "@/lib/platform/clickhouse/seed/test-support";
 import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { metricSeams, runQuery } from "@/lib/synthesis/metrics/query";
+import {
+  repriceProjectModel,
+  repriceStored,
+  repriceUnpriced,
+} from "@/lib/synthesis/model-pricing/reprice";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate, type RqlGate } from "@/lib/synthesis/rql/run";
 import {
@@ -321,6 +331,80 @@ test("the chart of a fire reads the form's metric on the alert path, by buckets 
     useRql();
   }
 });
+
+for (const [mode, stored, reprice] of [
+  ["backfill:costs", null, () => repriceUnpriced(db)],
+  ["backfill:costs --reprice", "9.000000", () => repriceStored(db)],
+  [
+    "a saved price of the project",
+    "9.000000",
+    async () => {
+      const version = await saveModelPrice(PROJECT, "gpt-4o", { input: 3, output: 3 }, "u", db);
+      return repriceProjectModel(PROJECT, "gpt-4o", version, db);
+    },
+  ],
+] as const)
+  test(`${mode}: a corrected cost of an old trace changes no rule, sends nothing and opens no incident`, async () => {
+    now = new Date();
+    const old = new Date(now.getTime() - 30 * 86_400_000);
+    await testProcessClickHouse()?.client.command({ query: "TRUNCATE TABLE spans" });
+    await seedSpans([
+      {
+        id: "b0000000-0000-4000-8000-000000000001",
+        projectId: PROJECT,
+        traceId: "old",
+        spanId: "s1",
+        name: "chat",
+        kind: 1,
+        spanClass: "llm_call",
+        startedAt: old,
+        endedAt: old,
+        durationMs: 1,
+        statusCode: 2,
+        model: "gpt-4o",
+        inputTokens: 4_000_000,
+        outputTokens: 0,
+        costUsd: stored,
+        attributes: {},
+        receivedAt: old,
+      },
+    ]);
+    await seedTraceSummaries([
+      {
+        projectId: PROJECT,
+        traceId: "old",
+        startedAt: old,
+        durationMs: 1,
+        hasError: true,
+        inputTokens: 4_000_000,
+        outputTokens: 0,
+        costUsd: stored ?? "0",
+        spansMaxReceivedAt: old,
+        updatedAt: old,
+      },
+    ]);
+    const cost = await rule({ query: metric("cost", "sum"), threshold: 5, windowMinutes: 60 });
+    const errors = await rule({ windowMinutes: 60 });
+    const incidents = (await listIncidents(PROJECT, db)).length;
+    const { tick, notifier } = stepper();
+    await tick();
+    const states = async () => [
+      (await store.getAlertRule(PROJECT, cost, db))?.state,
+      (await store.getAlertRule(PROJECT, errors, db))?.state,
+    ];
+    const before = await states();
+
+    assert.equal((await reprice()).spans, 1);
+    now = new Date(Date.now() + 61_000);
+    await tick();
+    assert.deepEqual(await states(), before);
+    assert.deepEqual(notifier.notices, []);
+    const { rows } = await client.query<{ n: number }>(
+      "select count(*)::int as n from alert_events where notice is not null",
+    );
+    assert.equal(rows[0]?.n, 0);
+    assert.equal((await listIncidents(PROJECT, db)).length, incidents);
+  });
 
 test("a rule is not evaluated twice in one tick, nor while it is paused", async () => {
   const id = await rule();

@@ -285,7 +285,9 @@ async function buildVersion(
     );
     return { status: moved ? "ready" : "stopped" };
   }
-  const reason: BuildReason = built?.reason === SOURCE_TOO_LONG_REASON ? "timeout" : "build_failed";
+  const reason: BuildReason = built?.reason?.startsWith(SOURCE_TOO_LONG_REASON)
+    ? "timeout"
+    : "build_failed";
   await fail(build, reason, deps, `${built?.reason ? `> ${built.reason}\n` : ""}${log}`);
   return { status: "failed" };
 }

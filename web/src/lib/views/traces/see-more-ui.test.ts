@@ -3,7 +3,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
-import { RootCauseLink, RootCausesHost } from "@/components/console/sentiment/RootCausesHost";
+import {
+  RootCauseLink,
+  RootCausesHost,
+  RootCausesPanel,
+} from "@/components/console/sentiment/RootCausesHost";
 import { SeeMoreList } from "@/components/console/turn-panel/SeeMoreList";
 import { render } from "@/lib/views/tasks/test-support";
 import { batches, nextCount } from "@/lib/views/traces/see-more";
@@ -45,12 +49,14 @@ test("a root cause link is a link, and a host page shows its own content under t
       createElement(
         RootCausesHost as never,
         {
-          content: createElement("p", { "data-analysis": "" }, "the analysis"),
-          groups: [],
-          subtitle: "Last 30 days",
-          now: "2026-09-02T00:00:00.000Z",
-          turn: null,
-          otherParam: "peek",
+          panel: createElement(RootCausesPanel, {
+            content: createElement("p", { "data-analysis": "" }, "the analysis"),
+            groups: [],
+            subtitle: "Last 30 days",
+            now: "2026-09-02T00:00:00.000Z",
+            turn: null,
+            otherParam: "peek",
+          }),
         } as never,
         createElement("main", { "data-host-page": "" }, "Agent health"),
       ),

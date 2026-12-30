@@ -230,8 +230,8 @@ test("a prefix prices only a dated id, never a named variant or a newer version"
   for (const model of [
     "gpt-5.7",
     "gpt-5.3",
-    "claude-opus-5-6",
-    "claude-sonnet-5-6",
+    "claude-opus-5-99",
+    "claude-sonnet-5-99",
     "claude-opus-4-2",
     "gpt-6-astra-1",
     "o3-deep-research",
@@ -296,6 +296,22 @@ test("claude-sonnet-5-5 reads cache hits at 5% of input", () => {
   );
 });
 
+// platform.claude.com, checked 2026-12-24. Each row: 100k in + 100k out, 100k cache reads and
+// 100k cache writes.
+for (const [model, base, cached, written] of [
+  // $4/$20, cache $0.20, write $5.
+  ["claude-opus-5-6", 2.4, 0.02, 0.5],
+  // $2/$10, cache $0.10, write $2.50.
+  ["claude-sonnet-5-6", 1.2, 0.01, 0.25],
+] as const) {
+  test(`${model} is priced at its official rates`, () => {
+    const input_tokens = 100_000;
+    assert.equal(costFor(model, { input_tokens, output_tokens: 100_000 }, C), base);
+    assert.equal(costFor(model, { input_tokens, cached_tokens: 100_000 }, C), cached);
+    assert.equal(costFor(model, { input_tokens, cache_write_tokens: 100_000 }, C), written);
+  });
+}
+
 test("gpt-5.5 bills prompts over 272k at 2x input, 2x cache and 1.5x output", () => {
   // $5/$30 base; 300k in at $10 + 10k out at $45.
   assert.equal(costFor("gpt-5.5", { input_tokens: 300_000, output_tokens: 10_000 }, C), 3.45);
@@ -354,6 +370,40 @@ for (const [model, base, cached, written, long] of [
   });
 }
 
+// developers.openai.com/api/docs/pricing, standard tier, checked 2026-12-24. Each row: 100k in +
+// 100k out, 100k cache reads, 100k cache writes, and 300k in + 10k out (over 272k).
+for (const [model, base, cached, written, long] of [
+  // $8/$40, cache $0.40, write $10; long $16/$60.
+  ["gpt-6.3-astra", 4.8, 0.04, 1, 5.4],
+  ["gpt-6.2-astra", 4.8, 0.04, 1, 5.4],
+  ["gpt-6.3-astra-law", 4.8, 0.04, 1, 5.4],
+  ["gpt-6.2-astra-healthcare", 4.8, 0.04, 1, 5.4],
+  // $2/$10, cache $0.10, write $2.50; long $4/$15.
+  ["gpt-6.2-sol", 1.2, 0.01, 0.25, 1.35],
+  // $30/$180, no cache price; long $60/$270.
+  ["gpt-5.4-pro", 21, 3, 3, 20.7],
+  // $21/$168, no cache price, no long rate.
+  ["gpt-5.2-pro", 18.9, 2.1, 2.1, 7.98],
+  // $1.25/$10, cache $0.125, no write price, no long rate.
+  ["gpt-5-search-api", 1.125, 0.0125, 0.125, 0.475],
+  // $40/$200, cache $2, write $50; long $80/$300.
+  ["gpt-6.2-cyber", 24, 0.2, 5, 27],
+  // $20/$100, cache $2, write $25; long $40/$150.
+  ["gpt-6-cyber", 12, 0.2, 2.5, 13.5],
+  // $10/$50, cache $1, write $12.50; long $20/$75.
+  ["gpt-6-rosalind", 6, 0.1, 1.25, 6.75],
+  // $10/$50, cache $1, no write price; long $20/$75.
+  ["gpt-6-astra-law", 6, 0.1, 1, 6.75],
+] as const) {
+  test(`${model} is priced at its official standard rates`, () => {
+    const input_tokens = 100_000;
+    assert.equal(costFor(model, { input_tokens, output_tokens: 100_000 }, C), base);
+    assert.equal(costFor(model, { input_tokens, cached_tokens: 100_000 }, C), cached);
+    assert.equal(costFor(model, { input_tokens, cache_write_tokens: 100_000 }, C), written);
+    assert.equal(costFor(model, { input_tokens: 300_000, output_tokens: 10_000 }, C), long);
+  });
+}
+
 test("the Codex models double their cache rates over 272k prompt tokens", () => {
   // 300k prompt, 200k cache reads and 50k cache writes, 50k uncached; 10k out.
   const usage = {
@@ -372,11 +422,11 @@ test("the Codex models double their cache rates over 272k prompt tokens", () => 
 
 test("a Claude alias prices as the model it names (AOBS-3)", () => {
   for (const [alias, model] of [
-    ["opus", "claude-opus-5-5"],
-    ["sonnet", "claude-sonnet-5-5"],
+    ["opus", "claude-opus-5-6"],
+    ["sonnet", "claude-sonnet-5-6"],
     ["haiku", "claude-haiku-5-5"],
     ["fable", "claude-fable-5-2"],
-    ["opus[1m]", "claude-opus-5-5"],
+    ["opus[1m]", "claude-opus-5-6"],
   ] as const) {
     for (const book of [undefined, null, CURRENT_PRICES, { overrides: {} }]) {
       assert.deepEqual(resolvePrice(alias, book), resolvePrice(model), alias);
@@ -384,7 +434,7 @@ test("a Claude alias prices as the model it names (AOBS-3)", () => {
     }
   }
   const usage = { input_tokens: 1_000_000, output_tokens: 0 };
-  assert.equal(costFor("opus", usage), costFor("claude-opus-5-5", usage));
+  assert.equal(costFor("opus", usage), costFor("claude-opus-5-6", usage));
 });
 
 test("a project's price of the alias, or of the model it names, wins over the built-in alias price", () => {
@@ -394,8 +444,8 @@ test("a project's price of the alias, or of the model it names, wins over the bu
     price: own,
     source: "custom",
   });
-  assert.deepEqual(resolvePrice("opus", { overrides: { "claude-opus-5-5": own } }), {
-    key: "claude-opus-5-5",
+  assert.deepEqual(resolvePrice("opus", { overrides: { "claude-opus-5-6": own } }), {
+    key: "claude-opus-5-6",
     price: own,
     source: "custom",
   });
@@ -441,6 +491,8 @@ for (const [model, base, cached, written, atThreshold, over] of [
   ["gemini-4-argon", 2.4, 0.02, 0.4, 1.288, 1.4],
   // $1.50/$9, cache $0.15; no long rate.
   ["gemini-3.5-flash", 1.05, 0.015, 0.15, 0.498, 0.54],
+  // The same prices as Argon; checked 2026-12-29.
+  ["gemini-4-carbon", 2.4, 0.02, 0.4, 1.288, 1.4],
 ] as const) {
   test(`${model} is priced at its official rates of December 2026`, () => {
     const input_tokens = 100_000;
@@ -456,6 +508,116 @@ for (const [model, base, cached, written, atThreshold, over] of [
 test("gpt-5.5-pro bills cache reads over 272k at the long input rate", () => {
   const usage = { input_tokens: 300_000, output_tokens: 0, cached_tokens: 300_000 };
   assert.equal(costFor("gpt-5.5-pro", usage, C), 18);
+});
+
+const at = (iso: string) => new Date(iso);
+
+test("a call has the price of its own day, up to the last UTC day of an earlier price", () => {
+  const usage = { input_tokens: 100_000, output_tokens: 100_000 };
+  for (const [model, day, usd] of [
+    // OpenAI: $5/$30, then $4/$20 from 2026-08-21 to 2026-11-30, then $5/$30 again.
+    ["gpt-5.6-sol", "2026-07-09T00:00:00Z", 3.5],
+    ["gpt-5.6-sol", "2026-08-20T23:59:59.999Z", 3.5],
+    ["gpt-5.6-sol", "2026-08-21T00:00:00Z", 2.4],
+    ["gpt-5.6-sol", "2026-11-30T23:59:59.999Z", 2.4],
+    ["gpt-5.6-sol", "2026-12-01T00:00:00Z", 3.5],
+    ["gpt-5.6", "2026-11-30T12:00:00Z", 2.4],
+    // OpenAI: $2.50/$15 and $1/$6 until the price cut of 2026-07-30.
+    ["gpt-5.6-terra", "2026-07-29T23:59:59.999Z", 1.75],
+    ["gpt-5.6-terra", "2026-07-30T00:00:00Z", 1.4],
+    ["gpt-5.6-luna", "2026-07-29T23:59:59.999Z", 0.7],
+    ["gpt-5.6-luna", "2026-07-30T00:00:00Z", 0.14],
+    // ai.google.dev/gemini-api/docs/changelog (2026-12-01) and /pricing.
+    ["gemini-4-argon", "2026-11-30T23:59:59.999Z", 1.2],
+    ["gemini-4-argon", "2026-12-01T00:00:00Z", 2.4],
+    ["gemini-4-carbon", "2026-11-30T23:59:59.999Z", 1.2],
+    ["gemini-4-carbon", "2026-12-01T00:00:00Z", 2.4],
+    // Google answers it with gemini-3.8-flash from 2026-12-01, at the price of that model.
+    ["gemini-2.5-pro", "2026-11-30T23:59:59.999Z", 1.125],
+    ["gemini-2.5-pro", "2026-12-01T00:00:00Z", 0.45],
+    ["gemini-2.5-pro", "2026-12-31T23:59:59.999Z", 0.45],
+    ["gemini-2.5-pro", "2027-01-01T00:00:00Z", 0.9],
+    ["gemini-3.8-flash", "2026-12-31T23:59:59.999Z", 0.45],
+    ["gemini-3.8-flash", "2027-01-01T00:00:00Z", 0.9],
+    ["gemini-3.6-flash", "2026-12-31T23:59:59.999Z", 0.45],
+    ["gemini-3.6-flash", "2027-01-01T00:00:00Z", 0.9],
+    // A dated id, a gateway's id, and a model with no earlier price.
+    ["gpt-5.6-sol-2026-07-09", "2026-11-30T12:00:00Z", 2.4],
+    ["openai/GPT-5.6-Sol", "2026-11-30T12:00:00Z", 2.4],
+    ["gpt-5.5", "2026-01-01T00:00:00Z", 3.5],
+  ] as const) {
+    assert.equal(costFor(model, usage, C, at(day)), usd, `${model} on ${day}`);
+  }
+});
+
+test("an earlier price keeps its own cache and long-context rates", () => {
+  // Over 272k in November: 50k * $8 + 200k * $0.80 + 50k * $10 + 10k * $30.
+  const usage = {
+    input_tokens: 300_000,
+    output_tokens: 10_000,
+    cached_tokens: 200_000,
+    cache_write_tokens: 50_000,
+  };
+  assert.equal(costFor("gpt-5.6-sol", usage, C, at("2026-11-30T12:00:00Z")), 1.36);
+  assert.equal(costFor("gpt-5.6-sol", usage, C, at("2026-12-01T12:00:00Z")), 1.775);
+  // July: 50k * $5 + 200k * $0.50 + 50k * $6.25 + 10k * $22.50, and at $2, $0.20, $2.50 and $9.
+  assert.equal(costFor("gpt-5.6-terra", usage, C, at("2026-07-20T12:00:00Z")), 0.8875);
+  assert.equal(costFor("gpt-5.6-luna", usage, C, at("2026-07-20T12:00:00Z")), 0.355);
+  // Sonnet 5.5 cut only its cache reads, from $0.20 to $0.10, on 2026-10-07.
+  const read = { input_tokens: 1_000_000, output_tokens: 0, cached_tokens: 1_000_000 };
+  assert.equal(costFor("claude-sonnet-5-5", read, C, at("2026-10-06T23:59:59Z")), 0.2);
+  assert.equal(costFor("claude-sonnet-5-5", read, C, at("2026-10-07T00:00:00Z")), 0.1);
+});
+
+test("gemini-2.5-pro has the prices of gemini-3.8-flash from the day that Google moved its calls", () => {
+  const long = { input_tokens: 300_000, output_tokens: 10_000, cached_tokens: 100_000 };
+  // 200k at $2.50, 100k read at $0.25 and 10k out at $15: the price of a long prompt.
+  assert.equal(costFor("gemini-2.5-pro", long, C, at("2026-11-30T12:00:00Z")), 0.675);
+  for (const day of ["2026-12-01T00:00:00Z", "2026-12-31T12:00:00Z", "2027-01-01T00:00:00Z"]) {
+    const flash = costFor("gemini-3.8-flash", long, C, at(day));
+    assert.ok(flash);
+    assert.equal(costFor("gemini-2.5-pro", long, C, at(day)), flash, day);
+  }
+});
+
+test("a model with the name of a JavaScript built-in has no price", () => {
+  const usage = { input_tokens: 1_000, output_tokens: 1_000 };
+  for (const name of ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__"]) {
+    for (const model of [name, `vendor/${name}`, `eu.anthropic.${name}`]) {
+      assert.equal(resolvePrice(model, C), null, model);
+      assert.equal(costFor(model, usage, C), null, model);
+      assert.equal(ratelBudgetCostFor(model, usage), null, model);
+    }
+    // A project can still price a model of that name.
+    const own = { input: 1, output: 2 };
+    const overrides = Object.fromEntries([[name, own]]);
+    assert.deepEqual(resolvePrice(name, { overrides }), {
+      key: name,
+      price: own,
+      source: "custom",
+    });
+  }
+});
+
+test("a project's own price has no date", () => {
+  const book = own({ "gpt-5.6-sol": { input: 1, output: 2 } });
+  for (const day of ["2026-08-01", "2026-11-30", "2026-12-24"])
+    assert.equal(costFor("gpt-5.6-sol", M, book, at(day)), 3);
+});
+
+test("with no usable date a call has the price of today", () => {
+  const today = costFor("gpt-5.6-sol", M, C, new Date());
+  assert.equal(costFor("gpt-5.6-sol", M, C), today);
+  assert.equal(costFor("gpt-5.6-sol", M, C, new Date(Number.NaN)), today);
+});
+
+test("earlier prices are in order, each with a real last day", () => {
+  for (const [model, { earlier = [] }] of Object.entries(MODEL_PRICES)) {
+    const days = earlier.map((price) => price.lastDay);
+    for (const day of days)
+      assert.equal(new Date(day).toISOString().slice(0, 10), day, `${model}: ${day}`);
+    assert.deepEqual(days, [...new Set(days)].sort(), model);
+  }
 });
 
 /** A seeded PRNG, so the case mix is the same on each run. */

@@ -122,6 +122,8 @@ if (!brokers || !server) {
     await consumer?.stop();
     const { resetIngestWriterForTests } = await import("../ingest-writer");
     await resetIngestWriterForTests();
+    // `end()` resolves before the sockets close, so the forced drop can still reach one of them.
+    pool?.on("error", () => undefined);
     await pool?.end();
     await admin.query(`drop database if exists ${database} with (force)`);
     await admin.end();

@@ -378,3 +378,23 @@ test("a rebuild has no dedupe-off mode", () => {
   const flags: ReprocessIngestFlags = { captureReply: false };
   assert.ok(flags);
 });
+
+test("a rebuilt call with a broken clock has the price of the day its export arrived", async () => {
+  const [anchor] = decode(chatExport("c1"));
+  const priceOf = async (receivedAt: Date) => {
+    const call = {
+      ...anchor!,
+      startUnixMs: 0,
+      attributes: {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.request.model": "gpt-5.6-sol",
+        "gen_ai.usage.input_tokens": 100_000,
+        "gen_ai.usage.output_tokens": 0,
+      },
+    };
+    const [row] = await rebuildEventRows(PROJECT_ID, [call], FLAGS, receivedAt);
+    return row?.event.costUsd;
+  };
+  assert.equal(await priceOf(new Date("2026-11-15T00:00:00Z")), "0.4");
+  assert.equal(await priceOf(new Date("2026-12-15T00:00:00Z")), "0.5");
+});

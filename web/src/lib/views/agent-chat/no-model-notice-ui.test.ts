@@ -17,7 +17,6 @@ function render(notice: ReturnType<typeof agentModelNotice>): string {
       projectId: "p-1",
       projectName: "Support agent",
       viewerId: "user-1",
-      sections: [],
       threads: [],
       opened: null,
       cardThreadIds: [],

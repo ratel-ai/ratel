@@ -13,6 +13,7 @@ import {
   checkScorers,
   checkTrials,
   type Errors,
+  expectedAnswerNote,
   type ScorerPick,
 } from "@/lib/views/evals/eval-form";
 import type { LibraryEntry } from "@/lib/views/evals/scorer-library";
@@ -69,6 +70,15 @@ export function ServerEvalDialog({
   const [errors, setErrors] = useState<Errors>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [calls, setCalls] = useState([{ id: 0, ...emptyCall(server) }]);
+
+  // A direct call has no field for an expected answer. A task can leave it empty.
+  const unanswered =
+    kind === "mcp_call"
+      ? "Direct calls"
+      : tasks.some(({ expected }) => expected.trim() === "")
+        ? "Some tasks"
+        : null;
+  const note = unanswered ? expectedAnswerNote(scorers, library, unanswered) : null;
 
   function save() {
     const found: Errors = {};
@@ -193,6 +203,7 @@ export function ServerEvalDialog({
             onChange={setScorers}
             errors={errors}
           />
+          {note ? <p className="text-xs text-warning">{note}</p> : null}
         </div>
       </DialogContent>
     </Dialog>

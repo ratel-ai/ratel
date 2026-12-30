@@ -54,19 +54,29 @@ import { WithheldNote } from "./WithheldNote";
 export { SESSION_ISSUES_DESCRIPTION, SESSION_ISSUES_TITLE } from "./copy";
 
 export function SessionIssuesView({
-  model,
   windows,
-  now,
-  fixLinks = null,
-  health = null,
-  showHealth = false,
-  applied = {},
-  oneList = false,
-  archivedHealth = null,
-}: {
-  model: ProblemsPageModel;
+  ...props
+}: SessionIssuesBodyProps & {
   /** The time windows the plan allows, as links. */
   windows: readonly LinkSwitchOption[];
+}) {
+  return (
+    <Page>
+      <PageHeader
+        title={SESSION_ISSUES_TITLE}
+        crumbs={[{ label: "Agent health", href: agentHealthHref(props.model.projectId) }]}
+        description={SESSION_ISSUES_DESCRIPTION}
+        actions={windows.length > 1 ? <LinkSwitch label="Time window" options={windows} /> : null}
+      />
+      <PageBody>
+        <SessionIssuesBody {...props} />
+      </PageBody>
+    </Page>
+  );
+}
+
+type SessionIssuesBodyProps = {
+  model: ProblemsPageModel;
   /** The request's time, so relative times match between server and client. */
   now: string;
   /** Each issue's fix on Fixes, by issue id; null when the fixes were not read. */
@@ -81,37 +91,42 @@ export function SessionIssuesView({
   oneList?: boolean;
   /** Agent health's archived issues (`sessionIssues`); with the page's own archived issues they make "Archived (N)". */
   archivedHealth?: readonly ArchivedHealthIssue[] | null;
-}) {
+};
+
+/**
+ * The page's body, under the header the page draws (`SESSION_ISSUES_TITLE`, the crumb to Agent
+ * health, the window as links): the figures, the lists and the open issue.
+ */
+export function SessionIssuesBody({
+  model,
+  now,
+  fixLinks = null,
+  health = null,
+  showHealth = false,
+  applied = {},
+  oneList = false,
+  archivedHealth = null,
+}: SessionIssuesBodyProps) {
   return (
-    <Page>
-      <PageHeader
-        title={SESSION_ISSUES_TITLE}
-        crumbs={[{ label: "Agent health", href: agentHealthHref(model.projectId) }]}
-        description={SESSION_ISSUES_DESCRIPTION}
-        actions={windows.length > 1 ? <LinkSwitch label="Time window" options={windows} /> : null}
-      />
-      <PageBody>
-        <Body
-          model={model}
-          now={now}
-          fixLinks={fixLinks}
-          health={health}
-          showHealth={showHealth || oneList}
-          applied={applied}
-          oneList={oneList}
-          archived={
-            model.archived !== undefined
-              ? {
-                  session: model.archived,
-                  health: archivedHealth ?? [],
-                  ...(model.archivedReads ? { reads: model.archivedReads } : {}),
-                  ...(model.archivedFound ? { found: model.archivedFound } : {}),
-                }
-              : null
-          }
-        />
-      </PageBody>
-    </Page>
+    <Body
+      model={model}
+      now={now}
+      fixLinks={fixLinks}
+      health={health}
+      showHealth={showHealth || oneList}
+      applied={applied}
+      oneList={oneList}
+      archived={
+        model.archived !== undefined
+          ? {
+              session: model.archived,
+              health: archivedHealth ?? [],
+              ...(model.archivedReads ? { reads: model.archivedReads } : {}),
+              ...(model.archivedFound ? { found: model.archivedFound } : {}),
+            }
+          : null
+      }
+    />
   );
 }
 

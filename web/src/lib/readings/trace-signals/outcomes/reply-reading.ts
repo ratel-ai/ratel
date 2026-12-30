@@ -15,14 +15,18 @@ import { classifyReply } from "@/lib/readings/trace-signals/self-corrections/phr
  * How the person took a turn, read from the agent's NEXT reply when their own
  * message was not sent: a reply answers the message before it, and that
  * message reacts to the turn before it. "You're right, I stopped early" says
- * the person corrected the agent; "I've passed this to our billing team" says
- * they asked for a human; "You're welcome" says they were satisfied.
+ * the person corrected the agent; "You're welcome" says they were satisfied.
+ * It is a guess, so an objection read this way fails no task by itself: the
+ * task is `unknown` (`tasks.ts`). On labelled real traffic the agent did admit
+ * a mistake in 19 of 26 such replies, and 13 of the 26 tasks had failed.
  *
  * Two readers, the same closed answers:
  *   - rules (`replyReactionByRule`), no model: the reply phrases the
  *     self-corrections read (apology, concession, admission) plus a few
- *     handoff and thanks patterns, in English and the languages Ratel's demo
- *     data uses. They see only what the reply says outright;
+ *     thanks patterns, in English and the languages Ratel's demo data uses.
+ *     They see only what the reply says outright. A handoff or a retry in a
+ *     reply says nothing of the person: agents hand work to agents and try
+ *     again on their own, and the rules for both were wrong each time;
  *   - the reply question (`REPLY_QUESTION`), when the model layer is on: the
  *     work before and the reply, and what the reply shows about the message
  *     it answers ("Restored v2 and archived the 2024 one instead").
@@ -37,27 +41,29 @@ import { classifyReply } from "@/lib/readings/trace-signals/self-corrections/phr
 
 export { REPLY_REACTIONS, type ReplyReaction } from "@/lib/readings/trace-signals/outcomes/kinds";
 
-const HANDOFF =
-  /\b(passed|handed|handing|escalat\w*|transferr\w*|connect(?:ing)? you)\b[^.]*\b(team|human|support|colleague|manager|agent|specialist)\b|\breach (?:the|our) (?:support )?team\b|\bsupport@|yetkili|temsilci|un agente humano|einen? Mitarbeiter/i;
 const THANKS =
   /^\s*(you'?re (very )?welcome|glad (?:it|that|to)|happy to help|anytime|no problem|rica ederim|de nada|gern geschehen|bitte sehr)\b/i;
 const CONCEDE =
-  /\b(you'?re (?:absolutely )?right|my mistake|i was wrong|i misread|i stopped early|sorry about that|i apologi[sz]e)\b|haklısınız|tienes razón|perdón|entschuldig|du hast recht|sie haben recht/i;
-const AGAIN = /\b(let me try (?:that )?again|trying again|retrying|one more time)\b/i;
+  /\b(you'?re (?:absolutely )?right|my mistake|i was wrong|i misread|i stopped early)\b|haklısınız|tienes razón|du hast recht|sie haben recht/i;
+/** Sorry, and no word on what for. */
+const APOLOGIZE = /\b(sorry about that|i apologi[sz]e)\b|perdón|entschuldig/i;
 
-/** What a reply says outright about the message it answers; null when it says nothing a rule can read. */
-export function replyReactionByRule(reply: string | null | undefined): ReplyReaction | null {
+/**
+ * What a reply says outright about the message it answers; null when it says
+ * nothing a rule can read. `failedCall`: a tool call failed in the reply's own
+ * turn, so a plain apology ("I'm sorry, the service didn't respond") is about
+ * that call and says nothing of the turn before; a concession or an admission
+ * ("you're right", "I made a mistake") still does.
+ */
+export function replyReactionByRule(
+  reply: string | null | undefined,
+  { failedCall = false }: { failedCall?: boolean } = {},
+): ReplyReaction | null {
   if (!reply || reply.trim() === "") return null;
-  if (HANDOFF.test(reply)) return "asks_human";
   if (CONCEDE.test(reply)) return "corrects";
   const phrases = classifyReply(reply).map((match) => match.category);
-  if (
-    phrases.some(
-      (category) => category === "apology" || category === "concession" || category === "admission",
-    )
-  )
-    return "corrects";
-  if (AGAIN.test(reply) || phrases.includes("retry")) return "repeats";
+  if (phrases.includes("concession") || phrases.includes("admission")) return "corrects";
+  if (!failedCall && (APOLOGIZE.test(reply) || phrases.includes("apology"))) return "corrects";
   if (THANKS.test(reply)) return "satisfied";
   return null;
 }

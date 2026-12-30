@@ -1,12 +1,7 @@
 import { type PiiType, piiTypeInfo } from "@/lib/ingest/pii/catalogue";
 import { findCustom } from "@/lib/ingest/pii/custom-rules";
 import { readable } from "@/lib/ingest/pii/readable";
-import {
-  FIELD_IN_TEXT,
-  fieldNameType,
-  fieldType,
-  fitsField,
-} from "@/lib/ingest/pii/rules/field-names";
+import { FIELD_IN_TEXT, fieldName, fieldType } from "@/lib/ingest/pii/rules/field-names";
 import { PII_RULES } from "@/lib/ingest/pii/rules/index";
 import { CHECKED, type PiiRule, SHAPED } from "@/lib/ingest/pii/rules/rule";
 import type {
@@ -14,6 +9,7 @@ import type {
   PiiDetector,
   PiiFinding,
   PiiPolicy,
+  Scope,
   Segment,
 } from "@/lib/ingest/pii/types";
 
@@ -100,7 +96,7 @@ function isRecordId(rule: PiiRule, key: string | null, strict: boolean): boolean
 /** The findings of one pattern rule in one text, whatever the policy's types. */
 export function findWithRule(
   rule: PiiRule,
-  segment: Pick<Segment, "text" | "key">,
+  segment: Pick<Segment, "text" | "key"> & Partial<Pick<Segment, "scope">>,
   policy: Pick<PiiPolicy, "strict">,
   options: { ignoreContext?: boolean } = {},
 ): PiiFinding[] {
@@ -129,7 +125,13 @@ export function findWithRule(
     if (end <= start) continue;
     if (
       rule.validate &&
-      !rule.validate(text.slice(start, end), { text, index, strict: policy.strict })
+      !rule.validate(text.slice(start, end), {
+        text,
+        index,
+        strict: policy.strict,
+        key: segment.key,
+        scope: segment.scope,
+      })
     ) {
       re.lastIndex = index + 1;
       continue;
@@ -162,17 +164,70 @@ export function findWithRule(
   return out;
 }
 
+/** The field that holds an object, just before its brace: `"user": {`. */
+const HOLDER = /\\?"([A-Za-z_][\w.-]{0,60})\\?"\s*:\s*$/;
+const HOLDER_CHARS = 80;
+
+/**
+ * The object each field of the text sits in, told by the braces between the fields. Cut text can
+ * start inside an object: its closing brace ends what came before. An object the text ends inside
+ * has lost fields (a name whose email was cut off), so it counts as having those of the object
+ * before it in the same list.
+ */
+function objectsInText(text: string, fields: readonly RegExpMatchArray[]): Scope[] {
+  const object = (name: string | null, parent: Scope | null = null): Scope => ({
+    name,
+    keys: [],
+    tool: false,
+    parent,
+  });
+  const open: { scope: Scope; before: Scope | null; last: Scope | null }[] = [
+    { scope: object(null), before: null, last: null },
+  ];
+  const top = () => open[open.length - 1];
+  let at = 0;
+  const readTo = (end: number) => {
+    for (; at < end; at++) {
+      if (text[at] === "{") {
+        const name = HOLDER.exec(text.slice(Math.max(0, at - HOLDER_CHARS), at))?.[1] ?? null;
+        open.push({ scope: object(name, top().scope), before: top().last, last: null });
+      } else if (text[at] === "}") {
+        const closed = open.pop();
+        if (open.length === 0) open.push({ scope: object(null), before: null, last: null });
+        top().last = closed?.scope ?? null;
+      }
+    }
+  };
+  const scopes = fields.map((field) => {
+    readTo(field.index ?? 0);
+    at = (field.index ?? 0) + field[0].length;
+    top().scope.keys.push(field[2]);
+    return top().scope;
+  });
+  readTo(text.length);
+  for (const { scope, before } of open) if (before) scope.keys.push(...before.keys);
+  return scopes;
+}
+
 function fieldsInText(text: string, types: ReadonlySet<PiiType>): PiiFinding[] {
   const out: PiiFinding[] = [];
   if (!text.includes('"') || !text.includes(":")) return out;
-  for (const match of text.matchAll(FIELD_IN_TEXT)) {
+  const fields = [...text.matchAll(FIELD_IN_TEXT)];
+  const scopes = objectsInText(text, fields);
+  for (const [i, match] of fields.entries()) {
     const value = match[3] ?? match[4];
-    if (value === undefined) continue;
-    const type = fieldNameType(match[2]);
+    // `name` alone is read in whole JSON only.
+    if (value === undefined || fieldName(match[2]) === "name") continue;
+    const type = fieldType({
+      text: value,
+      key: match[2],
+      scope: scopes[i],
+      topLevel: false,
+      // A number is a credential only when quoted: `"token": 1200` is a count.
+      numeric: match[3] === undefined,
+      identity: false,
+    });
     if (!type || !types.has(type)) continue;
-    // A number is a credential only when quoted: `"token": 1200` is a count.
-    if (match[3] === undefined && type === "SECRET") continue;
-    if (!fitsField(type, value)) continue;
     const start = (match.index ?? 0) + match[0].indexOf(value, match[1].length);
     out.push({
       type,
@@ -181,6 +236,7 @@ function fieldsInText(text: string, types: ReadonlySet<PiiType>): PiiFinding[] {
       confidence: FIELD_CONFIDENCE,
       source: "key",
       rule: "FIELD_IN_TEXT",
+      ...(scopes[i].parent === null || match[3] === undefined ? {} : { field: match[2] }),
     });
   }
   return out;

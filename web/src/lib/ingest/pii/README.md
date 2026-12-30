@@ -17,8 +17,9 @@ collect ─► segments ─► detect (one detector after the other) ─► merg
 | collect | `collect.ts` | Walks a value (text, an attribute map, any JSON value) and gives text segments with the field name and the object each one sits in. Text that is JSON is opened, up to four levels of JSON in JSON. An object or array nested more than 64 levels deep (`MAX_NESTING`) is not walked: it becomes `[REDACTION_FAILED]` and counts as failed, so a deep document cannot overflow the stack and fail the batch on every delivery. The name of a field of an object is a segment too when it could hold a value (`{"ana@example.com": 1}`): only a rule whose match has a shape reads it, and what it finds becomes a long hashed token in every style, so two names stay two names; two names that become the same mask (no secret: `[EMAIL]`) are `[EMAIL]` and `[EMAIL]#2`, in an object and in JSON text. A span's own attribute names are not read. |
 | detect | `detect-rules.ts` | The rule detector. A detector reads segments and answers character ranges (`PiiDetector` in `types.ts`). It may answer with a promise. The rules are the only detector; no model is planned. |
 | read | `readable.ts` | What the rules read: a JSON escape is the character it stands for (`ana\u0040example.com`, kept when JSON follows prose and is not opened), and a full-width character is its plain form (`４１１１`). Each character of the view maps back to its raw range, so the mask covers the raw characters. Plain ASCII with no escape is read as it is. |
+| repeat | `repeats.ts` | A street with its number, a `full_name`, a phone or a postcode that a field gives away is masked wherever the same exact text stands in the messages and the tool inputs and outputs of the batch (`isContent`), with the same code. One batch only: nothing is remembered. A value that is short, common or decided by a word near it does not spread. |
 | merge | `merge.ts` | One finding per character range: a rule before another detector, then the longer one, then the higher confidence. A finding that loses a part of its range keeps the rest, masked as its label in every style. |
-| mask | `mask.ts` | Writes the mask: `label` (`[EMAIL]`), `partial` (`a***@e***.com`) or `hashed` (`[EMAIL_3f9a1c]`, the same token for the same value in a project). A credential is a label in every style. The settings page offers `label` only. |
+| mask | `mask.ts` | Writes the mask: `label` (`[EMAIL]`), `partial` (`a***@e***.com`) or `hashed` (`[EMAIL_3f9a1c]`, the same token for the same value in a project). A credential, a card, a birth date and a government ID are a label there too (`hasToken`). A project masks with `hashed` only (`PROJECT_MASK_STYLE`). |
 | write back | `redact.ts` | `redactCollected` (async, pauses between chunks), `redactCollectedSync`, `redactText`, and `previewRedaction` for the settings page. In JSON only the changed values are replaced, so the document stays valid and every other byte stays as it was. |
 
 `catalogue.ts` is the list of PII types (group, label, placeholder, example, how the rules find
@@ -38,7 +39,9 @@ with a fixed public key: its tokens have the form of the stored ones, not their 
 
 A rule is a pattern, plus what makes a match believable:
 
-- **A check** (`checksums.ts`): Luhn and the card network for a card, mod 97 and the country length
+- **A check** (`checksums.ts`): Luhn and the card network for a card (in a row of digits it
+  also needs a word, an expiry date, a security code, a field that says card or a payment around
+  its `number`), mod 97 and the country length
   for an IBAN, the check digit of each national number, base 58 for a Bitcoin address.
 - **Context words**: a value with no shape of its own (a CVV, a birth date, a national phone
   number) counts only when a word just before it says what it is. A digit-only national number
@@ -46,7 +49,11 @@ A rule is a pattern, plus what makes a match believable:
   offer it, and `pii:eval --strict` measures it.)
 - **Field names** (`field-names.ts`): `{"first_name": "Ana"}` is a name whatever it looks like.
   Addresses, cities and postal codes are found this way only. `name` alone counts next to a
-  field about a person and not under a place or a company.
+  field about a person (an email, a phone, a passport) and not under a place or a company; an IBAN
+  or a card counts for `full_name` only (`isPersonsNumber`). `display_name` and `full_name` are read
+  the same way (`SHARED_NAMES`), and also count under a holder named after a person (`user`), also in
+  JSON inside other text (`objectsInText`). `mobile` needs a value that looks like a phone number.
+  `city` needs a record about a person or an address (`isPersonalCity`).
 - **Phrases that introduce a name** (`names.ts`): "my name is Ana Rios", "me llamo", "mi chiamo",
   "meu nome é", "ich heiße", "je m'appelle" and the like, followed by one to three capitalized
   words. Only phrases that introduce nothing but a name: "I am", "soy" and "je suis" are left.
@@ -56,7 +63,7 @@ A rule is a pattern, plus what makes a match believable:
 
 A value that is a number (a span attribute, or a number in JSON) is read with its field name. It
 is masked when the name says what it is (`user.phone`, `phone` in a tool result, a field the
-project named) or when a check digit does (a card under any name, except under the id of a
+project named) or when a check digit does (a card under a card's name, not under the id of a
 record). Every other number stays a number: a count, a duration, a price. When a detector fails,
 a span's own number under a name that says nothing personal stays too, so the trace keeps its
 tokens and its cost.
@@ -102,7 +109,7 @@ value is allowed before the merge.
 | `settings.ts` | `PiiSettings` (on or off, the template, the switches that differ from it, mask style, the project's own rules), `parsePiiSettings` for what the page sends, `settingsOfRow` for a stored row. |
 | `schema.ts`, `store.ts` | `pii_redaction_settings`, one row per project (migration `0127`); no row means off. The row holds the project's salt, made once and never sent to the browser, and its own rules as readable JSON (`custom_rules`). |
 | `actions.ts` | `changePiiSettings`: an organization admin, outside a support session, where the `piiRedaction` flag is on. |
-| `settings-view.ts` | What Settings > Privacy says and shows: the copy (a promise about customers' data, read by a test), the page state (`pageStateOf`, `settingsOfPage`: one template, where a whole category switches at once (`withGroup`) or one type in the category's open row (`withType`), and `resetTemplate` turns every type on again), the sample text, each type's example before and after, and the preview (`previewOf`: parts that carry the original and the mask, so that the page fades between them). The page masks with labels only (`pageSettings`). Your rules: what a line can be, with how Ratel tells it and an example (`VALUE_KINDS`, `NEVER_MASK`, `RULES_PLAIN`), the kind of each line (`kindOfValue`, `patternIn`, `draftLines`, `withLineKind`), a hint for a pattern that does not start with fixed text (`patternSpeedHint`), the rows of the list, one per label (`ruleRows`, `draftOfRow`; a rule of mixed lines is one stored rule per kind under its label), the editor's test of a draft rule on pasted text (`testRule`), the editor's draft (`RuleDraft`, `withRule`, `withoutRule`), a line per rule (`ruleSummary`) the editor's line table (`withLines`: a paste adds one value per line, `withLineValue`, `withoutLine`), and the list as JSON both ways (`rulesJson`, `rulesOfJson`: an entry per rule as the editor shows it, a label and its values read as Add rule reads them, `read_as` for a value read another way, `never_mask` for a never-mask rule; an entry with `kind` is the stored form and still reads), with each value as Ratel reads it (`rulesReadout`). |
+| `settings-view.ts` | What Settings > Privacy says and shows: the copy (a promise about customers' data, read by a test), the page state (`pageStateOf`, `settingsOfPage`: one template, where a whole category switches at once (`withGroup`) or one type in the category's open row (`withType`), and `resetTemplate` turns every type on again), the sample text, each type's example before and after, and the preview (`previewOf`: parts that carry the original and the mask, so that the page fades between them). The page shows the one style of a project (`pageSettings`), with codes made from a public key (`PII_CODE_NOTE`). Your rules: what a line can be, with how Ratel tells it and an example (`VALUE_KINDS`, `NEVER_MASK`, `RULES_PLAIN`), the kind of each line (`kindOfValue`, `patternIn`, `draftLines`, `withLineKind`), the question about a line that could be a field name or a word (`couldBeField`, `askLine`, `LINE_ANSWERS`: no rule is made before the answer), a hint for a pattern that does not start with fixed text (`patternSpeedHint`), the rows of the list, one per label (`ruleRows`, `draftOfRow`; a rule of mixed lines is one stored rule per kind under its label), the editor's test of a draft rule on pasted text (`testRule`), the editor's draft (`RuleDraft`, `withRule`, `withoutRule`), a line per rule (`ruleSummary`) the editor's line table (`withLines`: a paste adds one value per line, `withLineValue`, `withoutLine`), and the list as JSON both ways (`rulesJson`, `rulesOfJson`: an entry per rule as the editor shows it, a label and its values read as Add rule reads them, `read_as` for a value read another way, `never_mask` for a never-mask rule; an entry with `kind` is the stored form and still reads), with each value as Ratel reads it (`rulesReadout`). |
 
 ## In ingest
 

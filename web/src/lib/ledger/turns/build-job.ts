@@ -15,12 +15,13 @@ import {
 import { traceSignalsHashSalt } from "../hash";
 import type { RunTrigger } from "../run-trigger";
 import type { NormalizedEvent, StoredTurn } from "../types";
-import { buildTurns, reloadReach } from "./build-turn";
+import { buildTurns, reloadReach, storedTurnEvents } from "./build-turn";
 import { normalizeEvents } from "./normalize";
 import {
   type BuildJobRequest,
   closeIdleTraceTurns as closeIdleTraceTurnsFn,
   enqueueBuildTraceTurnsJob as enqueueBuildTraceTurnsJobFn,
+  findSdkRunTraces as findSdkRunTracesFn,
   getTraceTurnsCursor as getTraceTurnsCursorFn,
   listProjectsDueTraceTurnBuild as listProjectsDueTraceTurnBuildFn,
   listTurnEventHits as listTurnEventHitsFn,
@@ -89,6 +90,8 @@ export interface BuildJobDeps {
   loadTurns: typeof loadReloadableTurnsFn;
   /** The turns of the page's OTLP traces in any session. */
   loadRunTurns: typeof loadRunTraceTurnsFn;
+  /** Which of these runs the SDK reported the calls of: the SDK's turn is theirs. */
+  findSdkRuns: typeof findSdkRunTracesFn;
   writePage: typeof writeTurnPageFn;
   closeIdle: typeof closeIdleTraceTurnsFn;
   /** The follow-up build for a backlog past this run's budget; it carries this run's request. */
@@ -140,6 +143,7 @@ function defaultDeps(): BuildJobDeps {
     listHits: listTurnEventHitsFn,
     loadTurns: loadReloadableTurnsFn,
     loadRunTurns: loadRunTraceTurnsFn,
+    findSdkRuns: findSdkRunTracesFn,
     writePage: writeTurnPageFn,
     closeIdle: closeIdleTraceTurnsFn,
     enqueueBuild: (projectId, request) =>
@@ -240,7 +244,8 @@ export async function buildProjectTraceTurns(
     const reloaded = await deps.loadTurns(projectId, sessionIds, declaredKeys, reach);
     const stored = [...new Map([...reloaded, ...runTurns].map((turn) => [turn.id, turn])).values()];
     const now = deps.now();
-    const built = buildTurns({ stored, events: normalized, now, config: deps.config });
+    const sdkTraces = await deps.findSdkRuns(projectId, runsToCheck(normalized, stored));
+    const built = buildTurns({ stored, events: normalized, now, config: deps.config, sdkTraces });
 
     const last = page[page.length - 1];
     if (!last) break;
@@ -295,7 +300,25 @@ export async function buildProjectTraceTurns(
   return result;
 }
 
-/** The stored turns of the page's OTLP traces that a run is in, or joins with this page. */
+/**
+ * The runs whose turn may be the SDK's: those of the page, and with new SDK calls in the page the
+ * stored ones too, as the calls of a run can arrive after it. A stored run was checked when it was
+ * built, so a page without SDK calls leaves it.
+ */
+function runsToCheck(
+  events: readonly NormalizedEvent[],
+  stored: readonly StoredTurn[],
+): NormalizedEvent[] {
+  const candidates = events.some((event) => event.lane === "runtime")
+    ? [...events, ...stored.flatMap(storedTurnEvents)]
+    : events;
+  return candidates.filter((event) => event.role === "run");
+}
+
+/**
+ * The stored turns that hold a run of the page's traces, or that a run of the page joins. A trace
+ * of an SDK call counts too: its run may be stored as a turn of its own.
+ */
 async function loadRunTurns(
   projectId: string,
   events: readonly NormalizedEvent[],
@@ -304,7 +327,7 @@ async function loadRunTurns(
   const traceIds = new Set<string>();
   const runTraceIds = new Set<string>();
   for (const event of events) {
-    if (event.lane !== "otlp" || !event.traceId) continue;
+    if (!event.traceId) continue;
     traceIds.add(event.traceId);
     if (event.role === "run") runTraceIds.add(event.traceId);
   }

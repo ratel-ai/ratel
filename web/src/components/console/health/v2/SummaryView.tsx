@@ -3,6 +3,7 @@ import { PEEK_PARAM } from "@ratel/design-system/peek";
 import { Callout } from "@ratel/design-system/states";
 import type { ComponentType, ReactNode } from "react";
 import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
+import { TaskDetails } from "@/components/console/health/focused/TaskDetails";
 import { RefreshWhileBuilding } from "@/components/console/health/RefreshWhileBuilding";
 import { setupCardModel } from "@/components/console/health/setup-card-model";
 import { HealthStateV2 } from "@/components/console/health/v2/HealthStateV2";
@@ -28,7 +29,8 @@ import {
 } from "@/components/console/health/v2/summary-model";
 import { ToolSpansBlock } from "@/components/console/health/v2/ToolSpansBlock";
 import { WindowSwitch } from "@/components/console/health/v2/WindowSwitch";
-import { RootCauses } from "@/components/console/sentiment/RootCauses";
+import { RootCausesPanelOf } from "@/components/console/sentiment/RootCauses";
+import { RootCausesHost } from "@/components/console/sentiment/RootCausesHost";
 import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
 import type {
   HealthImporterProps,
@@ -42,6 +44,7 @@ import {
   type HealthPageModel,
   runWindowLabel,
   type WindowOption,
+  windowPhrase,
 } from "@/lib/readings/trace-signals/view";
 import type { FixesModel } from "@/lib/views/fixes/types";
 import { pageGap, signalsForGap } from "@/lib/views/health/data-gaps-model";
@@ -54,6 +57,10 @@ import { earlyReadingCopy } from "@/lib/views/health/page-state-copy";
 import type { TaskCompletionCard } from "@/lib/views/health/root-causes/completion-card";
 import type { OneIssueListModel } from "@/lib/views/health/session-issues/one-list";
 import type { SessionIssuesSummaryModel } from "@/lib/views/health/session-issues/summary-row";
+import type { TaskEconomicsReport } from "@/lib/views/health/task-economics/model";
+import type { TaskIssuesReport } from "@/lib/views/health/task-issues/load";
+import { type ListedRows, reasonIssues } from "@/lib/views/health/task-issues/reason-issues";
+import { rootCauseIssues } from "@/lib/views/health/task-issues/root-cause-issues";
 import { chainFolding } from "@/lib/views/health/workflows-view";
 import type { TaskListModel } from "@/lib/views/tasks/model";
 import type { SentimentPageModel } from "@/lib/views/traces/sentiment/page-model";
@@ -111,12 +118,18 @@ export interface SummaryViewProps {
   importIssues?: readonly ImportIssue[] | null;
   /** `sentimentAnalysis`: task completion right above the issues; null hides it (off, or its read failed). */
   taskCompletion?: TaskCompletionCard | null;
+  /** `sentimentAnalysis`: task economics, read on their own so the score never waits; null or absent hides the numbers. */
+  taskEconomics?: Promise<TaskEconomicsReport | null> | null;
   /** `hallucinationDetection`: the hallucination rate beside task completion; null hides it. */
   hallucinationRate?: HallucinationRateCard | null;
   /** `sessionIssues`: the Session issues row under the issues; null or left out (off, or its read failed), there is none. */
   sessionIssues?: SessionIssuesSummaryModel | null;
   /** `sessionIssues`: its own issues and the session issues in one list, in place of both sections; null or left out, the two sections. */
   oneIssueList?: OneIssueListModel | null;
+  /** `sessionIssues` and `sentimentAnalysis`: the issue that failed or slowed down each task, read after the list; null or absent hides it. */
+  taskIssues?: Promise<TaskIssuesReport | null> | null;
+  /** The turn opened in an issue's panel, read on its own; null while none is. */
+  issueTurn?: Promise<PanelTurn | null> | null;
   /** Root cause analysis, opened from task completion; null while closed. */
   rootCauses?: SummaryRootCauses | null;
   /** Null when sharing is not offered (no edition dialog, or its read failed). */
@@ -142,16 +155,128 @@ export interface SummaryViewProps {
 
 export function SummaryView({
   content,
+  listedRows,
   ...props
 }: SummaryViewProps & {
   /** Drawn once there is a reading. */
   content: ReactNode;
+  /** The listed rows that tell a session issue, so Root cause analysis names it as the list does. */
+  listedRows?: () => ListedRows;
 }) {
-  const { projectId, projectName, model, imports } = props;
+  const page = (
+    <Page>
+      <PageHeader
+        title={SUMMARY_TITLE}
+        {...SUMMARY_HEADER_TYPE}
+        description={summaryHeaderDescription(props)}
+        actions={<SummaryActions {...props} />}
+      />
+      <PageBody>
+        <SummaryBody {...props} content={content} />
+      </PageBody>
+    </Page>
+  );
+  // Task completion opens its root causes in a panel over this page.
+  return props.taskCompletion ? (
+    <RootCausesHost
+      key={props.projectId}
+      panel={<SummaryRootCausesPanel {...props} listedRows={listedRows} />}
+    >
+      {page}
+    </RootCausesHost>
+  ) : (
+    page
+  );
+}
+
+/** The header's sentence: the project, the window and what was read. */
+export function summaryHeaderDescription({
+  projectName,
+  model,
+  state,
+}: Pick<SummaryViewProps, "projectName" | "model" | "state">): string {
+  const ready = summaryState(state, model).kind === "ready";
+  return summaryDescription({
+    projectName,
+    windowDays: model.windowDays,
+    turns: model.turns,
+    sourceMode: model.sourceMode,
+    reading: ready && model.computedAt !== null,
+  });
+}
+
+/** The header's actions: the analysis status, the source picker, the window, the menu and sharing. */
+export function SummaryActions(
+  props: Pick<
+    SummaryViewProps,
+    | "projectId"
+    | "model"
+    | "state"
+    | "windowOptions"
+    | "reportHref"
+    | "imports"
+    | "share"
+    | "sourcePicker"
+    | "source"
+  >,
+) {
+  const { projectId, model } = props;
   const share = props.share ?? null;
+  const ready = summaryState(props.state, model).kind === "ready";
+  return (
+    <>
+      {ready ? <AnalysisStatus projectId={projectId} section="health" /> : null}
+      {props.sourcePicker ?? null}
+      <WindowSwitch
+        projectId={projectId}
+        windowDays={model.windowDays}
+        options={props.windowOptions}
+        source={props.source ?? null}
+      />
+      <SummaryMenu
+        reportHref={ready ? props.reportHref : null}
+        canImport={ready && props.imports !== null}
+        share={share ? { linkOn: share.link !== null } : null}
+      />
+      {share ? (
+        <share.Dialog
+          projectId={projectId}
+          windowDays={model.windowDays}
+          initialLink={share.link}
+          canManage={share.canManage}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** What the body reads before the reading: the states before one, and the importer. */
+type SummaryBodyProps = Pick<
+  SummaryViewProps,
+  | "projectId"
+  | "model"
+  | "state"
+  | "imports"
+  | "windowOptions"
+  | "billingHref"
+  | "partial"
+  | "hasApiKey"
+>;
+
+/**
+ * The page's body: the reading the caller draws once it is ready (`content`), else the state
+ * block where it would be; then the importer.
+ */
+export function SummaryBody({
+  content,
+  ...props
+}: SummaryBodyProps & {
+  /** Drawn once there is a reading. */
+  content: ReactNode;
+}) {
+  const { projectId, model, imports } = props;
   const state = summaryState(props.state, model);
   const ready = state.kind === "ready";
-  const reading = ready && model.computedAt !== null;
   const canImport = imports !== null;
   const importer = (variant: "history" | "dialog") =>
     imports ? (
@@ -169,76 +294,79 @@ export function SummaryView({
         }
       />
     ) : null;
-  const page = (
-    <Page>
-      <PageHeader
-        title={SUMMARY_TITLE}
-        {...SUMMARY_HEADER_TYPE}
-        description={summaryDescription({
-          projectName,
-          windowDays: model.windowDays,
-          turns: model.turns,
-          sourceMode: model.sourceMode,
-          reading,
-        })}
-        actions={
-          <>
-            {ready ? <AnalysisStatus projectId={projectId} section="health" /> : null}
-            {props.sourcePicker ?? null}
-            <WindowSwitch
-              projectId={projectId}
-              windowDays={model.windowDays}
-              options={props.windowOptions}
-              source={props.source ?? null}
-            />
-            <SummaryMenu
-              reportHref={ready ? props.reportHref : null}
-              canImport={ready && canImport}
-              share={share ? { linkOn: share.link !== null } : null}
-            />
-            {share ? (
-              <share.Dialog
-                projectId={projectId}
-                windowDays={model.windowDays}
-                initialLink={share.link}
-                canManage={share.canManage}
-              />
-            ) : null}
-          </>
-        }
-      />
-      <PageBody>
-        <div
-          className="flex flex-col gap-8"
-          data-health-page-state={state.kind}
-          data-health-readiness={stateReadiness(state)}
-        >
-          {ready ? content : <NotReady {...props} state={state} canImport={canImport} />}
-        </div>
-        {ready ? importer("dialog") : importer("history")}
-      </PageBody>
-    </Page>
+  return (
+    <>
+      <div
+        className="flex flex-col gap-8"
+        data-health-page-state={state.kind}
+        data-health-readiness={stateReadiness(state)}
+      >
+        {ready ? content : <NotReady {...props} state={state} canImport={canImport} />}
+      </div>
+      {ready ? importer("dialog") : importer("history")}
+    </>
   );
-  // Task completion opens its root causes in a panel over this page.
-  return props.taskCompletion ? (
-    <RootCauses
-      projectId={projectId}
+}
+
+/**
+ * Task details, opened from task completion: the panel over the page, for the page's
+ * `RootCausesHost`, with the tasks' numbers, days, intents and root causes. Null `rootCauses`
+ * while it is closed or read.
+ */
+export function SummaryRootCausesPanel({
+  projectId,
+  model,
+  rootCauses,
+  taskCompletion = null,
+  taskEconomics = null,
+  taskIssues = null,
+  listedRows,
+  now,
+}: Pick<
+  SummaryViewProps,
+  "projectId" | "rootCauses" | "taskCompletion" | "taskEconomics" | "taskIssues" | "now"
+> & {
+  model: Pick<HealthPageModel, "windowDays">;
+  /** The listed rows that tell a session issue, so Root cause analysis names it as the list does. */
+  listedRows?: () => ListedRows | Promise<ListedRows>;
+}) {
+  const opened = rootCauses?.model ?? null;
+  return (
+    <RootCausesPanelOf
       windowDays={model.windowDays}
-      model={props.rootCauses?.model ?? null}
+      model={opened}
       host={{
         path: `/project/${encodeURIComponent(projectId)}/health`,
         query: `days=${model.windowDays}`,
       }}
       otherParam={PEEK_PARAM}
-      now={(props.now ?? new Date()).toISOString()}
-      turn={props.rootCauses?.turn ?? null}
-    >
-      {page}
-    </RootCauses>
-  ) : (
-    page
+      now={(now ?? new Date()).toISOString()}
+      turn={rootCauses?.turn ?? null}
+      issues={
+        opened && taskIssues
+          ? taskIssues.then((report) => report && rootCauseIssues(opened.overview.groups, report))
+          : null
+      }
+      reasonIssues={
+        opened && taskIssues
+          ? taskIssues.then(
+              async (report) =>
+                report && reasonIssues(opened.overview.groups, report, await listedRows?.()),
+            )
+          : null
+      }
+      details={{
+        title: TASK_DETAILS_TITLE,
+        lead: taskCompletion ? (
+          <TaskDetails projectId={projectId} card={taskCompletion} economics={taskEconomics} />
+        ) : null,
+      }}
+    />
   );
 }
+
+/** The panel "See more details" opens. */
+export const TASK_DETAILS_TITLE = "Details of tasks";
 
 /** Before a reading: the state block where the reading would be. */
 function NotReady({
@@ -250,7 +378,7 @@ function NotReady({
   imports,
   partial = null,
   hasApiKey = false,
-}: SummaryViewProps & { state: HealthPageState; canImport: boolean }) {
+}: SummaryBodyProps & { state: HealthPageState; canImport: boolean }) {
   if (state.kind === "ready") return null;
   if (state.kind === "tool_spans") return <ToolSpansBlock runSpans={model.runSpans} />;
   if (state.kind === "imported_no_tools" && partial)
@@ -287,7 +415,7 @@ export function readyReading({
   const signals = signalsForGap(model.signals, gap);
   const taskSteps = taskLookups(tasks, model.workflows);
   // A gap in the data hides the run-based issues, so a score over them would claim too much.
-  const score = gap ? null : (model.score ?? null);
+  const score = readyScore(model);
   const rows = issueRows({
     projectId,
     signals,
@@ -305,6 +433,11 @@ export function readyReading({
     rows,
     line: issuesLine(rows, signals),
   };
+}
+
+/** The reading's score: none when a gap in the data hides the run-based issues. */
+export function readyScore(model: HealthPageModel): HealthScoreView | null {
+  return pageGap(model) ? null : (model.score ?? null);
 }
 
 /** What a reader must know before the score: inferred tool calls, a first look. */

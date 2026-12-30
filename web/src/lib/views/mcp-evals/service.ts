@@ -13,6 +13,8 @@ import {
 import type { McpTargetKind } from "../evals/domain/target";
 import type { DatasetStore, NewRow } from "../evals/ports/dataset-store";
 import type { EvalStore } from "../evals/ports/eval-store";
+import { MAX_DOCKERFILES } from "../repositories/code-mcp-servers/domain/container";
+import type { DockerfileFacts } from "../repositories/code-mcp-servers/domain/dockerfile";
 import type {
   SandboxRun,
   SandboxVersionSummary,
@@ -21,20 +23,26 @@ import type {
 } from "../sandboxes";
 import { serverSandboxName } from "../sandboxes/domain/server-image";
 import type { SandboxVersion, VersionStatus } from "../sandboxes/domain/version";
+import { SOURCE_BUILD_DEADLINE_MS } from "../sandboxes/image-build-job";
 import type { VersionStore } from "../sandboxes/ports/version-store";
 import type { RunProgram } from "../sandboxes/runs";
 import { hasRequest } from "./agent/conversation";
 import type { ReferenceAgent } from "./agent/port";
+import { imageConfigOf, imageOutdated } from "./build";
 import { directCallSchema } from "./domain/direct-call";
-import { type HostState, hostStates } from "./domain/hosts";
+import type { HostView } from "./domain/hosts";
+import { type EvalProfile, hostSchema, profileSchema, serverProblem } from "./domain/profile";
 import {
+  type CodeSettings,
+  codeSettings,
   defaultProfile,
-  type EvalProfile,
-  hostSchema,
-  profileSchema,
-  serverProblem,
-} from "./domain/profile";
-import { decideEgress, type ResolveHost } from "./egress";
+  dockerfileRead,
+  profileOf,
+  withCodeSettings,
+} from "./domain/settings";
+import { adviceFor, type SetupState, setupOf } from "./domain/setup";
+import { decideEgress, type HostDns } from "./egress";
+import { hostViews } from "./host-views";
 import type { ProductionHosts } from "./production-hosts";
 import { agentTask, directCall, readTools, type ServerWork, serverProgram } from "./program";
 import {
@@ -59,7 +67,7 @@ export type McpEvalDeps = ProfileSecretsDeps & {
   /** The versions of the images of servers. */
   versions: Pick<VersionStore, "list" | "get" | "newestReady">;
   productionHosts(projectId: string, serverKey: string | null): Promise<ProductionHosts>;
-  resolveHost: ResolveHost;
+  dns: HostDns;
   /** Whether a person turned on content reading (`trace-consent.ts`). */
   traceConsent(projectId: string): Promise<boolean>;
   hasTraceRows(projectId: string, versionIds: readonly string[]): Promise<boolean>;
@@ -92,6 +100,8 @@ export type Refusal = {
     | "not_admin"
     | "no_content_access";
   message: string;
+  /** What only a person can do about it. Absent: an agent or a new run lifts it. */
+  personStep?: string;
 };
 /** Who changes a profile. A key and the project agent are no person, and no admin. */
 export type ProfileActor = { id: string; person: boolean; admin: boolean };
@@ -102,19 +112,27 @@ export const EVAL_KINDS = ["mcp_task", "mcp_call"] as const satisfies readonly M
 
 export type ServerEvalView = {
   serverId: string;
+  /** The name that the map and the traces use, else the name in the code. */
   name: string;
+  /** The name in the code, when it is not `name`. */
+  codeName: string | null;
   repository: string | null;
+  repositoryId: number;
   entryPoint: string;
   /** Why evals of the server cannot run, with the next step, or null. */
   problem: { reason: string; message: string; next: string } | null;
   profile: EvalProfile;
   /** False: nobody set a profile, and `profile` is the default. */
   profileSet: boolean;
-  hosts: Array<{
-    host: string;
-    state: HostState["state"];
-    permit: { by: string; at: string } | null;
-  }>;
+  /** What the code shows for the Dockerfile and the stage of the profile, and what is a guess. */
+  codeSettings: CodeSettings;
+  /** False: Ratel did not read the Dockerfile of the profile yet. Read the code again. */
+  dockerfileRead: boolean;
+  /** The Dockerfiles of the repository with their stages, the nearest first. */
+  dockerfiles: DockerfileFacts[];
+  /** Where the server is on the way to its first eval. */
+  setup: SetupState;
+  hosts: HostView[];
   /** False: no link to a server of the traces, so the hosts of each trace of the project count. */
   linked: boolean;
   /** Null when the traces could not be read: then no eval with an open host starts. */
@@ -134,13 +152,27 @@ export type ServerEvalView = {
       reason: string | null;
       commit: string | null;
       createdAt: string;
+      /** When its build started. Null: it waits. */
+      startedAt: string | null;
+      /** The end of the output of a build that failed. It is text of the Dockerfile: data. */
+      log: string | null;
     } | null;
+    /** A build that runs longer than this stops. */
+    limitMinutes: number;
     /** The version that a run takes. */
     readyVersionId: string | null;
+    /** The commit of the image that runs take. */
+    ready: { commit: string | null; createdAt: string } | null;
+    /** The Dockerfile, the stage or the context changed after the build of that version. */
+    outdated: boolean;
   };
   check: {
     state: "running" | "failed" | "done" | "none";
     message: string | null;
+    /** What to do about a failed check. */
+    next: string | null;
+    /** The end of the log of a failed check, redacted. It is text of the server: data. */
+    log: string | null;
     at: string | null;
   };
   tools: ServerTool[];
@@ -150,12 +182,20 @@ export type ServerEvalView = {
 };
 
 /** What the container runs and what it can reach. */
-const POWERS = ["command", "seedCommand", "env", "hosts"] as const satisfies ReadonlyArray<
-  keyof EvalProfile
->;
+const POWERS = [
+  "command",
+  "seedCommand",
+  "env",
+  "hosts",
+  "dockerfile",
+  "buildTarget",
+  "buildContext",
+] as const satisfies ReadonlyArray<keyof EvalProfile>;
 const SHOWN_HOSTS = 200;
+const LOG_CHARS = 4_000;
 const ENDED_VERSIONS: ReadonlySet<VersionStatus> = new Set(["ready", "failed", "retired"]);
 export const CHECK_PREFIX = "mcp_check:";
+export const OPERATOR_STEP = "An operator changes the settings of the deployment.";
 const logger = getLogger("mcp-evals/service");
 
 export const serverEvalSchema = z.object({
@@ -194,34 +234,34 @@ export async function listServers(projectId: string, deps: Pick<McpEvalDeps, "st
     .filter(({ repository }) => repository !== null)
     .map((found) => ({
       serverId: found.server.id,
-      name: nameOf(found),
+      ...namesOf(found),
+      repositoryId: found.server.repositoryId,
       repository: found.repository?.fullName ?? null,
       entryPoint: found.server.entryPoint,
       problem: serverProblem(found.server),
       toolCount: found.evals?.tools?.length ?? found.server.tools.length,
+      /** The tools that the last good check read. */
+      toolsRead: found.evals?.tools?.length ?? 0,
       serverKey: found.serverKey,
     }));
 }
 
+/** `aliases: "later"`: with no DNS question. `getServerHosts` then reads the hosts apart. */
 export async function getServer(
   subject: UsageSubject,
   serverId: string,
   deps: McpEvalDeps,
+  { aliases = "now" }: { aliases?: "now" | "later" } = {},
 ): Promise<Done<{ server: ServerEvalView }>> {
   const { projectId } = subject;
   const found = await find(projectId, serverId, deps);
   if (!found) return notFound();
-  const profile = profileOf(found);
+  const { server } = found;
+  const profile = profileOf(server, found.evals?.profile);
   const sandboxName = serverSandboxName(serverId);
   const [production, permits, secretNames, versions, checkRun, evals, agentProblem] =
     await Promise.all([
-      deps.productionHosts(projectId, found.serverKey).catch((error: unknown) => {
-        logger.warn(
-          { project_id: projectId, server_id: serverId, err: error },
-          "production hosts not read",
-        );
-        return null;
-      }),
+      productionOrNull(found, deps),
       deps.store.permits(projectId, serverId),
       setSecretNames(projectId, serverId, deps),
       deps.versions.list(projectId, 1, { sandboxName }),
@@ -231,49 +271,71 @@ export async function getServer(
     ]);
   const ready = await deps.versions.newestReady(projectId, sandboxName);
   const [newest] = versions;
-  return {
-    ok: true,
-    server: {
-      serverId,
-      name: nameOf(found),
-      repository: found.repository?.fullName ?? null,
-      entryPoint: found.server.entryPoint,
-      problem: problemOf(found, deps),
-      profile,
-      profileSet: Boolean(found.evals?.profile),
-      hosts: hostStates(profile.hosts, production ?? new Set(profile.hosts), permits).map(
-        ({ host, state, permit }) => ({
-          host,
-          state,
-          permit: permit ? { by: permit.by, at: permit.at.toISOString() } : null,
-        }),
-      ),
-      linked: found.serverKey !== null,
-      productionHosts: production ? [...production].sort().slice(0, SHOWN_HOSTS) : null,
-      secrets: profile.secretNames.map((name) => ({ name, set: secretNames.has(name) })),
-      image: {
-        waiting: Boolean(found.evals?.buildSha),
-        building:
-          Boolean(found.evals?.buildSha) ||
-          (newest !== undefined && !ENDED_VERSIONS.has(newest.status)),
-        error: found.evals?.buildError ?? null,
-        newest: newest
-          ? {
-              id: newest.id,
-              status: newest.status,
-              reason: newest.reason,
-              commit: newest.git?.commit ?? null,
-              createdAt: newest.createdAt.toISOString(),
-            }
-          : null,
-        readyVersionId: ready?.id ?? null,
-      },
-      check: checkOf(checkRun, found.evals?.checkedAt ?? null),
-      tools: found.evals?.tools ?? [],
-      evals: evalsOfServer(evals, serverId),
-      agentProblem,
+  const view: Omit<ServerEvalView, "setup"> = {
+    serverId,
+    ...namesOf(found),
+    repository: found.repository?.fullName ?? null,
+    repositoryId: found.server.repositoryId,
+    entryPoint: found.server.entryPoint,
+    problem: problemOf(found, deps),
+    profile,
+    profileSet: Boolean(found.evals?.profile),
+    codeSettings: codeSettings(server, profile),
+    dockerfileRead: dockerfileRead(server, profile.dockerfile),
+    dockerfiles: server.container?.dockerfiles ?? [],
+    hosts: await hostViews(profile.hosts, production, permits, aliases === "now" ? deps.dns : null),
+    linked: found.serverKey !== null,
+    productionHosts: production ? [...production].sort().slice(0, SHOWN_HOSTS) : null,
+    secrets: profile.secretNames.map((name) => ({ name, set: secretNames.has(name) })),
+    image: {
+      waiting: Boolean(found.evals?.buildSha),
+      building:
+        Boolean(found.evals?.buildSha) ||
+        (newest !== undefined && !ENDED_VERSIONS.has(newest.status)),
+      error: found.evals?.buildError ?? null,
+      newest: newest
+        ? {
+            id: newest.id,
+            status: newest.status,
+            reason: newest.reason,
+            commit: newest.git?.commit ?? null,
+            createdAt: newest.createdAt.toISOString(),
+            startedAt: newest.buildStartedAt?.toISOString() ?? null,
+            log: newest.status === "failed" ? endOf(newest.buildLog) : null,
+          }
+        : null,
+      limitMinutes: SOURCE_BUILD_DEADLINE_MS / 60_000,
+      readyVersionId: ready?.id ?? null,
+      ready: ready
+        ? { commit: ready.git?.commit ?? null, createdAt: ready.createdAt.toISOString() }
+        : null,
+      outdated: ready ? imageOutdated(ready, found) : false,
     },
+    check: checkOf(checkRun, found.evals?.checkedAt ?? null),
+    tools: found.evals?.tools ?? [],
+    evals: evalsOfServer(evals, serverId),
+    agentProblem,
   };
+  return { ok: true, server: { ...view, setup: setupOf(view) } };
+}
+
+/** The hosts of the profile with their aliases: the part of a server that waits for DNS. */
+export async function getServerHosts(
+  projectId: string,
+  serverId: string,
+  deps: Pick<McpEvalDeps, "store" | "productionHosts" | "dns">,
+): Promise<Done<{ hosts: HostView[] }>> {
+  const found = await find(projectId, serverId, deps);
+  if (!found) return notFound();
+  const { hosts } = profileOf(found.server, found.evals?.profile);
+  const [production, permits] = await Promise.all([
+    productionOrNull(found, deps),
+    deps.store.permits(projectId, serverId),
+  ]);
+  if (production === null) {
+    return refused("not_ready", "Ratel could not read the production hosts of the server.");
+  }
+  return { ok: true, hosts: await hostViews(hosts, production, permits, deps.dns) };
 }
 
 /**
@@ -296,8 +358,8 @@ export async function saveProfile(
   const hasSecret = (await setSecretNames(projectId, serverId, deps)).size > 0;
   let done: Done<{ profile: EvalProfile; dataWordEnded: boolean }> = notFound();
   const change = (stored: EvalProfile | null): EvalProfile | null => {
-    const before = profileOf({ ...found, evals: stored && { profile: stored } });
-    const parsed = profileSchema.safeParse({ ...before, ...input });
+    const before = profileOf(found.server, stored);
+    const parsed = profileSchema.safeParse(withCodeSettings(before, input, found.server));
     if (!parsed.success) {
       const [issue] = parsed.error.issues;
       const where = issue?.path.map(String).join(".");
@@ -307,10 +369,14 @@ export async function saveProfile(
     }
     const changed = (field: keyof EvalProfile) =>
       !isDeepStrictEqual(before[field], parsed.data[field]);
+    if (changed("dockerfile") && !inTheCode(parsed.data.dockerfile, found)) {
+      done = refused("invalid", `dockerfile: The code has no ${parsed.data.dockerfile}.`);
+      return null;
+    }
     if (hasSecret && !by.admin && POWERS.some(changed)) {
       done = refused(
         "not_admin",
-        "The server has a secret. Only an organization admin can change its command, seed command, variables and hosts, on the page of the server.",
+        "The server has a secret. Only an organization admin can change its image settings, command, seed command, variables and hosts, on the page of the server.",
       );
       return null;
     }
@@ -354,7 +420,7 @@ export async function setSecret(
 ): Promise<SetSecretResult | Refusal> {
   const found = await find(projectId, serverId, deps);
   if (!found) return notFound();
-  const profile = profileOf(found);
+  const profile = profileOf(found.server, found.evals?.profile);
   const normal = defaultProfile(found.server);
   const prepared = POWERS.some((field) => !isDeepStrictEqual(profile[field], normal[field]));
   // From the first value on only an admin changes these fields. What is there now can be of a key.
@@ -365,7 +431,7 @@ export async function setSecret(
   ) {
     return refused(
       "not_ready",
-      "Another person or an API key wrote the command, the seed command, the variables or the hosts of this profile, and they decide where a secret can go. Check them and save the profile. Then set the secret.",
+      "Another person or an API key wrote the image settings, the command, the seed command, the variables or the hosts of this profile, and they decide where a secret can go. Check them and save the profile. Then set the secret.",
     );
   }
   const owner = { projectId, serverId, name: input.name, by };
@@ -387,7 +453,7 @@ export async function removeSecret(
 ): Promise<Done<object>> {
   const found = await find(projectId, serverId, deps);
   if (!found) return notFound();
-  const { secretNames, tokenSecret } = profileOf(found);
+  const { secretNames, tokenSecret } = profileOf(found.server, found.evals?.profile);
   const removed = await deps.secrets.remove(projectId, name, serverSandboxName(serverId));
   if (!secretNames.includes(name)) {
     return removed ? { ok: true } : refused("not_found", "The profile has no such secret.");
@@ -409,6 +475,8 @@ export async function buildServer(
   if (!found) return notFound();
   const problem = problemOf(found, deps);
   if (problem) return refused("not_ready", `${problem.message} ${problem.next}`);
+  const config = imageConfigOf(found);
+  if (!config.ok) return refused("not_ready", config.reason);
   const commit = found.server.detectedAtSha;
   await deps.store.askBuild(projectId, serverId, commit, deps.now());
   await deps.queueBuild(projectId);
@@ -526,8 +594,8 @@ export type RunPlan = {
 
 /**
  * All that must be true before a server starts, read again for each run: the server is still in the
- * code, no production host is open without a permission, and each secret has a value in the
- * profile. A read that fails stops the run.
+ * code, no production host is open without a permission, not by an alias either, and each secret has
+ * a value in the profile. A read that fails stops the run.
  */
 export async function planRun(
   projectId: string,
@@ -538,7 +606,12 @@ export async function planRun(
   const found = await find(projectId, serverId, deps);
   if (!found) return notFound();
   const problem = problemOf(found, deps);
-  if (problem) return refused("not_ready", `${problem.message} ${problem.next}`);
+  if (problem) {
+    // An agent reads the repository again, or links it again, with a tool.
+    const byAgent = problem.reason === "missing" || problem.reason === "unlinked";
+    const text = `${problem.message} ${problem.next}`;
+    return refused("not_ready", text, byAgent ? undefined : problem.next);
+  }
   const sandboxName = serverSandboxName(serverId);
   const version =
     asked === undefined || asked === "latest"
@@ -557,7 +630,7 @@ export async function planRun(
       `The version ${version.id} is ${version.status}. Run a version that is ready.`,
     );
   }
-  const profile = profileOf(found);
+  const profile = profileOf(found.server, found.evals?.profile);
   let production: ProductionHosts = new Set();
   // With no open host there is no way out, so production cannot be reached.
   if (profile.hosts.length > 0) {
@@ -575,10 +648,14 @@ export async function planRun(
     }
   }
   const permits = await deps.store.permits(projectId, serverId);
-  const egress = await decideEgress(profile.hosts, production, permits, deps.resolveHost);
-  if (!egress.ok) return refused("not_ready", egress.message);
+  const egress = await decideEgress(profile.hosts, production, permits, deps.dns);
+  if (!egress.ok) return refused("not_ready", egress.message, egress.personStep);
   const secrets = await openProfileSecrets(projectId, serverId, profile.secretNames, deps);
-  if (!secrets.ok) return refused("not_ready", secrets.message);
+  if (!secrets.ok) {
+    const { missing, message } = secrets;
+    const step = `An admin of the organization sets ${missing.join(", ")} under Secrets on the page of the server. Never ask for a secret value or pass one to a tool.`;
+    return refused("not_ready", message, missing.length > 0 ? step : OPERATOR_STEP);
+  }
   return {
     ok: true,
     version: summaryOf(version),
@@ -607,7 +684,26 @@ export function workOf(
   }
 }
 
-export function nameOf({ server, repository }: Pick<EvalServer, "server" | "repository">): string {
+function productionOrNull(
+  { server, serverKey }: EvalServer,
+  deps: Pick<McpEvalDeps, "productionHosts">,
+): Promise<ProductionHosts | null> {
+  return deps.productionHosts(server.projectId, serverKey).catch((error: unknown) => {
+    logger.warn(
+      { project_id: server.projectId, server_id: server.id, err: error },
+      "production hosts not read",
+    );
+    return null;
+  });
+}
+
+function namesOf(found: EvalServer): { name: string; codeName: string | null } {
+  const code = codeNameOf(found);
+  const name = found.serverKey ?? code;
+  return { name, codeName: code === name ? null : code };
+}
+
+function codeNameOf({ server, repository }: Pick<EvalServer, "server" | "repository">): string {
   return (
     server.name ??
     server.packageName ??
@@ -645,13 +741,11 @@ function admin(id: string): ProfileActor {
   return { id, person: true, admin: true };
 }
 
-function profileOf({
-  server,
-  evals,
-}: Pick<EvalServer, "server"> & {
-  evals: Pick<NonNullable<EvalServer["evals"]>, "profile"> | null;
-}): EvalProfile {
-  return evals?.profile ? profileSchema.parse(evals.profile) : defaultProfile(server);
+/** Whether the last detection saw this Dockerfile. With no list, or a full one, the build tells. */
+function inTheCode(dockerfile: string | null, { server }: Pick<EvalServer, "server">): boolean {
+  const known = server.container?.dockerfiles ?? [];
+  if (dockerfile === null || known.length === 0 || known.length >= MAX_DOCKERFILES) return true;
+  return known.some(({ path }) => path === dockerfile);
 }
 
 function problemOf(found: EvalServer, deps: Pick<McpEvalDeps, "providerProblem">) {
@@ -670,17 +764,27 @@ function problemOf(found: EvalServer, deps: Pick<McpEvalDeps, "providerProblem">
     : {
         reason: "provider",
         message: provider,
-        next: "An operator changes the settings of the deployment.",
+        next: OPERATOR_STEP,
       };
 }
 
 function checkOf(run: SandboxRun | null, checkedAt: Date | null): ServerEvalView["check"] {
-  const at = checkedAt?.toISOString() ?? null;
-  if (!run) return { state: checkedAt ? "done" : "none", message: null, at };
-  if (run.status === "queued" || run.status === "running")
-    return { state: "running", message: null, at };
-  if (run.status === "completed") return { state: "done", message: null, at };
-  return { state: "failed", message: run.reason ?? "The check failed.", at };
+  const quiet = { message: null, next: null, log: null, at: checkedAt?.toISOString() ?? null };
+  if (!run) return { ...quiet, state: checkedAt ? "done" : "none" };
+  if (run.status === "queued" || run.status === "running") return { ...quiet, state: "running" };
+  if (run.status === "completed") return { ...quiet, state: "done" };
+  const message = run.reason ?? "The check failed.";
+  return {
+    ...quiet,
+    state: "failed",
+    message,
+    next: adviceFor(message),
+    log: endOf(run.logs),
+  };
+}
+
+function endOf(log: string | null | undefined): string | null {
+  return log?.trim().slice(-LOG_CHARS) || null;
 }
 
 function evalsOfServer(all: readonly EvalDefinition[], serverId: string): ServerEvalView["evals"] {
@@ -708,8 +812,8 @@ function summaryOf(version: SandboxVersion): SandboxVersionSummary {
   return { id, projectId, sandboxId, name, git, status, createdAt, tools: [], params: [] };
 }
 
-function refused(reason: Refusal["reason"], message: string): Refusal {
-  return { ok: false, reason, message };
+function refused(reason: Refusal["reason"], message: string, personStep?: string): Refusal {
+  return { ok: false, reason, message, ...(personStep ? { personStep } : {}) };
 }
 
 function notFound(): Refusal {

@@ -36,6 +36,7 @@ import {
 import { shellEntries, shellRail, shellScope } from "@/lib/console/shell-view";
 import { serializeSidebarCollapsedCookie } from "@/lib/console/sidebar-cookie";
 import { type CommandAction, CommandMenu } from "./CommandMenu";
+import { ConsoleLocationProvider, ConsoleSearchProvider } from "./console-location";
 import { ShortcutsDialog } from "./ShortcutsDialog";
 import { SidebarContent } from "./Sidebar";
 import type { ShellData, ShellSession, ShellStatics, ShellSwitches } from "./types";
@@ -205,7 +206,7 @@ export function AppFrame({
               <IconButton label="Search" icon={<Search />} onClick={() => setCommandOpen(true)} />
             </div>
             <main id="main-content" tabIndex={-1} className={cn(MAIN_CLASS_NAME, DIM_FOR_PAGE)}>
-              {children}
+              <ConsoleSearchProvider>{children}</ConsoleSearchProvider>
             </main>
           </div>
         </div>
@@ -249,18 +250,24 @@ export function AppFrame({
   // The project agent's state, shared by the floating pill and the Overview's panel, and the page
   // in view that an interactive message carries. Mounted around every project page; it starts
   // once the shell knows the project.
-  return projectId ? (
-    <AgentPageProvider projectId={projectId}>
-      <AgentAsksProvider
-        projectId={projectId}
-        userId={settled?.session.account?.id ?? null}
-        enabled={Boolean(shell?.scope.project)}
-      >
-        {frame}
-      </AgentAsksProvider>
-    </AgentPageProvider>
-  ) : (
-    frame
+  // The address's project, for the page headers' crumbs (`console-location.tsx`); its query is
+  // read around the page alone (`ConsoleSearchProvider`), so a change of query leaves the shell be.
+  return (
+    <ConsoleLocationProvider pathname={pathname} projectId={projectId}>
+      {projectId ? (
+        <AgentPageProvider projectId={projectId}>
+          <AgentAsksProvider
+            projectId={projectId}
+            userId={settled?.session.account?.id ?? null}
+            enabled={Boolean(shell?.scope.project)}
+          >
+            {frame}
+          </AgentAsksProvider>
+        </AgentPageProvider>
+      ) : (
+        frame
+      )}
+    </ConsoleLocationProvider>
   );
 }
 

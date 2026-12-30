@@ -15,10 +15,15 @@ const LINKS = { origin: "https://app.ratel.sh" };
 
 function world(headStatus: string | null): FakeWorld {
   const versions = new Map([
-    ["v-base", { id: "v-base", status: "ready", tools: ["refund_order"] }],
+    ["v-base", { id: "v-base", sandbox: "support", status: "ready", tools: ["refund_order"] }],
   ]);
   if (headStatus)
-    versions.set("v-head", { id: "v-head", status: headStatus, tools: ["refund_order"] });
+    versions.set("v-head", {
+      id: "v-head",
+      sandbox: "support",
+      status: headStatus,
+      tools: ["refund_order"],
+    });
   return {
     commits: new Map([
       [BASE, { sandboxVersionId: "v-base", diff: null, diffTruncated: false, branch: "main" }],

@@ -64,7 +64,12 @@ const LOOK_BACK = 40;
 const LOOK_AHEAD = 60;
 
 const SYMPATHY = String.raw`\s+(?:to\s+hear|for\s+your\s+loss|(?:that\s+)?you(?:${AP}re|\s+are)\s+(?:dealing|going|having|facing))`;
-const REFUSAL = String.raw`,?\s*(?:but\s+)?I(?:\s+(?:can${AP}?t|cannot|can\s+not|am\s+(?:unable|not\s+able)|won${AP}t|don${AP}t\s+have)|${AP}m\s+(?:unable|not\s+able))\b`;
+/**
+ * "I can't", "but I'm unable to": the agent says it does not do it. Also the
+ * opening of a reply that task completion reads as `could_not_do`
+ * (`outcomes/refusal-reading.ts`), so both mean the same by a refusal.
+ */
+export const REFUSAL = String.raw`,?\s*(?:but\s+)?I(?:\s+(?:can${AP}?t|cannot|can\s+not|am\s+(?:unable|not\s+able)|won${AP}t|don${AP}t\s+have)|${AP}m\s+(?:unable|not\s+able))\b`;
 const NOT_AN_APOLOGY = new RegExp(`^(?:${SYMPATHY}|${REFUSAL})`, "i");
 const REFUSING = new RegExp(`^(?:${REFUSAL})`, "i");
 const NOT_A_CONCESSION =

@@ -177,7 +177,7 @@ test("an open category lists its types, each with its example before and after",
     ["EMAIL", "PHONE"],
   );
   const email = textOf(slice(contact, 'data-pii-type="EMAIL"', 'data-pii-type="PHONE"'));
-  assert.match(email, /Email addresses.*ana\.rios@example\.com.*is stored as.*\[EMAIL\]/);
+  assert.match(email, /Email addresses.*ana\.rios@example\.com.*is stored as.*\[EMAIL_\w{6}\]/);
   assert.ok(!email.includes(PII_FIELD_ONLY));
   // Names are found by field name and after "my name is": the row says so.
   const personal = textOf(categoryTypes("personal"));
@@ -193,15 +193,17 @@ test("an open category lists its types, each with its example before and after",
   assert.ok(!/data-checked/.test(slice(off, 'data-pii-type="EMAIL"', ">")));
 });
 
-test("values are masked as labels only: there is no style to choose, and no counts", () => {
-  const html = form({ maskStyle: "hashed" });
+test("a value is masked with a code, a card with none: there is no style to choose, and no counts", () => {
+  const html = form({ maskStyle: "label" });
   assert.ok(!/Mask style|Masked data|Hashed label|Partial/.test(textOf(html)));
   assert.ok(!html.includes("data-preview-counts"));
-  const financial = categoryTypes("financial", { maskStyle: "hashed" });
+  const financial = categoryTypes("financial", { maskStyle: "label" });
   assert.match(
     textOf(slice(financial, 'data-pii-type="CREDIT_CARD"', 'data-pii-type="CARD_CVV"')),
     /is stored as \[CARD\]/,
   );
+  const contact = categoryTypes("contact", { maskStyle: "label" });
+  assert.match(textOf(contact), /is stored as \[EMAIL_\w{6}\]/);
 });
 
 test("the preview is one box: each masked value is marked with no emoji and fades to its original", () => {
@@ -212,15 +214,15 @@ test("the preview is one box: each masked value is marked with no emoji and fade
   assert.ok(textOf(html).includes("Edit text"));
   const email = slice(html, 'data-pii-mark="EMAIL"', "</mark>");
   assert.match(email, /class="pii-mark"/);
-  assert.match(email, /title="Email addresses: stored as \[EMAIL\]"/);
+  assert.match(email, /title="Email addresses: stored as \[EMAIL_\w{6}\]"/);
   // Both sides sit in one place and fade into each other (pii-preview.css).
   assert.match(
     email,
-    /class="pii-mark"><span aria-hidden="true" class="pii-flip"><span data-side="original">ana\.rios@example\.com<\/span><span data-side="masked">\[EMAIL\]<\/span><\/span>/,
+    /class="pii-mark"><span aria-hidden="true" class="pii-flip"><span data-side="original">ana\.rios@example\.com<\/span><span data-side="masked">\[EMAIL_\w{6}\]<\/span><\/span>/,
   );
   // A screen reader reads the mask, not the fading text.
-  assert.match(email, /<span class="sr-only">\[EMAIL\]<\/span>/);
-  assert.match(previewText(html), /My email is \[EMAIL\] and my phone is \[PHONE\]\./);
+  assert.match(email, /<span class="sr-only">\[EMAIL_\w{6}\]<\/span>/);
+  assert.match(previewText(html), /My email is \[EMAIL_\w{6}\] and my phone is \[PHONE_\w{6}\]\./);
 });
 
 test("every fade and haze of the preview runs on one beat, so a mark added later flashes with the others", () => {
@@ -237,11 +239,18 @@ test("every fade and haze of the preview runs on one beat, so a mark added later
   syncPreviewAnimations({} as Element);
 });
 
+test("the page says what stays readable, and that masking is permanent", () => {
+  const text = textOf(form());
+  assert.match(text, /Masking is permanent\. Ratel keeps no copy of the original/);
+  assert.match(text, /Names in other sentences stay readable, like “Ana wants a refund”/);
+  assert.ok(!textOf(form({ enabled: false })).includes("Masking is permanent"));
+});
+
 test("the preview follows the single types", () => {
   assert.match(previewText(form()), /refund the card \[CARD\]/);
   assert.match(
     previewText(form({ overrides: { EMAIL: false } })),
-    /ana\.rios@example\.com.*\[PHONE\]/,
+    /ana\.rios@example\.com.*\[PHONE_\w{6}\]/,
   );
 });
 
@@ -286,8 +295,8 @@ test("the preview marks what your rules mask, with the rule's label as its title
     rules: [{ kind: "terms", label: "GREETING", values: ["Hi"] }],
   });
   const mark = slice(html, 'data-pii-mark="CUSTOM"', "</mark>");
-  assert.match(mark, /title="Your rule \[GREETING\]: stored as \[GREETING\]"/);
-  assert.match(mark, /<span data-side="masked">\[GREETING\]<\/span>/);
+  assert.match(mark, /title="Your rule \[GREETING\]: stored as \[GREETING_\w{6}\]"/);
+  assert.match(mark, /<span data-side="masked">\[GREETING_\w{6}\]<\/span>/);
 });
 
 test("How does it work? shows what a line can be, how Ratel tells it, and an example of each", () => {
@@ -306,13 +315,13 @@ test("How does it work? shows what a line can be, how Ratel tells it, and an exa
   assert.match(guide, /A line with regex signs/);
   assert.match(
     guide,
-    /rtl_\[0-9\]\{12\}.*Account rtl_204816390527 is late.*becomes.*Account \[ACCOUNT_ID\] is late/,
+    /rtl_\[0-9\]\{12\}.*Account rtl_204816390527 is late.*becomes.*Account \[ACCOUNT_ID_\w{6}\] is late/,
   );
   assert.match(
     guide,
-    /\{"policy_number": "PN-88213"\}.*becomes.*\{"policy_number": "\[POLICY_NUMBER\]"\}/,
+    /\{"policy_number": "PN-88213"\}.*becomes.*\{"policy_number": "\[POLICY_NUMBER_\w{6}\]"\}/,
   );
-  assert.match(guide, /Ship Project Falcon today.*becomes.*Ship \[PROJECT\] today/);
+  assert.match(guide, /Ship Project Falcon today.*becomes.*Ship \[PROJECT_\w{6}\] today/);
 });
 
 /** The rule editor's test box, with some text in it. */
@@ -332,19 +341,22 @@ test("the rule editor tests one rule of words, field names and patterns on paste
   const empty = tester({ label: "PROJECT", values: "Project Falcon" }, "");
   assert.ok(!empty.includes("data-pii-rule-result"));
   const words = tester({ label: "PROJECT", values: "Project Falcon" }, "Ship project-falcon today");
-  assert.match(textOf(words), /Masks 1 value\.Ship \[PROJECT\] today/);
+  assert.match(textOf(words), /Masks 1 value\.Ship \[PROJECT_\w{6}\] today/);
   const field = tester(
     { label: "POLICY", values: "policy_number" },
     '{"policyNumber": "PN-1", "status": "open"}',
   );
-  assert.match(textOf(field), /Masks 1 value\.\{"policyNumber": "\[POLICY\]", "status": "open"\}/);
+  assert.match(
+    textOf(field),
+    /Masks 1 value\.\{"policyNumber": "\[POLICY_\w{6}\]", "status": "open"\}/,
+  );
   const mixed = tester(
     { label: "ACCOUNT_ID", values: "rtl_[0-9]{12}\nProject Falcon" },
     "Account rtl_204816390527 of Project Falcon, rtl_2048 is not one",
   );
   assert.match(
     textOf(mixed),
-    /Masks 2 values\.Account \[ACCOUNT_ID\] of \[ACCOUNT_ID\], rtl_2048 is not one/,
+    /Masks 2 values\.Account \[ACCOUNT_ID_\w{6}\] of \[ACCOUNT_ID_\w{6}\], rtl_2048 is not one/,
   );
   const broken = tester({ label: "X_ID", values: "rtl_[0-9" }, "rtl_1");
   assert.match(textOf(broken), /not a pattern Ratel can run/);
@@ -417,6 +429,16 @@ test("the line table is where values are written: each with its kind, a remove, 
   );
 });
 
+test("a line that could be a field name or a word asks which, and the table waits for the answer", () => {
+  const html = lineTable("mobile\nProject Falcon");
+  const row = slice(html, 'data-pii-line="ask"', 'data-pii-line="terms"');
+  assert.match(textOf(row), /Is .mobile. a field name or a word\?/);
+  assert.match(row, /<button[^>]*data-pii-answer="fields"/);
+  assert.match(row, /<button[^>]*data-pii-answer="terms"/);
+  // No picker with a guess in it.
+  assert.ok(!row.includes("What mobile is"));
+});
+
 test("the line table adds, changes and removes values; a value is read once it is in the table", () => {
   let draft: RuleDraft = { ...NEW_RULE, label: "X_ID" };
   draft = withLines(draft, "Project Falcon");
@@ -455,7 +477,9 @@ test("Escape in a value being changed puts it back and keeps the rule dialog ope
   // Each value of the table is marked, so the dialog can tell.
   const html = renderToStaticMarkup(
     createElement(RuleLines, {
-      lines: [{ value: "api_key", kind: "fields", told: "fields", problem: null, hint: null }],
+      lines: [
+        { value: "api_key", kind: "fields", told: "fields", ask: false, problem: null, hint: null },
+      ],
       masks: true,
       adding: "",
       onAdding: () => {},

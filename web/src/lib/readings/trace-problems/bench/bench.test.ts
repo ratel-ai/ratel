@@ -55,6 +55,8 @@ const PINS: Readonly<
   costlier_model: { precision: 1, recall: 1, step: 1, cause: 1 },
   never_works: { precision: 1, recall: 1, step: 1, cause: 1 },
   time_limit_cut: { precision: 1, recall: 1, step: 1, cause: 1 },
+  tool_pending: { precision: 1, recall: 1, step: 1, cause: 1 },
+  empty_answer: { precision: 1, recall: 1, step: 1, cause: 1 },
 };
 
 /** The root cause the contrast search names, on the kinds it is searched for: planted ones named, random ones not. */

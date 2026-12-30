@@ -29,6 +29,9 @@ export function useIssuePanel({
   memberArchive = null,
   tracesFirst = false,
   closeOnOutsideClick = false,
+  peekOf = (id) => id,
+  order,
+  lead,
 }: {
   projectId: string;
   /** In the order the reader steps through them. */
@@ -47,6 +50,12 @@ export function useIssuePanel({
   tracesFirst?: boolean;
   /** Close on a click on the page outside the Panel (`sessionIssues`). */
   closeOnOutsideClick?: boolean;
+  /** Where another list's id opens one of these rows, that row's `?peek=`; else the id itself. */
+  peekOf?: (id: string | null) => string | null;
+  /** Every `?peek=` of the list in its order, when it has more than `rows` to step through. */
+  order?: readonly string[];
+  /** Shown over the row's own Panel, which stays as it is: what the row does to the window's tasks. */
+  lead?: (row: IssueRow) => ReactNode;
 }): {
   open: (row: IssueRow, turns?: boolean) => void;
   /** Open the Panel on one issue (`trace_signals.id`) of its row. */
@@ -59,7 +68,7 @@ export function useIssuePanel({
 } {
   const peek = usePeek();
   const openPeek = peek.open;
-  const openId = peekedIssue(peek.id);
+  const openId = peekedIssue(peekOf(peek.id));
   const openRow = rowOfIssue(rows, openId);
   const openIndex = openRow ? rows.indexOf(openRow) : -1;
   const [fromTurns, setFromTurns] = useState<string | null>(null);
@@ -97,9 +106,13 @@ export function useIssuePanel({
     setFromTurns(turns ? row.key : null);
     peek.open(row.peek);
   };
+  const steps = order ?? rows.map((row) => row.peek);
+  const at = openRow ? steps.indexOf(openRow.peek) : -1;
   const step = (by: 1 | -1) => {
-    const next = rows[Math.min(rows.length - 1, Math.max(0, openIndex + by))];
-    if (next && next !== openRow) open(next);
+    const next = steps[at + by];
+    if (!next) return;
+    setFromTurns(null);
+    peek.open(next);
   };
 
   const panel = (
@@ -115,10 +128,11 @@ export function useIssuePanel({
           : undefined
       }
       closeOnOutsideClick={closeOnOutsideClick}
-      onPrevious={openIndex > 0 ? () => step(-1) : undefined}
-      onNext={openIndex >= 0 && openIndex < rows.length - 1 ? () => step(1) : undefined}
+      onPrevious={at > 0 ? () => step(-1) : undefined}
+      onNext={at >= 0 && at < steps.length - 1 ? () => step(1) : undefined}
       {...(actions && openRow ? { actions: actions(openRow) } : {})}
     >
+      {shownRow ? (lead?.(shownRow) ?? null) : null}
       {shownRow ? (
         <IssueDetail
           key={`${shownRow.key}:${shownId ?? ""}`}

@@ -114,6 +114,7 @@ test("the evals step runs a first eval in the card, once a sandbox and a scorer 
         why: null,
         settings: [],
         evalName: null,
+        needsExpected: false,
       },
     ],
   });

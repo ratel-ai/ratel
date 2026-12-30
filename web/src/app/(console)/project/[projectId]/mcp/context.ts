@@ -61,12 +61,7 @@ async function buildMcpPageContext(
   if (!session) redirect("/");
   const { project, organization } = await deps.getProjectScope(projectId, session.user.id);
 
-  const range = resolveRange({
-    range: text(searchParams.range),
-    from: text(searchParams.from),
-    to: text(searchParams.to),
-  });
-  const environment = text(searchParams[MCP_ENVIRONMENT_PARAM])?.trim() || null;
+  const { range, environment } = mcpWindowOf(searchParams);
   return {
     project,
     organization,
@@ -80,6 +75,23 @@ async function buildMcpPageContext(
       environment,
     },
   };
+}
+
+/**
+ * The window and the environment the address asks for. The list's header draws its window control
+ * from it, before the page reads the project.
+ */
+export function mcpWindowOf(searchParams: McpSearchParams): {
+  range: ResolvedRange;
+  environment: string | null;
+} {
+  const range = resolveRange({
+    range: text(searchParams.range),
+    from: text(searchParams.from),
+    to: text(searchParams.to),
+  });
+  const environment = text(searchParams[MCP_ENVIRONMENT_PARAM])?.trim() || null;
+  return { range, environment };
 }
 
 function text(value: string | string[] | undefined): string | undefined {
