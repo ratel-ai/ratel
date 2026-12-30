@@ -172,7 +172,7 @@ test("a dashboard widget follows the content access of the caller", async () => 
       name: "Content",
       widgets: [
         widget("captured", "select attributes['gen_ai.tool.call.result'] as result from events"),
-        widget("plain", "select attributes['app.plan'] as plan from events"),
+        widget("plain", "select attributes['gen_ai.tool.name'] as tool from events"),
       ],
       updatedBy: "ana",
       updatedByName: "Ana",
