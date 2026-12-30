@@ -336,8 +336,9 @@ time, under "Getting started", its place ("2 of 4") and one small segment for ea
 done, a quiet grey is skipped, cream is now. The message is on evergreen paper before the first run
 and on cream paper after it. The quiet action is "Not now" and has an Undo. A form keeps to what the
 step needs; the rest is behind one line that says how it is now, with "Change". All cards of the
-count have one height, so the page does not move between two steps. A card out of the count is as tall
-as its content. The last card says in its place that the
+count have one height, so the page does not move between two steps. A help card
+opens in the place of one of them and has the same height. A card that comes after the setup is as
+tall as its content. The last card says in its place that the
 setup is complete. During the setup nothing else asks for the person: no checklist and no tour.
 
 **Illustrations.** The badger art is for Ratel's own words: a setup card, the welcome card and the

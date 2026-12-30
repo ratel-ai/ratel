@@ -36,9 +36,12 @@ import { useSetupHold } from "./hold";
 const ONE_HEIGHT =
   "[&>div]:min-h-[782px] [&>div]:@min-[440px]/split:min-h-[715px] [&>div]:@min-[870px]/split:min-h-[412px]";
 
-/** A card out of the count is no step of the setup: it is as tall as its content. */
-const heightOf = ({ place }: SetupCardView, evidence: boolean) =>
-  evidence && place !== null ? ONE_HEIGHT : undefined;
+/**
+ * A card out of the count comes after the setup, so it is as tall as its content. A help card is out
+ * of the count too, but it opens in the place of a card of the setup (`HelpPair`): it has its height.
+ */
+const heightOf = ({ place }: SetupCardView, evidence: boolean, help = false) =>
+  evidence && (place !== null || help) ? ONE_HEIGHT : undefined;
 
 /** One card of the setup as the page gives it to the browser (`SetupStep`). */
 export type SetupCardView = {
@@ -83,6 +86,7 @@ export function SetupCardFrame({
   children?: ReactNode;
 }) {
   const { words } = card;
+  const { closeHelp } = useHelp();
   const drawn = (
     <>
       <SplitCard
@@ -91,7 +95,7 @@ export function SetupCardFrame({
         data-setup-card={card.step}
         tabIndex={-1}
         foldable={false}
-        className={heightOf(card, Boolean(evidence))}
+        className={heightOf(card, Boolean(evidence), closeHelp !== null)}
         paper={setupPaper(card.mood)}
         head={<SetupCardHead words={words.topic}>{closable ? <CloseCard /> : null}</SetupCardHead>}
         picture={<BadgerScene pose={words.pose ?? undefined} mood={card.mood} />}
