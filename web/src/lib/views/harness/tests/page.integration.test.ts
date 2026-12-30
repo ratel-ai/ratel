@@ -27,7 +27,7 @@ import {
 import { type StartAsMemberDeps, startHarnessRunAsMember } from "../start-as-member";
 import type { LiveScores } from "../track";
 import type { ArmName, CaseResult, StandInFacts } from "../types";
-import { BASE_TEXT, seedPrompt } from "./test-support";
+import { BASE_TEXT, freeFunds, seedPrompt } from "./test-support";
 
 const CONFIG_URL = "https://ratel.example.com/v1/agent-config";
 const LESSON = { id: "ace-1", text: "Say the delivery date.", helpful: 16, harmful: 3 };
@@ -62,6 +62,7 @@ async function setup(over: Partial<StartAsMemberDeps> = {}, enabled = true) {
     start: () => ({
       db,
       enabled: async () => enabled,
+      funds: freeFunds,
       queue: async () => undefined,
     }),
     ...over,

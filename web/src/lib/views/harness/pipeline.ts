@@ -26,9 +26,9 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
     async prepare(run) {
       const chosen = await chooseEvaluator(run, parts);
       if (!chosen.ok) return chosen;
-      const { evaluator, evalId } = chosen;
+      const { evaluator, evalId, rules } = chosen;
       const notes = [...chosen.notes];
-      const found = await evaluatorOf({ ...run, evaluator, evalId }, parts);
+      const found = await evaluatorOf({ ...run, evaluator, evalId, rules }, parts);
       if (!found.ok) return found;
       const prepared = run.kind === "measurement" ? prepareMeasuredCases : prepareCases;
       const cases = await prepared(run, { db, datasets, traces: parts.experiments.traces });
@@ -47,7 +47,7 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
       if (run.kind === "measurement") {
         return {
           ok: true,
-          change: { evaluator, evalId, datasetId, split, promptRecorded, notes },
+          change: { evaluator, evalId, rules, datasetId, split, promptRecorded, notes },
         };
       }
       const part = partOfRun(run);
@@ -71,6 +71,7 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
         change: {
           evaluator,
           evalId,
+          rules,
           datasetId,
           split,
           ...(baseText === undefined ? {} : { baseText }),

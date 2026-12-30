@@ -2,11 +2,13 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  date,
   doublePrecision,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -15,6 +17,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { prompts, promptVersions } from "@/lib/catalog/agent-config/schema";
 import { projects } from "@/lib/platform/projects/schema";
+import type { EvalScorer } from "@/lib/views/evals/domain/eval";
 import type {
   ArmName,
   CandidateKind,
@@ -103,6 +106,13 @@ export const harnessRuns = pgTable(
     spendUsd: doublePrecision("spend_usd").notNull().default(0),
     lastSpendAt: timestamp("last_spend_at", { withTimezone: true }),
     startedBy: text("started_by").notNull(),
+    /**
+     * The approved eval rules of the project when the run started, which score it when no eval does.
+     * Null: the project had too few of them, so the default judge scores.
+     */
+    rules: jsonb("rules").$type<EvalScorer[]>(),
+    /** When the edition got the cost of the ended run (`HarnessTrainingPort`). Null: not yet. */
+    costReportedAt: timestamp("cost_reported_at", { withTimezone: true }),
     /** Set while one job works on the run. */
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -395,6 +405,70 @@ export const harnessShipments = pgTable(
       .where(sql`${t.kind} = 'playbook' and ${t.endedAt} is null`),
     check("harness_shipments_kind_check", sql`${t.kind} in ('prompt', 'playbook')`),
   ],
+);
+
+/**
+ * What a person lets Ratel improve by itself, and what it may cost in a calendar month. No row: both
+ * parts are off, with the default limit.
+ */
+export const harnessSettings = pgTable(
+  "harness_settings",
+  {
+    projectId: uuid("project_id")
+      .primaryKey()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    prompt: boolean("prompt").notNull().default(false),
+    playbook: boolean("playbook").notNull().default(false),
+    monthlyLimitUsd: doublePrecision("monthly_limit_usd").notNull(),
+    /** Since when at least one part is on. Null: both are off. */
+    onSince: timestamp("on_since", { withTimezone: true }),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("harness_settings_limit_check", sql`${t.monthlyLimitUsd} >= 0`)],
+);
+
+/**
+ * The live tasks that Harness chose to score, each one with every approved eval rule. The scores are
+ * in ClickHouse's `scores`, as those of any scorer.
+ */
+export const harnessLiveTasks = pgTable(
+  "harness_live_tasks",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    traceId: text("trace_id").notNull(),
+    /** The UTC day that it counts in. */
+    day: date("day").notNull(),
+    chosenAt: timestamp("chosen_at", { withTimezone: true }).notNull(),
+    /** The rounds of calls that failed. */
+    attempts: integer("attempts").notNull().default(0),
+    /** Set while one tick scores it. */
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    /** Each rule has its score, or cannot give one. */
+    doneAt: timestamp("done_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.traceId] }),
+    index("harness_live_tasks_day_idx").on(t.projectId, t.day),
+    index("harness_live_tasks_open_idx")
+      .on(t.projectId, t.chosenAt)
+      .where(sql`${t.doneAt} is null`),
+  ],
+);
+
+/** What the live scoring of Harness cost on a UTC day, with what is held for a call in progress. */
+export const harnessLiveSpend = pgTable(
+  "harness_live_spend",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    usd: doublePrecision("usd").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.day] })],
 );
 
 export type HarnessShipmentRow = typeof harnessShipments.$inferSelect;

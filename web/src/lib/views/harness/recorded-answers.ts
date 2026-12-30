@@ -8,6 +8,7 @@ import type { JudgeDeps } from "@/lib/views/evals/judge";
 import { scoreRecord } from "@/lib/views/evals/score-record";
 import { needsWholeTask, scoreStep } from "./evaluators/one-step";
 import { jsonOr, type RecordedRun } from "./evaluators/stand-in";
+import { metered } from "./metered-judge";
 import { addModelSpend, holdModelSpend, type ModelSpendDeps } from "./model";
 import { playbookSection, recordedSection, withoutPlaybook } from "./playbook";
 import type { HarnessDb } from "./queries";
@@ -35,8 +36,6 @@ export type RecordedDeps = ModelSpendDeps & {
 const KEY = "recorded:";
 /** Held in the daily budget while the judges of one case answer. */
 const CASE_HOLD_USD = 0.05;
-/** The tokens that a judge call can use on top of its text. */
-const JUDGE_OVERHEAD_TOKENS = 2_000;
 /** No case starts after this: the next job scores the rest. */
 const SLICE_MS = 45_000;
 const CONCURRENCY = 4;
@@ -211,31 +210,4 @@ async function keptScores(runId: string, db: HarnessDb): Promise<Map<string, Cas
     .from(harnessEvaluations)
     .where(and(eq(harnessEvaluations.runId, runId), like(harnessEvaluations.key, `${KEY}%`)));
   return new Map(rows.flatMap(({ score }) => score?.cases ?? []).map((one) => [one.caseId, one]));
-}
-
-/** The same judge, and what it cost Ratel. A call that throws may be charged, so its most counts. */
-function metered(deps: JudgeDeps, spent: { usd: number }): JudgeDeps {
-  return {
-    ...deps,
-    judge: {
-      async judgeFor(subject) {
-        const judge = await deps.judge.judgeFor(subject);
-        if (judge?.payer !== "ratel") return judge;
-        return {
-          ...judge,
-          async ask(request) {
-            const most = Buffer.byteLength(JSON.stringify(request), "utf8") + JUDGE_OVERHEAD_TOKENS;
-            let tokens = most;
-            try {
-              const reply = await judge.ask(request);
-              tokens = reply.inputTokens;
-              return reply;
-            } finally {
-              spent.usd += tokens * judge.usdPerInputToken;
-            }
-          },
-        };
-      },
-    },
-  };
 }

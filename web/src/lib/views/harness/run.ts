@@ -44,7 +44,14 @@ export type HarnessDeps = {
         change: Partial<
           Pick<
             NewHarnessRunRow,
-            "evaluator" | "evalId" | "datasetId" | "split" | "baseText" | "notes" | "promptRecorded"
+            | "evaluator"
+            | "evalId"
+            | "rules"
+            | "datasetId"
+            | "split"
+            | "baseText"
+            | "notes"
+            | "promptRecorded"
           >
         >;
       }

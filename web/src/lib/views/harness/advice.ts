@@ -144,10 +144,11 @@ async function changedPrompt(
   return null;
 }
 
-async function costOf(
+/** The mean cost of one answer of the agent, from its newest traces, or why it is not known. */
+export async function answerCost(
   projectId: string,
   { db, costs }: AdviceDeps,
-): Promise<Omit<RunAdvice, "parts">> {
+): Promise<{ usd: number } | { usd: null; why: string }> {
   const turns = await recentTurns(projectId, db, COST_TURNS);
   let read: ReadonlyMap<string, TurnCost>;
   try {
@@ -157,16 +158,22 @@ async function costOf(
     );
   } catch (err) {
     getLogger("harness").warn({ err, project_id: projectId }, "the cost of a run is not known");
-    return notKnown("The cost is not known: the trace costs could not be read.");
+    return { usd: null, why: "The cost is not known: the trace costs could not be read." };
   }
   // A turn with a call that has no price would make the mean too low, and a cost of 0 has no price.
   const known = [...read.values()].flatMap(({ costUsd, priced }) =>
     priced && costUsd ? [costUsd] : [],
   );
   if (known.length === 0) {
-    return notKnown("The cost is not known: the newest traces have no cost.");
+    return { usd: null, why: "The cost is not known: the newest traces have no cost." };
   }
-  const mean = known.reduce((total, usd) => total + usd, 0) / known.length;
+  return { usd: known.reduce((total, usd) => total + usd, 0) / known.length };
+}
+
+async function costOf(projectId: string, deps: AdviceDeps): Promise<Omit<RunAdvice, "parts">> {
+  const answer = await answerCost(projectId, deps);
+  if (answer.usd === null) return notKnown(answer.why);
+  const mean = answer.usd;
   const costText = (answers: number, who: string) =>
     `The agent answers cost about ${fmtCost(mean * answers)} at most: ${answers} answers at ${fmtCost(mean)}, the mean of your newest traces. ${who} cost extra.`;
   return {

@@ -1,12 +1,37 @@
+import { ossHarnessTraining } from "@/lib/adapters/oss/harness-training";
 import { createPrompt, listPromptVersions } from "@/lib/catalog/agent-config/queries";
 import type { TraceMessageView } from "@/lib/ingest/otlp/content-view";
 import { traceTurns } from "@/lib/ledger/schema";
 import type { TraceSource } from "@/lib/views/evals/ports/trace-source";
 import { fakeTraceSource, PROJECT_ID } from "@/lib/views/evals/tests/support";
+import { createScorer } from "@/lib/views/scorers/store";
+import { checkDraft } from "@/lib/views/scorers/test-support";
 import { HARNESS_METHODS, type HarnessMethod } from "../methods";
+import type { RoundFunds } from "../month-budget";
 import type { HarnessDb } from "../queries";
 import type { HarnessTrainer, Proposal } from "../trainer";
 import type { HarnessMethodId } from "../types";
+
+/** Funds that no round can use up: the edition says yes, and an answer costs nothing. */
+export const freeFunds: RoundFunds = {
+  training: ossHarnessTraining,
+  prices: async () => ({ answerUsd: 0, judgeUsdPerToken: 0, rules: 1 }),
+  now: () => new Date(),
+};
+
+/** Approved eval rules of the project: checks that a person made. Returns their ids. */
+export async function seedRules(
+  db: HarnessDb,
+  names: readonly string[] = ["Fast", "Cheap", "No error"],
+  over: Partial<Parameters<typeof checkDraft>[0]> = {},
+  { projectId = PROJECT_ID, actor = "user_1" } = {},
+): Promise<string[]> {
+  const ids: string[] = [];
+  for (const name of names) {
+    ids.push(await createScorer(projectId, checkDraft({ name, ...over }), actor, db));
+  }
+  return ids;
+}
 
 /** A project's prompt and a dummy method, for the tests of the Harness optimizer. */
 

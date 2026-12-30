@@ -3,6 +3,7 @@ import type { TextModel, TextRequest } from "@/lib/contracts/models";
 import { featureRow, type HarnessFeatureId } from "@/lib/readings/models/features";
 import { budgetCostFor } from "@/lib/readings/models/prices";
 import { lockOrganizationSpend, organizationModelSpendSince } from "@/lib/views/eval-gate/store";
+import { monthBudget } from "./month-budget";
 import type { HarnessDb } from "./queries";
 import { type HarnessRunRow, harnessRuns } from "./schema";
 import type { TrainerReply } from "./trainer";
@@ -45,7 +46,10 @@ export async function completeWithinBudget(
     return refused("over_cap", `The call could cost more than its cap of ${cap} USD.`);
   }
   if (!(await holdModelSpend(run, worst, deps))) {
-    return refused("budget", `The daily model budget of ${deps.dailyBudgetUsd} USD is used.`);
+    return refused(
+      "budget",
+      `The daily model budget of ${deps.dailyBudgetUsd} USD, or the monthly limit of Harness, is used.`,
+    );
   }
   // A call that throws may be charged, so what it held stays.
   const reply = await model.complete({ ...request, maxRetries: 0 });
@@ -62,7 +66,10 @@ export async function completeWithinBudget(
 
 export type ModelSpendDeps = Pick<HarnessModelDeps, "db" | "now" | "dailyBudgetUsd">;
 
-/** Holds money in the daily budget of the organization. False: it does not fit. */
+/**
+ * Holds money in the daily budget of the organization and in the monthly limit of the project. False:
+ * it does not fit in one of them.
+ */
 export async function holdModelSpend(
   run: Pick<HarnessRunRow, "id" | "projectId">,
   usd: number,
@@ -74,6 +81,8 @@ export async function holdModelSpend(
     const since = new Date(deps.now().getTime() - DAY_MS);
     const spent = await organizationModelSpendSince(run.projectId, since, tx);
     if (spent + usd > deps.dailyBudgetUsd) return false;
+    const { leftUsd } = await monthBudget(run.projectId, deps.now(), tx);
+    if (usd > leftUsd) return false;
     await addModelSpend(run.id, usd, { ...deps, db: tx });
     return true;
   });

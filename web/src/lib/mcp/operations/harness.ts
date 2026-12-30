@@ -26,6 +26,7 @@ import {
 } from "@/lib/views/harness/measure";
 import { loadRunResult } from "@/lib/views/harness/page-load";
 import type { RunResult } from "@/lib/views/harness/page-model";
+import { PARTS } from "@/lib/views/harness/parts";
 import { playbookSection } from "@/lib/views/harness/playbook";
 import type { AnswerProof, CaseProof } from "@/lib/views/harness/proof";
 import {
@@ -43,6 +44,12 @@ import type {
   HarnessCandidateRow,
   HarnessRunRow,
 } from "@/lib/views/harness/schema";
+import {
+  changeSettings,
+  loadSettings,
+  type SettingsDeps,
+  type SettingsView,
+} from "@/lib/views/harness/settings";
 import { type Change, isProven } from "@/lib/views/harness/shapley";
 import { type HarnessShares, loadShares } from "@/lib/views/harness/shares";
 import { sharesView } from "@/lib/views/harness/shares-view";
@@ -59,6 +66,7 @@ import {
   type StartHarnessResult,
   startHarnessRun,
 } from "@/lib/views/harness/start";
+import { LIVE_TASKS_A_DAY, MAX_MONTHLY_LIMIT_USD } from "@/lib/views/harness/thresholds";
 import {
   type LiveTrack,
   liveTrackDeps,
@@ -66,7 +74,7 @@ import {
   type Sides,
   type TrackDeps,
 } from "@/lib/views/harness/track";
-import { liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
+import { liveSettingsDeps, liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
 
 /**
  * The Harness optimizer as tools (ADR-0039, `harness`): start a run, list the runs, read one
@@ -79,6 +87,7 @@ export type HarnessOperationDeps = {
   enabled: (projectId: string) => Promise<boolean>;
   start: () => StartHarnessDeps;
   ship: () => ShipDeps;
+  settings: () => SettingsDeps;
   track: () => TrackDeps;
   advice: () => AdviceDeps;
   organizationIdOf: (projectId: string) => Promise<string | null>;
@@ -90,6 +99,7 @@ const liveDeps: HarnessOperationDeps = {
   enabled: (projectId) => harnessEnabledForProject(projectId),
   start: liveStartDeps,
   ship: liveShipDeps,
+  settings: liveSettingsDeps,
   track: () => liveTrackDeps(),
   advice: () => liveAdviceDeps(),
   organizationIdOf: async (projectId) => (await getOrganizationByProjectId(projectId))?.id ?? null,
@@ -189,6 +199,67 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
           },
           hint: "get_harness_shares reads its progress and, when it ends, the share of each part.",
         };
+      },
+    }),
+    defineOperation({
+      id: "get_harness_settings",
+      domain: "improvement",
+      title: "Get the harness settings",
+      description:
+        "What Ratel may improve by itself: each part (prompt, playbook) on or off, why one cannot be on, the approved eval rules, and the monthly limit in USD with what live scoring and training spent of it. Both parts are off until a person turns one on. While one is on, Ratel scores at most 200 live tasks a day.",
+      keywords: ["self-healing", "auto improve", "monthly limit", "harness budget"],
+      scope: "project",
+      mutates: false,
+      apiKeyScope: "evals:read",
+      params: z.object({ ...projectScoped }),
+      async execute(ctx) {
+        await requireEnabled(deps, ctx);
+        return {
+          data: settingsData(await loadSettings(ctx.projectId, deps.settings())),
+          hint: "change_harness_settings turns a part on or off and sets the limit.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "change_harness_settings",
+      domain: "writes",
+      title: "Change the harness settings",
+      description:
+        "Turn a part (prompt, playbook) on or off, or set the monthly limit in USD. A part that is on lets Ratel score live tasks and start training by itself, which spends money: call it only after a person said yes. It publishes nothing. A part needs 3 approved eval rules, and the prompt needs a prompt that Ratel can read. The project agent cannot change them.",
+      keywords: ["turn on harness", "self-healing", "monthly limit", "harness budget"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        prompt: z.boolean().optional().describe("Whether Ratel may train the prompt by itself."),
+        playbook: z
+          .boolean()
+          .optional()
+          .describe("Whether Ratel may train the playbook by itself."),
+        monthlyLimitUsd: z
+          .number()
+          .min(0)
+          .max(MAX_MONTHLY_LIMIT_USD)
+          .optional()
+          .describe("What scoring and training may cost in a calendar month."),
+      }),
+      async execute(ctx, { prompt, playbook, monthlyLimitUsd }) {
+        await requireEnabled(deps, ctx);
+        requirePerson(ctx, "change what Harness does by itself");
+        const settings = deps.settings();
+        const changed = await changeSettings(
+          {
+            projectId: ctx.projectId,
+            actor: requester(ctx.auth),
+            change: { prompt, playbook, monthlyLimitUsd },
+          },
+          settings,
+        );
+        if (!changed.ok) {
+          const kind = changed.code === "off" ? "forbidden" : "invalid_params";
+          throw new McpOperationError(kind, changed.message, { reason: changed.code });
+        }
+        return { data: settingsData(await loadSettings(ctx.projectId, settings)) };
       },
     }),
     defineOperation({
@@ -378,6 +449,22 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
   ];
 }
 
+function settingsData({ parts, budget, rules, minRules, blocked, onSince }: SettingsView) {
+  return {
+    parts: PARTS.map((part) => ({ part, on: parts[part], blocked: blocked[part] })),
+    onSince: onSince?.toISOString() ?? null,
+    rules,
+    minRules,
+    liveTasksADay: LIVE_TASKS_A_DAY,
+    month: {
+      limitUsd: budget.limitUsd,
+      scoringUsd: round(budget.scoringUsd),
+      trainingUsd: round(budget.trainingUsd),
+      leftUsd: round(budget.leftUsd),
+    },
+  };
+}
+
 function sharesData(projectId: string, shares: HarnessShares) {
   const { result, gains, stale, open, problem, canMeasure, maxAgentAnswers } = shares;
   const change = (one: Change) => ({
@@ -437,9 +524,9 @@ function refusal({
 }: Extract<StartHarnessResult | StartMeasurementResult, { ok: false }>): McpOperationError {
   if (code === "not_found") return notFound("prompt");
   const kind =
-    code === "off"
+    code === "off" || code === "not_allowed"
       ? "forbidden"
-      : code === "already_running" || code === "not_ready"
+      : code === "already_running" || code === "not_ready" || code === "over_month"
         ? "conflict"
         : "invalid_params";
   return new McpOperationError(kind, message, { reason: code });

@@ -19,6 +19,7 @@ import { variantScoreOf } from "../variant-score";
 import {
   BASE_TEXT,
   dummyTrainer,
+  freeFunds,
   harnessTraces,
   methodsWith,
   type SeedTurn,
@@ -110,7 +111,7 @@ async function setup() {
         promptId: prompt.id,
         startedBy: "user_1",
       },
-      { ...live, queue: async () => {} },
+      { ...live, funds: freeFunds, queue: async () => {} },
     );
     assert.ok(started.ok, JSON.stringify(started));
     const { id } = started.run;

@@ -127,7 +127,9 @@ export async function loadRunResult(
   ]);
   // A stand-in run with no eval has one rule, also when an older run did not keep its verdicts.
   const defaultRules =
-    run.evaluator === "stand-in" && !run.evalId ? DEFAULT_SCORERS.map(({ name }) => name) : [];
+    run.evaluator === "stand-in" && !run.evalId
+      ? (run.rules ?? DEFAULT_SCORERS).map(({ name }) => name)
+      : [];
   return runResult({ run, arms: shown, agentAnswers, questions, answers, readable, defaultRules });
 }
 

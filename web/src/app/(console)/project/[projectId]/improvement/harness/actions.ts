@@ -6,6 +6,11 @@ import { getLogger } from "@/lib/platform/logger";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { harnessHref } from "@/lib/views/harness/paths";
 import {
+  type ChangeSettingsAnswer,
+  type ChangeSettingsInput,
+  changeSettingsAsMember,
+} from "@/lib/views/harness/settings-as-member";
+import {
   type ShipCandidateAnswer,
   type ShipCandidateInput,
   shipCandidateAsMember,
@@ -18,7 +23,7 @@ import {
   type StartHarnessInput,
   startHarnessRunAsMember,
 } from "@/lib/views/harness/start-as-member";
-import { liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
+import { liveSettingsDeps, liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
 
 const logger = getLogger("harness/actions");
 
@@ -62,6 +67,24 @@ export async function measureHarnessPartsAction(input: MeasureInput): Promise<St
   } catch (err) {
     logger.error({ err, project_id: input?.projectId }, "harness_measurement_start_failed");
     return { ok: false, message: "The measurement did not start. Try again." };
+  }
+}
+
+/** Turns a part on or off, or changes the monthly limit, as `change_harness_settings`. */
+export async function changeHarnessSettingsAction(
+  input: ChangeSettingsInput,
+): Promise<ChangeSettingsAnswer> {
+  try {
+    const answer = await changeSettingsAsMember(input, {
+      findScope: memberScope,
+      isRestricted: isRestrictedBySupportSession,
+      settings: liveSettingsDeps,
+    });
+    if (answer.ok) revalidatePath(harnessHref(input.projectId), "layout");
+    return answer;
+  } catch (err) {
+    logger.error({ err, project_id: input?.projectId }, "harness_settings_failed");
+    return { ok: false, message: "The settings did not change. Try again." };
   }
 }
 

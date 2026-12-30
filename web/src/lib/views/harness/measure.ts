@@ -6,6 +6,7 @@ import { whyUnreliable } from "./arms";
 import { type BatchDeps, scoreBatch } from "./batches";
 import { checkSandboxBudget } from "./budget";
 import { loadImproved } from "./improved";
+import { checkFunds } from "./month-budget";
 import { playbookSection } from "./playbook";
 import {
   candidateTexts,
@@ -54,7 +55,11 @@ export const MAX_MEASURE_ANSWERS = VERSIONS.length * MAX_TEST_CASES;
 
 export type StartMeasurementResult =
   | { ok: true; run: HarnessRunRow }
-  | { ok: false; code: "off" | "not_ready" | "already_running"; message: string };
+  | {
+      ok: false;
+      code: "off" | "not_ready" | "already_running" | "not_allowed" | "over_month";
+      message: string;
+    };
 
 export async function startMeasurement(
   { subject, startedBy }: { subject: UsageSubject; startedBy: string },
@@ -79,6 +84,9 @@ export async function startMeasurement(
   const { promptId, baseText } = prompt.run;
   const base = promptId ? await publishedPrompt(projectId, promptId, db) : { baseText };
   if (!base) return refuse("not_ready", "The prompt is not live any more.");
+  const plan = { answers: MAX_MEASURE_ANSWERS, trains: false };
+  const funds = await checkFunds(subject, null, db, deps.funds, plan);
+  if (!funds.ok) return funds;
   const live = await livePlaybookOf(projectId, db);
   // The scorers of the newest result, so that its scores can be used again.
   const { run: newest } = prompt.run.createdAt > playbook.run.createdAt ? prompt : playbook;

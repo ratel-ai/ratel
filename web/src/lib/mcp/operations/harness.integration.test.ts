@@ -13,7 +13,13 @@ import { armResultsOf, storeCandidate, updateHarnessRun } from "@/lib/views/harn
 import { harnessArmResults, harnessMeasurements, harnessRuns } from "@/lib/views/harness/schema";
 import { loadShares } from "@/lib/views/harness/shares";
 import { sharesView } from "@/lib/views/harness/shares-view";
-import { BASE_TEXT, seedPrompt, seedTurns } from "@/lib/views/harness/tests/test-support";
+import {
+  BASE_TEXT,
+  freeFunds,
+  seedPrompt,
+  seedRules,
+  seedTurns,
+} from "@/lib/views/harness/tests/test-support";
 import type { LiveScores } from "@/lib/views/harness/track";
 import type { ArmName, CaseResult } from "@/lib/views/harness/types";
 
@@ -26,7 +32,7 @@ const LIVE: LiveScores = {
   afterAny: 30,
 };
 
-async function setup({ enabled = true, optIn = true } = {}) {
+async function setup({ enabled = true, optIn = true, funds = freeFunds } = {}) {
   const { db } = await createEvalsDb();
   const prompt = await seedPrompt(db);
   const queued: string[] = [];
@@ -43,11 +49,18 @@ async function setup({ enabled = true, optIn = true } = {}) {
       start: () => ({
         db,
         enabled: async () => enabled,
+        funds,
         queue: async (_projectId, runId) => queued.push(runId),
       }),
       track: () => track,
       advice: () => adviceDeps,
       ship: () => ({ db, enabled: async () => enabled, now: () => new Date() }),
+      settings: () => ({
+        db,
+        enabled: async () => enabled,
+        now: () => new Date(),
+        tracesSharePrompt: async () => false,
+      }),
       organizationIdOf: async () => ORGANIZATION_ID,
       contentOptIn: async () => optIn,
     }),
@@ -289,6 +302,8 @@ test("a start that cannot run says why, and with the switch off nothing answers"
   for (const [id, params] of [
     ["start_harness_run", { part: "prompt" }],
     ["list_harness_runs", {}],
+    ["get_harness_settings", {}],
+    ["change_harness_settings", { playbook: false }],
     ["get_harness_run", { runId: run.id }],
     ["approve_harness_candidate", { candidateId: run.id }],
     ["withdraw_harness_playbook", { candidateId: run.id }],
@@ -296,6 +311,58 @@ test("a start that cannot run says why, and with the switch off nothing answers"
     assert.equal((await errorOf(off.call(id, params))).error, "forbidden", id);
   }
   assert.equal((await off.db.select().from(harnessRuns)).length, 0);
+});
+
+test("a round that the edition refuses, or that does not fit in the month, does not start", async () => {
+  const refusing = {
+    ...freeFunds,
+    training: { mayTrain: async () => ({ ok: false as const, message: "Not in this plan." }) },
+  };
+  const expensive = {
+    ...freeFunds,
+    prices: async () => ({ answerUsd: 1, judgeUsdPerToken: 0, rules: 1 }),
+  };
+  for (const [funds, error, reason] of [
+    [refusing, "forbidden", /Not in this plan/],
+    [expensive, "conflict", /can cost up to \$185.*monthly limit of \$25/],
+  ] as const) {
+    const t = await setup({ funds });
+    const answer = await t.call("start_harness_run", { part: "playbook" });
+    assert.ok(!answer.ok);
+    assert.equal(answer.error, error);
+    assert.match(JSON.stringify(answer), reason);
+    assert.equal((await t.db.select().from(harnessRuns)).length, 0);
+  }
+});
+
+test("a client reads the settings and changes them, but not the project agent", async () => {
+  const t = await setup();
+  const before = await t.read("get_harness_settings");
+  assert.deepEqual(
+    before.parts.map((one: { part: string; on: boolean }) => [one.part, one.on]),
+    [
+      ["prompt", false],
+      ["playbook", false],
+    ],
+  );
+  assert.deepEqual([before.month.limitUsd, before.month.leftUsd, before.minRules], [25, 25, 3]);
+  assert.match(before.parts[1].blocked, /3 approved eval rules/);
+  const refused = await t.call("change_harness_settings", { playbook: true });
+  assert.ok(!refused.ok);
+  assert.equal(refused.error, "invalid_params");
+
+  await seedRules(t.db);
+  const changed = await t.read("change_harness_settings", { playbook: true, monthlyLimitUsd: 10 });
+  assert.deepEqual([changed.parts[1].on, changed.month.limitUsd], [true, 10]);
+  assert.deepEqual(await t.read("get_harness_settings"), changed);
+  assert.equal(changed.rules.length, 3);
+
+  const agent = await t.call("change_harness_settings", { playbook: false }, {
+    kind: "project-agent",
+    projectId: PROJECT_ID,
+  } as McpAuthContext);
+  assert.ok(!agent.ok);
+  assert.equal(agent.error, "forbidden");
 });
 
 test("the list says if a new run is worth its cost, as the page does", async () => {

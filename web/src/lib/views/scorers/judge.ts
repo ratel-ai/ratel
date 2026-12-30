@@ -42,6 +42,8 @@ export interface JudgeDeps {
   loadConversation?: (projectId: string, traceId: string) => Promise<TraceConversation | null>;
   dailyBudgetUsd?: number;
   now?: () => Date;
+  /** Gets what the batch cost, for a caller with a limit of its own. */
+  onSpend?: (usd: number) => void;
 }
 
 /** The trace's input and its output are each cut to this many characters. */
@@ -98,7 +100,7 @@ export async function judgeTraces(
   const asked = conversations.filter((question) => question !== null).length;
   if (asked === 0) return traces.map(() => ({ status: "skipped", reason: "no_content" }));
 
-  const callUsd = maxTokens(config) * engine.usdPerInputToken;
+  const callUsd = maxJudgeCallUsd(config, engine);
   // A model priced at 0 takes nothing from the budget, so a spent one does not stop it.
   const free = callUsd === 0;
   const held = free
@@ -148,7 +150,9 @@ export async function judgeTraces(
       }),
     );
   } finally {
-    await settleBudget(projectId, held, Math.min(held, meter.usd + failedUsd), now, db);
+    const spent = Math.min(held, meter.usd + failedUsd);
+    deps.onSpend?.(spent);
+    await settleBudget(projectId, held, spent, now, db);
   }
 }
 
@@ -173,6 +177,11 @@ export function resolveJudgeEngine(
     usdPerInputToken: usdPerInputToken(engine.name, config),
     ask: client.ask,
   };
+}
+
+/** The most that one call of this judge can cost. */
+export function maxJudgeCallUsd(config: JudgeConfig, engine: JudgeEngine): number {
+  return maxTokens(config) * engine.usdPerInputToken;
 }
 
 /** The question one trace is judged with; its input and output are cut to a fixed limit. */

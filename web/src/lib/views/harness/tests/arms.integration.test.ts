@@ -28,6 +28,7 @@ import type { ArmName } from "../types";
 import {
   BASE_TEXT,
   dummyTrainer,
+  freeFunds,
   harnessTraces,
   methodsWith,
   seedPrompt,
@@ -142,6 +143,7 @@ async function setup({
           ? { ok: true }
           : { ok: false, limit: name, max: limit, current, message: `The limit is ${limit}.` },
     },
+    rules: async () => [],
     runsToday: async () => 0,
     complete: async () => ({ ok: false, reason: "no_model", message: "No model.", costUsd: 0 }),
   });
@@ -154,7 +156,7 @@ async function setup({
         evalName,
         startedBy: "user_1",
       },
-      { db, enabled: async () => true, queue: async () => {} },
+      { db, enabled: async () => true, funds: freeFunds, queue: async () => {} },
     );
     assert.ok(started.ok, JSON.stringify(started));
     return started.run.id;

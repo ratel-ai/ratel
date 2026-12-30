@@ -1,8 +1,21 @@
-import { and, asc, desc, eq, inArray, isNull, lt, notInArray, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { createPromptCandidate } from "@/lib/catalog/agent-config/queries";
 import { promptVersions } from "@/lib/catalog/agent-config/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
+import { RUN_COST } from "./month-budget";
 import { playbookSchema, playbookSection } from "./playbook";
 import {
   type HarnessArmResultRow,
@@ -135,6 +148,26 @@ export async function listOpenHarnessRuns(
     .limit(limit);
 }
 
+/** The ended runs whose cost the edition does not have yet, the oldest first. */
+export async function unreportedRuns(limit: number, db: HarnessDb = getDb()) {
+  return db
+    .select({
+      id: harnessRuns.id,
+      projectId: harnessRuns.projectId,
+      organizationId: harnessRuns.organizationId,
+      kind: harnessRuns.kind,
+      costUsd: RUN_COST,
+    })
+    .from(harnessRuns)
+    .where(and(isNotNull(harnessRuns.finishedAt), isNull(harnessRuns.costReportedAt)))
+    .orderBy(asc(harnessRuns.finishedAt))
+    .limit(limit);
+}
+
+export async function markReported(runId: string, at: Date, db: HarnessDb = getDb()) {
+  await db.update(harnessRuns).set({ costReportedAt: at }).where(eq(harnessRuns.id, runId));
+}
+
 /** The open runs of one project, the newest first. */
 export async function listOpenRunsOf(
   projectId: string,
@@ -189,6 +222,7 @@ type RunChange = Partial<
     | "outcomeMessage"
     | "evaluator"
     | "evalId"
+    | "rules"
     | "datasetId"
     | "split"
     | "methods"

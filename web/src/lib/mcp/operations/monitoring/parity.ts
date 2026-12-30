@@ -343,6 +343,8 @@ export const PARITY: Readonly<Record<string, Covered>> = {
     "start_harness_run",
   "app/(console)/project/[projectId]/improvement/harness/actions.ts#measureHarnessPartsAction":
     "measure_harness_parts",
+  "app/(console)/project/[projectId]/improvement/harness/actions.ts#changeHarnessSettingsAction":
+    "change_harness_settings",
   "app/(console)/project/[projectId]/improvement/harness/actions.ts#shipHarnessCandidateAction":
     "approve_harness_candidate",
   "app/(console)/project/[projectId]/improvement/harness/actions.ts#withdrawHarnessPlaybookAction":

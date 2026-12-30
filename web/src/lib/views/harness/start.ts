@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { getPrompt, listPrompts } from "@/lib/catalog/agent-config/queries";
 import { promptVersions } from "@/lib/catalog/agent-config/schema";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
+import { checkFunds, type RoundFunds } from "./month-budget";
 import {
   getHarnessRun,
   type HarnessDb,
@@ -41,13 +42,15 @@ export type StartHarnessDeps = {
   db: HarnessDb;
   enabled: (projectId: string) => Promise<boolean>;
   queue: (projectId: string, runId: string) => Promise<unknown>;
+  /** The edition's word and the monthly limit. */
+  funds: RoundFunds;
 };
 
 export type StartHarnessResult =
   | { ok: true; run: HarnessRunRow }
   | {
       ok: false;
-      code: "off" | "not_found" | "no_split" | "already_running";
+      code: "off" | "not_found" | "no_split" | "already_running" | "not_allowed" | "over_month";
       message: string;
     };
 
@@ -81,6 +84,8 @@ export async function startHarnessRun(
       `${openRunText(open)} Wait for its end: two runs at the same time would hide which one helped.`,
     );
   }
+  const funds = await checkFunds(input.subject, part, deps.db, deps.funds);
+  if (!funds.ok) return funds;
   const playbook = await livePlaybookOf(projectId, deps.db);
   const run = await insertHarnessRun(
     {
