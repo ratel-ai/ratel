@@ -370,10 +370,12 @@ function Listening({
     });
 
   return (
-    <>
-      <p className="flex min-w-0 flex-1 items-center gap-2.5">
+    // On a phone the actions go under the words when both do not fit on one line: each line is as
+    // tall as a button, and the words keep the space that they have in a footer of one line.
+    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 py-[9px] @min-[440px]/split:flex-nowrap @min-[440px]/split:py-0">
+      <p className="flex min-h-7 min-w-0 flex-auto items-center gap-2.5 [&>:first-child]:shrink-0 @min-[440px]/split:flex-1">
         {sent ? (
-          <CircleCheck aria-hidden className="size-4 shrink-0 text-success" strokeWidth={1.75} />
+          <CircleCheck aria-hidden className="size-4 text-success" strokeWidth={1.75} />
         ) : (
           <DotLoader label="Listening for your first trace" size="sm" />
         )}
@@ -381,12 +383,16 @@ function Listening({
           {sent ? "The test arrived. Now run your agent." : "Listening for your first trace"}
         </span>
       </p>
-      {sent ? null : (
-        <QuietButton disabled={sending} onClick={test}>
-          {sending ? "Sending…" : "Send a test"}
-        </QuietButton>
-      )}
-      {onImport ? <QuietButton onClick={onImport}>Import past runs</QuietButton> : null}
-    </>
+      {!sent || onImport ? (
+        <div className="-ml-2.5 flex items-center gap-2.5 @min-[440px]/split:ml-0">
+          {sent ? null : (
+            <QuietButton disabled={sending} onClick={test}>
+              {sending ? "Sending…" : "Send a test"}
+            </QuietButton>
+          )}
+          {onImport ? <QuietButton onClick={onImport}>Import past runs</QuietButton> : null}
+        </div>
+      ) : null}
+    </div>
   );
 }

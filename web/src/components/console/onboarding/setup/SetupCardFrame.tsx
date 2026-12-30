@@ -34,7 +34,7 @@ import { useSetupHold } from "./hold";
  * two columns: the page under the cards keeps its place from step to step.
  */
 const ONE_HEIGHT =
-  "[&>div]:min-h-[782px] [&>div]:@min-[440px]/split:min-h-[715px] [&>div]:@min-[870px]/split:min-h-[412px]";
+  "[&>div]:min-h-[813px] [&>div]:@min-[440px]/split:min-h-[715px] [&>div]:@min-[870px]/split:min-h-[412px]";
 
 /**
  * A card out of the count comes after the setup, so it is as tall as its content. A help card is out
