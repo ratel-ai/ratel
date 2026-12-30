@@ -95,6 +95,14 @@ const REPORTS: Record<string, [Record<string, unknown>, string]> = {
     { status: "error", message: "City not found", city: "Atlantis" },
     "result",
   ],
+  "an error status with a detail and the asked city": [
+    { status: "error", detail: "not found", city: "Atlantis" },
+    "result",
+  ],
+  "an error status with a reason and the asked city": [
+    { status: "error", reason: "not found", city: "Atlantis" },
+    "result",
+  ],
   "a failed status with a message and the asked id": [
     { status: "failed", message: "No such order", order_id: "ord_1" },
     "result",

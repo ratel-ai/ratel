@@ -26,6 +26,8 @@ const REPORT_FIELDS: ReadonlySet<string> = new Set([
   ...["exitcode", "exitstatus", "returncode"],
 ]);
 const ERROR_FIELD = /^errors?(?:code|type|name|message|msg|text|detail|details|description)?$/;
+/** The words that say why, beside an `error` field. */
+const REASON_FIELD = /^(?:reason|details?|description)$/;
 const FAILED_WORD = /^(?:error|errored|failed|failure)$/i;
 const OWN_ID = /^(?:id|uuid)$/;
 /** When a thing was stored. */
@@ -48,7 +50,8 @@ export function isRecordOfAThing(result: Record<string, unknown>): boolean {
   if (has(OWN_ID) || has(RUN_TIME)) return true;
   // A reply words its failure for the reader: `{"status": "error", "message": "No such city"}`.
   if (has(/^(?:message|msg)$/)) return false;
-  if (String(status).toLowerCase() === "error" && has(ERROR_FIELD)) return false;
+  if (String(status).toLowerCase() === "error" && (has(ERROR_FIELD) || has(REASON_FIELD)))
+    return false;
   return fields.some((field) => !REPORT_FIELDS.has(field) && !ERROR_FIELD.test(field));
 }
 
