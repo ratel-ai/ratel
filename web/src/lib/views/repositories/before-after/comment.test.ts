@@ -204,6 +204,30 @@ test("the cost cell counts the trials with no cost, and with no cost it says so"
   );
 });
 
+test("an eval with variants shows no one cost or time, and points to its run page", () => {
+  const e1: RunComparison = { ...REGRESSED, figures: { variants: 2 } };
+  const body = renderComment(check({ state: "done" }), { e1 }, LINKS);
+  assert.ok(body.includes(`| 2/2 | 1/2 | [2 variants](${LINK}) | [2 variants](${LINK}) | `), body);
+  assert.match(
+    body,
+    /An eval with variants has no one cost or time: its run page shows each variant\./,
+  );
+  assert.doesNotMatch(renderComment(check(), { e1: REGRESSED }, LINKS), /variants/);
+});
+
+test("a check that named evals and ends with none says why", () => {
+  const selection: CheckSelection = {
+    ...SELECTION,
+    agents: [],
+    mode: "none",
+    evals: [],
+    evalsBefore: true,
+  };
+  const reason = "No eval runs: refund_order changed, and no eval uses it.";
+  const body = renderComment(check({ state: "skipped", reason, selection, runs: [] }), {}, LINKS);
+  assert.match(body, /#### 🧪 Evals\n\n⏭️ Skipped: No eval runs: refund\\_order changed/);
+});
+
 test("the cost and the time never change the verdict", () => {
   const e1: RunComparison = {
     ...REGRESSED,

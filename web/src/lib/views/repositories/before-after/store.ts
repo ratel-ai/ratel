@@ -109,7 +109,7 @@ export function checkStore(db: Db = getDb()): CheckStore {
           and(
             samePr,
             lt(pullRequestChecks.createdAt, check.createdAt),
-            inArray(pullRequestChecks.state, UNFINISHED),
+            eq(pullRequestChecks.state, "waiting_image"),
           ),
         );
       return "current";
@@ -172,8 +172,8 @@ export function checkStore(db: Db = getDb()): CheckStore {
         .limit(limit);
       return rows.map(toCheck);
     },
-    async newest(projectId, repositoryId, pullRequest) {
-      const [row] = await db
+    async ofPullRequest(projectId, repositoryId, pullRequest) {
+      const rows = await db
         .select()
         .from(pullRequestChecks)
         .where(
@@ -183,9 +183,8 @@ export function checkStore(db: Db = getDb()): CheckStore {
             eq(pullRequestChecks.pullRequest, pullRequest),
           ),
         )
-        .orderBy(desc(pullRequestChecks.createdAt), desc(pullRequestChecks.id))
-        .limit(1);
-      return row ? toCheck(row) : null;
+        .orderBy(desc(pullRequestChecks.createdAt), desc(pullRequestChecks.id));
+      return rows.map(toCheck);
     },
     async recent(projectId, limit) {
       const rows = await db

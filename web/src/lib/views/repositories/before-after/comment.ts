@@ -33,7 +33,10 @@ export const commentMarkerOf = (projectId: string) => `before-after:${projectId}
 export const MAX_CHANGED_CASES = 10;
 
 /** The comparison of the two runs of an eval, with the cost and the time of one run of the agent. */
-export type RunComparison = Comparison & { figures: FigureComparison };
+export type RunComparison = Comparison & {
+  /** `variants`: a run with more than one. A mean over two models says nothing, so it has none. */
+  figures: FigureComparison | { variants: number };
+};
 
 /** Each run's comparison, by eval id: a comparison, why there is none, or null (not ended). */
 export type Comparisons = Readonly<Record<string, RunComparison | CompareRefusal | null>>;
@@ -56,9 +59,9 @@ export function renderComment(check: Check, comparisons: Comparisons, links: Com
   return [title, ...agents, ...evals, "", footer(check)].join("\n");
 }
 
-/** The evals section shows only when the change has evals to run or ran some. */
-const hasEvals = (check: Check) =>
-  check.runs.length > 0 || (check.selection?.evals ?? []).length > 0;
+/** The evals section shows only when the change has evals to run, ran some, or the comment named some. */
+const hasEvals = ({ runs, selection }: Check) =>
+  runs.length > 0 || (selection?.evals ?? []).length > 0 || selection?.evalsBefore === true;
 
 /** Code files a line names, at most. */
 const MAX_FILES = 2;
@@ -236,13 +239,16 @@ function evalTable(check: Check, comparisons: Comparisons, links: CommentLinks):
     ...check.runs.map((run) => {
       const comparison = comparisons[run.evalId] ?? null;
       const [before, after] = scores(run, comparison);
-      const [cost, time] = figures(run, comparison);
       const url = compareUrl(check, run, links);
+      const [cost, time] = figures(run, comparison, url);
       const name = url ? `[${cell(run.eval)}](${url})` : cell(run.eval);
       const why = run.error ? `not run: ${run.error}` : (reasons.get(run.evalId) ?? []).join("; ");
       return `| ${name} | ${before} | ${after} | ${cost} | ${time} | ${cell(why)} |`;
     }),
     "",
+    ...(Object.values(comparisons).some((one) => one?.ok && "variants" in one.figures)
+      ? ["An eval with variants has no one cost or time: its run page shows each variant.", ""]
+      : []),
     "<sub>Cost: the mean cost of one run of the agent, as the agent reports it. Time: the median time of one run.</sub>",
   ];
 }
@@ -261,10 +267,19 @@ function scores(run: CheckRun, comparison: Comparison | CompareRefusal | null): 
 }
 
 /** The cost and the time of one run of the agent, before and after; `…` while a run goes on. */
-function figures(run: CheckRun, comparison: Comparisons[string]): [string, string] {
+function figures(
+  run: CheckRun,
+  comparison: Comparisons[string],
+  url: string | null,
+): [string, string] {
   if (run.error) return ["—", "—"];
   if (!comparison) return ["…", "…"];
   if (!comparison.ok) return ["—", "—"];
+  if ("variants" in comparison.figures) {
+    const variants = count(comparison.figures.variants, "variant");
+    const cell = url ? `[${variants}](${url})` : variants;
+    return [cell, cell];
+  }
   return [costText(comparison.figures), timeText(comparison.figures)];
 }
 

@@ -1,11 +1,18 @@
 import { currentVersion as currentCase } from "@/lib/views/evals/domain/case";
 import { type CompareRefusal, compare } from "@/lib/views/evals/domain/compare";
-import { currentVersion, datasetOf, type EvalScorer } from "@/lib/views/evals/domain/eval";
+import {
+  combinations,
+  currentVersion,
+  datasetOf,
+  type EvalScorer,
+  type EvalVersion,
+} from "@/lib/views/evals/domain/eval";
 import type { Counts, Experiment } from "@/lib/views/evals/domain/experiment";
 import { compareFigures } from "@/lib/views/evals/domain/run-figures";
 import { isMcpTarget } from "@/lib/views/evals/domain/target";
 import { startEachEvalRun } from "@/lib/views/evals/eval-runs";
 import type { ExperimentDeps } from "@/lib/views/evals/experiments";
+import type { SandboxVersionSummary } from "@/lib/views/sandboxes";
 import type { EvalTarget } from "../selection/select";
 import type { CheckRun, EvalRuns } from "./check";
 import type { RunComparison } from "./comment";
@@ -63,14 +70,16 @@ export function evalRuns(
     async finished(projectId, evalId, versionId) {
       const definition = (await deps.evals.list(projectId)).find((one) => one.id === evalId);
       if (!definition) return null;
-      const evalVersionId = currentVersion(definition).id;
+      const version = currentVersion(definition);
+      const runtime = await deps.sandboxes.getVersion(projectId, versionId);
+      if (!runtime) return null;
       const candidates = (await deps.experiments.list(projectId, REUSE_WINDOW)).filter(
         (one) =>
           one.evalId === evalId &&
           one.sandboxVersionId === versionId &&
           one.state === "completed" &&
-          asDefined(one) &&
-          one.evalVersions.some((frozen) => frozen.versionId === evalVersionId),
+          one.evalVersions.some((frozen) => frozen.versionId === version.id) &&
+          asDefined(one, version, runtime),
       );
       if (candidates.length === 0) return null;
       const counts = await deps.experiments.counts(candidates.map(({ id }) => id));
@@ -156,20 +165,55 @@ export function compareRun(deps: Pick<ExperimentDeps, "experiments">) {
       { experiment: after, trials: afterTrials },
     );
     if (!comparison.ok) return comparison;
+    const variants = Math.max(before.variants.length, after.variants.length);
     return {
       ...comparison,
-      figures: compareFigures(beforeTrials, afterTrials, comparison.cases),
+      figures:
+        variants > 1 ? { variants } : compareFigures(beforeTrials, afterTrials, comparison.cases),
     };
   };
 }
 
 /**
- * A run that a person started with other params, prompts, rows, scorers or trials measures another
- * agent, or measures it in another way: neither its result nor its cost is the one "before".
+ * Whether a run measured what a run of the check would measure: the params that the agent got, the
+ * variants, the trials and the rows of the eval, with its own scorers and the live prompts. It reads
+ * what the run froze, not what its start asked for: the CLI, the API and the console also send
+ * values that change nothing.
  */
-function asDefined({ changes }: Pick<Experiment, "changes">): boolean {
-  const { sandboxVersionId: _, ...others } = changes;
-  return Object.keys(others).length === 0;
+function asDefined(
+  { params, variants, trialsPerCase, datasetId, changes }: Experiment,
+  version: EvalVersion,
+  runtime: Pick<SandboxVersionSummary, "params">,
+): boolean {
+  const defaults = Object.fromEntries(
+    runtime.params.flatMap((param) =>
+      param.default === null ? [] : [[param.name, param.default]],
+    ),
+  );
+  /** The params of each variant; of the run itself with no matrix. */
+  const measured = (base: Record<string, unknown>, own: ReadonlyArray<Record<string, unknown>>) =>
+    (own.length > 0 ? own : [{}])
+      .map((one) => paramsKey({ ...defaults, ...base, ...one }))
+      .sort()
+      .join("\n");
+  const matrix = combinations(version.matrix);
+  return (
+    variants.length === matrix.length &&
+    measured(
+      params,
+      variants.map((one) => one.params),
+    ) === measured(version.params, matrix) &&
+    trialsPerCase === version.trials &&
+    datasetId === version.datasetId &&
+    !changes.addedRows &&
+    !changes.scorers &&
+    Object.keys(changes.prompts ?? {}).length === 0
+  );
+}
+
+/** The order of the keys does not matter. */
+function paramsKey(params: Record<string, unknown>): string {
+  return JSON.stringify(Object.entries(params).sort(([left], [right]) => (left < right ? -1 : 1)));
 }
 
 /** A run with scored trials and few invalid ones. */

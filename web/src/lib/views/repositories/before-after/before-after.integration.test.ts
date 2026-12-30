@@ -48,6 +48,8 @@ let client: Awaited<ReturnType<typeof createEvalsDb>>["client"];
 // biome-ignore lint/suspicious/noExplicitAny: the drizzle database of `createEvalsDb`
 let db: any;
 const ready = new Set<string>([V_BASE]);
+/** The tools that each version declares. */
+const headTools = ["refund_order"];
 const github = new FakeGitHubApp().addRepository(77, {
   id: 4242,
   fullName: "acme/support-agent",
@@ -79,7 +81,7 @@ function summary(id: string): SandboxVersionSummary {
     git: null,
     status: ready.has(id) ? "ready" : "preparing",
     createdAt: new Date(),
-    tools: [{ name: "refund_order", sideEffect: true }],
+    tools: headTools.map((name) => ({ name, sideEffect: true })),
     params: [],
   } as SandboxVersionSummary;
 }
@@ -418,11 +420,11 @@ test("a pull request goes from the webhook to done with a run before and after",
   assert.match(comments(12)[0].body, /Ratel prepares the image of `ddddddd`/);
   assert.match(comments(12)[0].body, /code in `agent.py`/);
 
-  // A third commit that only changes docs writes nothing: the comment stays as it was.
-  const kept = comments(12)[0].body;
+  // A third commit that only changes docs has nothing to write: the comment of the second one ends.
   await synchronize("e".repeat(40), diffOf("README.md"));
   assert.equal(comments(12).length, 1);
-  assert.equal(comments(12)[0].body, kept);
+  assert.match(comments(12)[0].body, /### Ratel · `ddddddd`/);
+  assert.match(comments(12)[0].body, /Skipped: a newer commit \(eeeeeee\) supersedes it\./);
 });
 
 test("a check that waits past wait_until is timed out by the drain step", async () => {
@@ -453,6 +455,61 @@ test("a check that waits past wait_until is timed out by the drain step", async 
     row.reason,
     "no image of ccccccc arrived in 30 minutes. This is normal when your CI sends images only for some files. The evals start if one arrives while this is the newest commit",
   );
+});
+
+test("a check whose image has no eval to run ends its comment with the reason", async () => {
+  await client.exec("update jobs set status = 'done' where status = 'queued'");
+  // Ratel found no agent, and only the image names the tool that the change touches.
+  await client.exec("update code_agents set status = 'missing'");
+  ready.delete(V_HEAD);
+  headTools.push("send_email");
+  const head = "f".repeat(40);
+  await deliver({
+    action: "opened",
+    number: 14,
+    repository: REPOSITORY,
+    installation: { id: 77 },
+    pull_request: {
+      title: "Send email",
+      user: { login: "octo" },
+      head: { sha: head, ref: "fix/email", repo: { id: REPOSITORY.id } },
+      base: { sha: BASE, ref: "main", repo: { id: REPOSITORY.id } },
+    },
+  });
+  await runQueued();
+  assert.equal(comments(14).length, 0, "no image yet");
+  await recordPush(
+    {
+      projectId: PROJECT_ID,
+      versionId: V_HEAD,
+      git: {
+        commit: head,
+        dirty: false,
+        repository: { id: REPOSITORY.id, fullName: REPOSITORY.full_name },
+        branch: "fix/email",
+        pullRequest: 14,
+        baseCommit: BASE,
+        diff: diffOf("tools/send_email.py"),
+      },
+    },
+    {
+      recordPushedCommit: (row) => store.recordPushedCommit(row, db),
+      resumeChecks: (input) => resumeWaitingChecks(input, db),
+    },
+  );
+  await runQueued();
+  assert.match(comments(14)[0].body, /Ratel prepares the image of `fffffff`/);
+  ready.add(V_HEAD);
+  await drain();
+  const ended = await runQueued();
+  assert.ok("state" in ended);
+  assert.equal(ended.state, "skipped");
+  const [comment, ...others] = comments(14);
+  assert.deepEqual(others, []);
+  assert.doesNotMatch(comment.body, /The evals start when it is ready/);
+  assert.match(comment.body, /⏭️ Skipped: No eval runs: .*send\\_email/);
+  headTools.pop();
+  await client.exec("update code_agents set status = 'detected' where name = 'Support agent'");
 });
 
 /** A check of the pull request at the head commit, in this state since `age` minutes. */

@@ -20,8 +20,8 @@ import { type AgentChange, type AgentFacts, changedAgents } from "./agents";
  * 1. the change: the diff that `ratel push --ci` sent with the head commit, else GitHub's
  *    comparison of the base and the head (paths only);
  * 2. the agents it changes (`agents.ts`, RAT-2216) and the evals it touches (`selectForCommit`);
- *    `none` ends the check as `skipped`. Only a check whose change changes an agent, or
- *    whose image has evals to run, gets a PR comment (`post.ts`);
+ *    `none` ends the check as `skipped`. `post.ts` says which
+ *    checks get a PR comment;
  *    With a version, only the evals of its sandbox and the evals with no sandbox count;
  * 3. the after version: the version of the head commit. Without a ready one the check waits
  *    (`waiting_image`) until `wait_until` (decision image-wait); a push of that commit renews the
@@ -32,7 +32,8 @@ import { type AgentChange, type AgentFacts, changedAgents } from "./agents";
  *    ready version of the default branch;
  * 5. the runs: the same evals, with their own rows and params, on each version. A finished run
  *    of an eval on the before version is reused.
- * A newer head commit of the same pull request supersedes the check (`skipped`).
+ * A newer head commit of the same pull request supersedes the check that still waits (`skipped`). A
+ * check that runs goes on to its end.
  */
 
 export const CHECK_STATES = [
@@ -87,6 +88,10 @@ export type CheckSelection = Selection & {
   failedBuildId?: string;
   /** The agents the change changes; absent when the change is not known. */
   agents?: AgentChange[];
+  /** Ratel found no agent at all in the repository. */
+  noAgentFound?: true;
+  /** An earlier selection of this check had evals, and its comment named them. */
+  evalsBefore?: true;
 };
 
 export type CheckKey = {
@@ -138,8 +143,9 @@ export type CheckStore = {
   claim(id: string, startBy: Date): Promise<boolean>;
   update(id: string, patch: CheckPatch): Promise<void>;
   /**
-   * Skips the unfinished checks of the same pull request that are older than this one. `stale`
-   * when a newer check of the pull request exists: then this one is the one to skip.
+   * Skips the checks of the same pull request that wait and are older than this one. One that runs
+   * goes on: its runs end it, and its comment when no newer check writes one. `stale` when a newer
+   * check of the pull request exists: then this one is the one to skip.
    */
   supersede(check: Check): Promise<"current" | "stale">;
   /**
@@ -154,8 +160,8 @@ export type CheckStore = {
   timeOut(id: string, now: Date, reason: string): Promise<boolean>;
   /** The checks that wait or run, oldest first. */
   active(limit: number): Promise<Check[]>;
-  /** The newest check of a pull request: the one its comment shows. */
-  newest(projectId: string, repositoryId: number, pullRequest: number): Promise<Check | null>;
+  /** The checks of a pull request, the newest first. */
+  ofPullRequest(projectId: string, repositoryId: number, pullRequest: number): Promise<Check[]>;
   /** A project's checks, the newest first. */
   recent(projectId: string, limit: number): Promise<Check[]>;
 };
@@ -304,7 +310,12 @@ async function advance(
   const failed =
     source.mode === "ratel_build" && source.build?.state === "failed" ? source.build : null;
   const { failedBuildId: _, ...read } = chosen.selection;
-  const selection = failed ? { ...read, failedBuildId: failed.id } : read;
+  const named = check.commentId !== null && (check.selection?.evals ?? []).length > 0;
+  const selection: CheckSelection = {
+    ...read,
+    ...(failed ? { failedBuildId: failed.id } : {}),
+    ...(named || check.selection?.evalsBefore ? { evalsBefore: true } : {}),
+  };
   if (selection.mode === "none") {
     // Until each image is ready, an image for another sandbox with evals can still come.
     const otherCanCome =
@@ -497,7 +508,12 @@ async function selectAmong(
   }
   const files = await changedFiles(key, link, deps.app);
   if (!files) {
-    return { ...everyEval(rest, ["the change is not known"]), from: "unknown", withVersion };
+    return {
+      ...everyEval(rest, ["the change is not known"]),
+      from: "unknown",
+      withVersion,
+      ...(await agentsChanged(key, files, deps)),
+    };
   }
   return {
     ...(await selectEvalsWithModel({ ...rest, diff: files }, await deps.classify(key.projectId))),
@@ -507,15 +523,17 @@ async function selectAmong(
   };
 }
 
-/** The agents the files change; nothing when the files are not known. */
+/** The agents the files change, when the files are known, and whether Ratel found an agent at all. */
 async function agentsChanged(
   key: CheckKey,
   files: readonly DiffFile[] | null,
   deps: BeforeAfterDeps,
-): Promise<Pick<CheckSelection, "agents">> {
-  if (!files) return {};
+): Promise<Pick<CheckSelection, "agents" | "noAgentFound">> {
   const agents = (await deps.agents?.(key.projectId, key.repositoryId)) ?? [];
-  return { agents: changedAgents(files, agents) };
+  return {
+    ...(files ? { agents: changedAgents(files, agents) } : {}),
+    ...(agents.length === 0 ? { noAgentFound: true } : {}),
+  };
 }
 
 /**

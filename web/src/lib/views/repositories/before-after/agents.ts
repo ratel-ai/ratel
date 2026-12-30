@@ -3,8 +3,8 @@ import type { DiffFile } from "../selection/diff";
 import { DEFAULT_RULES } from "../selection/select";
 
 /**
- * Which code agents a pull request changes (RAT-2216): the PR comment is written only for one that
- * changes at least one. Read from the changed paths and lines alone, against the agents' facts of
+ * Which code agents a pull request changes (RAT-2216): the PR comment names them, and `post.ts`
+ * says which pull requests get one. Read from the changed paths and lines alone, against the agents' facts of
  * the last detection (`code_agents`): no facts of the base or the head commit are read, so it says
  * only what the diff shows, never more.
  *
