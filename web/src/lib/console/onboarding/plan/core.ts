@@ -50,7 +50,7 @@ export const CORE_WORDS: Readonly<Record<CoreOnboardingStepId, OnboardingCardWor
   traces: {
     topic: ["Setup", "Tracing"],
     title: "Send your first trace",
-    text: "Pick a way to connect. I listen for your first run here.",
+    text: "Pick a way to connect.",
     pose: "searching",
     // Nothing works without a run.
     quiet: null,
@@ -65,7 +65,7 @@ export const CORE_WORDS: Readonly<Record<CoreOnboardingStepId, OnboardingCardWor
   watch: {
     topic: ["Setup", "Monitoring"],
     title: "What should I watch for you?",
-    text: "I suggest three signals from your runs. You can change them at any time.",
+    text: "I suggest three signals from your runs.",
     pose: "searching",
   },
 };

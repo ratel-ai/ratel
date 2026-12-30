@@ -109,12 +109,19 @@ export function acceptWords(call: {
         : !place
           ? null
           : done.verb === "Create" || done.verb === "Add"
-            ? `You find it in ${place}.`
+            ? `${NEW_IN}${place}.`
             : done.verb === "Delete"
               ? `It leaves ${place}.`
-              : `You see it in ${place}.`,
+              : `${SEEN_IN}${place}.`,
   };
 }
+
+/** The line of an accept says only where its result is, and nothing of what it does. */
+export const saysOnlyPlace = ({ next }: AcceptWords): boolean =>
+  next !== null && (next.startsWith(NEW_IN) || next.startsWith(SEEN_IN));
+
+const NEW_IN = "You find it in ";
+const SEEN_IN = "You see it in ";
 
 /** How the card was resolved, before "by <name>": "Handed off" for a fix's hand-off. */
 export function resolutionWord(

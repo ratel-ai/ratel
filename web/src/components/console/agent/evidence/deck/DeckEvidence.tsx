@@ -29,7 +29,7 @@ export function DeckEvidence(props: CardEvidenceProps) {
   const data = read?.state === "read" ? read.data : null;
   const more = cut || titleCut || hasMore(card, plan);
   const link = preview ? null : linkOf(projectId, data);
-  const line = acceptLine(card);
+  const line = acceptLine(card, "deck");
   return (
     <EvidenceFrame
       title={plan.body.kind === "fix" ? "What changes" : titleOf(plan, data)}
