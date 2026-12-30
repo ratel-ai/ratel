@@ -280,6 +280,10 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const pillAway = boxShown || view === "chat";
   return (
     <>
+      {/* On a phone the open agent takes the page: the page steps back, and keeps its touches. */}
+      {holdsPile && !hidden && state.view !== "closed" ? (
+        <div aria-hidden className="hud-page-dim" />
+      ) : null}
       <div
         ref={root}
         className={cn(
@@ -778,7 +782,7 @@ function useCardsFlight(
         zIndex,
         pointerEvents: "none",
       });
-      ghost.append(target.cloneNode(true));
+      ghost.append(copyOf(target));
       document.body.append(ghost);
       // Its place and its width change, not its scale: the words keep their size and wrap as
       // they will on the page, so the copy lands as the page's pile and gives way to it unseen.
@@ -1012,6 +1016,17 @@ function laidOutRect(node: HTMLElement, root: HTMLElement): DOMRect | null {
   return new DOMRect(frame.left + left, frame.top + top, node.offsetWidth, node.offsetHeight);
 }
 
+/** A copy of a node with what its canvases show: a clone of a canvas is empty. */
+function copyOf(node: HTMLElement): HTMLElement {
+  const copy = node.cloneNode(true) as HTMLElement;
+  const drawn = node.querySelectorAll("canvas");
+  copy.querySelectorAll("canvas").forEach((canvas, index) => {
+    const from = drawn[index];
+    if (from && from.width > 0 && from.height > 0) canvas.getContext("2d")?.drawImage(from, 0, 0);
+  });
+  return copy;
+}
+
 /** A copy of `nodes` where they were, over the page, which `motion` takes away. */
 function exitCopy(
   parts: readonly { node: HTMLElement; rect: DOMRect }[],
@@ -1040,7 +1055,7 @@ function exitCopy(
     transformOrigin: origin,
   });
   for (const { node, rect } of parts) {
-    const copy = node.cloneNode(true) as HTMLElement;
+    const copy = copyOf(node);
     // A copy has the text a field was drawn with, not what was typed in it.
     const typed = node.querySelectorAll("textarea");
     copy.querySelectorAll("textarea").forEach((field, index) => {

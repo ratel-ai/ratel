@@ -142,6 +142,12 @@
 .hud-card-picture .deck-limit {
   right: 10px;
 }
+/* Clear paper lies around the name, which stands free of the line under it. */
+.hud-card-picture .deck-limit-name {
+  transform: translateY(calc(-100% - 5px));
+  -webkit-text-stroke: 9px var(--paper);
+  paint-order: stroke fill;
+}
 /* Beside the words there is room for the value of the limit, and not for its name. */
 .hud-card:not([data-form="open"]) .deck-limit-name,
 .hud-card[data-form="narrow"] .deck-count > span {
@@ -173,6 +179,13 @@
   border-radius: 50%;
   background: var(--paper-light);
   box-shadow: inset 0 0 0 1.6px var(--paper-accent);
+}
+/* The place of the sign stays empty, so the words stay in their column. */
+.hud-card-name[data-more] {
+  color: var(--ds-fg-muted);
+}
+.hud-card-name[data-more] > i {
+  visibility: hidden;
 }
 /* Paper around the letters cuts the lines behind them, as an engraver does it. */
 .hud-card-name > span,
@@ -260,6 +273,18 @@
   margin: 8px 18px 15px calc(var(--hud-picture) + var(--hud-pad));
 }
 
+/* In the frame of an MCP App, which a host folds past 270 px: one line for the title and the text. */
+[data-short-cards] .hud-card[data-form="rest"] {
+  min-height: 188px;
+}
+[data-short-cards] .hud-card[data-form="rest"] .hud-card-title,
+[data-short-cards] .hud-card-over ~ .hud-card-text {
+  -webkit-line-clamp: 1;
+}
+[data-short-cards] .hud-card[data-form="open"] .hud-card-text {
+  -webkit-line-clamp: none;
+}
+
 /* The pile -------------------------------------------------------------------------------------- */
 [data-hud-deck][data-card-look="deck"] {
   /* Its cards follow it while it goes from one height to the other. */
@@ -296,4 +321,28 @@
   border-bottom: 0;
   border-radius: 7px 7px 0 0;
   filter: brightness(calc(1 - var(--depth) * 0.07));
+}
+
+/* Only on a phone: elsewhere a person works on the page beside the open agent. */
+.hud-page-dim {
+  display: none;
+}
+@media (max-width: 639px) {
+  .hud-page-dim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: var(--ds-app);
+    opacity: 0.6;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .hud-page-dim {
+      transition: opacity 200ms ease-out;
+      @starting-style {
+        opacity: 0;
+      }
+    }
+  }
 }

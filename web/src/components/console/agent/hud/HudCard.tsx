@@ -27,6 +27,8 @@ import { HudLandscape } from "./HudLandscape";
 
 const HudPicture = dynamic(() => import("./HudPicture").then((all) => all.HudPicture), {
   ssr: false,
+  // Its own fallback: the words of the card never wait for the picture.
+  loading: () => null,
 });
 
 /** Under this width the picture is over the words. */
@@ -57,6 +59,8 @@ export function HudCard({
   const { card, title, summary, severe, severity, state, article, view } = parts;
   const paper = cardPaper(card);
   const id = useId();
+  // A card on its way out of the pile: its picture is there at once.
+  const isLeaving = article["data-card-ghost"] !== undefined;
   const sheet = useRef<HTMLElement>(null);
   const isNarrow = useNarrow(sheet);
   const [own, setOwn] = useState(false);
@@ -123,7 +127,7 @@ export function HudCard({
                     view={view}
                     form={form}
                     isNarrow={isNarrow}
-                    still={!front}
+                    still={!front || isLeaving}
                   />
                 )}
               </div>

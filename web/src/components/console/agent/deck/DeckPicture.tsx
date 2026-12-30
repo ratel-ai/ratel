@@ -10,7 +10,7 @@ import { cardPaper, drawnFromCard } from "@/lib/views/home/card-paper";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { cardPicture, overTime } from "@/lib/views/home/pictures/choose";
 import { moonOfCase } from "@/lib/views/home/pictures/fix-ring";
-import type { PlatePlace } from "@/lib/views/home/plates/frame";
+import type { PlateFrame, PlatePlace } from "@/lib/views/home/plates/frame";
 import { type PlatePicture, platePoints } from "@/lib/views/home/plates/points";
 import { useCardPointer } from "../CardPointer";
 import type { CardEvidenceView } from "../evidence/CardEvidence";
@@ -28,6 +28,8 @@ type PictureProps = {
   room: DeckCardRoom;
   /** Where it stands: over the full card, as in the deck, or beside or over the words. */
   place?: PlatePlace;
+  /** Where other words stand on the picture. */
+  clear?: PlateFrame["clear"];
 };
 
 export function DeckPicture({ still, ...props }: PictureProps & { still: boolean }) {
@@ -42,6 +44,7 @@ export function DeckPicture({ still, ...props }: PictureProps & { still: boolean
       paper={cardPaper(props.card)}
       place={props.place ?? "card"}
       words={props.room}
+      clear={props.clear}
       pointed={pointed !== null && test ? moonOfCase(test, pointed) : null}
       still={still}
     />
@@ -100,7 +103,7 @@ function partOf(view: CardEvidenceView | null, time: number): number | null {
 }
 
 /** Null until the data is there: the paper stands alone. */
-export function usePicture({ card, view, room, place = "card" }: PictureProps) {
+function usePicture({ card, view, room, place = "card" }: PictureProps) {
   const read = view?.read;
   // The ring of a test needs only the card.
   const reading = read?.state === "reading" && !drawnFromCard(card);

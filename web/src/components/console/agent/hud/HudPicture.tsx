@@ -1,10 +1,11 @@
 "use client";
 
 import type { DeckCardRoom } from "@ratel/design-system/deck-card";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
-import { repairedNames } from "@/lib/views/home/plates/names";
-import { DeckMarks, DeckPicture, usePicture } from "../deck/DeckPicture";
+import { fixRing } from "@/lib/views/home/pictures/fix-ring";
+import { placesOfNames, type RingName, repairedNames } from "@/lib/views/home/plates/names";
+import { DeckMarks, DeckPicture } from "../deck/DeckPicture";
 import type { CardEvidenceView } from "../evidence/CardEvidence";
 import type { HudForm } from "./HudCard";
 
@@ -53,37 +54,54 @@ export function HudPicture({ card, view, form, isNarrow, still }: HudPictureProp
   const drawn = room
     ? ({ card, view, room, place: form === "rest" ? "side" : "top" } as const)
     : null;
+  const names = useNames(isWideRing ? card : null, room);
   return (
     <div ref={place} aria-hidden className="absolute inset-0">
       {drawn ? (
         <>
-          <DeckPicture {...drawn} still={still} />
+          <DeckPicture
+            {...drawn}
+            clear={
+              room && names
+                ? placesOfNames(names, { ...room, place: "top", words: room })
+                : undefined
+            }
+            still={still}
+          />
           <DeckMarks {...drawn} />
-          {isWideRing ? <Names {...drawn} /> : null}
+          {names?.map((name) => (
+            <Name key={`${name.side} ${name.y}`} {...name} width={drawn.room.width} />
+          ))}
         </>
       ) : null}
     </div>
   );
 }
 
-function Names(props: Parameters<typeof usePicture>[0]) {
-  const picture = usePicture(props)?.picture;
-  const test = props.card.fix?.eval;
-  if (!test || picture?.kind !== "ring") return null;
-  const frame = { ...props.room, place: "top", words: props.room } as const;
-  return repairedNames(test, picture, frame).map(({ name, side, x, y }) => (
+/** The names beside the ring of a test; null for a card with no names. */
+function useNames(card: NeedsYouCard | null, room: DeckCardRoom | null): RingName[] | null {
+  const fix = card?.fix;
+  return useMemo(() => {
+    const ring = fix && fixRing(fix);
+    if (!room || !fix?.eval || !ring) return null;
+    return repairedNames(fix.eval, ring, { ...room, place: "top", words: room });
+  }, [fix, room]);
+}
+
+function Name({ name, side, x, y, more, width }: RingName & { width: number }) {
+  return (
     <span
-      key={`${side} ${y}`}
       className="hud-card-name"
       data-side={side}
+      data-more={more ? "" : undefined}
       style={{
         top: y,
-        ...(side === "right" ? { left: x } : { right: props.room.width - x }),
-        maxWidth: (side === "right" ? props.room.width - x : x) - EDGE,
+        ...(side === "right" ? { left: x } : { right: width - x }),
+        maxWidth: (side === "right" ? width - x : x) - EDGE,
       }}
     >
       <i />
       <span>{name}</span>
     </span>
-  ));
+  );
 }

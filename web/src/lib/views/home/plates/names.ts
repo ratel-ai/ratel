@@ -1,6 +1,6 @@
 import type { FixCardVisual } from "@/lib/views/fix-requests/card-visual";
 import { type FixRing, moonOfCase } from "../pictures/fix-ring";
-import type { PlateFrame } from "./frame";
+import type { PlateFrame, Window } from "./frame";
 import { platePoints } from "./points";
 
 /**
@@ -8,7 +8,14 @@ import { platePoints } from "./points";
  * moon, or as near to it as the names around it let it. Pure, in CSS px of the picture.
  */
 
-export type RingName = { name: string; side: "left" | "right"; x: number; y: number };
+export type RingName = {
+  name: string;
+  side: "left" | "right";
+  x: number;
+  y: number;
+  /** Not a case: how many more cases there are than places. */
+  more?: true;
+};
 
 /** The height of a name with its space, in px. */
 export const NAME_LINE = 24;
@@ -30,24 +37,46 @@ export function repairedNames(
     if (state !== "fixed") return [];
     const moon = moonOfCase(test, index);
     const at = moon === null ? null : points.moonAt(moon);
-    return at ? [{ name, x: at.x, y: at.y }] : [];
+    if (!at) return [];
+    const side: RingName["side"] = at.x < centre.x - 1 ? "left" : "right";
+    return [{ name, side, x: at.x, y: at.y }];
   });
-  const reach = Math.max(...places.map(({ x, y }) => Math.hypot(x - centre.x, y - centre.y)));
+  if (places.length === 0) return [];
   const [top, foot] = [HIGHEST, frame.height - LOWEST];
   const most = Math.floor((foot - top) / NAME_LINE) + 1;
-  return (["left", "right"] as const).flatMap((side) => {
-    const own = places
-      .filter(({ x }) => (x < centre.x - 1 ? "left" : "right") === side)
-      .sort((a, b) => a.y - b.y)
-      .slice(0, most);
+  const left = places.filter(({ side }) => side === "left").slice(0, most);
+  // The ring starts at the top and goes to the right, so the first cases are there.
+  let right = places.filter(({ side }) => side === "right").slice(0, most);
+  const isAll = left.length + right.length === ring.fixed;
+  if (!isAll) right = right.slice(0, most - 1);
+  const rest = ring.fixed - left.length - right.length;
+  const reach = Math.max(...places.map(({ x, y }) => Math.hypot(x - centre.x, y - centre.y)));
+  const column = (side: RingName["side"], own: readonly { name: string; y: number }[]) => {
     const x = centre.x + (side === "right" ? 1 : -1) * (reach + BESIDE);
-    return apart(
-      own.map(({ y }) => y),
+    const lines: Omit<RingName, "x">[] = own
+      .map(({ name, y }) => ({ name, side, y }))
+      .sort((a, b) => a.y - b.y);
+    if (side === "right" && rest > 0) {
+      lines.push({ name: `and ${rest} more`, side, y: lines.at(-1)?.y ?? top, more: true });
+    }
+    const ys = apart(
+      lines.map(({ y }) => y),
       top,
       foot,
-    ).map((y, at) => ({ name: (own[at] as { name: string }).name, side, x, y }));
-  });
+    );
+    return lines.map((line, at) => ({ ...line, x, y: ys[at] as number }));
+  };
+  return [...column("left", left), ...column("right", right)];
 }
+
+/** The places of the names, each to the edge of the picture: nothing small of the sky is there. */
+export const placesOfNames = (names: readonly RingName[], { width }: PlateFrame): Window[] =>
+  names.map(({ side, x, y }) => ({
+    x: side === "right" ? x : 0,
+    y: y - NAME_LINE / 2,
+    w: side === "right" ? width - x : x,
+    h: NAME_LINE,
+  }));
 
 /** Moves heights apart to a line each, between `top` and `foot`, in their order. */
 function apart(wanted: readonly number[], top: number, foot: number): number[] {

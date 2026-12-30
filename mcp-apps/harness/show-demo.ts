@@ -64,6 +64,11 @@ const BASE: Record<string, number> = {
 
 /** The project agent's cards, in cardDto's shape; resolve_agent_card changes them in this process. */
 const DEMO_CARDS: Record<string, unknown>[] = [];
+/** The test of a fix, which its card draws as a ring. */
+const DEMO_TEST = Array.from({ length: 20 }, (_, index) => ({
+  name: `Refund ask ${index + 1}`,
+  state: index < 6 ? "fixed" : "pass",
+}));
 {
   const at = new Date(Date.now() - 40 * 60_000).toISOString();
   const base = {
@@ -81,6 +86,44 @@ const DEMO_CARDS: Record<string, unknown>[] = [];
     effects: [],
   };
   DEMO_CARDS.push(
+    {
+      ...base,
+      id: "card-refund-fix",
+      kind: "proposal",
+      status: "open",
+      severity: "medium",
+      title: "Check eligibility before promising a refund",
+      summary: "The agent promised 6 refunds after the 30-day window. One new line stops it.",
+      evidence: [{ label: "Failed runs", value: "6" }],
+      visual: [{ type: "fix", fixId: "prompt:demo" }],
+      fix: {
+        fixId: "prompt:demo",
+        kindLabel: "Prompt",
+        task: null,
+        stage: { code: "ready", label: "Ready to apply", tone: "ready" },
+        eval: {
+          caption: "Eval · Refunds",
+          before: 14,
+          after: 20,
+          total: 20,
+          fixed: 6,
+          regressed: 0,
+          cells: DEMO_TEST,
+          more: 0,
+        },
+        live: null,
+        attention: [],
+      },
+      action: {
+        operationId: "decide_fix_request",
+        params: { requestId: "demo", outcome: "approved" },
+      },
+      threadId: "thread-0",
+      threadHref: `/project/${PROJECT}/agent?thread=thread-0`,
+      actions: ["accept", "reject", "defer"],
+      origin: { kind: "routine", name: "Daily health check", trigger: "schedule", event: null, at },
+      seen: "k0",
+    },
     {
       ...base,
       id: "card-retry-refund",
