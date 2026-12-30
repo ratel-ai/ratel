@@ -8,8 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRefreshWhile } from "@/components/console/evals/use-refresh-while";
 import { formatTimestamp } from "@/lib/synthesis/traces/v2/format";
-import type { RunAdvice } from "@/lib/views/harness/advice";
-import type { RunListRow } from "@/lib/views/harness/page-model";
+import type { AdviceView, RunListRow } from "@/lib/views/harness/page-model";
 
 const COLUMNS: readonly Column<RunListRow>[] = [
   {
@@ -45,12 +44,6 @@ const COLUMNS: readonly Column<RunListRow>[] = [
   },
 ];
 
-const ADVICE = {
-  no_run: { tone: "neutral", label: "No run yet" },
-  worth_it: { tone: "success", label: "A new run is worth it" },
-  wait: { tone: "neutral", label: "Nothing new, wait" },
-} as const;
-
 /** The runs of the project, the newest first, under the advice about the next one. */
 export function HarnessRuns({
   runs,
@@ -58,7 +51,7 @@ export function HarnessRuns({
   canStart,
 }: {
   runs: RunListRow[];
-  advice: RunAdvice;
+  advice: AdviceView;
   canStart: boolean;
 }) {
   const router = useRouter();
@@ -67,7 +60,7 @@ export function HarnessRuns({
     <div className="flex flex-col gap-4">
       {runs.length > 0 ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-run-advice="">
-          <StatusDot {...ADVICE[advice.state]} />
+          <StatusDot tone={advice.tone} label={advice.label} />
           <span className="text-fg-muted">{advice.reason}</span>
         </div>
       ) : null}

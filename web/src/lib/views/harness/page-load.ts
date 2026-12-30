@@ -1,9 +1,16 @@
 import { listPrompts } from "@/lib/catalog/agent-config/queries";
 import { getDb } from "@/lib/platform/db/client";
 import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
-import { type AdviceDeps, liveAdviceDeps, loadRunAdvice, type RunAdvice } from "./advice";
+import { type AdviceDeps, liveAdviceDeps, loadRunAdvice } from "./advice";
 import { loadHarnessCases } from "./cases";
-import { type RunListRow, type RunPageModel, runListRow, runPageModel } from "./page-model";
+import {
+  type AdviceView,
+  adviceView,
+  type RunListRow,
+  type RunPageModel,
+  runListRow,
+  runPageModel,
+} from "./page-model";
 import {
   agentAnswersOf,
   armResultsOf,
@@ -25,7 +32,7 @@ const ASK_CHARS = 160;
 export type HarnessListPage = {
   runs: RunListRow[];
   /** Whether a new run is worth its cost, and that cost. */
-  advice: RunAdvice;
+  advice: AdviceView;
   /** The Catalog prompts that a run can improve. */
   prompts: Array<{ id: string; name: string }>;
 };
@@ -42,7 +49,7 @@ export async function loadHarnessList(
   ]);
   return {
     runs: runs.map(runListRow),
-    advice,
+    advice: adviceView(advice),
     prompts: prompts.map(({ id, name }) => ({ id, name })),
   };
 }

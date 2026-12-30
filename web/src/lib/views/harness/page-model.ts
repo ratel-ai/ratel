@@ -1,6 +1,8 @@
 import { wilsonInterval } from "@/lib/readings/stats";
+import { formatPercent } from "@/lib/synthesis/traces/v2/format";
 import { experimentHref, turnHref } from "@/lib/views/evals/paths";
 import { type DiffRow, diffLines } from "@/lib/views/prompt-edits/domain/edit";
+import type { RunAdvice } from "./advice";
 import { changedCases } from "./changed-cases";
 import { harnessRunHref } from "./paths";
 import { playbookSection } from "./playbook";
@@ -129,14 +131,32 @@ export type ShipView = {
 };
 
 export type StandInView = {
+  /** How far to trust the scores, in words. */
+  summary: string;
   /** Null: nobody could measure it. */
   fidelity: { matched: number; total: number } | null;
   madeUpShare: number | null;
   models: string[];
   /** The cases that were scored on one step of a long task. Null: none was. */
-  oneStep: { cases: number; of: number } | null;
+  oneStep: { cases: number; of: number; text: string } | null;
   warnings: string[];
 };
+
+/** The advice about the next run, as the page shows it. */
+export type AdviceView = Pick<RunAdvice, "reason" | "maxCostUsd" | "cost"> & {
+  tone: "neutral" | "success";
+  label: string;
+};
+
+const ADVICE: Record<RunAdvice["state"], Pick<AdviceView, "tone" | "label">> = {
+  no_run: { tone: "neutral", label: "No run yet" },
+  worth_it: { tone: "success", label: "A new run is worth it" },
+  wait: { tone: "neutral", label: "Nothing new, wait" },
+};
+
+export function adviceView({ state, reason, maxCostUsd, cost }: RunAdvice): AdviceView {
+  return { ...ADVICE[state], reason, maxCostUsd, cost };
+}
 
 const METHOD_NAMES: Record<HarnessMethodId, string> = { gepa: "GEPA", ace: "ACE" };
 
@@ -453,11 +473,29 @@ function standInOf(arms: readonly HarnessArmResultRow[]): StandInView | null {
   if (!baseline) return null;
   const all = (pick: (one: StandInFacts) => string[]) => [...new Set(facts.flatMap(pick))];
   const replaced = all((one) => one.replacedModels);
+  const { fidelity, madeUpShare, oneStep } = baseline;
+  const models = all((one) => one.models);
   return {
-    fidelity: baseline.fidelity,
-    madeUpShare: baseline.madeUpShare,
-    models: all(({ models }) => models),
-    oneStep: baseline.oneStep?.cases ? baseline.oneStep : null,
+    summary: [
+      fidelity && fidelity.total > 0
+        ? `Fidelity: with the prompt as it is, it did what your traces show in ${fidelity.matched} of ${fidelity.total} cases (${formatPercent(fidelity.matched / fidelity.total)}).`
+        : "Fidelity: not known. No case could be compared with your traces.",
+      ...(models.length > 0 ? [`It ran on ${models.join(", ")}.`] : []),
+      ...(madeUpShare === null
+        ? []
+        : [
+            `A model made up ${formatPercent(madeUpShare)} of the tool answers, because no trace had them.`,
+          ]),
+    ].join(" "),
+    fidelity,
+    madeUpShare,
+    models,
+    oneStep: oneStep?.cases
+      ? {
+          ...oneStep,
+          text: `${oneStep.cases} of ${oneStep.of} cases are long tasks, scored on one step each. That score says that the next action is right. It does not say that the whole task succeeds.`,
+        }
+      : null,
     warnings: [
       ...(baseline.promptRecorded
         ? []
