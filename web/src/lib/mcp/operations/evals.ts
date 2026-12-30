@@ -452,7 +452,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "new eval", "scorers", "dataset"],
       scope: "project",
       mutates: true,
-      contentAccess: "none",
+      contentAccess: "required",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,

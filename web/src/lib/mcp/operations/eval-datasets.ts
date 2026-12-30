@@ -213,7 +213,7 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       keywords: ["evals", "new dataset", "rql dataset", "dataset"],
       scope: "project",
       mutates: true,
-      contentAccess: "none",
+      contentAccess: "required",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,

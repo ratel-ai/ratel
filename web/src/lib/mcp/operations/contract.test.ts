@@ -323,7 +323,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean, ContentAccess]> = [
   ["code_agent_list", false, "required"],
   ["pull_request_check_list", false, "required"],
   ["github_event_list", false, "none"],
-  ["github_commit_get", false, "none"],
+  ["github_commit_get", false, "required"],
   ["code_agent_update", true, "none"],
   ["code_agent_redetect", true, "none"],
   ["code_mcp_server_list", false, "none"],
@@ -340,7 +340,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean, ContentAccess]> = [
   // scorers and a dataset (decision `eval-definitions`).
   ["evals_list", false, "required"],
   ["evals_get", false, "required"],
-  ["evals_create", true, "none"],
+  ["evals_create", true, "required"],
   ["evals_list_cases", false, "none"],
   ["evals_get_case", false, "checked"],
   ["evals_create_case", true, "required"],
@@ -354,7 +354,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean, ContentAccess]> = [
   // `scorer-library`, `runs-per-eval`).
   ["evals_list_datasets", false, "required"],
   ["evals_get_dataset", false, "required"],
-  ["evals_create_dataset", true, "none"],
+  ["evals_create_dataset", true, "required"],
   ["evals_add_dataset_row", true, "required"],
   ["evals_list_scorers", false, "required"],
   ["evals_get_history", false, "required"],

@@ -59,7 +59,6 @@ const BY_HAND: Readonly<Record<string, string>> = {
   code_agent_redetect: GITHUB,
   code_agent_update: GITHUB,
   code_mcp_server_update: GITHUB,
-  github_commit_get: GITHUB,
   repository_disconnect_installation: GITHUB,
   repository_link: GITHUB,
   repository_open_setup_pr: GITHUB,
@@ -70,8 +69,6 @@ const BY_HAND: Readonly<Record<string, string>> = {
   repository_unlink: GITHUB,
   sandbox_build_set_notify: GITHUB,
   sandbox_build_start: GITHUB,
-  set_ratel_cloud_simulated: GITHUB,
-  evals_create: SANDBOX,
   evals_pin_baseline: SANDBOX,
   evals_server_build: SANDBOX,
   evals_server_check: SANDBOX,
@@ -81,6 +78,7 @@ const BY_HAND: Readonly<Record<string, string>> = {
   evals_server_suggest_cases: SANDBOX,
   evals_unpin_baseline: SANDBOX,
   sandbox_run: SANDBOX,
+  set_ratel_cloud_simulated: "Needs a connection to Ratel Cloud, and answers with a switch.",
   draft_alert: MODEL,
   draft_scorer: MODEL,
   run_quality_analysis: MODEL,
@@ -117,8 +115,8 @@ let operations: McpOperation[];
 let call: (id: string, params: Params, auth: McpAuthContext) => Promise<DispatchResult>;
 let full: McpAuthContext;
 let restore: () => void;
-/** The params that make each read tell something. A tool that is not here takes none. */
-let reading: Record<string, Params>;
+/** The params that make each read tell something, or a list of them. A tool that is not here takes none. */
+let reading: Record<string, Params | Params[]>;
 /** The changes that a key makes, in order. */
 let writing: [string, Params][];
 const saved = { ...process.env };
@@ -177,7 +175,7 @@ const withoutScope = () =>
     scopes: API_KEY_SCOPES.filter((scope) => scope !== "content:read"),
   }) as McpAuthContext;
 
-const markersIn = (result: DispatchResult) => [
+const markersIn = (result: DispatchResult | DispatchResult[]) => [
   ...new Set(JSON.stringify(result).match(MARKER) ?? []),
 ];
 
@@ -267,11 +265,19 @@ async function prepare(): Promise<void> {
     query_monitoring: { query: { version: 1, kind: "step_flow", node: "tool", start: "intent" } },
     evals_get_case: { caseId },
     evals_preview_dataset: { kind: "last_traces", limit: 5 },
-    get_dashboard: { dashboardId },
-    show: { blocks: [{ kind: "run", traceId: TRACE }] },
+    get_dashboard: [{ dashboardId }, { dashboardId, numbers: false }],
+    show: [
+      { kind: "run", traceId: TRACE },
+      { kind: "dashboard", dashboardId },
+    ].map((block) => ({
+      blocks: [block],
+    })),
     get_map_shapes: { map: "world-countries" },
     get_attribute_mapping: { concept: "session" },
-    list_sdk_events: { range: "24h" },
+    list_sdk_events: ["events", "counts", "rejects", "drops"].map((view) => ({
+      range: "24h",
+      view,
+    })),
   };
   const document = { type: "ratel.dashboard", version: 1, name: "D", widgets: [] };
   const entryId = await id("runtime_catalog_entries", "entry_id", "kind = 'tool'");
@@ -289,7 +295,6 @@ async function prepare(): Promise<void> {
     ["archive_model", { modelId }],
     ["set_catalog_override", { kind: "tool", entryId, searchableDescription: "Plans" }],
     ["generate_tool_crafts", {}],
-    ["evals_create_dataset", { name: "more rows", kind: "fixed" }],
     ["evals_remove_dataset_row", { dataset, rowId: caseId }],
     ["import_dashboard", { document }],
     ["change_dashboard", { action: "create", name: "E" }],
@@ -309,21 +314,25 @@ test("a key with no content access gets no captured text from an open tool", {
   const reads = async (auth: McpAuthContext) =>
     new Map(
       await Promise.all(
-        open.map(async ({ id }) => [id, await call(id, reading[id] ?? {}, auth)] as const),
+        open.map(async ({ id }) => {
+          const calls = [reading[id] ?? {}].flat();
+          return [id, await Promise.all(calls.map((params) => call(id, params, auth)))] as const;
+        }),
       ),
     );
 
   const control = await reads(full);
   for (const { id, contentAccess } of open) {
-    const result = control.get(id) as DispatchResult;
-    if (!result.ok) problems.push(`${id}: the control call failed: ${JSON.stringify(result)}`);
-    const shows = markersIn(result).length > 0;
+    const results = control.get(id) ?? [];
+    for (const result of results)
+      if (!result.ok) problems.push(`${id}: the control call failed: ${JSON.stringify(result)}`);
+    const shows = markersIn(results).length > 0;
     if (contentAccess === "checked" && shows === id in NO_CONTROL)
       problems.push(
         `${id}: ${shows ? "take it out of NO_CONTROL" : "the control shows no marker"}`,
       );
     if (contentAccess === "none" && shows)
-      problems.push(`${id}: gives ${markersIn(result)} and is marked none`);
+      problems.push(`${id}: gives ${markersIn(results)} and is marked none`);
   }
   for (const on of [true, false]) {
     await marked.setContentReading(on);
@@ -359,6 +368,15 @@ test("each open tool is called here, or says why it is not", {
   assert.deepEqual(
     missing.map(({ id }) => id),
     [],
+  );
+  const open = new Set(
+    operations.filter(({ contentAccess }) => contentAccess !== "required").map(({ id }) => id),
+  );
+  const listed = [BY_HAND, NO_CONTROL, reading].flatMap(Object.keys).concat([...written]);
+  assert.deepEqual(
+    listed.filter((id) => !open.has(id)),
+    [],
+    "a list names a tool that is not open",
   );
 });
 

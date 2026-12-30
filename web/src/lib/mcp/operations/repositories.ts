@@ -445,7 +445,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["changed files", "commit message", "commit diff"],
       scope: "project",
       mutates: false,
-      contentAccess: "none",
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         sha: z

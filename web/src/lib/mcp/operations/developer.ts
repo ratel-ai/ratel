@@ -365,12 +365,14 @@ export function developerOperations(
           sources: activeSources ?? 0,
         });
 
+        const isKey = ctx.auth.kind === "api-key";
         const content =
-          ("events" in rows && rows.events.some((row) => row.query || row.errorMessage)) ||
-          "drops" in rows
+          ("events" in rows &&
+            rows.events.some((row) => row.query || (isKey && row.errorMessage))) ||
+          ("drops" in rows && isKey && rows.drops.length > 0)
             ? await mayReadContent(ctx, deps)
             : true;
-        const errorWithheld = !content && ctx.auth.kind === "api-key";
+        const errorWithheld = !content && isKey;
         const list =
           "events" in rows
             ? {
