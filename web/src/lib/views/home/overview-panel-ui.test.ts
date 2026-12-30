@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { AgentBudgetMeter } from "@/components/console/agent/AgentBudgetMeter";
 import { OverviewSetupPanel } from "@/components/console/agent/OverviewSetupPanel";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
-import { render, visibleText } from "@/lib/views/tasks/test-support";
+import { render, renderWithChunks, visibleText } from "@/lib/views/tasks/test-support";
 
 const PROJECT = { projectId: "11111111-1111-4111-8111-111111111111" };
 
@@ -40,8 +40,11 @@ const CARD: NeedsYouCard = {
 };
 
 // The page is drawn on the server, before the state of the agent is in the browser.
-test("the page brings the agent's cards with their buttons: none comes later and moves the widgets", () => {
-  const html = render(createElement(OverviewSetupPanel, { ...PROJECT, initial: [CARD] }));
+test("the page brings the agent's cards with their buttons: none comes later and moves the widgets", async () => {
+  const html = await renderWithChunks(
+    createElement(OverviewSetupPanel, { ...PROJECT, initial: [CARD] }),
+    () => import("@/components/console/agent/deck/CardDeck"),
+  );
   const text = visibleText(html);
   assert.match(text, /Alert me when check_refund fails/);
   assert.match(text, /Accept/);
