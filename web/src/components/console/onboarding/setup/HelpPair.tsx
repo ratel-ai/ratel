@@ -66,7 +66,7 @@ export function HelpPair({ card, help }: { card: ReactNode; help: ReactNode }) {
   if (useCardLook() === "deck") {
     return (
       <>
-        <SetupSeatProvider value={{ depth: open ? 1 : 0, moved: moved || seat.moved }}>
+        <SetupSeatProvider value={{ ...seat, depth: open ? 1 : 0, moved: moved || seat.moved }}>
           <HelpContext.Provider value={forCard}>{card}</HelpContext.Provider>
         </SetupSeatProvider>
         {open ? (

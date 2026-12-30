@@ -3,7 +3,7 @@
 import type { DeckCardRoom } from "@ratel/design-system/deck-card";
 import { type CSSProperties, useEffect, useState } from "react";
 import { preload } from "react-dom";
-import { landSize, landscapeOf } from "@/lib/console/onboarding/landscape";
+import { ask, came, landSize, landscapeOf, shown } from "@/lib/console/onboarding/landscape";
 import type { OnboardingPose } from "@/lib/contracts/onboarding-plan";
 import type { SetupCardView } from "./SetupCardFrame";
 
@@ -23,10 +23,8 @@ export function SetupLandscape({
   room: DeckCardRoom;
 }) {
   const name = landscapeOf(pose, mood);
-  const [names, setNames] = useState([name]);
-  if (names.at(-1) !== name) setNames([...names.filter((other) => other !== name), name]);
-  /** The last picture that came. The one before it stays until then. */
-  const [came, setCame] = useState<string | null>(null);
+  const [layers, setLayers] = useState(() => ask([], name));
+  if (layers.at(-1)?.name !== name) setLayers(ask(layers, name));
   const size = landSize(width, height - top - foot);
   return (
     <div
@@ -34,14 +32,14 @@ export function SetupLandscape({
       data-small={size < 1 ? "" : undefined}
       style={{ "--land": size } as CSSProperties}
     >
-      {names.map((shown) => (
+      {layers.map((layer) => (
         <Picture
-          key={shown}
-          name={shown}
+          key={layer.name}
+          name={layer.name}
           foot={foot}
-          leaving={shown !== name && came === name}
-          onHere={setCame}
-          onGone={() => setNames((now) => now.filter((other) => other !== shown))}
+          here={shown(layers, layer)}
+          onCome={() => setLayers((now) => came(now, layer.name))}
+          onGone={() => setLayers((now) => now.filter((other) => other.name !== layer.name))}
         />
       ))}
     </div>
@@ -83,28 +81,23 @@ export function useNextLandscapes(names: readonly string[]): void {
 function Picture({
   name,
   foot,
-  leaving,
-  onHere,
+  here,
+  onCome,
   onGone,
 }: {
   name: string;
   foot: number;
-  leaving: boolean;
-  onHere: (name: string) => void;
+  here: boolean;
+  onCome: () => void;
+  /** It went out under the next one. */
   onGone: () => void;
 }) {
-  const [here, setHere] = useState(false);
-  const come = () => {
-    if (here) return;
-    setHere(true);
-    onHere(name);
-  };
   return (
     <picture>
       <source srcSet={`/landscapes/${name}.avif`} type="image/avif" />
       <img
         ref={(image) => {
-          if (image?.complete) come();
+          if (image?.complete) onCome();
         }}
         src={`/landscapes/${name}.webp`}
         alt=""
@@ -113,9 +106,9 @@ function Picture({
         decoding="async"
         draggable={false}
         style={{ bottom: foot }}
-        data-here={here && !leaving ? "" : undefined}
-        onLoad={come}
-        onTransitionEnd={leaving ? onGone : undefined}
+        data-here={here ? "" : undefined}
+        onLoad={onCome}
+        onTransitionEnd={here ? undefined : onGone}
       />
     </picture>
   );
