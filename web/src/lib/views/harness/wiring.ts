@@ -2,9 +2,11 @@ import { loadJobPriceBook } from "@/lib/ingest/model-pricing/price-book";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { getDb } from "@/lib/platform/db/client";
 import { harnessTraining } from "@/lib/platform/harness-training";
+import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { providersForProject } from "@/lib/platform/provider-routing";
 import { usageLimits } from "@/lib/platform/usage-limits";
 import { models } from "@/lib/readings/models";
+import { addNotice } from "@/lib/views/alerts/notices";
 import {
   DAILY_ORG_BUDGET_USD,
   REPLAY_MAX_STEPS,
@@ -12,6 +14,7 @@ import {
 } from "@/lib/views/eval-gate/models";
 import { readRecording } from "@/lib/views/eval-gate/replay";
 import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
+import { projectTaskNames } from "@/lib/views/evals/adapters/task-names";
 import { experimentDeps } from "@/lib/views/evals/experiment-deps";
 import { judgeDeps } from "@/lib/views/evals/judge-deps";
 import { configReadsOf, sandboxRunsToday } from "@/lib/views/sandboxes";
@@ -35,6 +38,7 @@ import type { SettingsDeps } from "./settings";
 import type { ShipDeps } from "./ship";
 import type { StartHarnessDeps } from "./start";
 import { MIN_RULES } from "./thresholds";
+import type { WatchDeps } from "./watch";
 
 /** The newest turns that show if the traces share a prompt. */
 const SHARED_PROMPT_TURNS = 20;
@@ -108,6 +112,21 @@ export function liveScoringDeps(): LiveScoringDeps {
     now: () => new Date(),
     engine: async (projectId) =>
       resolveJudgeEngine((await providersForProject(projectId)).decisions),
+  };
+}
+
+export function liveWatchDeps(): WatchDeps {
+  const db = getDb();
+  return {
+    db,
+    client: telemetryReadClient,
+    now: () => new Date(),
+    topicNames: projectTaskNames,
+    start: liveStartDeps(),
+    organizationIdOf: async (projectId) =>
+      (await getOrganizationByProjectId(projectId))?.id ?? null,
+    tracesSharePrompt: liveSettingsDeps().tracesSharePrompt,
+    tell: (notice) => addNotice(notice, db),
   };
 }
 

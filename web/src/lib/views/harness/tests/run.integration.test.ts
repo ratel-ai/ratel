@@ -260,6 +260,10 @@ test("with the switch off, the job and the drain step do nothing", async () => {
         calls.push(`score ${projectId}`);
         return { chosen: 1, scores: 3 };
       },
+      watch: async (projectId) => {
+        calls.push(`watch ${projectId}`);
+        return null;
+      },
       listUnreported: async () => [],
       report: async () => {},
       markReported: async () => {},
@@ -274,7 +278,10 @@ test("with the switch off, the job and the drain step do nothing", async () => {
     });
     for (const step of registration.drainSteps ?? []) await step.run();
     assert.deepEqual(result, { status: on ? "training" : "off" });
-    assert.deepEqual(calls, on ? ["advance run-1", "queue run-1", `score ${PROJECT_ID}`] : []);
+    assert.deepEqual(
+      calls,
+      on ? ["advance run-1", "queue run-1", `score ${PROJECT_ID}`, `watch ${PROJECT_ID}`] : [],
+    );
   }
 });
 

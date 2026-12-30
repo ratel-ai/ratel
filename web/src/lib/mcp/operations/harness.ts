@@ -74,6 +74,7 @@ import {
   type Sides,
   type TrackDeps,
 } from "@/lib/views/harness/track";
+import { listDecisions } from "@/lib/views/harness/watch";
 import { liveSettingsDeps, liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
 
 /**
@@ -217,6 +218,36 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         return {
           data: settingsData(await loadSettings(ctx.projectId, deps.settings())),
           hint: "change_harness_settings turns a part on or off and sets the limit.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "list_harness_decisions",
+      domain: "improvement",
+      title: "List what Ratel decided for Harness",
+      description:
+        "What Ratel saw in the live quality of the project each day while a part is on, newest first: normal, started (a round, with its run id), waited or blocked, the part that the cause points at, the reason in words, and the numbers (the pass rate of each eval rule now and in the 4 weeks before, the place of the failures, tool errors, corrections).",
+      keywords: ["self-healing", "why did harness", "quality drop", "harness history"],
+      scope: "project",
+      mutates: false,
+      apiKeyScope: "evals:read",
+      params: z.object({ ...projectScoped, limit: z.number().int().min(1).max(100).default(30) }),
+      async execute(ctx, { limit }) {
+        await requireEnabled(deps, ctx);
+        const rows = await listDecisions(ctx.projectId, limit, deps.db());
+        return {
+          data: {
+            count: rows.length,
+            decisions: rows.map(({ day, outcome, code, part, runId, reason, numbers }) => ({
+              day,
+              outcome,
+              code,
+              part,
+              runId,
+              reason,
+              numbers,
+            })),
+          },
         };
       },
     }),

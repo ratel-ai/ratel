@@ -136,7 +136,7 @@ function resultState(
   return { label: "Ready to copy", tone: "success" };
 }
 
-function verdictOf(arms: Result["arms"], kind: CandidateKind) {
+export function verdictOf(arms: Result["arms"], kind: CandidateKind) {
   const changed = changedCases(arms, kind);
   return changed && separation(changed.better.length, changed.worse.length);
 }

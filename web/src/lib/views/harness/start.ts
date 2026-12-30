@@ -35,6 +35,8 @@ export type StartHarnessRun = {
   seed?: string;
   /** An earlier run of the project: this run uses its split, so their results compare. */
   splitFrom?: string;
+  /** Refuses when the cost of an answer is not known: no person looks at a round that Ratel starts. */
+  needsKnownCost?: boolean;
   startedBy: string;
 };
 
@@ -50,7 +52,14 @@ export type StartHarnessResult =
   | { ok: true; run: HarnessRunRow }
   | {
       ok: false;
-      code: "off" | "not_found" | "no_split" | "already_running" | "not_allowed" | "over_month";
+      code:
+        | "off"
+        | "not_found"
+        | "no_split"
+        | "already_running"
+        | "not_allowed"
+        | "over_month"
+        | "unknown_cost";
       message: string;
     };
 
@@ -86,6 +95,12 @@ export async function startHarnessRun(
   }
   const funds = await checkFunds(input.subject, part, deps.db, deps.funds);
   if (!funds.ok) return funds;
+  if (input.needsKnownCost && !funds.known) {
+    return refused(
+      "unknown_cost",
+      "The newest traces have no cost, so Ratel cannot say what a round costs at most. Start it by hand, or send the cost of the model calls.",
+    );
+  }
   const playbook = await livePlaybookOf(projectId, deps.db);
   const run = await insertHarnessRun(
     {

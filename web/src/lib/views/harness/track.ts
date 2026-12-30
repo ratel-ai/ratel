@@ -151,11 +151,11 @@ export function trackOf(
 
 /**
  * Whether two groups of different runs can be told apart: the 95% interval of the difference
- * (Newcombe, from the two Wilson intervals) does not hold 0.
+ * (Newcombe, from the two Wilson intervals) does not hold 0. `z`: another interval than 95%.
  */
-export function compared(before: Tally, after: Tally): TrackVerdict {
-  const a = wilsonInterval(before.passed, before.runs);
-  const b = wilsonInterval(after.passed, after.runs);
+export function compared(before: Tally, after: Tally, z?: number): TrackVerdict {
+  const a = wilsonInterval(before.passed, before.runs, z);
+  const b = wilsonInterval(after.passed, after.runs, z);
   if (!a || !b) return "not_enough_data";
   const [from, to] = [before.passed / before.runs, after.passed / after.runs];
   const change = to - from;
@@ -202,6 +202,28 @@ export async function loadLiveTrack(
   }
 }
 
+/** The traces of the sandbox runs in this time: they are Ratel's own tests, not live traffic. */
+export async function testTraces(
+  projectId: string,
+  from: Date,
+  to: Date,
+  db: HarnessDb,
+): Promise<string[]> {
+  const rows = await db
+    .select({ traceId: sandboxRuns.traceId })
+    .from(sandboxRuns)
+    .where(
+      and(
+        eq(sandboxRuns.projectId, projectId),
+        isNotNull(sandboxRuns.traceId),
+        // A run can start before midnight and its trace after it.
+        gte(sandboxRuns.createdAt, new Date(from.getTime() - DAY_MS)),
+        lt(sandboxRuns.createdAt, to),
+      ),
+    );
+  return rows.flatMap(({ traceId }) => traceId ?? []);
+}
+
 type SideRow = { is_after: number | boolean; runs: number | string; passes: number | string };
 
 /** The pass-or-fail results of both sides from ClickHouse's `scores`. */
@@ -215,18 +237,7 @@ export async function readLiveScores(
       .select({ id: traceScorers.id, name: traceScorers.name, updatedAt: traceScorers.updatedAt })
       .from(traceScorers)
       .where(eq(traceScorers.projectId, projectId)),
-    // The runs of a sandbox are Ratel's own tests, not live traffic.
-    db
-      .select({ traceId: sandboxRuns.traceId })
-      .from(sandboxRuns)
-      .where(
-        and(
-          eq(sandboxRuns.projectId, projectId),
-          isNotNull(sandboxRuns.traceId),
-          gte(sandboxRuns.createdAt, new Date(plan.before.from.getTime() - DAY_MS)),
-          lt(sandboxRuns.createdAt, plan.after.to),
-        ),
-      ),
+    testTraces(projectId, plan.before.from, plan.after.to, db),
   ]);
   const empty: LiveScores = { total: sidesOf([]), scorers: [], afterAny: 0 };
   // A scorer that changed asks another question, so only its results since then count.
@@ -236,11 +247,10 @@ export async function readLiveScores(
     ),
   );
   if (!sameScorer) return empty;
-  const testIds = tests.flatMap(({ traceId }) => traceId ?? []);
   const live = ch`FROM scores FINAL
     WHERE project_id = ${projectId} AND passed IS NOT NULL AND ${sameScorer}
       AND (${sideCondition(projectId, plan, "before")} OR ${sideCondition(projectId, plan, "after")})
-      ${testIds.length > 0 ? ch`AND trace_id NOT IN ${testIds}` : raw("")}`;
+      ${tests.length > 0 ? ch`AND trace_id NOT IN ${tests}` : raw("")}`;
   const isAfter = ch`trace_started_at >= ${plan.after.from}`;
 
   const rows = await chRows<SideRow & { scorer_id: string }>(

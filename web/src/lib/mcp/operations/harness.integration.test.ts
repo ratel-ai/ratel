@@ -10,7 +10,12 @@ import { type AdviceDeps, loadRunAdvice } from "@/lib/views/harness/advice";
 import { VERSIONS } from "@/lib/views/harness/measure";
 import { loadHarnessRunPage } from "@/lib/views/harness/page-load";
 import { armResultsOf, storeCandidate, updateHarnessRun } from "@/lib/views/harness/queries";
-import { harnessArmResults, harnessMeasurements, harnessRuns } from "@/lib/views/harness/schema";
+import {
+  harnessArmResults,
+  harnessDecisions,
+  harnessMeasurements,
+  harnessRuns,
+} from "@/lib/views/harness/schema";
 import { loadShares } from "@/lib/views/harness/shares";
 import { sharesView } from "@/lib/views/harness/shares-view";
 import {
@@ -303,6 +308,7 @@ test("a start that cannot run says why, and with the switch off nothing answers"
     ["start_harness_run", { part: "prompt" }],
     ["list_harness_runs", {}],
     ["get_harness_settings", {}],
+    ["list_harness_decisions", {}],
     ["change_harness_settings", { playbook: false }],
     ["get_harness_run", { runId: run.id }],
     ["approve_harness_candidate", { candidateId: run.id }],
@@ -356,6 +362,19 @@ test("a client reads the settings and changes them, but not the project agent", 
   assert.deepEqual([changed.parts[1].on, changed.month.limitUsd], [true, 10]);
   assert.deepEqual(await t.read("get_harness_settings"), changed);
   assert.equal(changed.rules.length, 3);
+
+  assert.deepEqual(await t.read("list_harness_decisions"), { count: 0, decisions: [] });
+  await t.db.insert(harnessDecisions).values({
+    projectId: PROJECT_ID,
+    day: "2026-11-20",
+    outcome: "blocked",
+    code: "tool_errors",
+    reason: "Tool errors rose.",
+    numbers: { rules: [], place: null, toolErrors: null, confirms: null },
+    decidedAt: new Date(),
+  });
+  const { decisions } = await t.read("list_harness_decisions");
+  assert.deepEqual([decisions[0].outcome, decisions[0].reason], ["blocked", "Tool errors rose."]);
 
   const agent = await t.call("change_harness_settings", { playbook: false }, {
     kind: "project-agent",

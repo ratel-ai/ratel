@@ -11,13 +11,14 @@ import { type LiveScoringResult, projectsWithPartOn, scoreLiveTasks } from "./li
 import { harnessSpendSince, listOpenHarnessRuns, markReported, unreportedRuns } from "./queries";
 import { ADVANCE_HARNESS_RUN_JOB, type AdvancePayload, queueHarnessRun } from "./queue";
 import { advanceHarnessRun } from "./run";
-import { liveHarnessDeps, liveScoringDeps } from "./wiring";
+import { tellRoundEnd, watchProject } from "./watch";
+import { liveHarnessDeps, liveScoringDeps, liveWatchDeps } from "./wiring";
 
 /**
  * What the Harness optimizer contributes to the background machinery (ADR-0039): the job
  * `advance_harness_run`, a drain step that queues it again for each open run, because a run
  * waits for its eval runs between two jobs, one that gives the cost of the ended runs to the edition,
- * and one that scores live tasks for the parts that are on. Each reads the `harness` switch: off,
+ * one that scores live tasks for the parts that are on, and one that looks at the quality once a day. Each reads the `harness` switch: off,
  * nothing runs, and an open run stays where it is.
  */
 
@@ -37,6 +38,8 @@ export type HarnessRegistrationDeps = {
   /** The projects where a person turned a part on. */
   listOn: () => Promise<string[]>;
   scoreLive: (projectId: string) => Promise<LiveScoringResult>;
+  /** Looks at the quality of a project, at most once a day. */
+  watch: (projectId: string) => Promise<{ outcome: string } | null>;
   /** The ended runs whose cost the edition does not have yet. */
   listUnreported: () => ReturnType<typeof unreportedRuns>;
   report: HarnessTrainingPort["recordRound"];
@@ -121,6 +124,27 @@ export function createHarnessRegistration(deps: HarnessRegistrationDeps): Regist
           return total;
         },
       },
+      {
+        name: "harness_watch",
+        phase: "after",
+        run: async () => {
+          const total = { harnessDecisions: 0, harnessRoundsStarted: 0 };
+          if (deps.offForAll()) return total;
+          const deadline = Date.now() + LIVE_MS;
+          for (const projectId of await deps.listOn()) {
+            if (Date.now() >= deadline) break;
+            try {
+              if (!(await deps.enabled(projectId))) continue;
+              const decision = await deps.watch(projectId);
+              if (decision) total.harnessDecisions += 1;
+              if (decision?.outcome === "started") total.harnessRoundsStarted += 1;
+            } catch (err) {
+              logger.error({ err, project_id: projectId }, "harness_watch_failed");
+            }
+          }
+          return total;
+        },
+      },
     ],
   };
 }
@@ -134,8 +158,12 @@ export const harnessRegistration: Registration = createHarnessRegistration({
   enabled: (projectId) => harnessEnabledForProject(projectId),
   listOpen: () => listOpenHarnessRuns(LIMIT),
   queue: (projectId, runId) => queueHarnessRun(projectId, runId),
-  advance: async (projectId, runId) =>
-    advanceHarnessRun(projectId, runId, await liveHarnessDeps(projectId)),
+  advance: async (projectId, runId) => {
+    const result = await advanceHarnessRun(projectId, runId, await liveHarnessDeps(projectId));
+    await tellRoundEnd(projectId, runId, liveWatchDeps());
+    return result;
+  },
+  watch: (projectId) => watchProject(projectId, liveWatchDeps()),
   listOn: () => projectsWithPartOn(getDb()),
   scoreLive: (projectId) => scoreLiveTasks(projectId, liveScoringDeps()),
   listUnreported: () => unreportedRuns(LIMIT),

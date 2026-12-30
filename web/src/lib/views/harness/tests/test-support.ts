@@ -39,13 +39,14 @@ export const BASE_TEXT = "You are a support agent.";
 
 export async function seedPrompt(
   db: HarnessDb,
+  projectId = PROJECT_ID,
 ): Promise<{ id: string; version: number; versionId: string }> {
   const live = await createPrompt(
-    { projectId: PROJECT_ID, name: "support", text: BASE_TEXT, status: "published" },
+    { projectId, name: "support", text: BASE_TEXT, status: "published" },
     db,
   );
   if (!live.ok) throw new Error(`the prompt is not made: ${live.reason}`);
-  const [version] = await listPromptVersions(PROJECT_ID, live.row.id, db);
+  const [version] = await listPromptVersions(projectId, live.row.id, db);
   if (!version) throw new Error("the prompt has no version");
   return { id: live.row.id, version: live.row.version, versionId: version.id };
 }

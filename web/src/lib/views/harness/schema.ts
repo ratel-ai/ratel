@@ -18,6 +18,7 @@ import {
 import { prompts, promptVersions } from "@/lib/catalog/agent-config/schema";
 import { projects } from "@/lib/platform/projects/schema";
 import type { EvalScorer } from "@/lib/views/evals/domain/eval";
+import type { DecisionCode, DecisionNumbers, DecisionOutcome } from "./decide";
 import type {
   ArmName,
   CandidateKind,
@@ -471,6 +472,39 @@ export const harnessLiveSpend = pgTable(
   (t) => [primaryKey({ columns: [t.projectId, t.day] })],
 );
 
+/**
+ * What Ratel decided on a UTC day for a project with a part that is on: one row for each day, with
+ * its numbers and its reason in words (`watch.ts`).
+ */
+export const harnessDecisions = pgTable(
+  "harness_decisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    outcome: text("outcome").$type<DecisionOutcome>().notNull(),
+    code: text("code").$type<DecisionCode>().notNull(),
+    /** The part that the cause points at. Null: there is no cause to name. */
+    part: text("part").$type<CandidateKind>(),
+    /** The round that it started. */
+    runId: uuid("run_id").references(() => harnessRuns.id, { onDelete: "set null" }),
+    reason: text("reason").notNull(),
+    numbers: jsonb("numbers").$type<DecisionNumbers>().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("harness_decisions_day_idx").on(t.projectId, t.day),
+    check(
+      "harness_decisions_outcome_check",
+      sql`${t.outcome} in ('normal', 'started', 'blocked', 'waited')`,
+    ),
+    check("harness_decisions_part_check", sql`${t.part} in ('prompt', 'playbook')`),
+  ],
+);
+
+export type HarnessDecisionRow = typeof harnessDecisions.$inferSelect;
 export type HarnessShipmentRow = typeof harnessShipments.$inferSelect;
 export type HarnessRunRow = typeof harnessRuns.$inferSelect;
 export type NewHarnessRunRow = typeof harnessRuns.$inferInsert;

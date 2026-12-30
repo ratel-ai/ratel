@@ -27,10 +27,10 @@ export interface DeliveryResult {
 /** The first try and 3 more. */
 export const MAX_ATTEMPTS = 4;
 /** A send that did not report back for this long was lost with its process. */
-const CLAIM_MS = 120_000;
+export const CLAIM_MS = 120_000;
 /** A message that waited this long says nothing of now any more. */
 export const EXPIRE_MS = 24 * 3_600_000;
-const EXPIRED = "The message expired unsent.";
+export const EXPIRED = "The message expired unsent.";
 const BATCH = 100;
 const TIME_BUDGET_MS = 20_000;
 

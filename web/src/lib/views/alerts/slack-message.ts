@@ -37,6 +37,20 @@ export function slackMessage(notice: AlertNotice, links: SlackMessageLinks): { t
   };
 }
 
+/** What another part of Ratel tells the people of a project (`notices.ts`). */
+export function slackProjectMessage(
+  { title, text, path, projectName }: Record<"title" | "text" | "path" | "projectName", string>,
+  baseUrl: string,
+): { text: string } {
+  return {
+    text: [
+      `*${escaped(title)}* (${escaped(projectName)})`,
+      escaped(text),
+      `<${baseUrl}${path}|Open it in Ratel>`,
+    ].join("\n"),
+  };
+}
+
 export function slackTestMessage(destinationName: string, projectName: string): { text: string } {
   return {
     text: `Test message from Ratel: *${escaped(destinationName)}* (${escaped(projectName)}) receives alerts here.`,

@@ -172,6 +172,19 @@ export async function sealedDestinationsOfRule(
   return rows.map(sealed);
 }
 
+export async function sealedDestinationsOfProject(
+  projectId: string,
+  db: AlertsDb = getDb(),
+): Promise<SealedDestination[]> {
+  const rows = await db
+    .select(SEALED)
+    .from(alertDestinations)
+    .innerJoin(projects, eq(projects.id, alertDestinations.projectId))
+    .where(eq(alertDestinations.projectId, projectId))
+    .orderBy(asc(alertDestinations.createdAt), asc(alertDestinations.id));
+  return rows.map(sealed);
+}
+
 /** The address to post to, its host checked again; null when it is not allowed any more. */
 export function webhookOf(
   { id, sealedUrl }: Pick<SealedWebhook, "id" | "sealedUrl">,
