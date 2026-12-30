@@ -1,18 +1,21 @@
+import type { EditResult } from "@/lib/views/prompt-edits/domain/edit";
+import { tooLarge } from "../../small-edit";
 import type { Attempt, HarnessTrainer, TrainerContext, TrainerStep } from "../../trainer";
 import type { CaseScore } from "../../types";
-import { type Failure, type LastTry, readPrompt, reflect } from "./reflect";
+import { editPrompt, type Failure, type LastTry, readEdits, reflect } from "./reflect";
 
 /**
  * GEPA (Agrawal et al., github.com/gepa-ai/gepa), cut to its cheapest part: a model reads the best
- * prompt until now and the hard cases that it fails, and writes the next prompt. When the last try
+ * prompt until now and the hard cases that it fails, and changes a few lines of it. When the last try
  * did not do better, the model also reads that try and the cases that it broke, so it does not make
  * the same change again. The pipeline scores each prompt (`train.ts`).
  */
 
-/** The answers in a row with no new prompt in them. */
+/** The answers in a row with no new prompt in them, or with one that is not a small edit. */
 export const MAX_UNUSABLE = 3;
 
-export type GepaState = { unusable: number };
+/** `refused`: why the last answer could not be used. The next call reads it. */
+export type GepaState = { unusable: number; refused?: string };
 
 export function createGepaTrainer(): HarnessTrainer<GepaState> {
   return { method: "gepa", kind: "prompt", setup: () => ({ unusable: 0 }), propose };
@@ -22,7 +25,7 @@ async function propose(state: GepaState, context: TrainerContext): Promise<Train
   const { baseline, attempts } = context;
   const ends = (reason: string) => ({ next: "end" as const, state, reason });
   if (!baseline.text.trim()) {
-    return ends("The prompt has no stored text, so there is nothing to rewrite.");
+    return ends("The prompt has no stored text, so there is nothing to edit.");
   }
   const best = bestAttempt(context);
   const text = best ? textOf(best) : baseline.text;
@@ -41,25 +44,43 @@ async function propose(state: GepaState, context: TrainerContext): Promise<Train
           ),
         }
       : null;
-  const reply = await reflect({ prompt: text, failures, lastTry }, context.complete);
+  const reply = await reflect(
+    { prompt: text, failures, lastTry, refused: state.refused },
+    context.complete,
+  );
   if (!reply.ok) {
     return ["no_model", "over_cap", "budget"].includes(reply.reason)
       ? ends(reply.message)
       : { next: "wait", state };
   }
-  const prompt = readPrompt(reply.text);
-  const known = [baseline.text, ...attempts.map(textOf)].map((one) => one.trim());
-  if (prompt && !known.includes(prompt)) {
-    return {
-      next: "candidate",
-      state: { unusable: 0 },
-      proposal: { kind: "prompt", text: prompt },
-    };
+  const known = [baseline.text, ...attempts.map(textOf)];
+  const edited = nextPrompt(text, reply.text, baseline.text, known);
+  if (edited.ok) {
+    const proposal = { kind: "prompt" as const, text: edited.text };
+    return { next: "candidate", state: { unusable: 0 }, proposal };
   }
   const unusable = state.unusable + 1;
   return unusable >= MAX_UNUSABLE
-    ? ends(prompt ? "The model wrote no new prompt." : "The answer had no prompt.")
-    : { next: "continue", state: { unusable } };
+    ? ends(`The model gave no usable edit in ${MAX_UNUSABLE} answers. ${edited.reason}`)
+    : { next: "continue", state: { unusable, refused: edited.reason } };
+}
+
+/** The best prompt with the edits of the answer, or why they cannot be used. */
+function nextPrompt(
+  best: string,
+  answer: string,
+  live: string,
+  known: readonly string[],
+): EditResult {
+  const edits = readEdits(answer);
+  if (!edits) return { ok: false, reason: "The answer had no edit." };
+  const edited = editPrompt(best, edits);
+  if (!edited.ok) return edited;
+  if (known.some((one) => one.trim() === edited.text.trim())) {
+    return { ok: false, reason: "The edits give a prompt that was tried already." };
+  }
+  const reason = tooLarge({ kind: "prompt", text: edited.text }, { text: live, playbook: null });
+  return reason ? { ok: false, reason } : edited;
 }
 
 /** The prompt that passes the most hard cases: of equal ones, the oldest. Null: the live prompt. */

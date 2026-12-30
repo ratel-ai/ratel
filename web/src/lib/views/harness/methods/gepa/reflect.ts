@@ -1,16 +1,24 @@
+import { z } from "zod";
 import type { TextRequest } from "@/lib/contracts/models";
 import type { HarnessFeatureId } from "@/lib/readings/models/features";
+import { applyEdits, type EditResult, type PromptEdit } from "@/lib/views/prompt-edits/domain/edit";
 import type { TrainerContext, TrainerReply } from "../../trainer";
 import type { CaseScore, HarnessCase } from "../../types";
 import { jsonReply } from "../reply";
 
-/** The model call of GEPA: the prompt and the cases that it failed in, the whole new prompt out. */
+/** The model call of GEPA: the prompt and the cases that it failed in, a few edits of the prompt out. */
 
 export const REFLECT_FEATURE = "harness_gepa_reflect" satisfies HarnessFeatureId;
 
-export const REFLECT_SYSTEM = `You improve the system prompt of an agent. Read the prompt and the runs that failed with it, and answer with the whole new prompt.
+/** What one answer may change. The size of all of it is in `small-edit.ts`. */
+const MAX_EDITS = 5;
 
-- Find what the failures have in common, and add or change the instructions that prevent it.
+export const REFLECT_SYSTEM = `You improve the system prompt of an agent. Read the prompt and the runs that failed with it, and answer with a few small edits of the prompt.
+
+- Find what the failures have in common, and add or change the few lines that prevent it. Do not rewrite the prompt: its other lines work.
+- Answer with at most ${MAX_EDITS} edits. "find" is a text of the prompt, copied exactly, that is in it one time. "replace" is the new text for it.
+- To add lines at the end of the prompt, leave "find" empty.
+- When there is a refused answer, it says why your last edits could not be used. Correct that.
 - When there is a last try, it did not do better than the prompt. Do not make its change again, and do not break the cases that it broke.
 - Write general instructions. Do not copy names, identifiers or answers of one run into the prompt.
 - Keep what the prompt already asks for, its language, its format and each placeholder (such as {{name}}).
@@ -19,26 +27,41 @@ export const REFLECT_SYSTEM = `You improve the system prompt of an agent. Read t
 
 export const REFLECT_SCHEMA = {
   type: "object",
-  properties: { prompt: { type: "string", description: "The whole new prompt." } },
-  required: ["prompt"],
+  properties: {
+    edits: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          find: { type: "string", description: "The exact text to change, or empty to add lines." },
+          replace: { type: "string", description: "The new text." },
+        },
+        required: ["find", "replace"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["edits"],
   additionalProperties: false,
 };
 
 /** Tried in this order while the call could cost more than its cap: a refused call costs nothing. */
 const SIZES = [
-  { evidenceChars: 24_000, maxTokens: 8_000 },
-  { evidenceChars: 12_000, maxTokens: 6_000 },
-  { evidenceChars: 6_000, maxTokens: 4_000 },
+  { evidenceChars: 24_000, maxTokens: 4_000 },
+  { evidenceChars: 12_000, maxTokens: 3_000 },
+  { evidenceChars: 6_000, maxTokens: 2_000 },
 ] as const;
 const TIMEOUT_MS = 4 * 60_000;
 
 export type Failure = { case: HarnessCase; score: CaseScore };
-/** The newest rewrite, when it is not the best one, and the cases that it failed and the best passes. */
+/** The newest candidate, when it is not the best one, and the cases that it failed and the best passes. */
 export type LastTry = { text: string; broke: readonly Failure[] };
 export type Evidence = {
   prompt: string;
   failures: readonly Failure[];
   lastTry: LastTry | null;
+  /** Why the last answer could not be used. */
+  refused?: string;
 };
 
 export async function reflect(
@@ -54,14 +77,33 @@ export async function reflect(
   return reply;
 }
 
-/** The new prompt of an answer, or null when it has none. */
-export function readPrompt(answer: string): string | null {
-  const prompt = jsonReply(answer)?.prompt;
-  return typeof prompt === "string" && prompt.trim() ? prompt.trim() : null;
+/** The edits of an answer, or null when it has none. */
+export function readEdits(answer: string): PromptEdit[] | null {
+  const { success, data } = answerSchema.safeParse(jsonReply(answer));
+  return success ? data.edits : null;
+}
+
+const answerSchema = z.object({
+  edits: z
+    .array(z.object({ find: z.string(), replace: z.string() }))
+    .min(1)
+    .refine((edits) => edits.some(({ find, replace }) => find || replace.trim())),
+});
+
+/** The prompt with the edits in it. An edit with no text to find goes after the last line. */
+export function editPrompt(prompt: string, edits: readonly PromptEdit[]): EditResult {
+  if (edits.length > MAX_EDITS) return { ok: false, reason: `At most ${MAX_EDITS} edits.` };
+  const inside = edits.filter(({ find }) => find);
+  const edited: EditResult =
+    inside.length > 0 ? applyEdits(prompt, inside) : { ok: true, text: prompt };
+  if (!edited.ok) return edited;
+  const added = edits.flatMap(({ find, replace }) => (find ? [] : replace.trim() || []));
+  const text = added.length > 0 ? [edited.text.trimEnd(), ...added].join("\n") : edited.text;
+  return { ok: true, text };
 }
 
 function requestOf(
-  { prompt, failures, lastTry }: Evidence,
+  { prompt, failures, lastTry, refused }: Evidence,
   { evidenceChars, maxTokens }: (typeof SIZES)[number],
 ): TextRequest {
   // Five fields of a failure can be long.
@@ -75,6 +117,7 @@ function requestOf(
         ...blocks("broken_by_last_try", lastTry.broke),
       ]
     : [];
+  if (refused) last.push(`<refused_answer>\n${refused}\n</refused_answer>`);
   return {
     system: REFLECT_SYSTEM,
     user: `<prompt>\n${prompt}\n</prompt>\n${[...blocks("failure", failures), ...last].join("\n")}`,

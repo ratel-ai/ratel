@@ -8,14 +8,17 @@ import { createHash } from "node:crypto";
  * first and then the newest, and the seed decides which of their sessions validate.
  */
 
-/** The most cases that a set scores: with both arms, a run needs at most 120 agent answers to test. */
+/** The most cases that test: with both arms, a run needs at most 120 agent answers to test. */
 export const MAX_TEST_CASES = 60;
 export const MAX_VALIDATION_CASES = 20;
 /** The new cases that one round learns from: its training and its validation cases together. */
 export const MAX_NEW_CASES = 40;
 /** The hard cases that a part keeps from its earlier rounds. */
 export const MAX_SAVED_CASES = 20;
-/** What the best candidate runs before the test: the saved hard cases and the validation cases. */
+/**
+ * What the best candidate runs before the test: the saved hard cases, a second try of the ones that it
+ * failed, and the validation cases.
+ */
 export const MAX_CHECK_CASES = 30;
 /** The share of the new cases that test, before whole sessions round it up. */
 const TEST_SHARE = 0.6;

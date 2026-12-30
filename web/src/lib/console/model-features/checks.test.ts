@@ -53,7 +53,7 @@ const GOOD: Record<string, string> = {
     '```json\n{"name":"Window seat request","ask":"Can I get a window seat on booking ABC123?","expected":{"tool":"change_seat","maxToolCalls":3,"maxSelfCorrections":0,"maxLatencyMs":null,"maxCostUsd":null},"criteria":"Finds the booking, then changes the seat."}\n```',
   session_issue_judge:
     '{"verdict":"real","problem":"The booking lookup fails.","cause":"The agent sends the reference in lower case.","check":"Does the agent send a lower-case reference?","fix":null,"evidence":[{"sessionId":"s1","eventId":"e2"}]}',
-  harness_gepa_reflect: '{"prompt":"You book flights. Ask before you change a booking."}',
+  harness_gepa_reflect: '{"edits":[{"find":"","replace":"Ask before you change a booking."}]}',
   harness_ace_reflect: '{"lessons":["Look up the booking reference first."]}',
   harness_ace_curate: '{"add":["Look up the booking reference first."]}',
   alert_draft:
@@ -76,7 +76,7 @@ const BAD: Record<string, string> = {
   eval_gate_task_test_draft: "I cannot draft that.",
   session_issue_judge:
     '{"verdict":"real","problem":"p","cause":null,"check":"q","fix":null,"evidence":[{"sessionId":"s9","eventId":"e2"}]}',
-  harness_gepa_reflect: '{"prompt":" "}',
+  harness_gepa_reflect: '{"edits":[]}',
   harness_ace_reflect: '{"lessons":[]}',
   harness_ace_curate: '{"add":[]}',
   alert_draft: '{"name":"x","measure":"nothing"}',

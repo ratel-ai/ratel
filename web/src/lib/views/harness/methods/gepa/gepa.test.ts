@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TextRequest } from "@/lib/contracts/models";
+import type { PromptEdit } from "@/lib/views/prompt-edits/domain/edit";
 import type { Attempt, ScoredCase, TrainerContext, TrainerReply } from "../../trainer";
 import type { CaseScore } from "../../types";
 import { variantScoreOf } from "../../variant-score";
@@ -47,7 +48,8 @@ const tried = (text: string, ...passed: string[]): Attempt => ({
   ),
 });
 
-type Reply = string | Extract<TrainerReply, { ok: false }>;
+/** A text is what the model adds at the end of the prompt. */
+type Reply = string | { edits: PromptEdit[] } | Extract<TrainerReply, { ok: false }>;
 
 /** Asks for one candidate, as the pipeline does: again after each step that gives none. */
 async function propose(
@@ -67,9 +69,9 @@ async function propose(
       requests.push(request);
       const reply = replies[Math.min(requests.length, replies.length) - 1];
       assert.ok(reply !== undefined, "no call is expected");
-      return typeof reply === "string"
-        ? { ok: true, text: JSON.stringify({ prompt: reply }), costUsd: 0 }
-        : reply;
+      if (typeof reply !== "string" && "ok" in reply) return reply;
+      const edits = typeof reply === "string" ? [{ find: "", replace: reply }] : reply.edits;
+      return { ok: true, text: JSON.stringify({ edits }), costUsd: 0 };
     },
   };
   const trainer = createGepaTrainer();
@@ -90,9 +92,12 @@ test("the registry has the method under gepa", () => {
   assert.deepEqual([gepa.id, trainer.method, trainer.kind], ["gepa", "gepa", "prompt"]);
 });
 
-test("the first rewrite reads the live prompt and only the recorded answers that failed", async () => {
+test("the first edit reads the live prompt and only the recorded answers that failed", async () => {
   const { step, user } = await propose({ passed: ["h1"] }, ["better"]);
-  assert.deepEqual(step.next === "candidate" && step.proposal, { kind: "prompt", text: "better" });
+  assert.deepEqual(step.next === "candidate" && step.proposal, {
+    kind: "prompt",
+    text: `${LIVE}\nbetter`,
+  });
   assert.ok(user.includes(`<prompt>\n${LIVE}\n</prompt>`));
   assert.ok(user.includes("ask h2") && user.includes("why h2") && user.includes("recorded answer"));
   assert.ok(user.includes('lookup({\\"id\\":\\"h2\\"})'), "the tool calls of the run");
@@ -102,10 +107,14 @@ test("the first rewrite reads the live prompt and only the recorded answers that
   assert.equal(user.split("</failure>").length - 1, HARD.length - 1);
 });
 
-test("a rewrite starts from the best prompt, and shows what the last try broke", async () => {
-  const attempts = [tried("good", "h1", "h2"), tried("bad", "h2", "h3")];
-  const { user } = await propose({ attempts }, ["next"]);
-  assert.ok(user.includes("<prompt>\ngood\n</prompt>"));
+test("an edit starts from the best prompt, and shows what the last try broke", async () => {
+  const attempts = [tried(`${LIVE} good`, "h1", "h2"), tried("bad", "h2", "h3")];
+  const { step, user } = await propose({ attempts }, ["next"]);
+  assert.ok(user.includes(`<prompt>\n${LIVE} good\n</prompt>`));
+  assert.deepEqual(step.next === "candidate" && step.proposal, {
+    kind: "prompt",
+    text: `${LIVE} good\nnext`,
+  });
   const [failures = "", last = ""] = user.split("<last_try>");
   assert.ok(failures.includes("good answer of h3") && failures.includes("good answer of h4"));
   assert.ok(!failures.includes("ask h1"));
@@ -114,24 +123,46 @@ test("a rewrite starts from the best prompt, and shows what the last try broke",
   assert.ok(!last.includes("ask h2") && !last.includes("ask h4"), "h4 failed before too");
 });
 
-test("the live prompt stays the best until a rewrite passes more cases", async () => {
+test("the live prompt stays the best until an edit passes more cases", async () => {
   const same = await propose({ passed: ["h1"], attempts: [tried("same", "h2")] }, ["next"]);
   assert.ok(same.user.includes(`<prompt>\n${LIVE}\n</prompt>`));
-  const better = await propose({ passed: ["h1"], attempts: [tried("better", "h1", "h2")] }, [
-    "next",
-  ]);
-  assert.ok(better.user.includes("<prompt>\nbetter\n</prompt>"));
+  const better = await propose(
+    { passed: ["h1"], attempts: [tried(`${LIVE} better`, "h1", "h2")] },
+    ["next"],
+  );
+  assert.ok(better.user.includes(`<prompt>\n${LIVE} better\n</prompt>`));
   assert.ok(!better.user.includes("<last_try>"), "the last try is the best one");
 });
 
-test("an answer with no new prompt is asked again, and a few in a row end the search", async () => {
-  const again = await propose({ attempts: [tried("old")] }, [LIVE, " ", "new"]);
+test("an answer that cannot be used is asked again with the reason, and a few in a row end the search", async () => {
+  const change = (find: string, replace: string) => ({ edits: [{ find, replace }] });
+  const all = change(LIVE, "A completely other text for this agent.");
+  const again = await propose({ attempts: [tried(`${LIVE}\nold`)] }, ["old", all, "new"]);
   assert.equal(again.step.next, "candidate");
   assert.equal(again.requests.length, 3);
-  const empty = await propose({}, [" "]);
-  assert.equal(empty.requests.length, MAX_UNUSABLE);
-  assert.match(reasonOf(empty), /no prompt/);
-  assert.match(reasonOf(await propose({}, [LIVE])), /no new prompt/);
+  assert.ok(!again.requests[0]?.user.includes("<refused_answer>"));
+  assert.match(again.requests[1]?.user ?? "", /<refused_answer>\n.*tried already/);
+  assert.match(again.user, /<refused_answer>\n.*not a minimal change/);
+  for (const [reply, reason] of [
+    [" ", /had no edit/],
+    [{ edits: [] }, /had no edit/],
+    [change("not there", "x"), /not in the prompt/],
+    [change(LIVE, LIVE), /changes nothing/],
+    [change("a support", "the travel"), /keeps 3 of the 5 words of the live prompt/],
+    [{ edits: Array(6).fill({ find: "", replace: "x" }) }, /At most 5 edits/],
+  ] as Array<[Reply, RegExp]>) {
+    const none = await propose({}, [reply]);
+    assert.equal(none.requests.length, MAX_UNUSABLE);
+    assert.match(reasonOf(none), reason);
+  }
+});
+
+test("each candidate is a small edit of the live prompt, also when it starts from an earlier one", async () => {
+  const words = (count: number) => Array.from({ length: count }, (_, at) => `w${at}`).join(" ");
+  const attempts = [tried(`${LIVE}\n${words(100)}`, "h1")];
+  const { requests, user } = await propose({ attempts }, [words(60), "short"]);
+  assert.equal(requests.length, 2);
+  assert.match(user, /It adds 160 words, and may add 150/);
 });
 
 test("a prompt with no stored text ends with a reason, and asks no model", async () => {

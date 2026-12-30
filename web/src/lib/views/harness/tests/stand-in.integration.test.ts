@@ -367,6 +367,12 @@ test("a Catalog prompt trains only GEPA, and each arm gets one stand-in result w
       notes: [],
     });
   }
+  // The baseline makes two model calls and the candidate three: the made-up tool answer is not one.
+  const [before, after] = [byArm.get("baseline"), byArm.get("prompt")];
+  assert.deepEqual([before?.inputTokens, before?.outputTokens], [200, 20]);
+  assert.deepEqual([after?.inputTokens, after?.outputTokens], [300, 30]);
+  assert.deepEqual([before?.costChange, after?.costChange?.toFixed(2)], [null, "0.50"]);
+  assert.match(ended.notes.at(-1) ?? "", /costs about 50% more than an answer of the live version/);
   const batches = await t.db.select().from(harnessEvaluations);
   const batch = batches.find(({ evaluator }: HarnessEvaluationRow) => evaluator === "stand-in");
   assert.match(

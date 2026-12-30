@@ -180,7 +180,7 @@ export const FEATURES = [
     tier: "standard",
     claudeDefault: SONNET,
     maxCallUsd: 0.25,
-    does: "Harness, GEPA: reads scored cases and rewrites the prompt, at most 0.25 USD a call",
+    does: "Harness, GEPA: reads scored cases and edits the prompt, at most 0.25 USD a call",
   },
   {
     id: "harness_ace_reflect",

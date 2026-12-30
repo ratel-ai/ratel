@@ -236,14 +236,14 @@ test("the list says if a new run is worth its cost, as the page does", async () 
   await seedTurns(t.db, [{ session: "s", minute: 1 }]);
   const open = await advice();
   assert.equal(open.parts.prompt.state, "wait");
-  assert.equal(open.maxCostUsd?.toFixed(2), "4.80");
+  assert.equal(open.maxCostUsd?.toFixed(2), "3.60");
   assert.equal(t.queued.length, 1, "to read the advice starts nothing");
 });
 
 test("the map has the parts and suggestions of the page, until the candidate ships", async () => {
   const t = await setup();
   const { run } = await t.read("start_harness_run", { part: "prompt", promptId: t.prompt.id });
-  await finish(t, run.id, { baseline: "ffffffpp", prompt: "pppppppp" });
+  await finish(t, run.id, { baseline: "fffffffpp", prompt: "ppppppppp" });
   const map = await t.read("get_harness_map");
   assert.deepEqual(map, await loadAgentMap(PROJECT_ID, { mayRead: true }, t.mapDeps));
   const { ready } = map;

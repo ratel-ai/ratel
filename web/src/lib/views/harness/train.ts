@@ -1,10 +1,8 @@
 import { getLogger } from "@/lib/platform/logger";
 import { featureRow } from "@/lib/readings/models/features";
 import {
-  bestOf,
+  bestAttempt,
   compare,
-  type Finalist,
-  finalistsOf,
   HARD_CASES,
   hardestFirst,
   MAX_CANDIDATES,
@@ -13,6 +11,8 @@ import {
 import { storeCandidate } from "./queries";
 import type { HarnessCases, HarnessDeps } from "./run";
 import type { HarnessRunRow } from "./schema";
+import { tooLarge } from "./small-edit";
+import { MAX_CHECK_CASES, MIN_CASES } from "./split";
 import {
   type Attempt,
   type CandidateDraft,
@@ -23,18 +23,20 @@ import {
   type TrainerReply,
   variantOf,
 } from "./trainer";
-import type { HarnessMethodId, MethodProgress } from "./types";
+import type { HarnessCase, HarnessMethodId, MethodProgress, VariantScore } from "./types";
 
 /**
  * The training of a run, the same for each method (ADR-0039, decision 7):
  *
  * 1. Score the recorded answers of the training and the validation cases. No agent runs.
  * 2. Choose the hard cases among the training cases that failed.
- * 3. Ask the method for a candidate and score it on the hard cases, up to `MAX_CANDIDATES` times.
- *    Stop when a candidate fails none of them.
- * 4. Score the best candidates on the validation cases. The split chose those cases with no look at
- *    a result, so a candidate that was only lucky on the hard cases does not win.
- * 5. The winner is the best one there, and only when it beats the recorded answers.
+ * 3. Ask the method for a candidate and score it on the hard cases, up to `MAX_CANDIDATES` times. Each
+ *    one is a small edit of the live text (`small-edit.ts`). Stop when a candidate fails none of them.
+ * 4. The best one must pass more hard cases than the recorded answers did.
+ * 5. It must still pass the saved hard cases, which the live version passes. A case that it fails gets a
+ *    second try, because an agent does not answer the same each time. It is broken when both fail.
+ * 6. It must beat the recorded answers on the validation cases. The split chose those with no look at a
+ *    result, so a candidate that was only lucky on the hard cases does not win.
  *
  * What is saved is the candidates. Every score is kept by its cases and its text (`batches.ts`), so
  * a job that starts again reads each one and pays for none of them a second time.
@@ -123,7 +125,7 @@ export async function trainMethod(
 function stepper(
   run: HarnessRunRow,
   id: HarnessMethodId,
-  { train, validation }: HarnessCases,
+  { train, validation, saved }: HarnessCases,
   deps: HarnessDeps,
 ): (plan: Plan) => Promise<Step> {
   const trainer = deps.methods[id].trainer();
@@ -185,27 +187,62 @@ function stepper(
     }
     if (attempts.length === 0) return notLearned(plan, plan.ended ?? "");
 
-    const finalists: Finalist[] = [];
-    let isWaiting = false;
-    let refusal = "";
-    for (const attempt of finalistsOf(attempts)) {
-      const answer = await deps.evaluate(run, validation, variantOf(attempt.proposal));
-      if (answer.status === "pending") isWaiting = true;
-      if (answer.status === "refused") refusal = answer.message;
-      if (answer.status === "scored") finalists.push({ attempt, score: answer.score });
+    const best = bestAttempt(attempts);
+    const hardBefore = hard.filter(({ score }) => score.result === "pass").length;
+    if (!best || best.score.passed <= hardBefore) {
+      return noCandidate(
+        plan,
+        `The best try passed ${best?.score.passed ?? 0} of ${hard.length} hard cases. The recorded answers passed ${hardBefore}.`,
+      );
     }
-    if (isWaiting) return { next: "wait", plan };
-    const best = bestOf(finalists.map((one) => compare(one, before)));
-    if (!best) return notLearned(plan, refusal);
-    const counts = `passed ${best.passed} of ${best.of} validation cases. The recorded answers passed ${best.before}.`;
-    if (best.passed <= best.before) {
+    const check = await checkSaved(best.proposal);
+    if ("status" in check) {
+      return check.status === "pending" ? { next: "wait", plan } : notLearned(plan, check.message);
+    }
+    if (check.broken > 0) {
+      return noCandidate(
+        plan,
+        `The candidate broke ${check.broken} of ${saved.length} saved hard cases, which the live version repaired before.`,
+      );
+    }
+    const answer = await deps.evaluate(
+      run,
+      validation.slice(-(MAX_CHECK_CASES - check.answers)),
+      variantOf(best.proposal),
+    );
+    if (answer.status === "pending") return { next: "wait", plan };
+    if (answer.status === "refused") return notLearned(plan, answer.message);
+    const verdict = compare(answer.score, before);
+    const counts = `passed ${verdict.passed} of ${verdict.of} validation cases. The recorded answers passed ${verdict.before}.`;
+    if (verdict.passed <= verdict.before) {
       const message = `The run found nothing better than the agent as it is. The best candidate ${counts}`;
       return { next: "done", plan, draft: null, message };
     }
-    const draft = { ...best.finalist.attempt.proposal, summary: `It ${counts}` };
+    const draft = { ...best.proposal, summary: `It ${counts}` };
     const message = "The candidate changes nothing.";
     return { next: "done", plan, draft, message };
   };
+
+  /** How many saved hard cases the candidate breaks, and the agent answers that it took to know it. */
+  async function checkSaved(
+    proposal: Proposal,
+  ): Promise<{ broken: number; answers: number } | Exclude<TrainerEvaluation, { score: unknown }>> {
+    if (saved.length === 0) return { broken: 0, answers: 0 };
+    const first = await deps.evaluate(run, saved, variantOf(proposal));
+    if (first.status !== "scored") return first;
+    const failed = failedIn(saved, first.score);
+    // The second try must leave room for the validation. More failures than that are not chance.
+    const room = MAX_CHECK_CASES - saved.length - MIN_CASES.validation;
+    if (failed.length === 0 || failed.length > room) {
+      return { broken: failed.length, answers: saved.length };
+    }
+    const second = await deps.evaluate(run, failed, variantOf(proposal), { again: true });
+    if (second.status !== "scored") return second;
+    return {
+      broken: failedIn(failed, second.score).length,
+      answers: saved.length + failed.length,
+    };
+  }
 
   async function proposeNext(
     plan: Plan,
@@ -242,11 +279,22 @@ function stepper(
     if (step.next === "end") return { next: "continue", plan: { ...next, ended: step.reason } };
     if (step.next !== "candidate") return { next: step.next, plan: next };
     const { proposal } = step;
+    const problem = tooLarge(proposal, { text: run.baseText, playbook: run.basePlaybook });
+    if (problem) {
+      const ended = `The candidate is not a small edit of the live version. ${problem}`;
+      return { next: "continue", plan: { ...next, ended } };
+    }
     if (proposal.kind !== trainer.kind) {
       throw new Error(`the method ${id} makes a ${trainer.kind}, not a ${proposal.kind}`);
     }
     return { next: "continue", plan: { ...next, proposals: [...plan.proposals, proposal] } };
   }
+}
+
+/** An invalid result says nothing about the candidate, so it is not a failure. */
+function failedIn(cases: readonly HarnessCase[], score: VariantScore): HarnessCase[] {
+  const failed = new Set(score.cases.flatMap((one) => (one.result === "fail" ? one.caseId : [])));
+  return cases.filter(({ id }) => failed.has(id));
 }
 
 function noCandidate(plan: Plan, why: string): Extract<Step, { next: "done" }> {

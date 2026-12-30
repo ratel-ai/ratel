@@ -197,7 +197,7 @@ async function finish(
   await updateHarnessRun(runId, { status: "completed", finishedAt: new Date(), ...outcome }, db);
 }
 
-const NEW_PROMPT = { baseline: "ffffffffpppp", prompt: "ppppppppfpii" };
+const NEW_PROMPT = { baseline: "fffffffffpppp", prompt: "pppppppppfpii" };
 const PLAYBOOK = { baseline: "ffffffffpppp", playbook: "pfffffffpppp" };
 
 test("a finished run shows the gain first, then what to ship, and closed the interval of both arms cost, time, and the cases that changed", async () => {
@@ -208,8 +208,8 @@ test("a finished run shows the gain first, then what to ship, and closed the int
   assert.deepEqual(
     model.arms?.map(({ arm, passed, scored, invalid }) => [arm, passed, scored, invalid]),
     [
-      ["baseline", 4, 12, 0],
-      ["prompt", 9, 10, 2],
+      ["baseline", 4, 13, 0],
+      ["prompt", 10, 11, 2],
     ],
   );
   const at = (mark: string) => html.indexOf(mark);
@@ -217,16 +217,16 @@ test("a finished run shows the gain first, then what to ship, and closed the int
   assert.ok(at("data-to-ship") < at("data-details") && at("Approve and ship") < at("data-details"));
   assert.deepEqual(
     [model.gain?.kind, model.gain?.headline],
-    ["better", "+57 points, better than the old prompt"],
+    ["better", "+60 points, better than the old prompt"],
   );
   assert.match(html, /text-success[^>]*data-gain="better"/);
-  assert.match(text, /Gained in the test Before 33% after 90%/);
-  assert.match(text, /The test proves it: 8 cases improved and 1 regressed/);
-  assert.match(text, /Test cases 8 better, 1 worse/);
+  assert.match(text, /Gained in the test Before 31% after 91%/);
+  assert.match(text, /The test proves it: 9 cases improved and 1 regressed/);
+  assert.match(text, /Test cases 9 better, 1 worse/);
   assert.match(text, /Cost per answer \$0\.00077, was \$0\.00077/);
-  assert.match(text, /Read this before you ship: 1 case got worse Where is order 8\?/);
+  assert.match(text, /Read this before you ship: 1 case got worse Where is order 9\?/);
   assert.equal(html.match(/data-interval/g)?.length, 2);
-  assert.match(text, /95% interval: 14% to 61%/);
+  assert.match(text, /95% interval: 13% to 58%/);
   assert.match(text, /\$0\.00077/);
   assert.match(text, /5\.2\s?s/);
   assert.match(text, /Method: GEPA/);
@@ -235,9 +235,9 @@ test("a finished run shows the gain first, then what to ship, and closed the int
   assert.equal(prompt?.verdict?.kind, "better");
   assert.deepEqual(
     prompt?.worse.map(({ ask }) => ask),
-    ["Where is order 8?"],
+    ["Where is order 9?"],
   );
-  assert.equal(prompt?.better.length, 8);
+  assert.equal(prompt?.better.length, 9);
   assert.match(html, new RegExp(`/project/${PROJECT_ID}/traces/turns/${prompt?.worse[0]?.id}`));
 
   const other = await t.started({ part: "playbook" });
@@ -247,7 +247,7 @@ test("a finished run shows the gain first, then what to ship, and closed the int
   assert.match(close.text, /Too close to separate: 1 case improved and 0 regressed/);
   assert.match(
     close.text,
-    /This test of 12 cases is too small to prove a gain of this size: with 0 regressed, at least 6 must improve/,
+    /This test of 12 cases is too small to prove a gain of this size: with 0 regressed, at least 7 must improve/,
   );
   // An unproven gain does not look like a success.
   assert.match(close.text, /\+9 points, not proven/);

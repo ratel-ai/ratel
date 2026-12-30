@@ -209,7 +209,8 @@ export const harnessEvaluations = pgTable(
 
 /**
  * One result for each arm of a run, on the same test cases: `baseline`, and `prompt` (the prompt
- * candidate) or `playbook` (the baseline with the playbook). A rate, a cost or a latency that nothing measured is null, never 0.
+ * candidate) or `playbook` (the baseline with the playbook). The test looks at its result after 20, 40
+ * and 60 cases and stops when it is clear: `cases` is how many it asked for. A rate, a cost or a latency that nothing measured is null, never 0.
  */
 export const harnessArmResults = pgTable(
   "harness_arm_results",
@@ -239,6 +240,14 @@ export const harnessArmResults = pgTable(
     /** The mean of the trials that reported it. */
     costUsd: doublePrecision("cost_usd"),
     latencyMs: doublePrecision("latency_ms"),
+    /** The mean tokens of one answer. Null: the evaluator does not know them, as a sandbox. */
+    inputTokens: doublePrecision("input_tokens"),
+    outputTokens: doublePrecision("output_tokens"),
+    /**
+     * How much more one answer of the candidate costs than one of the baseline: 0.1 is 10% more
+     * (`cost-change.ts`). Null on the baseline, and when it is not known.
+     */
+    costChange: doublePrecision("cost_change"),
     /** The model, the fidelity and the made-up answers of the stand-in agent; null for a sandbox. */
     standIn: jsonb("stand_in").$type<StandInFacts>(),
     /**

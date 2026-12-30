@@ -53,14 +53,30 @@ const recordedRun = (turnId: string): RecordedRun => ({
   calls: [],
 });
 
-type Setup = { sandboxesOn?: boolean; consent?: boolean; limit?: number };
+type Setup = {
+  sandboxesOn?: boolean;
+  consent?: boolean;
+  limit?: number;
+  turns?: number;
+  /** The cost of one answer, by the text of the prompt. */
+  costOf?: (text: string) => number;
+};
 
-async function setup({ sandboxesOn = true, consent = true, limit = 5_000 }: Setup = {}) {
+async function setup({
+  sandboxesOn = true,
+  consent = true,
+  limit = 5_000,
+  turns = 32,
+  costOf = () => 0.02,
+}: Setup = {}) {
   const { db } = await createEvalsDb();
   const prompt = await seedPrompt(db);
   await seedTurns(
     db,
-    Array.from({ length: 32 }, (_, minute) => ({ session: `s${Math.floor(minute / 2)}`, minute })),
+    Array.from({ length: turns }, (_, minute) => ({
+      session: `s${Math.floor(minute / 2)}`,
+      minute,
+    })),
   );
   await seedEval(db, { content: { sandboxName: "support-demo", trials: 1 } });
   const version = {
@@ -170,7 +186,7 @@ async function setup({ sandboxesOn = true, consent = true, limit = 5_000 }: Setu
           unscored(index < passes ? "pass" : "fail", "scored", {
             sandboxRunId,
             toolCalls: [{ name: "lookup", arguments: { id: 1 }, result: "found", source: "real" }],
-            costUsd: index === 0 ? 0.02 : null,
+            costUsd: index === 0 ? costOf(text) : null,
             durationMs: 1_000 + index * 1_000,
           }),
         );
@@ -243,11 +259,63 @@ test("a run with a Catalog prompt trains only GEPA, and stores one result for ea
       arm,
     );
     assert.equal(row?.passRate, count / (TEST_CASES - 1));
+    assert.equal(row?.costChange, arm === "prompt" ? 0 : null);
     assert.equal(row?.costUsd, 0.02, "only the trials that reported a cost");
     assert.equal(row?.latencyMs, 10_000, "a trial that did not read the prompt does not count");
   }
   const history = await listPromptVersions(PROJECT_ID, t.prompt.id, t.db);
   assert.deepEqual(history.map(({ text }) => text).sort(), [BASE_TEXT, REWRITE].sort());
+});
+
+test("a test that is not clear goes on with new cases only, in an eval run of its own, and warns of a higher cost", async () => {
+  // The test set has 60 cases. In each look the candidate passes one case more.
+  const t = await setup({ turns: 120, costOf: (text) => (text === REWRITE ? 0.03 : 0.02) });
+  const runId = await t.start();
+  for (let job = 0; job < 2; job += 1) {
+    assert.equal(await t.advance(runId), "training");
+    await t.finish();
+  }
+  assert.equal(await t.advance(runId), "scoring");
+  const run = await getHarnessRun(PROJECT_ID, runId, t.db);
+  assert.equal(run?.split?.test.length, 60);
+  const seen: string[] = [];
+  for (const look of [20, 40]) {
+    const arms = (await t.all()).filter(({ state }) => state === "running");
+    assert.equal(arms.length, 2, `the look at ${look}`);
+    const [first, second] = arms.map(({ caseVersions }) =>
+      caseVersions.map(({ caseId }) => caseId).sort(),
+    );
+    assert.equal(first?.length, 20);
+    assert.deepEqual(first, second, "both arms run the same cases");
+    seen.push(...(first ?? []));
+    assert.equal(new Set(seen).size, look, "no case runs a second time");
+    await t.finish();
+    const started = (await t.all()).length;
+    assert.equal(await t.advance(runId), "scoring");
+    assert.equal((await t.all()).length, started + 2);
+    // As when the process stops between the start of an eval run and the save of its id.
+    assert.equal(await t.advance(runId), "scoring");
+    assert.equal((await t.all()).length, started + 2);
+    assert.deepEqual(
+      (await armResultsOf(runId, t.db)).map(({ status, cases, passed }) => [status, cases, passed]),
+      Array(2).fill(["pending", look + 20, null]),
+    );
+  }
+  await t.finish();
+  assert.equal(await t.advance(runId), "completed");
+  const [prompt, baseline] = await armResultsOf(runId, t.db);
+  assert.deepEqual(
+    [baseline, prompt].map((row) => [row?.arm, row?.cases, row?.passed, row?.invalid]),
+    [
+      ["baseline", 60, 3, 3],
+      ["prompt", 60, 6, 3],
+    ],
+  );
+  assert.equal(baseline?.costChange, null);
+  assert.equal(prompt?.costChange?.toFixed(2), "0.50");
+  const ended = await getHarnessRun(PROJECT_ID, runId, t.db);
+  assert.equal(ended?.outcomeCode, null, "a higher cost refuses nothing");
+  assert.match(ended?.notes.at(-1) ?? "", /costs about 50% more/);
 });
 
 test("a start that repeats pays one time", async () => {

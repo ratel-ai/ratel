@@ -1254,6 +1254,13 @@
       "when": 1798637071501,
       "tag": "0178_harness_rounds",
       "breakpoints": true
+    },
+    {
+      "idx": 179,
+      "version": "7",
+      "when": 1798637571449,
+      "tag": "0179_harness_cost_change",
+      "breakpoints": true
     }
   ]
 }

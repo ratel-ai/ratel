@@ -31,6 +31,8 @@ export type HarnessRefusal = { ok: false; code: string; message: string };
  */
 export type HarnessCases = Record<"train" | "validation" | "test" | "saved", HarnessCase[]>;
 
+export type ScoringOptions = { again?: boolean };
+
 export type HarnessDeps = {
   db: HarnessDb;
   now: () => Date;
@@ -51,11 +53,15 @@ export type HarnessDeps = {
   loadCases(run: HarnessRunRow): Promise<HarnessCases>;
   /** Scores the recorded answers of the cases, each one time, with no agent run. */
   scoreRecorded(run: HarnessRunRow, cases: readonly HarnessCase[]): Promise<TrainerEvaluation>;
-  /** Scores a candidate during the training. The same cases and variant are scored one time. */
+  /**
+   * Scores a candidate during the training. The same cases and variant are scored one time. `again`
+   * asks for a second try, which is scored one time too.
+   */
   evaluate(
     run: HarnessRunRow,
     cases: readonly HarnessCase[],
     variant: HarnessVariant,
+    options?: ScoringOptions,
   ): Promise<TrainerEvaluation>;
   complete(
     run: HarnessRunRow,

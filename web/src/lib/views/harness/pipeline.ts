@@ -93,11 +93,11 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
         judge,
       });
     },
-    async evaluate(run, cases, variant) {
+    async evaluate(run, cases, variant, options) {
       const found = await evaluatorOf(run, parts);
       if (!found.ok) return { status: "refused", message: found.message };
       const { evaluator } = found;
-      return scoreBatch(run, cases, variant, { ...parts, evaluator });
+      return scoreBatch(run, cases, variant, { ...parts, evaluator }, options);
     },
     async scoreVersions(run, cases) {
       const found = await evaluatorOf(run, parts);

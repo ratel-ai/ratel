@@ -217,11 +217,11 @@ test("an open run shows on the part that it trains, with how far it is", () => {
         ...over,
       } as OpenRun,
     });
-  assert.equal(open({}).part("prompt").work?.text, "40 of at most 120 answers");
+  assert.equal(open({}).part("prompt").work?.text, "40 of at most 60 answers");
   const scoring = open({ status: "scoring", agentAnswers: { training: 90, test: 30 } });
   assert.deepEqual(
     [scoring.part("prompt").work?.text, scoring.part("prompt").work?.share],
-    ["30 of 120 test answers", 0.25],
+    ["30 of at most 120 test answers", 0.25],
   );
   assert.equal(open({ part: null, methods: ["ace"] }).part("playbook").work?.label, "Learning");
   const undecided = open({ status: "queued", part: null, methods: [] });
