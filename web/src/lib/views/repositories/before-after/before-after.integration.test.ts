@@ -300,7 +300,7 @@ test("a pull request goes from the webhook to done with a run before and after",
   assert.match(comments(12)[0].body, /\*\*Support agent\*\* \(repo root\)/);
   assert.match(comments(12)[0].body, /tool `refund_order`/);
   assert.doesNotMatch(comments(12)[0].body, /Gone agent/);
-  assert.match(comments(12)[0].body, /Ratel waits for the image of `aaaaaaa`/);
+  assert.match(comments(12)[0].body, /Ratel prepares the image of `aaaaaaa`/);
   assert.deepEqual(await drain(), { timedOut: 0, requeued: 0, done: 0, failed: 0 });
   ready.add(V_HEAD);
   assert.deepEqual(await drain(), { timedOut: 0, requeued: 1, done: 0, failed: 0 });
@@ -415,7 +415,7 @@ test("a pull request goes from the webhook to done with a run before and after",
   await synchronize("d".repeat(40), diffOf("agent.py"));
   assert.equal(comments(12).length, 1);
   assert.equal(comments(12)[0].id, done.id);
-  assert.match(comments(12)[0].body, /Ratel waits for the image of `ddddddd`/);
+  assert.match(comments(12)[0].body, /Ratel prepares the image of `ddddddd`/);
   assert.match(comments(12)[0].body, /code in `agent.py`/);
 
   // A third commit that only changes docs writes nothing: the comment stays as it was.

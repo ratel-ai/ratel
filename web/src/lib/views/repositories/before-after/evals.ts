@@ -1,7 +1,7 @@
 import { currentVersion as currentCase } from "@/lib/views/evals/domain/case";
 import { type CompareRefusal, compare } from "@/lib/views/evals/domain/compare";
 import { currentVersion, datasetOf, type EvalScorer } from "@/lib/views/evals/domain/eval";
-import type { Counts } from "@/lib/views/evals/domain/experiment";
+import type { Counts, Experiment } from "@/lib/views/evals/domain/experiment";
 import { compareFigures } from "@/lib/views/evals/domain/run-figures";
 import { isMcpTarget } from "@/lib/views/evals/domain/target";
 import { startEachEvalRun } from "@/lib/views/evals/eval-runs";
@@ -69,6 +69,7 @@ export function evalRuns(
           one.evalId === evalId &&
           one.sandboxVersionId === versionId &&
           one.state === "completed" &&
+          asDefined(one) &&
           one.evalVersions.some((frozen) => frozen.versionId === evalVersionId),
       );
       if (candidates.length === 0) return null;
@@ -160,6 +161,15 @@ export function compareRun(deps: Pick<ExperimentDeps, "experiments">) {
       figures: compareFigures(beforeTrials, afterTrials, comparison.cases),
     };
   };
+}
+
+/**
+ * A run that a person started with other params, prompts, rows, scorers or trials measures another
+ * agent, or measures it in another way: neither its result nor its cost is the one "before".
+ */
+function asDefined({ changes }: Pick<Experiment, "changes">): boolean {
+  const { sandboxVersionId: _, ...others } = changes;
+  return Object.keys(others).length === 0;
 }
 
 /** A run with scored trials and few invalid ones. */

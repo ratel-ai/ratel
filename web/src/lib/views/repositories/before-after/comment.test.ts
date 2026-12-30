@@ -182,7 +182,7 @@ test("done gives the verdict, the scores, the changed cases and the untested too
   );
 });
 
-test("the cost cell counts the trials with no cost, and an agent that reports none says so", () => {
+test("the cost cell counts the trials with no cost, and with no cost it says so", () => {
   const row = (before: FigureTrial[], after: FigureTrial[]) => {
     const e1 = { ...REGRESSED, figures: compareFigures(before, after, COMPARED) };
     const body = renderComment(check({ state: "done" }), { e1 }, LINKS);
@@ -194,7 +194,7 @@ test("the cost cell counts the trials with no cost, and an agent that reports no
   );
   assert.match(
     row(trials([null, 1_000]), trials([null, 1_000])) ?? "",
-    / \| the agent reports none \| 1\.0 s → 1\.0 s \(0%\) \| /,
+    / \| no cost reported \| 1\.0 s → 1\.0 s \(0%\) \| /,
   );
 });
 

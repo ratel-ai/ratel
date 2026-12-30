@@ -100,6 +100,14 @@ async function setup() {
     assert.ok(await experiments.close(started.experimentId, new Date()));
     return started.experimentId;
   };
+  /** The same, as a person starts it with changes for that run only. */
+  const changedRun = async (changes: Record<string, unknown>) => {
+    const id = await finishedRun(V_BASE, ["pass", "pass", "pass", "pass", "pass"]);
+    await client.query("update eval_experiments set changes = changes || $2 where id = $1", [
+      id,
+      JSON.stringify(changes),
+    ]);
+  };
   const editEval = async () => {
     const definition = await evals.get(PROJECT_ID, refunds.id);
     assert.ok(definition);
@@ -118,7 +126,7 @@ async function setup() {
     assert.equal(typeof edited, "object");
   };
   const reused = () => runs.finished(PROJECT_ID, refunds.id, V_BASE);
-  return { finishedRun, editEval, reused };
+  return { finishedRun, changedRun, editEval, reused };
 }
 
 test("a valid finished run of the same eval version on the before version is reused", async () => {
@@ -143,4 +151,20 @@ test("a run of an older version of the eval is not reused", async () => {
   await t.finishedRun(V_BASE, ["pass", "pass", "pass", "pass", "pass"]);
   await t.editEval();
   assert.equal(await t.reused(), null);
+});
+
+test("a run with other params, prompts or rows is not reused: its cost and time say nothing here", async () => {
+  const t = await setup();
+  for (const changes of [
+    { params: { model: "big" } },
+    { matrix: { model: ["big", "small"] } },
+    { prompts: { system: "v2" } },
+    { trials: 5 },
+    { scorers: true },
+    { addedRows: 1 },
+    { datasetId: V_OTHER },
+  ]) {
+    await t.changedRun(changes);
+    assert.equal(await t.reused(), null, JSON.stringify(changes));
+  }
 });

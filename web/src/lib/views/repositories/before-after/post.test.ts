@@ -159,6 +159,11 @@ test("an image with evals to run gets a comment in a repository where Ratel foun
   assert.match(comment.body, /#### 🧪 Evals/);
   assert.match(comment.body, /\| Refunds \| /);
   assert.doesNotMatch(comment.body, /agents? changed/);
+  // The image arrived: the comment must not ask for a push.
+  assert.match(
+    comment.body,
+    /Ratel prepares the image of `aaaaaaa`\. The evals start when it is ready\./,
+  );
 });
 
 test("with no changed agent, no image or no eval to run gets no comment", async () => {

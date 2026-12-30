@@ -12,9 +12,14 @@ export type RunFigures = {
   trials: number;
   /** The trials whose cost is not known: they are not in the mean, and never count as 0. */
   noCost: number;
+  /**
+   * The trials that did not start or timed out: they are not in the median. An agent that did not
+   * start is stored with a time of 0.
+   */
+  noTime: number;
   /** Null when no trial has a cost. */
   meanCostUsd: number | null;
-  /** Of the trials that have a time. Null when none has one. */
+  /** Null when no trial has a time. */
   medianMs: number | null;
 };
 
@@ -24,15 +29,17 @@ export type FigureComparison = {
   candidate: RunFigures;
   /** Null also when a trial of either side has no cost: the two means are then not of the same runs. */
   costChange: number | null;
+  /** Null also when a trial of either side has no time, for the same reason. */
   timeChange: number | null;
 };
 
 export function runFigures(trials: readonly FigureTrial[]): RunFigures {
   const costs = trials.flatMap(({ costUsd }) => (costUsd === null ? [] : [costUsd]));
-  const times = trials.flatMap(({ durationMs }) => (durationMs === null ? [] : [durationMs]));
+  const times = trials.flatMap(({ durationMs }) => (durationMs ? [durationMs] : []));
   return {
     trials: trials.length,
     noCost: trials.length - costs.length,
+    noTime: trials.length - times.length,
     meanCostUsd:
       costs.length === 0 ? null : costs.reduce((sum, usd) => sum + usd, 0) / costs.length,
     medianMs: median(times),
@@ -52,37 +59,49 @@ export function compareFigures(
   };
   const before = side(baseline, "baseline");
   const after = side(candidate, "candidate");
-  const costsKnown = before.noCost === 0 && after.noCost === 0;
+  const known = (missing: "noCost" | "noTime") => before[missing] === 0 && after[missing] === 0;
   return {
     baseline: before,
     candidate: after,
-    costChange: costsKnown ? changeOf(before.meanCostUsd, after.meanCostUsd) : null,
-    timeChange: changeOf(before.medianMs, after.medianMs),
+    costChange: known("noCost") ? changeOf(before.meanCostUsd, after.meanCostUsd) : null,
+    timeChange: known("noTime") ? changeOf(before.medianMs, after.medianMs) : null,
   };
 }
 
 /** `$0.032 → $0.045 (+41%)`, or why there is no difference. */
-export function costText({ baseline, candidate, costChange }: FigureComparison): string {
+export function costText(figures: FigureComparison): string {
+  const { baseline, candidate, costChange } = figures;
   if (baseline.meanCostUsd === null && candidate.meanCostUsd === null) {
     const ran = baseline.medianMs !== null || candidate.medianMs !== null;
-    return ran ? "the agent reports none" : NO_FIGURE;
+    return ran ? "no cost reported" : NO_FIGURE;
   }
   const side = ({ meanCostUsd }: RunFigures) => (meanCostUsd === null ? "none" : usd(meanCostUsd));
-  const unknown = [
-    { figures: baseline, when: "before" },
-    { figures: candidate, when: "after" },
-  ].flatMap(({ figures: { noCost, trials }, when }) =>
-    noCost > 0 ? [`${noCost} of ${trials} runs ${when}`] : [],
-  );
-  const note = unknown.length > 0 ? ` (no cost: ${unknown.join(", ")})` : percent(costChange);
+  const note = missingNote(figures, "noCost") ?? percent(costChange);
   return `${side(baseline)} → ${side(candidate)}${note}`;
 }
 
-/** `4.2 s → 3.9 s (−7%)`. */
-export function timeText({ baseline, candidate, timeChange }: FigureComparison): string {
+/** `4.2 s → 3.9 s (−7%)`, or why there is no difference. */
+export function timeText(figures: FigureComparison): string {
+  const { baseline, candidate, timeChange } = figures;
   if (baseline.medianMs === null && candidate.medianMs === null) return NO_FIGURE;
   const side = ({ medianMs }: RunFigures) => (medianMs === null ? NO_FIGURE : duration(medianMs));
-  return `${side(baseline)} → ${side(candidate)}${percent(timeChange)}`;
+  const note = missingNote(figures, "noTime") ?? percent(timeChange);
+  return `${side(baseline)} → ${side(candidate)}${note}`;
+}
+
+/** ` (no cost: 2 of 8 runs after)`; null when each trial has the figure. */
+function missingNote(
+  { baseline, candidate }: FigureComparison,
+  missing: "noCost" | "noTime",
+): string | null {
+  const sides = [
+    { figures: baseline, when: "before" },
+    { figures: candidate, when: "after" },
+  ].flatMap(({ figures, when }) =>
+    figures[missing] > 0 ? [`${figures[missing]} of ${figures.trials} runs ${when}`] : [],
+  );
+  if (sides.length === 0) return null;
+  return ` (${missing === "noCost" ? "no cost" : "no time"}: ${sides.join(", ")})`;
 }
 
 const NO_FIGURE = "—";

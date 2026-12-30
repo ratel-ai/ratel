@@ -42,6 +42,7 @@ test("the cost is the mean of the trials that report one, and the others are cou
   assert.deepEqual(runFigures([trial(0.01, 100), trial(0.03, 300), trial(null, 200)]), {
     trials: 3,
     noCost: 1,
+    noTime: 0,
     meanCostUsd: 0.02,
     medianMs: 200,
   });
@@ -49,7 +50,13 @@ test("the cost is the mean of the trials that report one, and the others are cou
 
 test("a reported cost of 0 is a cost, and no trial gives no figure", () => {
   assert.equal(runFigures([trial(0, 1), trial(0.02, 1)]).meanCostUsd, 0.01);
-  assert.deepEqual(runFigures([]), { trials: 0, noCost: 0, meanCostUsd: null, medianMs: null });
+  assert.deepEqual(runFigures([]), {
+    trials: 0,
+    noCost: 0,
+    noTime: 0,
+    meanCostUsd: null,
+    medianMs: null,
+  });
 });
 
 test("the time is the median, with no trial that did not run", () => {
@@ -59,6 +66,9 @@ test("the time is the median, with no trial that did not run", () => {
   assert.equal(times(100, 200, 300, 9_000), 250);
   assert.equal(times(null, 100, null), 100);
   assert.equal(times(null), null);
+  // An agent that did not start is stored with a time of 0 (`sandboxes/container-run`).
+  assert.equal(times(0, 100, 0), 100);
+  assert.equal(times(0), null);
 });
 
 test("the difference reads only the cases that the verdict compares", () => {
@@ -102,8 +112,8 @@ test("a small cost keeps two significant digits, and is never $0.00", () => {
 
 test("a time rounds before it takes its unit", () => {
   const shown = (ms: number) => timeText(figures([trial(1, ms)], [trial(1, ms)])).split(" → ")[0];
-  assert.deepEqual([0, 999.4, 999.6, 59_940, 59_960, 72_000, 119_900].map(shown), [
-    "0 ms",
+  assert.deepEqual([0.6, 999.4, 999.6, 59_940, 59_960, 72_000, 119_900].map(shown), [
+    "1 ms",
     "999 ms",
     "1.0 s",
     "59.9 s",
@@ -121,9 +131,9 @@ test("with a trial that reports no cost, the text says how many and gives no dif
   assert.equal(costText(each), "$0.020 → none (no cost: 1 of 2 runs before, 1 of 1 runs after)");
 });
 
-test("with no cost at all, the text says that the agent reports none", () => {
+test("with no cost at all, the text says so", () => {
   const none = figures([trial(null, 1_000)], [trial(null, 2_000)]);
-  assert.equal(costText(none), "the agent reports none");
+  assert.equal(costText(none), "no cost reported");
   assert.equal(timeText(none), "1.0 s → 2.0 s (+100%)");
 });
 
@@ -132,9 +142,22 @@ test("runs with no trial that ran, or with no case in both, show no figure", () 
   assert.equal(costText(invalid), "—");
   assert.equal(timeText(invalid), "—");
   assert.equal(costText(figures([trial(1, 1)], [trial(1, 1)], [compared("a", "added")])), "—");
-  assert.equal(timeText(figures([trial(1, 1_000)], [trial(1, null)])), "1.0 s → —");
+  assert.equal(
+    timeText(figures([trial(1, 1_000)], [trial(1, null)])),
+    "1.0 s → — (no time: 1 of 1 runs after)",
+  );
 });
 
 test("a cost that was 0 gives no difference in percent", () => {
   assert.equal(costText(figures([trial(0, 1)], [trial(0.02, 1)])), "$0 → $0.020");
+});
+
+test("with a trial that has no time, the text says how many and gives no difference", () => {
+  // The slow runs that timed out have no time: without them, the agent looks as fast as before.
+  const slower = figures(
+    [trial(1, 4_200), trial(1, 4_200)],
+    [trial(1, 4_200), trial(null, null), trial(null, 0)],
+  );
+  assert.equal(slower.timeChange, null);
+  assert.equal(timeText(slower), "4.2 s → 4.2 s (no time: 2 of 3 runs after)");
 });

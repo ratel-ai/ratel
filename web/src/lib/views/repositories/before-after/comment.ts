@@ -123,6 +123,13 @@ function body(check: Check, comparisons: Comparisons, links: CommentLinks): stri
           ...selected(check),
         ];
       }
+      // The selection names a sandbox once the commit has a version.
+      if (check.selection?.sandbox) {
+        return [
+          `⏳ Ratel prepares the image of ${commit}. The evals start when it is ready.`,
+          ...selected(check),
+        ];
+      }
       return [
         `⏳ Ratel waits for the image of \`${short(check.headSha)}\`. It runs the evals when \`ratel push --ci\` sends that commit.`,
         ...selected(check),
