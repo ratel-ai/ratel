@@ -2,6 +2,7 @@ import type { z } from "zod";
 import { withFeatureSpan } from "@/lib/contracts/feature-spans";
 import type { ResolvedApiKeyProject } from "@/lib/platform/api-key-bearer";
 import type { ApiKeyPolicy } from "@/lib/platform/api-keys/policy";
+import { onlyByIdRefusal } from "./domain/by-name";
 import {
   EVAL_TRIAL_PREFIX,
   type SandboxRun,
@@ -16,7 +17,7 @@ import { getRun, type RunDeps, type StartRunResult, startRun } from "./runs";
 
 /**
  * The runs API (`protocol/sandbox/v1`, `ratel run`): start a run of the newest ready version of a
- * sandbox name, or of a version, and read it. Each call acts on the project of its key.
+ * sandbox name (never code that is not merged, `domain/by-name.ts`), or of a version, and read it. Each call acts on the project of its key.
  */
 export type SandboxRunsApiDeps = {
   /** True when no project of the deployment can have the flag: the route then answers 404 first. */
@@ -24,7 +25,7 @@ export type SandboxRunsApiDeps = {
   authenticate: () => Promise<ResolvedApiKeyProject>;
   enabled: (projectId: string) => Promise<boolean>;
   organizationIdOf: (projectId: string) => Promise<string | null>;
-  versions: () => Pick<VersionStore, "get" | "newestReady">;
+  versions: () => Pick<VersionStore, "get" | "list" | "newestReady">;
   runDeps: () => RunDeps;
   /** The configured public origin of this deployment, or null when none is configured. */
   publicOrigin: () => string | null;
@@ -34,6 +35,8 @@ export type SandboxRunsApiDeps = {
 
 type Refusal = Exclude<StartRunResult, { ok: true }>;
 
+/** The newest versions of a sandbox that a refusal of a run by name reads. */
+const VERSIONS_READ = 100;
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
 /** The error message of a withheld run. `sandbox-run.schema.json` needs a text there, not null. */
 const ERROR_TEXT_WITHHELD = "The error text is withheld.";
@@ -56,6 +59,11 @@ export function handleStartSandboxRun(req: Request, deps: SandboxRunsApiDeps): P
     const { name, versionId, input, params, tools } = body.data;
     const version = await findVersion(deps, projectId, { name, versionId });
     if (!version) {
+      const known = name
+        ? await deps.versions().list(projectId, VERSIONS_READ, { sandboxName: name })
+        : [];
+      const unmerged = name ? onlyByIdRefusal(known, name) : null;
+      if (unmerged) return json(409, refusal("not_ready", unmerged));
       const message = name
         ? `There is no ready version of the sandbox ${name}.`
         : "There is no such version.";
@@ -147,7 +155,7 @@ async function forProject(
   });
 }
 
-/** A version id names one version. A name runs the newest version of it that is ready. */
+/** A version id names one version. A name runs the version of `domain/by-name.ts`. */
 async function findVersion(
   deps: SandboxRunsApiDeps,
   projectId: string,

@@ -5,6 +5,7 @@ import { Check } from "lucide-react";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { VersionRow } from "@/lib/views/sandboxes/page-model";
 import { olderOfOriginIds } from "@/lib/views/sandboxes/version-label";
+import { OnlyByIdBadge } from "./OnlyByIdBadge";
 import { VERSION_STATUS } from "./sandbox-status";
 import { VersionCommit, VersionName } from "./VersionName";
 
@@ -50,6 +51,7 @@ export function VersionList({
             />
             <span className="flex shrink-0 items-center gap-2 text-xs text-fg-subtle">
               <VersionCommit version={candidate} withId byCommit={older.has(candidate.id)} />
+              <OnlyByIdBadge version={candidate} />
               {candidate.status === "ready" ? null : (
                 <Badge tone={VERSION_STATUS[candidate.status].tone}>
                   {VERSION_STATUS[candidate.status].label}

@@ -133,6 +133,7 @@ function body(check: Check, comparisons: Comparisons, links: CommentLinks): stri
         `▶️ Ratel runs ${count(check.runs.length, "eval")} on \`${short(check.baseSha)}\` (before) and \`${short(check.headSha)}\` (after).`,
         "",
         ...evalTable(check, comparisons, links),
+        ...otherBuildFailed(check, links),
       ];
     case "done":
       return done(check, comparisons, links);
@@ -195,7 +196,18 @@ function done(check: Check, comparisons: Comparisons, links: CommentLinks): stri
       `Untested tools: ${untested.map((tool) => `\`${code(tool)}\``).join(", ")}. The change touches them, and no eval uses them.`,
     );
   }
+  lines.push(...otherBuildFailed(check, links));
   return lines;
+}
+
+/** A change can touch two agents. When the build of one failed, its evals are not in the table. */
+function otherBuildFailed(check: Check, links: CommentLinks): string[] {
+  const id = check.selection?.failedBuildId;
+  if (!id) return [];
+  return [
+    "",
+    `⚠️ The build of another agent failed, so its evals did not run. [Read the build](${buildUrl({ ...check, sourceBuildId: id }, links)}).`,
+  ];
 }
 
 /** The selected evals with the reason of each, before any run. */
