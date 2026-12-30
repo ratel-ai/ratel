@@ -30,7 +30,7 @@ import { caseScoreOf, variantScoreOf } from "../variant-score";
  * call that it has, and a model makes up the other answers. Nothing calls the project's agent or
  * its tools.
  *
- * The cases run in slices: a job runs some, and the ref keeps them for the next job.
+ * The cases run in slices: a job runs some, and the ref keeps each one for the next job.
  */
 
 /** A recorded run with its model calls. */
@@ -112,7 +112,7 @@ export function createStandInEvaluator(
       return { ok: true, systems, notes };
     },
 
-    async evaluate({ cases, variant, ref }) {
+    async evaluate({ cases, variant, ref, save }) {
       const { projectId } = run;
       const models = await deps.models(projectId);
       if (!models.agent) return { status: "refused", message: `${CANT_SIMULATE.noModel}.` };
@@ -122,6 +122,12 @@ export function createStandInEvaluator(
       const open = cases.filter(({ id }) => !done.has(id));
       const prices = open.length > 0 ? await deps.prices(projectId) : undefined;
       const halt = { reason: null as string | null, notEnabled: new Set<string>() };
+      let saved = Promise.resolve();
+      // One at a time, so an older list never replaces a newer one.
+      const keep = () => {
+        saved = saved.then(() => save?.({ standIn: [...done.values()] }));
+        return saved;
+      };
       let hasMoney = true;
       const lane = async () => {
         while (hasMoney && !halt.reason && deps.now().getTime() < deadline) {
@@ -135,7 +141,10 @@ export function createStandInEvaluator(
           try {
             const result = await runCase(next, variant, { models, meter, halt, prices });
             // The key is refused: the case says nothing.
-            if (!halt.reason) done.set(next.id, result);
+            if (!halt.reason) {
+              done.set(next.id, result);
+              await keep();
+            }
           } finally {
             await addModelSpend(run.id, meter.usd - CASE_CAP_USD, deps);
           }

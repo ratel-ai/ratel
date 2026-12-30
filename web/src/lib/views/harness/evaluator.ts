@@ -47,6 +47,8 @@ export interface HarnessEvaluator {
     cases: readonly HarnessCase[];
     variant: HarnessVariant;
     ref: EvaluationRef | null;
+    /** Keeps what is done until now, so a process that stops loses no answer that was paid. */
+    save?(ref: EvaluationRef): Promise<void>;
   }): Promise<Evaluation>;
 }
 

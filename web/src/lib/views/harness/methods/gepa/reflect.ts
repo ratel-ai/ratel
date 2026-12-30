@@ -11,6 +11,7 @@ export const REFLECT_FEATURE = "harness_gepa_reflect" satisfies HarnessFeatureId
 export const REFLECT_SYSTEM = `You improve the system prompt of an agent. Read the prompt and the runs that failed with it, and answer with the whole new prompt.
 
 - Find what the failures have in common, and add or change the instructions that prevent it.
+- When there is a last try, it did not do better than the prompt. Do not make its change again, and do not break the cases that it broke.
 - Write general instructions. Do not copy names, identifiers or answers of one run into the prompt.
 - Keep what the prompt already asks for, its language, its format and each placeholder (such as {{name}}).
 - Do not name a tool or a fact that neither the prompt nor the runs show.
@@ -32,15 +33,21 @@ const SIZES = [
 const TIMEOUT_MS = 4 * 60_000;
 
 export type Failure = { case: HarnessCase; score: CaseScore };
+/** The newest rewrite, when it is not the best one, and the cases that it failed and the best passes. */
+export type LastTry = { text: string; broke: readonly Failure[] };
+export type Evidence = {
+  prompt: string;
+  failures: readonly Failure[];
+  lastTry: LastTry | null;
+};
 
 export async function reflect(
-  prompt: string,
-  failures: readonly Failure[],
+  evidence: Evidence,
   complete: TrainerContext["complete"],
 ): Promise<TrainerReply> {
   let reply: TrainerReply | null = null;
   for (const size of SIZES) {
-    reply = await complete(REFLECT_FEATURE, requestOf(prompt, failures, size));
+    reply = await complete(REFLECT_FEATURE, requestOf(evidence, size));
     if (reply.ok || reply.reason !== "over_cap") return reply;
   }
   if (!reply) throw new Error("the reflect call has no size");
@@ -54,16 +61,23 @@ export function readPrompt(answer: string): string | null {
 }
 
 function requestOf(
-  prompt: string,
-  failures: readonly Failure[],
+  { prompt, failures, lastTry }: Evidence,
   { evidenceChars, maxTokens }: (typeof SIZES)[number],
 ): TextRequest {
   // Five fields of a failure can be long.
-  const chars = Math.floor(evidenceChars / Math.max(1, failures.length) / 5);
-  const blocks = failures.map((one) => `<failure>\n${failureText(one, chars)}\n</failure>`);
+  const count = failures.length + (lastTry?.broke.length ?? 0);
+  const chars = Math.floor(evidenceChars / Math.max(1, count) / 5);
+  const blocks = (tag: string, some: readonly Failure[]) =>
+    some.map((one) => `<${tag}>\n${failureText(one, chars)}\n</${tag}>`);
+  const last = lastTry
+    ? [
+        `<last_try>\n${clip(lastTry.text, evidenceChars / 2)}\n</last_try>`,
+        ...blocks("broken_by_last_try", lastTry.broke),
+      ]
+    : [];
   return {
     system: REFLECT_SYSTEM,
-    user: `<prompt>\n${prompt}\n</prompt>\n${blocks.join("\n")}`,
+    user: `<prompt>\n${prompt}\n</prompt>\n${[...blocks("failure", failures), ...last].join("\n")}`,
     schema: REFLECT_SCHEMA,
     maxTokens,
     longOutput: true,

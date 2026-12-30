@@ -15,12 +15,13 @@ import {
   PROJECT_ID,
   seedEval,
 } from "@/lib/views/evals/tests/support";
+import type { RecordedRun } from "../evaluators/stand-in";
 import { createHarnessDeps } from "../pipeline";
 import { armResultsOf, candidatesOf, getHarnessRun } from "../queries";
 import { advanceHarnessRun } from "../run";
 import { type HarnessEvaluationRow, harnessArmResults, harnessEvaluations } from "../schema";
 import { startHarnessRun } from "../start";
-import type { CandidateDraft } from "../trainer";
+import type { Proposal } from "../trainer";
 import type { ArmName } from "../types";
 import {
   BASE_TEXT,
@@ -29,12 +30,28 @@ import {
   methodsWith,
   seedPrompt,
   seedTurns,
+  unseen,
 } from "./test-support";
 
 const REWRITE = "You are a support agent. Look up the order first.";
-const DRAFT: CandidateDraft = { kind: "prompt", text: REWRITE, summary: "" };
-/** 20 turns in 10 sessions: the split keeps 6 of them for the test. */
+const DRAFT: Proposal = { kind: "prompt", text: REWRITE };
+/** 20 turns in 10 sessions: the split keeps 6 of them for the test, and 4 to validate. */
 const TEST_CASES = 6;
+const HARD_CASES = 10;
+
+/** What the eval of these tests forbids. */
+const REFUND = { kind: "invoke", ordinal: 1, targetId: "refund_order", outcome: "ok" } as const;
+/** The answer of a trace, without the text of its model calls. */
+const recordedRun = (turnId: string): RecordedRun => ({
+  run: {
+    turnId,
+    traceId: null,
+    startedAt: new Date(0).toISOString(),
+    taskId: null,
+    steps: [REFUND],
+  },
+  calls: [],
+});
 
 type Setup = { sandboxesOn?: boolean; consent?: boolean; limit?: number };
 
@@ -77,7 +94,7 @@ async function setup({ sandboxesOn = true, consent = true, limit = 5_000 }: Setu
     now: () => new Date(),
   };
   const methods = methodsWith({
-    gepa: dummyTrainer("gepa", DRAFT, { train: [], validation: [], setups: 0 }),
+    gepa: dummyTrainer("gepa", DRAFT, unseen()),
   });
   /** The sandbox runs whose agent used the prompt in its code. */
   const fallback = new Set<string>();
@@ -96,7 +113,7 @@ async function setup({ sandboxesOn = true, consent = true, limit = 5_000 }: Setu
       ),
     standIn: {
       models: async () => ({ agent: null, tool: null, judge: null, standIn: false }),
-      recordings: async () => new Map(),
+      recordings: async (_projectId, ids) => new Map(ids.map((id) => [id, recordedRun(id)])),
       prices: async () => ({ overrides: {} }),
       dailyBudgetUsd: 10,
       maxSteps: 8,
@@ -170,10 +187,15 @@ test("a run with a Catalog prompt trains only GEPA, and stores one result for ea
 
   assert.equal(await t.advance(runId), "training");
   assert.equal(await t.advance(runId), "training", "a second job starts nothing again");
-  const training = await t.all();
-  assert.equal(training.length, 1, "the method scores its draft");
   const run = await getHarnessRun(PROJECT_ID, runId, t.db);
   assert.equal(run?.split?.test.length, TEST_CASES);
+  const [hard, ...others] = await t.all();
+  assert.equal(others.length, 0, "the candidate runs on the hard cases");
+  assert.equal(hard?.caseVersions.length, HARD_CASES);
+  await t.finish();
+  assert.equal(await t.advance(runId), "training");
+  const training = (await t.all()).filter(({ state }) => state === "running");
+  assert.equal(training.length, 1, "and then on the validation cases");
   for (const { caseVersions } of training) {
     assert.deepEqual(
       caseVersions.map(({ caseId }) => caseId).sort(),
@@ -183,10 +205,15 @@ test("a run with a Catalog prompt trains only GEPA, and stores one result for ea
   await t.finish();
 
   assert.equal(await t.advance(runId), "scoring");
-  const batches: HarnessEvaluationRow[] = await t.db.select().from(harnessEvaluations);
+  const batches: HarnessEvaluationRow[] = (await t.db.select().from(harnessEvaluations)).filter(
+    ({ evaluator }: HarnessEvaluationRow) => evaluator !== "recorded",
+  );
   assert.deepEqual(
     batches.map(({ status, score }) => [status, score?.passed, score?.invalid]),
-    [["completed", 2, 1]],
+    [
+      ["completed", 2, 1],
+      ["completed", 2, 1],
+    ],
   );
   assert.equal(batches[0]?.score?.cases[0]?.toolCalls, 'lookup({"id":1}) -> found');
   assert.deepEqual(run?.methods, ["gepa"]);
@@ -226,6 +253,8 @@ test("a start that repeats pays one time", async () => {
   const runId = await t.start();
   await t.advance(runId);
   await t.finish();
+  await t.advance(runId);
+  await t.finish();
   assert.equal(await t.advance(runId), "scoring");
   const started = (await t.all()).length;
   // As when the process stops between the start of an eval run and the save of its id.
@@ -246,15 +275,14 @@ test("a run whose arms do not fit the daily limit starts no sandbox run", async 
   assert.deepEqual(await t.all(), []);
 });
 
-test("the training leaves the runs of the arms: its scoring is refused, and the arms run", async () => {
+test("the training leaves the runs of the arms: without room for more, the run says why", async () => {
   const t = await setup({ limit: 2 * TEST_CASES });
   const runId = await t.start();
-  assert.equal(await t.advance(runId), "scoring");
-  const started = await t.all();
-  assert.deepEqual(
-    started.map(({ caseVersions }) => caseVersions.length),
-    [TEST_CASES, TEST_CASES],
-  );
+  assert.equal(await t.advance(runId), "completed");
+  const run = await getHarnessRun(PROJECT_ID, runId, t.db);
+  assert.equal(run?.outcomeCode, "no_candidate");
+  assert.match(run?.outcomeMessage ?? "", /made no candidate.*22 sandbox runs/);
+  assert.deepEqual(await t.all(), []);
 });
 
 test("a project that cannot run its agent on the cases is refused with the reason", async () => {

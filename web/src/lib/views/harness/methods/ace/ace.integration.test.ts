@@ -26,17 +26,11 @@ test("a run with ACE stores one playbook candidate, on frozen cases and the real
     reply: ({ user }) =>
       user.includes("<lessons>")
         ? JSON.stringify({ add: [LESSON] })
-        : JSON.stringify({
-            lessons: [LESSON],
-            helpful: user.includes("[ace-1]") ? ["ace-1"] : [],
-            harmful: [],
-          }),
+        : JSON.stringify({ lessons: [LESSON] }),
   });
   const now = () => new Date();
-  const scoreRecorded: HarnessDeps["scoreRecorded"] = (run, cases) =>
-    deps.evaluate(run, cases, BASELINE);
   const deps: HarnessDeps = {
-    scoreRecorded,
+    scoreRecorded: (run, cases) => deps.evaluate(run, cases, BASELINE),
     db,
     now,
     methods: HARNESS_METHODS,
@@ -92,12 +86,10 @@ test("a run with ACE stores one playbook candidate, on frozen cases and the real
   const candidates = await candidatesOf(started.run.id, db);
   assert.equal(candidates.length, 1);
   assert.equal(candidates[0]?.kind, "playbook");
-  const [item, ...others] = candidates[0]?.playbook?.items ?? [];
-  assert.deepEqual(others, []);
-  assert.equal(item?.id, "ace-1");
-  assert.equal(item?.text, LESSON);
-  assert.equal(item?.harmful, 0);
-  assert.ok((item?.helpful ?? 0) > 0);
+  assert.deepEqual(candidates[0]?.playbook?.items, [
+    { id: "ace-1", text: LESSON, helpful: 0, harmful: 0 },
+  ]);
+  assert.match(candidates[0]?.summary ?? "", /passed \d+ of \d+ validation cases/);
   const ended = await getHarnessRun(PROJECT_ID, started.run.id, db);
   assert.ok((ended?.spendUsd ?? 0) > 0, "the run keeps what its calls cost");
 });

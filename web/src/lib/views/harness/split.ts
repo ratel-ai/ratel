@@ -7,6 +7,9 @@ import { createHash } from "node:crypto";
  * decides which of the other sessions validate.
  */
 
+/** The most cases that a set scores: with both arms, a run needs at most 120 agent answers to test. */
+export const MAX_TEST_CASES = 60;
+export const MAX_VALIDATION_CASES = 20;
 /** The share of the cases of a set, before whole sessions round it up. */
 const TEST_SHARE = 0.3;
 const VALIDATION_SHARE = 0.2;
@@ -33,24 +36,30 @@ export function splitCases<T extends Splittable>(
   const sessions = [...Map.groupBy(oldestFirst, ({ sessionId }) => sessionId).values()].sort(
     (a, b) => lastEnd(a) - lastEnd(b) || byText(sessionOf(a), sessionOf(b)),
   );
-  const test = take(sessions, Math.max(MIN_CASES.test, Math.ceil(cases.length * TEST_SHARE)));
+  const test = take(
+    sessions,
+    Math.min(MAX_TEST_CASES, Math.max(MIN_CASES.test, Math.ceil(cases.length * TEST_SHARE))),
+  );
   const shuffled = sessions
     .map((session) => ({ session, order: digest(seed, sessionOf(session)) }))
     .sort((a, b) => byText(a.order, b.order))
     .map(({ session }) => session);
   const validation = take(
     shuffled,
-    Math.max(MIN_CASES.validation, Math.ceil(cases.length * VALIDATION_SHARE)),
+    Math.min(
+      MAX_VALIDATION_CASES,
+      Math.max(MIN_CASES.validation, Math.ceil(cases.length * VALIDATION_SHARE)),
+    ),
   );
   const chosen = new Set([...test, ...validation]);
   const inOrder = (keep: (one: T) => boolean) => oldestFirst.filter(keep);
   const inTest = new Set(test);
   const inValidation = new Set(validation);
-  const sets: SplitSets<T> = {
+  const sets = withinLimits({
     train: inOrder((one) => !chosen.has(one)),
     validation: inOrder((one) => inValidation.has(one)),
     test: inOrder((one) => inTest.has(one)),
-  };
+  });
   const short = (["train", "validation", "test"] as const).filter(
     (name) => sets[name].length < MIN_CASES[name],
   );
@@ -61,6 +70,18 @@ export function splitCases<T extends Splittable>(
     ok: false,
     code: "too_few_cases",
     message: `The project has ${cases.length} cases in ${count} sessions. A run needs ${needs}, and a session is never in two sets.`,
+  };
+}
+
+/**
+ * A whole session can push a set over its limit. The oldest cases over it are in no set: in another
+ * set they would be from the session that this one tests. Each set is the oldest case first.
+ */
+export function withinLimits<S extends SplitSets<unknown>>(sets: S): S {
+  return {
+    ...sets,
+    validation: sets.validation.slice(-MAX_VALIDATION_CASES),
+    test: sets.test.slice(-MAX_TEST_CASES),
   };
 }
 

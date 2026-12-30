@@ -13,7 +13,7 @@ export type ArmName = "baseline" | CandidateKind;
  */
 export type EvaluatorKind = "sandbox" | "stand-in";
 
-/** One lesson, and how often it helped or harmed a run that had it. */
+/** One lesson. The counters say how often it helped or harmed a run that had it: ACE does not count yet, so they are 0. */
 export type PlaybookItem = { id: string; text: string; helpful: number; harmful: number };
 export type Playbook = { items: PlaybookItem[] };
 

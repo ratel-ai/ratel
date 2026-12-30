@@ -10,8 +10,7 @@ import type { TrainerEvaluation } from "./trainer";
 import type { HarnessCase, HarnessVariant } from "./types";
 
 /**
- * The scorings that a method asks for while it trains (`TrainerContext.evaluate`), with the
- * evaluator of the arms. The same cases and text are scored one time in a run.
+ * The scorings of the candidates while a run trains (`train.ts`), with the evaluator of the arms. The same cases and text are scored one time in a run.
  */
 
 export type BatchDeps = SandboxBudget & {
@@ -51,7 +50,16 @@ export async function scoreBatch(
   }
   if (row.status !== "pending") return answerOf(row);
   const name = `Harness training ${key.slice(0, 12)}: ${nameOf(run)}`;
-  const result = await evaluator.evaluate({ name, cases, variant, ref: row.ref });
+  const { id } = row;
+  const result = await evaluator.evaluate({
+    name,
+    cases,
+    variant,
+    ref: row.ref,
+    save: async (ref) => {
+      await db.update(harnessEvaluations).set({ ref }).where(eq(harnessEvaluations.id, id));
+    },
+  });
   const change =
     result.status === "pending"
       ? { ref: result.ref }
@@ -60,7 +68,7 @@ export async function scoreBatch(
   const [saved] = await db
     .update(harnessEvaluations)
     .set(change)
-    .where(eq(harnessEvaluations.id, row.id))
+    .where(eq(harnessEvaluations.id, id))
     .returning();
   if (!saved) throw new Error("the harness evaluation row is missing");
   if (saved.status !== "pending") await dropScoringVersions(run, { runEnds: false }, db);

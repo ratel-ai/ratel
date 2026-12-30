@@ -323,6 +323,32 @@ export async function armResultsOf(
     .orderBy(asc(harnessArmResults.createdAt), desc(harnessArmResults.arm));
 }
 
+/** The agent answers that a run asked for until now: to train, and to test both arms. */
+export type AgentAnswers = { training: number; test: number };
+
+/**
+ * A scoring that ended counts all its cases. An open one of the stand-in agent counts what it has
+ * done, and an open one of a sandbox counts all, because its runs started together. The recorded
+ * answers of the traces cost no agent run, so they do not count.
+ */
+export async function agentAnswersOf(
+  runId: string,
+  db: HarnessDb = getDb(),
+): Promise<AgentAnswers> {
+  const [training, test] = await Promise.all(
+    [harnessEvaluations, harnessArmResults].map(async (table) => {
+      const done = sql`coalesce(jsonb_array_length(${table.ref} -> 'standIn'), 0)`;
+      const answers = sql`case when ${table.status} = 'pending' and ${table.evaluator} = 'stand-in' then ${done} when ${table.status} in ('pending', 'completed') then ${table.cases} else 0 end`;
+      const [row] = await db
+        .select({ count: sql<string | number>`coalesce(sum(${answers}), 0)` })
+        .from(table)
+        .where(and(eq(table.runId, runId), sql`${table.evaluator} <> 'recorded'`));
+      return Number(row?.count ?? 0);
+    }),
+  );
+  return { training: training ?? 0, test: test ?? 0 };
+}
+
 /**
  * What the harness runs of the organization spent on models since `since`: a reader of the shared
  * daily budget (`evalGateSeams.spendSince`). A run keeps one sum, so a run that spent in the window

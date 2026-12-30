@@ -8,11 +8,11 @@ import {
   dropScoringVersions,
   type HarnessDb,
   releaseHarnessRun,
-  storeCandidate,
   updateHarnessRun,
 } from "./queries";
 import type { HarnessCandidateRow, HarnessRunRow, NewHarnessRunRow } from "./schema";
-import type { TrainerContext, TrainerEvaluation, TrainerReply, TrainerStep } from "./trainer";
+import { trainMethod } from "./train";
+import type { TrainerEvaluation, TrainerReply } from "./trainer";
 import type { HarnessCase, HarnessMethodId, HarnessVariant, MethodProgress } from "./types";
 
 /**
@@ -46,7 +46,7 @@ export type HarnessDeps = {
   loadCases(run: HarnessRunRow): Promise<HarnessCases>;
   /** Scores the recorded answers of the cases, each one time, with no agent run. */
   scoreRecorded(run: HarnessRunRow, cases: readonly HarnessCase[]): Promise<TrainerEvaluation>;
-  /** Scores a variant during the training. The same cases and variant are scored one time. */
+  /** Scores a candidate during the training. The same cases and variant are scored one time. */
   evaluate(
     run: HarnessRunRow,
     cases: readonly HarnessCase[],
@@ -69,10 +69,6 @@ export type HarnessDeps = {
 const JOB_MS = 2 * 60_000;
 /** A run that did not end in this time is stuck. */
 const MAX_RUN_MS = 3 * 24 * 60 * 60_000;
-/** No method trains for ever. */
-export const MAX_STEPS = 500;
-/** The failures in a row of one method: enough for a short failure of a vendor. */
-export const MAX_ERRORS = 3;
 
 const logger = getLogger("harness/run");
 
@@ -125,103 +121,9 @@ async function train(
   if (phase === "failed") return end(run, "failed", "training_failed", message, deps);
   if (phase !== "done") return run;
   if ((await candidatesOf(run.id, deps.db)).length === 0) {
-    const why = `The run found nothing better than the agent as it is. ${message}`.trim();
-    return end(run, "completed", "no_candidate", why, deps);
+    return end(run, "completed", "no_candidate", message, deps);
   }
   return updateHarnessRun(run.id, { status: "scoring" }, deps.db);
-}
-
-/** Steps the method until it ends, waits for an evaluation, or the job has no more time. */
-async function trainMethod(
-  run: HarnessRunRow,
-  id: HarnessMethodId,
-  cases: HarnessCases,
-  deadline: number,
-  save: (progress: MethodProgress) => Promise<void>,
-  deps: HarnessDeps,
-): Promise<void> {
-  let progress: MethodProgress = run.progress[id] ?? { phase: "training", steps: 0 };
-  if (progress.phase !== "training") return;
-  try {
-    const trainer = deps.methods[id].trainer();
-    const context = contextOf(run, cases, deps);
-    if (progress.state === undefined) {
-      progress = { ...progress, state: (await trainer.setup(context)) ?? null, errors: 0 };
-      await save(progress);
-    }
-    for (;;) {
-      if (deps.now().getTime() > deadline) return;
-      const over = progress.steps >= MAX_STEPS;
-      const step: TrainerStep<unknown> = over
-        ? { state: progress.state, next: "finalize" }
-        : await trainer.step(progress.state, context);
-      if (step.next === "finalize") {
-        const draft = await trainer.finalize(step.state, context);
-        if (draft && draft.kind !== trainer.kind) {
-          throw new Error(`the method ${id} makes a ${trainer.kind}, not a ${draft.kind}`);
-        }
-        const candidate = draft ? await storeCandidate(run, id, draft, deps.db) : null;
-        const done = { phase: "done" as const, steps: progress.steps, state: step.state };
-        await save(!candidate && step.reason ? { ...done, message: step.reason } : done);
-        return;
-      }
-      // A step that waits runs again: it is not one more step.
-      const steps = progress.steps + (step.next === "wait" ? 0 : 1);
-      progress = { phase: "training", steps, state: step.state };
-      await save(progress);
-      if (step.next === "wait") return;
-    }
-  } catch (err) {
-    const errors = (progress.errors ?? 0) + 1;
-    logger.error(
-      { err, project_id: run.projectId, run_id: run.id, method: id, errors },
-      "harness training step failed",
-    );
-    // Only the kind: the text of an error can quote a trace.
-    const kind = err instanceof Error ? err.constructor.name : typeof err;
-    await save(
-      errors < MAX_ERRORS
-        ? { ...progress, errors }
-        : {
-            ...progress,
-            errors,
-            phase: "failed",
-            message: `The training failed ${errors} times (${kind}).`,
-          },
-    );
-  }
-}
-
-/** What a method sees. The test cases are not in it. */
-function contextOf(
-  run: HarnessRunRow,
-  { train, validation }: HarnessCases,
-  deps: HarnessDeps,
-): TrainerContext {
-  const own = new Set([...train, ...validation].map(({ id }) => id));
-  const check = (cases: readonly HarnessCase[]) => {
-    if (cases.length === 0) throw new Error("an evaluation needs a case");
-    if (cases.some(({ id }) => !own.has(id))) {
-      throw new Error("a method scores only its train and validation cases");
-    }
-  };
-  return {
-    runId: run.id,
-    projectId: run.projectId,
-    seed: run.seed,
-    baseline: { promptName: run.promptName, text: run.baseText },
-    train,
-    validation,
-    async recorded(cases) {
-      check(cases);
-      return deps.scoreRecorded(run, cases);
-    },
-    async evaluate(cases, variant) {
-      check(cases);
-      return deps.evaluate(run, cases, variant);
-    },
-    complete: (feature, request) => deps.complete(run, feature, request),
-  };
 }
 
 async function score(run: HarnessRunRow, deps: HarnessDeps): Promise<HarnessRunRow> {

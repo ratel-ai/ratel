@@ -17,12 +17,14 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
    prompts, so it cannot be in L5 `synthesis/`. Its first version learns prompts and playbooks only:
    no tool descriptions and no skills.
 2. **One pipeline, one method for each run.** A method implements `HarnessTrainer`
-   (`trainer.ts`), in the shape of Hermit's Evolver: `setup`, `step`, `finalize`. The registry
-   (`methods/index.ts`) names the methods. The split, the candidates, the budget and the arms are the pipeline's and are the same
-   for each method.
-   - **GEPA** (`gepa`) rewrites the prompt: a model reads scored cases and proposes a new text.
-   - **ACE** (`ace`) builds a playbook: one call reads runs and writes lessons (reflect), one call
-     puts them in the playbook (curate).
+   (`trainer.ts`): it only proposes candidates (`setup`, `propose`). The registry
+   (`methods/index.ts`) names the methods. The split, the scores, the choice of the winner, the
+   budget and the arms are the pipeline's and are the same for each method.
+   - **GEPA** (`gepa`) rewrites the prompt: a model reads the best prompt until now with the hard cases
+     that it fails, and the last try with the cases that it broke, and writes a new text.
+   - **ACE** (`ace`) builds a playbook: one call reads a recorded run and writes lessons (reflect),
+     one call for each 4 runs puts the new ones in the playbook (curate). The playbook after each 4
+     runs is a candidate. The recorded runs had no playbook, so nothing counts which lesson helped.
    `chooseMethod` (`choose-method.ts`) decides which method runs, and nobody else does: not the page
    and not the MCP caller. The run keeps a note that says which method ran and why.
    - A Catalog prompt gives GEPA.
@@ -34,7 +36,7 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
 3. **Two kinds of candidate, at most one for each run.** `prompt` points at an unpublished
    `prompt_versions` row (`source = proposal`), so a person publishes it as any other candidate. With
    no Catalog prompt it keeps its text itself (`prompt_text`, migration 0175). `playbook` holds items
-   with an id, a text, and a helpful and a harmful counter.
+   with an id, a text, and a helpful and a harmful counter. ACE leaves the counters at 0.
 4. **Two arms on the same test cases.** `baseline` (the agent as it is) and the candidate: `prompt` (the
    new prompt) or `playbook` (the baseline with the playbook). With no candidate, no arm runs. Each
    arm keeps its pass rate, its cost, its latency and the result of each case (`case_results`,
@@ -46,7 +48,8 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
    project's own agent: an eval run (`views/evals`) of the eval that the caller names, or of the one
    whose newest run read the prompt, on the frozen cases with the text pinned as a prompt version. A
    text that is not a candidate is an unpublished version only while its scoring is open. A trial
-   whose agent did not read the pinned version is invalid: it says nothing about the variant.
+   whose agent did not read the pinned version is invalid: it says nothing about the variant. Each
+   case runs one time, also when the eval asks for more trials: more cases tell more.
    A project with no such eval, or without sandboxes, gets the stand-in agent (decision 10). A
    project without the consent to read text is refused.
    The training does not run the baseline again. The traces hold the answers of the agent as it is, so
@@ -55,24 +58,45 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
    budget. The limit of this: a recorded answer comes from the real agent, and the answer of a
    candidate can come from the stand-in agent. So recorded scores only find failures and choose
    cases, and the final test always runs the baseline again beside the candidate.
-6. **A method never sees the test cases.** The pipeline gives it the train and validation cases, and
-   refuses an evaluation of another case.
+6. **A method never sees the test cases or the validation cases.** The pipeline gives it the training
+   cases with the scores of their recorded answers, and the scores of its own candidates.
    The split is by session and by time: all turns of a session are in one set, and the test set is
-   the newest sessions (30% of the cases). The run stores the split, so a later run can use it. A
-   run with too few cases is refused and trains nothing. The runs of a sandbox are never cases. The
-   text of a case is frozen in an eval dataset only when the project lets Ratel read captured text
+   the newest sessions. The run reads the newest 200 turns. The test set is 30% of the cases, at most
+   60. The validation set is 20%, at most 20. The rest is for training. A project with fewer cases
+   gets smaller sets, down to 5 to train, 3 to validate and 5 to test. With less, the run is refused
+   and trains nothing. A whole session can push a set over its limit: the oldest cases over it are in
+   no set. The run stores the split, so a later run can use it. The runs of a sandbox are never cases.
+   The text of a case is frozen in an eval dataset only when the project lets Ratel read captured text
    (`read_content`).
-7. **Short jobs, saved state.** An evaluation takes minutes and a run takes hours. The job
-   `advance_harness_run` goes as far as it can in two minutes and saves the method's state after each
-   step. A drain step queues the job again each minute while the run is open. A step can run again
-   after a process stops, so an evaluation is kept by its cases and variant and is paid one time.
-8. **Money has four limits.** Each model call has a cap in the feature table (`maxCallUsd`). GEPA
-   and ACE may each use 5 USD for their own model calls in one training. A call starts only when its
-   cap fits in what is left. After the call, only its real cost counts. A call that fails counts as
-   its cap, because the vendor may charge it. All calls count in the organization's one daily model
-   budget (`evalGateSeams.spendSince`). Sandbox runs count in `sandbox_runs_per_day`: a run whose
-   arms do not fit is refused before any sandbox run starts, and a scoring of the training is refused
-   when it would take the runs of the arms.
+7. **One training plan, with early stops** (`train.ts`, `plan.ts`). An agent answer is the most
+   expensive part of a run, so only a candidate that looks good gets many. A run uses at most 120
+   agent answers to train and 120 to test. The first version used up to 470.
+   1. Score the recorded answers of the training and the validation cases (decision 5).
+   2. Choose 10 hard cases: training cases that failed, filled up with ones that passed. The seed
+      decides. All candidates get the same 10.
+   3. Ask the method for a candidate and score it on the 10 cases with new answers, up to 8 times.
+      Stop when a candidate fails none of them.
+   4. Score the best 2 on the validation cases. The split chose those with no look at a result, so a
+      candidate that was only lucky on the hard cases does not win.
+   5. The winner passes the most validation cases, then the most hard cases. When it does not pass
+      more validation cases than the recorded answers did, there is no candidate and no arm runs.
+   6. The final test runs the baseline and the winner on the test cases, both with new answers.
+
+   When no recorded answer fails in the training cases, or none fails in the validation cases, the run
+   ends before it asks the agent or the method's model. The run page says how many agent answers a run
+   used. When the test is too small to prove the gain that it shows, the page says that too, with the
+   number of cases that must improve (the sign test).
+8. **Short jobs, saved state, four limits of money.** An evaluation takes minutes and a run takes
+   hours. The job `advance_harness_run` goes as far as it can in two minutes and saves the state after
+   each step. A drain step queues the job again each minute while the run is open. A run keeps its
+   candidates, and each score by its cases and its text. The stand-in agent saves each answer when it
+   has it. So a job that stops and runs again pays for no kept answer a second time.
+   Each model call has a cap in the feature table (`maxCallUsd`). The method of a run may use 5 USD
+   for its own model calls. A call starts only when its cap fits in what is left. After the call, only
+   its real cost counts. A call that fails counts as its cap, because the vendor may charge it. All
+   calls count in the organization's one daily model budget (`evalGateSeams.spendSince`). Sandbox runs
+   count in `sandbox_runs_per_day`: a run whose arms do not fit is refused before any sandbox run
+   starts, and a scoring of the training is refused when it would take the runs of the arms.
 9. **New tables only** (migrations 0170 to 0175): `harness_runs`, `harness_candidates`,
    `harness_evaluations` (the scorings that a training asked for) and `harness_arm_results`.
 10. **A stand-in agent for a project that sends only traces.** Ratel's own agent runs the cases on

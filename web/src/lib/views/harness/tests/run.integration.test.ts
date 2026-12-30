@@ -9,28 +9,21 @@ import { completeWithinBudget } from "../model";
 import { candidatesOf, getHarnessRun, harnessSpendSince } from "../queries";
 import { ADVANCE_HARNESS_RUN_JOB } from "../queue";
 import { createHarnessRegistration } from "../register";
-import { advanceHarnessRun, type HarnessDeps, MAX_ERRORS } from "../run";
+import { advanceHarnessRun, type HarnessDeps } from "../run";
 import { harnessRuns } from "../schema";
 import { startHarnessRun } from "../start";
-import {
-  BASELINE,
-  type CandidateDraft,
-  type HarnessTrainer,
-  type TrainerEvaluation,
-} from "../trainer";
-import type { HarnessCase, HarnessMethodId } from "../types";
-import { BASE_TEXT, dummyTrainer, methodsWith, seedPrompt } from "./test-support";
+import { MAX_ERRORS, MAX_MODEL_FAILURES } from "../train";
+import type { HarnessTrainer, Proposal, TrainerEvaluation } from "../trainer";
+import type { HarnessCase, HarnessMethodId, VariantScore } from "../types";
+import { variantScoreOf } from "../variant-score";
+import { BASE_TEXT, dummyTrainer, methodsWith, seedPrompt, unseen } from "./test-support";
 
 const SUBJECT = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
-const REWRITE: CandidateDraft = {
-  kind: "prompt",
-  text: `${BASE_TEXT} Look up the order first.`,
-  summary: "Looks up the order.",
-};
-const LESSONS: CandidateDraft = {
+const REWRITE_TEXT = `${BASE_TEXT} Look up the order first.`;
+const REWRITE: Proposal = { kind: "prompt", text: REWRITE_TEXT };
+const LESSONS: Proposal = {
   kind: "playbook",
   playbook: { items: [{ id: "a", text: "Look up the order.", helpful: 1, harmful: 0 }] },
-  summary: "One lesson.",
 };
 
 function harnessCase(id: string): HarnessCase {
@@ -45,6 +38,18 @@ function harnessCase(id: string): HarnessCase {
   };
 }
 
+const scoreOf = (cases: readonly HarnessCase[], isPass: boolean): VariantScore =>
+  variantScoreOf(
+    cases.map(({ id }) => ({
+      caseId: id,
+      result: isPass ? "pass" : "fail",
+      reasons: [],
+      output: null,
+      toolCalls: null,
+    })),
+    [],
+  );
+
 /** The training part of the pipeline on a database: the cases and the scores are given. */
 async function setup(method: HarnessMethodId, trainer: HarnessTrainer) {
   const { db } = await createEvalsDb();
@@ -54,18 +59,6 @@ async function setup(method: HarnessMethodId, trainer: HarnessTrainer) {
     validation: [harnessCase("validation")],
     test: [harnessCase("test")],
   };
-  const scored: TrainerEvaluation = {
-    status: "scored",
-    score: {
-      passed: 1,
-      failed: 0,
-      invalid: 0,
-      passRate: 1,
-      costUsd: null,
-      latencyMs: null,
-      cases: [],
-    },
-  };
   const answers: TrainerEvaluation[] = [];
   const scoredKinds: string[] = [];
   const deps: HarnessDeps = {
@@ -74,8 +67,9 @@ async function setup(method: HarnessMethodId, trainer: HarnessTrainer) {
     methods: methodsWith({ [method]: trainer }),
     prepare: async () => ({ ok: true, change: { evaluator: "sandbox", methods: [method] } }),
     loadCases: async () => cases,
-    scoreRecorded: (run, some) => deps.evaluate(run, some, BASELINE),
-    evaluate: async () => answers.shift() ?? scored,
+    scoreRecorded: async (_run, some) => ({ status: "scored", score: scoreOf(some, false) }),
+    evaluate: async (_run, some) =>
+      answers.shift() ?? { status: "scored", score: scoreOf(some, true) },
     complete: async () => ({ ok: false, reason: "no_model", message: "No model.", costUsd: 0 }),
     scoreArms: async (_run, { kind }) => {
       scoredKinds.push(kind);
@@ -95,11 +89,8 @@ async function setup(method: HarnessMethodId, trainer: HarnessTrainer) {
   return { db, deps, prompt, start, begun, answers, scoredKinds };
 }
 
-const watch = () =>
-  ({ train: [], validation: [], setups: 0 }) as Parameters<typeof dummyTrainer>[2];
-
 test("a run trains one method, waits for a score, and keeps its candidate", async () => {
-  const saw = watch();
+  const saw = unseen();
   const t = await setup("gepa", dummyTrainer("gepa", REWRITE, saw));
   const run = await t.begun();
   t.answers.push({ status: "pending" });
@@ -107,33 +98,26 @@ test("a run trains one method, waits for a score, and keeps its candidate", asyn
   assert.deepEqual(await advanceHarnessRun(PROJECT_ID, run.id, t.deps), { status: "completed" });
 
   assert.equal(saw.setups, 1, "the second job goes on from the saved state");
-  assert.deepEqual(
-    [...saw.train, ...saw.validation].map(({ id }) => id),
-    ["train", "validation"],
-    "a method does not see the test cases",
-  );
+  assert.deepEqual([saw.train, saw.hard], [["train"], ["train"]], "only the training cases");
   const [candidate, ...others] = await candidatesOf(run.id, t.db);
   assert.equal(others.length, 0);
   assert.ok(candidate?.promptVersionId);
   const version = await getPromptVersion(PROJECT_ID, candidate.promptVersionId, t.db);
   assert.equal(version?.source, "proposal");
   assert.equal(version?.version, null, "it is not served");
-  assert.equal(version?.text, REWRITE.kind === "prompt" ? REWRITE.text : "");
+  assert.equal(version?.text, REWRITE_TEXT);
   assert.deepEqual(t.scoredKinds, ["prompt"]);
 });
 
-test("a method that asks for the test cases fails, and nothing is scored", async () => {
-  const cheat: HarnessTrainer = {
+test("a method that breaks fails the run after a few jobs, and nothing is scored", async () => {
+  const broken: HarnessTrainer = {
     method: "ace",
     kind: "playbook",
-    setup: async () => null,
-    step: async (_state, context) => {
-      await context.evaluate([harnessCase("test")], { prompt: null, playbook: null });
-      return { state: null, next: "finalize" };
-    },
-    finalize: async () => LESSONS,
+    setup: () => null,
+    // The wrong kind of candidate.
+    propose: async (state) => ({ next: "candidate", state, proposal: REWRITE }),
   };
-  const t = await setup("ace", cheat);
+  const t = await setup("ace", broken);
   const run = await t.begun();
   for (let job = 0; job < MAX_ERRORS; job += 1) await advanceHarnessRun(PROJECT_ID, run.id, t.deps);
   const ended = await getHarnessRun(PROJECT_ID, run.id, t.db);
@@ -142,9 +126,23 @@ test("a method that asks for the test cases fails, and nothing is scored", async
   assert.deepEqual(t.scoredKinds, []);
 });
 
+test("a playbook wins as a prompt does, and a refused scoring ends with its reason", async () => {
+  const t = await setup("ace", dummyTrainer("ace", LESSONS, unseen()));
+  await advanceHarnessRun(PROJECT_ID, (await t.begun()).id, t.deps);
+  assert.deepEqual(t.scoredKinds, ["playbook"]);
+
+  const none = await setup("ace", dummyTrainer("ace", LESSONS, unseen()));
+  const run = await none.begun();
+  none.answers.push({ status: "refused", message: "The daily limit is used." });
+  await advanceHarnessRun(PROJECT_ID, run.id, none.deps);
+  const ended = await getHarnessRun(PROJECT_ID, run.id, none.db);
+  assert.equal(ended?.outcomeCode, "no_candidate");
+  assert.match(ended?.outcomeMessage ?? "", /made no candidate\. The daily limit is used/);
+});
+
 test("a draft that changes nothing is no candidate, and starts no arm", async () => {
-  const same: CandidateDraft = { kind: "prompt", text: BASE_TEXT, summary: "" };
-  const t = await setup("gepa", dummyTrainer("gepa", same, watch()));
+  const same: Proposal = { kind: "prompt", text: BASE_TEXT };
+  const t = await setup("gepa", dummyTrainer("gepa", same, unseen()));
   const run = await t.begun();
   await advanceHarnessRun(PROJECT_ID, run.id, t.deps);
   const ended = await getHarnessRun(PROJECT_ID, run.id, t.db);
@@ -152,33 +150,7 @@ test("a draft that changes nothing is no candidate, and starts no arm", async ()
   assert.deepEqual(t.scoredKinds, []);
 });
 
-/** GEPA on a database: a rewrite passes every case, and the live prompt passes none. */
-async function setupGepa() {
-  const t = await setup("gepa", gepa.trainer());
-  t.deps.evaluate = async (_run, cases, { prompt }) => {
-    const passes = prompt !== null;
-    const count = cases.length;
-    return {
-      status: "scored",
-      score: {
-        passed: passes ? count : 0,
-        failed: passes ? 0 : count,
-        invalid: 0,
-        passRate: passes ? 1 : 0,
-        costUsd: null,
-        latencyMs: null,
-        cases: cases.map(({ id }) => ({
-          caseId: id,
-          result: passes ? ("pass" as const) : ("fail" as const),
-          reasons: [],
-          output: null,
-          toolCalls: null,
-        })),
-      },
-    };
-  };
-  return t;
-}
+const setupGepa = () => setup("gepa", gepa.trainer());
 
 test("GEPA stores its best prompt as one proposal, with the model inside its caps", async () => {
   const t = await setupGepa();
@@ -211,6 +183,24 @@ test("GEPA with no candidate ends the run with its reason", async () => {
   assert.match(ended?.outcomeMessage ?? "", /No model\./);
 });
 
+test("model calls that fail wait for a later job, and a few in a row end the training", async () => {
+  const t = await setupGepa();
+  let calls = 0;
+  t.deps.complete = async () => {
+    calls += 1;
+    throw new Error("503");
+  };
+  const run = await t.begun();
+  const statuses: string[] = [];
+  for (let job = 0; job < MAX_MODEL_FAILURES + 1; job += 1) {
+    statuses.push((await advanceHarnessRun(PROJECT_ID, run.id, t.deps)).status);
+  }
+  assert.deepEqual(statuses, ["training", "training", "training", "completed"]);
+  assert.equal(calls, MAX_MODEL_FAILURES);
+  const ended = await getHarnessRun(PROJECT_ID, run.id, t.db);
+  assert.match(ended?.outcomeMessage ?? "", /The model calls failed/);
+});
+
 test("a prompt with no text ends GEPA with a reason", async () => {
   const t = await setupGepa();
   const run = await t.begun();
@@ -222,7 +212,7 @@ test("a prompt with no text ends GEPA with a reason", async () => {
 });
 
 test("a start is refused with the switch off and beside an open run", async () => {
-  const t = await setup("gepa", dummyTrainer("gepa", REWRITE, watch()));
+  const t = await setup("gepa", dummyTrainer("gepa", REWRITE, unseen()));
   const code = async (result: ReturnType<typeof t.start>) => {
     const answer = await result;
     return answer.ok ? "ok" : answer.code;
@@ -263,7 +253,7 @@ test("with the switch off, the job and the drain step do nothing", async () => {
 });
 
 test("a model call stays inside the cap of its feature and the daily budget, and the run keeps its cost", async () => {
-  const t = await setup("gepa", dummyTrainer("gepa", REWRITE, watch()));
+  const t = await setup("gepa", dummyTrainer("gepa", REWRITE, unseen()));
   const run = await t.begun();
   const request = { system: "s", user: "u", maxTokens: 1_000 };
   const call = (over: { maxTokens?: number; dailyBudgetUsd?: number; none?: boolean } = {}) =>

@@ -4,6 +4,7 @@ import { type DiffRow, diffLines } from "@/lib/views/prompt-edits/domain/edit";
 import { changedCases } from "./changed-cases";
 import { harnessRunHref } from "./paths";
 import { playbookSection } from "./playbook";
+import type { AgentAnswers } from "./queries";
 import type { HarnessArmResultRow, HarnessCandidateRow, HarnessRunRow } from "./schema";
 import type { ShipState } from "./ship";
 import type { LiveTrack, Tally } from "./track";
@@ -70,6 +71,8 @@ export type RunPageModel = {
   createdAt: string;
   finishedAt: string | null;
   spendUsd: number;
+  /** The answers that the run asked the agent for: the most of its cost. */
+  agentAnswers: AgentAnswers;
   cases: { train: number; validation: number; test: number } | null;
   /** Why the run ended as it did, and what a reader must know. */
   outcome: { tone: "info" | "warning" | "danger"; title: string; text: string } | null;
@@ -166,13 +169,14 @@ export function runPageModel(input: {
   /** The text of each prompt candidate, by its id. */
   texts: ReadonlyMap<string, string>;
   arms: readonly HarnessArmResultRow[];
+  agentAnswers: AgentAnswers;
   /** What the person asked in each test case, when the project keeps captured text. */
   asks: ReadonlyMap<string, string>;
   /** Where each candidate is on its way to the agent, by its id. */
   ships: ReadonlyMap<string, ShipState>;
   track: LiveTrack | "unavailable" | null;
 }): RunPageModel {
-  const { run, candidates, texts, arms, asks, ships, track } = input;
+  const { run, candidates, texts, arms, agentAnswers, asks, ships, track } = input;
   const unreliable = run.outcomeCode === "unreliable";
   const caseLink = (id: string): CaseLink => ({
     id,
@@ -191,6 +195,7 @@ export function runPageModel(input: {
     createdAt: run.createdAt.toISOString(),
     finishedAt: run.finishedAt?.toISOString() ?? null,
     spendUsd: run.spendUsd,
+    agentAnswers,
     cases: run.split && {
       train: run.split.train.length,
       validation: run.split.validation.length,
@@ -382,7 +387,10 @@ function armView(
     interval: wilsonInterval(passed, scored),
     costUsd: row.costUsd,
     latencyMs: row.latencyMs,
-    verdict: changed && !unreliable ? verdictOf(changed.better.length, changed.worse.length) : null,
+    verdict:
+      changed && !unreliable
+        ? verdictOf(changed.better.length, changed.worse.length, scored)
+        : null,
     better: (changed?.better ?? []).map(caseLink),
     worse: (changed?.worse ?? []).map(caseLink),
     evalRunHref:
@@ -413,16 +421,27 @@ export function separation(better: number, worse: number): Separation {
   return better > worse ? "better" : "worse";
 }
 
-function verdictOf(better: number, worse: number): { kind: Separation; text: string } {
+/** The fewest improved cases that prove a gain when this many regressed. */
+export function neededToProve(worse: number): number {
+  let better = worse + 1;
+  while (separation(better, worse) !== "better") better += 1;
+  return better;
+}
+
+function verdictOf(
+  better: number,
+  worse: number,
+  scored: number,
+): { kind: Separation; text: string } {
   const kind = separation(better, worse);
   if (better + worse === 0) return { kind, text: "No case has another result than the baseline." };
   const counts = `${cases(better)} improved and ${worse} regressed`;
   if (kind === "better") return { kind, text: `Better than the baseline: ${counts}.` };
   if (kind === "worse") return { kind, text: `Worse than the baseline: ${counts}.` };
-  return {
-    kind,
-    text: `Too close to the baseline to separate: ${counts}. Chance alone can do that.`,
-  };
+  const close = `Too close to the baseline to separate: ${counts}. Chance alone can do that.`;
+  if (better <= worse) return { kind, text: close };
+  const tooSmall = `This test of ${cases(scored)} is too small to prove a gain of this size: with ${worse} regressed, at least ${neededToProve(worse)} must improve.`;
+  return { kind, text: `${close} ${tooSmall}` };
 }
 
 function standInOf(arms: readonly HarnessArmResultRow[]): StandInView | null {

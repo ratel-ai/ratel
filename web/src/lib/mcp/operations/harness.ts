@@ -19,6 +19,7 @@ import { changedCases } from "@/lib/views/harness/changed-cases";
 import { harnessEnabledForProject } from "@/lib/views/harness/gate";
 import { playbookSection } from "@/lib/views/harness/playbook";
 import {
+  agentAnswersOf,
   armResultsOf,
   candidatesOf,
   candidateTexts,
@@ -51,8 +52,8 @@ import { liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
 
 /**
  * The Harness optimizer as tools (ADR-0039, `harness`): start a run, list the runs, read one
- * with its candidate and its two arms, approve and ship a candidate, and take the live playbook back. A candidate is learned from captured
- * text, so its text follows `content-access.ts`.
+ * with its candidate and its two arms, approve and ship a candidate, and take the live playbook
+ * back. A candidate is learned from captured text, so its text follows `content-access.ts`.
  */
 
 export type HarnessOperationDeps = {
@@ -248,10 +249,11 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         const run = await getHarnessRun(ctx.projectId, runId, db);
         if (!run) throw notFound("harness run");
         const candidates = await candidatesOf(run.id, db);
-        const [ships, rows, readable] = await Promise.all([
+        const [ships, rows, readable, agentAnswers] = await Promise.all([
           shipStatesOf(run, candidates, db),
           armResultsOf(run.id, db),
           mayReadContent(ctx, deps),
+          agentAnswersOf(run.id, db),
         ]);
         const texts = readable ? await candidateTexts(candidates, db) : new Map<string, string>();
         const arms = rows.toSorted(
@@ -264,6 +266,8 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
           data: {
             run: {
               ...runView(run),
+              // What the run asked the agent for: at most 120 to train and 120 to test.
+              agentAnswers,
               progress: method
                 ? {
                     phase: run.progress[method]?.phase ?? "waiting",

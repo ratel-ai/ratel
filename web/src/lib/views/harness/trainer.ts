@@ -2,6 +2,7 @@ import type { TextRequest } from "@/lib/contracts/models";
 import type { HarnessFeatureId } from "@/lib/readings/models/features";
 import type {
   CandidateKind,
+  CaseScore,
   HarnessCase,
   HarnessMethodId,
   HarnessVariant,
@@ -10,59 +11,48 @@ import type {
 } from "./types";
 
 /**
- * The interface of a learning method (ADR-0039), in the shape of Hermit's Evolver: `setup` once,
- * `step` until it says it is done, `finalize` once.
+ * The interface of a learning method (ADR-0039). A method only proposes candidates. The pipeline
+ * (`train.ts`) scores each one, decides when to stop and chooses the winner, the same for each method.
  *
- * A run works in short jobs and keeps the state between them, so the state is plain JSON. A step
- * can run again after a process stops: keep in the state what must not be paid for twice. An
- * evaluation in a sandbox takes minutes: when `evaluate` answers `pending`, a step keeps what it
- * proposed in its state and returns `next: "wait"`, and the same call answers the score later.
+ * A run works in short jobs and keeps the state between them, so the state is plain JSON. A step can
+ * run again after a process stops: make at most one model call in a step.
  *
- * A method never sees the test cases: only the arms run on them.
+ * A method never sees a validation case or a test case.
  */
 export interface HarnessTrainer<State = unknown> {
   readonly method: HarnessMethodId;
   readonly kind: CandidateKind;
-  setup(context: TrainerContext): Promise<State>;
-  step(state: State, context: TrainerContext): Promise<TrainerStep<State>>;
-  /** The best candidate, or null when the method found nothing better than the baseline. */
-  finalize(state: State, context: TrainerContext): Promise<CandidateDraft | null>;
+  setup(): State;
+  /** Works on the next candidate, from the recorded answers and the candidates until now. */
+  propose(state: State, context: TrainerContext): Promise<TrainerStep<State>>;
 }
 
-/** `continue`: step again. `wait`: step again in a later job. `finalize`: the training is over. */
-export type TrainerStep<State> = {
-  state: State;
-  next: "continue" | "wait" | "finalize";
-  /** With `finalize`: why the training is over. A run with no candidate shows it. */
-  reason?: string;
-};
+/** `continue`: ask again. `wait`: ask again in a later job. `end`: there is no other candidate. */
+export type TrainerStep<State> =
+  | { next: "continue" | "wait"; state: State }
+  | { next: "candidate"; state: State; proposal: Proposal }
+  | { next: "end"; state: State; reason: string };
 
-export type CandidateDraft =
-  | { kind: "prompt"; text: string; summary: string }
-  | { kind: "playbook"; playbook: Playbook; summary: string };
+export type Proposal = { kind: "prompt"; text: string } | { kind: "playbook"; playbook: Playbook };
+/** `summary`: how it did on the validation cases, for the person who reads it. */
+export type CandidateDraft = Proposal & { summary: string };
+
+/** A case with the score of its recorded answer: `pass` or `fail`, never `invalid`. */
+export type ScoredCase = { case: HarnessCase; score: CaseScore };
+/** A candidate that the pipeline scored on the hard cases. */
+export type Attempt = { proposal: Proposal; score: VariantScore };
 
 export type TrainerContext = {
-  runId: string;
-  projectId: string;
   /** The same seed gives the same random choices. */
   seed: string;
   /** With no Catalog prompt the name is null. The text is then the one that the traces share, or empty. */
   baseline: { promptName: string | null; text: string };
-  train: readonly HarnessCase[];
-  validation: readonly HarnessCase[];
-  /**
-   * Scores the answers that the traces already hold for some of the cases above, with a judge and no
-   * agent run. A case with no recorded answer is `invalid`. A recorded answer comes from the real
-   * agent and a new one can come from the stand-in agent, so use it to find failures and to choose
-   * cases. The arms always run the baseline again.
-   */
-  recorded(cases: readonly HarnessCase[]): Promise<TrainerEvaluation>;
-  /**
-   * Scores a variant on some of the cases above. The same cases and variant are scored one time in
-   * a run: a second call reads the first score. `refused` says why, for example the daily limit.
-   */
-  evaluate(cases: readonly HarnessCase[], variant: HarnessVariant): Promise<TrainerEvaluation>;
-  /** One model call of the method, inside the cost cap of its feature and the daily budget. */
+  train: readonly ScoredCase[];
+  /** The training cases that score each candidate. */
+  hard: readonly ScoredCase[];
+  /** The candidates until now, the oldest first. */
+  attempts: readonly Attempt[];
+  /** One model call, inside the cap of its feature, the cap of the training and the daily budget. */
   complete(feature: HarnessFeatureId, request: TextRequest): Promise<TrainerReply>;
 };
 
@@ -71,15 +61,24 @@ export type TrainerEvaluation =
   | { status: "scored"; score: VariantScore }
   | { status: "refused"; message: string };
 
-/** `costUsd` is what the call cost, never more than the cap of its feature. 0: no call was made. */
+/**
+ * `costUsd` is what the call cost, never more than the cap of its feature. 0: no call was made.
+ * `failed`: the vendor gave an error, and may charge the call.
+ */
 export type TrainerReply =
   | { ok: true; text: string; costUsd: number }
   | {
       ok: false;
-      reason: "no_model" | "over_cap" | "budget" | "refused" | "cut_off";
+      reason: "no_model" | "over_cap" | "budget" | "refused" | "cut_off" | "failed";
       message: string;
       costUsd: number;
     };
 
 /** The baseline's own prompt, with no playbook. */
 export const BASELINE: HarnessVariant = { prompt: null, playbook: null };
+
+export function variantOf(proposal: Proposal): HarnessVariant {
+  return proposal.kind === "prompt"
+    ? { prompt: { text: proposal.text }, playbook: null }
+    : { prompt: null, playbook: proposal.playbook };
+}

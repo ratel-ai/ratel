@@ -20,10 +20,10 @@ import type { RecordedRun } from "../evaluators/stand-in";
 import { createHarnessDeps } from "../pipeline";
 import { armResultsOf, candidatesOf, getHarnessRun, harnessSpendSince } from "../queries";
 import { advanceHarnessRun } from "../run";
-import { harnessEvaluations } from "../schema";
+import { type HarnessEvaluationRow, harnessEvaluations } from "../schema";
 import { shipHarnessCandidate, shipStatesOf } from "../ship";
 import { startHarnessRun } from "../start";
-import type { CandidateDraft } from "../trainer";
+import type { Proposal } from "../trainer";
 import type { ArmName } from "../types";
 import {
   BASE_TEXT,
@@ -32,18 +32,18 @@ import {
   methodsWith,
   seedPrompt,
   seedTurns,
+  unseen,
 } from "./test-support";
 
 const REWRITE = "You are a support agent. Look up the order first.";
 const LESSON = "Say the date of the delivery.";
 const DRAFTS = {
-  gepa: { kind: "prompt", text: REWRITE, summary: "" },
+  gepa: { kind: "prompt", text: REWRITE },
   ace: {
     kind: "playbook",
     playbook: { items: [{ id: "a", text: LESSON, helpful: 1, harmful: 0 }] },
-    summary: "",
   },
-} satisfies Record<string, CandidateDraft>;
+} satisfies Record<string, Proposal>;
 const TEST_CASES = 6;
 /** Passes when the answer has the word: a check, so no judge is needed. */
 const SAYS_DATE: EvalScorer = {
@@ -114,7 +114,7 @@ function recorded(turnId: string, over: { system?: string; tools?: boolean }): R
 
 /**
  * An agent that looks up the order, as the recording did. With the rewrite it also asks for the
- * carrier, which no recording has. With the lesson it says the date.
+ * carrier, which no recording has. With the rewrite and with the lesson it says the date.
  */
 function agentOf(prompts: string[], drifts: () => boolean): () => AgentModel {
   return () => ({
@@ -128,7 +128,11 @@ function agentOf(prompts: string[], drifts: () => boolean): () => AgentModel {
       const step = steps[messages.filter(({ role }) => role === "tool").length];
       if (!step) prompts.push(system);
       return {
-        text: step ? "" : system.includes(LESSON) ? "On Monday." : "Soon.",
+        text: step
+          ? ""
+          : system.includes(LESSON) || system.includes(REWRITE)
+            ? "On Monday."
+            : "Soon.",
         calls: step ? [{ id: `c${messages.length}`, ...step }] : [],
         usage: { inputTokens: 100, outputTokens: 10 },
         latencyMs: 10,
@@ -191,10 +195,18 @@ async function setup(over: Setup = {}) {
                 model: "judge",
                 payer: "customer",
                 usdPerInputToken: 0,
-                ask: async ({ options }: { options: ReadonlyArray<{ id: string }> }) => ({
-                  answer: { choice: options[0]?.id, confidence: 0.9 },
-                  inputTokens: 1,
-                }),
+                ask: async ({
+                  input,
+                  options,
+                }: {
+                  input: string;
+                  options: Array<{ id: string }>;
+                }) => {
+                  // The first option is a yes, or a reason.
+                  const isNo = options[1]?.id === "no" && !input.includes("On Monday.");
+                  const choice = options[isNo ? 1 : 0]?.id;
+                  return { answer: { choice, confidence: 0.9 }, inputTokens: 1 };
+                },
               }
             : null,
       },
@@ -205,10 +217,9 @@ async function setup(over: Setup = {}) {
     } as unknown as ExperimentDeps["judge"],
     now: () => new Date(),
   };
-  const watch = () => ({ train: [], validation: [], setups: 0 });
   const methods = methodsWith({
-    gepa: dummyTrainer("gepa", DRAFTS.gepa, watch()),
-    ace: dummyTrainer("ace", DRAFTS.ace, watch()),
+    gepa: dummyTrainer("gepa", DRAFTS.gepa, unseen()),
+    ace: dummyTrainer("ace", DRAFTS.ace, unseen()),
   });
   const deps = () =>
     createHarnessDeps({
@@ -282,7 +293,7 @@ test("a Catalog prompt trains only GEPA, and each arm gets one stand-in result w
     const row = byArm.get(arm as ArmName);
     assert.deepEqual(
       [row?.status, row?.evaluator, row?.cases, row?.passed, row?.invalid],
-      ["completed", "stand-in", TEST_CASES, 0, 0],
+      ["completed", "stand-in", TEST_CASES, arm === "prompt" ? TEST_CASES : 0, 0],
       arm,
     );
     assert.deepEqual(row?.standIn, {
@@ -294,7 +305,8 @@ test("a Catalog prompt trains only GEPA, and each arm gets one stand-in result w
       notes: [],
     });
   }
-  const [batch] = await t.db.select().from(harnessEvaluations);
+  const batches = await t.db.select().from(harnessEvaluations);
+  const batch = batches.find(({ evaluator }: HarnessEvaluationRow) => evaluator === "stand-in");
   assert.match(
     batch?.score?.cases[0]?.toolCalls ?? "",
     /^lookup_order\(\{"order":"A1"\}\) -> \{"day":"Mon"\}/,
@@ -407,8 +419,8 @@ test("without an eval, a judge scores the answers, also when no sandbox eval cov
   assert.equal(ended.status, "completed", ended.outcomeMessage ?? "");
   assert.match(ended.notes[1] ?? "", /no sandbox eval is known to use the prompt support/);
   assert.deepEqual(
-    (await armResultsOf(id, t.db)).map(({ passed }) => passed),
-    [TEST_CASES, TEST_CASES],
+    Object.fromEntries((await armResultsOf(id, t.db)).map(({ arm, passed }) => [arm, passed])),
+    { baseline: 0, prompt: TEST_CASES },
   );
 });
 

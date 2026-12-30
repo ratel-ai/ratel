@@ -3,14 +3,13 @@ import { REFLECT_FEATURE, REFLECT_SCHEMA, REFLECT_SYSTEM, readPrompt } from "./r
 import { createGepaTrainer } from "./trainer";
 
 /**
- * GEPA: a model reads how the prompt did on a few training cases and rewrites it; the rewrite that
- * passes the most validation cases is the candidate.
+ * GEPA: a model reads how the best prompt until now did on the hard cases and rewrites it.
  */
 export const gepa: HarnessMethod = {
   id: "gepa",
   name: "GEPA",
   kind: "prompt",
-  trainer: () => createGepaTrainer(),
+  trainer: createGepaTrainer,
   calls: [
     {
       feature: REFLECT_FEATURE,

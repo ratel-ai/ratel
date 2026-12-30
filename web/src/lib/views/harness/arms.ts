@@ -121,6 +121,9 @@ async function advanceArm(
     cases,
     variant: row.arm === "baseline" ? BASELINE : await variantOf(candidate, db),
     ref: row.ref,
+    save: async (ref) => {
+      await db.update(harnessArmResults).set({ ref }).where(eq(harnessArmResults.id, row.id));
+    },
   });
   let change: Partial<HarnessArmResultRow>;
   if (result.status === "pending") change = { ref: result.ref };

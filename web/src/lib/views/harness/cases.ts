@@ -9,7 +9,7 @@ import { sandboxRuns } from "@/lib/views/sandboxes/schema";
 import { getHarnessRun, type HarnessDb, harnessActor, nameOf } from "./queries";
 import type { HarnessCases, HarnessRefusal } from "./run";
 import type { HarnessRunRow } from "./schema";
-import { type SplitSets, splitCases } from "./split";
+import { type SplitSets, splitCases, withinLimits } from "./split";
 import type { HarnessCase, SplitCase, StoredSplit } from "./types";
 
 /**
@@ -19,8 +19,8 @@ import type { HarnessCase, SplitCase, StoredSplit } from "./types";
  * its session, its time and whether it failed.
  */
 
-/** The turns of a run. Each test case costs sandbox runs in each arm. */
-export const CASE_LIMIT = 100;
+/** The turns of a run: enough for a full test set (`MAX_TEST_CASES` is 30% of it) and many to learn from. */
+export const CASE_LIMIT = 200;
 
 /** The OTLP turns' key is this and their trace id (`ledger/schema.ts`). */
 const OTLP_KEY = "otlp:";
@@ -40,7 +40,7 @@ export async function prepareCases(
   if (run.splitFrom) {
     const earlier = await getHarnessRun(run.projectId, run.splitFrom, deps.db);
     return earlier?.split
-      ? { ok: true, datasetId: earlier.datasetId, split: earlier.split }
+      ? { ok: true, datasetId: earlier.datasetId, split: withinLimits(earlier.split) }
       : { ok: false, code: "no_split", message: "The earlier run has no split to use." };
   }
   const turns = await recentTurns(run.projectId, deps.db);

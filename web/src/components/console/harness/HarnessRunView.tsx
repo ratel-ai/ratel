@@ -121,6 +121,9 @@ function Facts({ model }: { model: RunPageModel }) {
           {model.cases.test} to test
         </span>
       ) : null}
+      <span data-agent-answers="">
+        Agent answers: {model.agentAnswers.training} to learn, {model.agentAnswers.test} to test
+      </span>
       <span>Learning cost {fmtCost(model.spendUsd)}</span>
     </p>
   );
@@ -269,20 +272,6 @@ const LESSON_COLUMNS: readonly Column<PlaybookItem>[] = [
     header: "Lesson",
     cell: ({ text }) => <span className="block py-2 whitespace-normal text-fg">{text}</span>,
   },
-  {
-    id: "helped",
-    header: "Helped",
-    width: "5rem",
-    align: "right",
-    cell: ({ helpful }) => <span className="tabular-nums">{helpful}</span>,
-  },
-  {
-    id: "harmed",
-    header: "Harmed",
-    width: "5rem",
-    align: "right",
-    cell: ({ harmful }) => <span className="tabular-nums">{harmful}</span>,
-  },
 ];
 
 function Lessons({
@@ -304,9 +293,6 @@ function Lessons({
         rows={items}
         rowKey={({ id }) => id}
       />
-      <p className="text-xs text-fg-subtle">
-        How often each lesson helped or harmed a run while ACE learned.
-      </p>
       {children}
     </div>
   );

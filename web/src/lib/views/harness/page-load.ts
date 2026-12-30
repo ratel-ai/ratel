@@ -4,6 +4,7 @@ import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-da
 import { loadHarnessCases } from "./cases";
 import { type RunListRow, type RunPageModel, runListRow, runPageModel } from "./page-model";
 import {
+  agentAnswersOf,
   armResultsOf,
   candidatesOf,
   candidateTexts,
@@ -49,9 +50,10 @@ export async function loadHarnessRunPage(
 ): Promise<RunPageModel | null> {
   const run = await getHarnessRun(projectId, runId, db);
   if (!run) return null;
-  const [candidates, arms] = await Promise.all([
+  const [candidates, arms, agentAnswers] = await Promise.all([
     candidatesOf(run.id, db),
     armResultsOf(run.id, db),
+    agentAnswersOf(run.id, db),
   ]);
   const [texts, asks, ships] = await Promise.all([
     candidateTexts(candidates, db),
@@ -60,7 +62,7 @@ export async function loadHarnessRunPage(
   ]);
   const shipments = [...ships.values()].flatMap(({ history }) => history);
   const track = await loadLiveTrack(run, shipments, arms, tracks);
-  return runPageModel({ run, candidates, texts, arms, asks, ships, track });
+  return runPageModel({ run, candidates, texts, arms, agentAnswers, asks, ships, track });
 }
 
 /** What the person asked in each test case. A project that keeps no captured text has none. */

@@ -33,8 +33,8 @@ export function createSandboxEvaluator(
   return {
     kind: "sandbox",
     sandboxRuns(cases) {
-      const { matrix, trials } = currentVersion(definition);
-      return cases * Math.max(1, combinationCount(matrix)) * Math.max(1, trials);
+      const { matrix } = currentVersion(definition);
+      return cases * Math.max(1, combinationCount(matrix));
     },
     async evaluate({ name, cases, variant, ref }) {
       if (ref && "experimentId" in ref) {
@@ -67,6 +67,8 @@ export function createSandboxEvaluator(
           mayCopyContent: true, // The dataset is fixed: its text was copied with the consent.
           name,
           changes: {
+            // More cases tell more than more answers to one case.
+            trials: 1,
             dataset: datasetId,
             cases: cases.flatMap(({ evalCaseId }) => evalCaseId ?? []),
             prompts: { [promptName]: promptVersionId },

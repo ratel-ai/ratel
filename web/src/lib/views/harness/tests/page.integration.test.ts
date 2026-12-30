@@ -228,6 +228,12 @@ test("a finished run shows both arms with interval, cost, time, and the cases th
     close.text,
     /Too close to the baseline to separate: 1 case improved and 0 regressed/,
   );
+  assert.match(
+    close.text,
+    /This test of 12 cases is too small to prove a gain of this size: with 0 regressed, at least 6 must improve/,
+  );
+  assert.deepEqual(close.model.agentAnswers, { training: 0, test: 24 });
+  assert.match(close.text, /Agent answers: 0 to learn, 24 to test/);
 });
 
 test("a new prompt that is not in the Catalog is copied, not shipped", async () => {
@@ -252,7 +258,7 @@ test("the learned text is with the score, under a note that a person must read i
   assert.match(html, /data-diff-row="same"[^>]*>.*?You are a support agent\./);
   const other = await t.started({ promptId: null });
   await finish(t, other, PLAYBOOK);
-  assert.match((await t.view(other)).text, /Say the delivery date\. 16 3/);
+  assert.match((await t.view(other)).text, /Say the delivery date\./);
   assert.match(text, /A person must read this text before it goes live/);
   assert.match(text, /learned to hide/);
 });
