@@ -16,7 +16,8 @@ import {
 import {
   buildDashboardModel,
   buildSuggestions,
-  promptCacheHitRate,
+  type PromptCacheUse,
+  promptCacheUse,
   type Suggestion,
 } from "@/lib/synthesis/dashboard";
 import type { RqlContentAccess } from "@/lib/synthesis/rql/compile";
@@ -199,7 +200,7 @@ export type AttentionState = "clear" | "collecting" | "early" | "no_data" | "loc
 export interface FocusedOverviewContext {
   split: ContextSplit | null;
   suggestions: Suggestion[];
-  promptCacheHitRate: number | null;
+  promptCache: PromptCacheUse | null;
 }
 
 export type { FocusedAlerts };
@@ -754,7 +755,7 @@ export const FOCUSED_READS: FocusedReads = {
     return {
       split: buildContextSplit(dashboard),
       suggestions: buildSuggestions(dashboard),
-      promptCacheHitRate: promptCacheHitRate(cache),
+      promptCache: promptCacheUse(cache),
     };
   },
 };
