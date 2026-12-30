@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import { CopyChangeButton } from "@/components/console/fixes/CopyChangeButton";
 import { GitHubLogo } from "@/components/console/onboarding/flow/steps/brand-logos";
 import { cardPrompt } from "@/lib/agents/cards/prompt";
 import { fixHref } from "@/lib/views/fixes/href";
@@ -57,9 +58,9 @@ import { FIX_STAGE_TONE } from "./FixCardFace";
  * card's accept); Review fix is then secondary, and Dismiss is the member's own skip.
  *
  * Ratel's own card (`card.setup`) is a step to set the project up, or an offer: its primary button is
- * a link to the page that does it (the Overview draws the steps itself, `SetupNodes`), and an offer has a quiet
- * Dismiss that stands apart from it. No agent made it, so it has no
- * Copy prompt, no Reply and no time.
+ * a link to the page that does it (the Overview draws the steps itself, `SetupNodes`), or copies the
+ * prompt that does it (`setup.prompt`), and an offer has a quiet Dismiss that stands apart from it.
+ * No agent made it, so it has no Reply and no time.
  */
 
 /** The mark of the service a card of Ratel's own connects, on its button. */
@@ -450,19 +451,28 @@ export function AgentCard({
               Dismiss
             </Button>
           ) : null}
-          <Link
-            href={card.setup.href}
-            onClick={onSetup}
-            className={cn(
-              buttonVariants({ size: "sm", variant: "primary" }),
-              "ml-auto rounded-full",
-            )}
-            data-card-setup={card.setup.id}
-          >
-            {/* A step of the setup is done on the Overview: only the offer goes to GitHub's page. */}
-            {card.setup.progress ? null : SETUP_ICON[card.setup.id]}
-            {card.setup.label}
-          </Link>
+          {card.setup.prompt ? (
+            <CopyChangeButton
+              text={card.setup.prompt}
+              label={card.setup.label}
+              variant="primary"
+              className="ml-auto rounded-full"
+            />
+          ) : (
+            <Link
+              href={card.setup.href}
+              onClick={onSetup}
+              className={cn(
+                buttonVariants({ size: "sm", variant: "primary" }),
+                "ml-auto rounded-full",
+              )}
+              data-card-setup={card.setup.id}
+            >
+              {/* A step of the setup is done on the Overview: only the offer goes to GitHub's page. */}
+              {card.setup.progress ? null : SETUP_ICON[card.setup.id]}
+              {card.setup.label}
+            </Link>
+          )}
         </footer>
       );
     }

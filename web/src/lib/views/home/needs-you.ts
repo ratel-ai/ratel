@@ -47,6 +47,8 @@ export type NeedsYouSetup = {
   id: string;
   label: string;
   href: string;
+  /** For the person's coding agent: the button copies it, in the place of the link. */
+  prompt?: string;
   /** The step of the onboarding plan. */
   step: string;
   /** The line over the title. */

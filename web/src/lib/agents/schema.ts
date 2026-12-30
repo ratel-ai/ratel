@@ -279,7 +279,7 @@ export const agentSetupCardDismissals = pgTable(
   {
     organizationId: uuid("organization_id").notNull(),
     userId: text("user_id").notNull(),
-    // "connect_github"
+    // "connect_github", or "cache_usage:<project id>"
     card: text("card").notNull(),
     dismissedAt: timestamp("dismissed_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -10,6 +10,7 @@ import { readSetup } from "@/lib/console/onboarding/plan/setup";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { actOnAgentCard, type CardActionDeps, listAgentCards, readAgentCard } from "./actions";
+import { CACHE_USAGE_CARD_ID, cacheUsageOffer } from "./cache-usage";
 import { cardDto } from "./dto";
 import type { ApproverRights } from "./rights";
 import { CONNECT_GITHUB_CARD_ID, setupCardId, setupCards } from "./setup";
@@ -59,7 +60,7 @@ before(async () => {
 
 beforeEach(async () => {
   await client.exec(
-    "delete from agent_cards; delete from agent_setup_card_dismissals; delete from organization_github_installations; delete from onboarding_skipped_steps",
+    "delete from agent_cards; delete from agent_setup_card_dismissals; delete from organization_github_installations; delete from onboarding_skipped_steps; delete from events",
   );
   for (const established of [PROJECT, SECOND, OTHER_PROJECT]) {
     await setStepsSkipped(established, [SETUP_ESTABLISHED], true, db);
@@ -128,6 +129,13 @@ function deps({
       rights: async () => rights,
       restricted: async () => restricted,
       appReady: async () => appReady,
+      offers: [
+        cacheUsageOffer(db, {
+          rights: async () => rights,
+          restricted: async () => restricted,
+          now: () => new Date("2026-12-18T10:00:00Z"),
+        }),
+      ],
     }),
     audit: createDrizzleAuditStore(db),
     checkApprover: async () => null,
@@ -285,4 +293,30 @@ test("the setup card waits behind an urgent card of the agent only", async () =>
   const calm = await found("Costs are stable", "info");
   const urgent = await found("Every run fails", "critical");
   assert.deepEqual(await ids(EMPTY), [urgent, CONNECT_GITHUB_CARD_ID, calm]);
+});
+
+test("the cache usage offer comes last, once the setup is over, and its skip is the member's own", async () => {
+  await client.exec(
+    `insert into events (project_id, received_at, input_tokens, output_tokens)
+     select id, '2026-12-18T09:00:00Z', 4000, 50 from projects, generate_series(1, 20)
+     where id in ('${PROJECT}', '${EMPTY}')`,
+  );
+  assert.deepEqual(await ids(EMPTY), [CONNECT_GITHUB_CARD_ID], "one setup card at a time");
+  assert.deepEqual(await ids(), [CONNECT_GITHUB_CARD_ID, CACHE_USAGE_CARD_ID]);
+
+  const cardId = CACHE_USAGE_CARD_ID.slice(0, 8);
+  assert.deepEqual(await act({ cardId, action: "accept" }), {
+    ok: false,
+    error:
+      "This card has nothing to accept or defer. Skip it, or follow its setup.prompt in the code of the agent.",
+  });
+  const skipped = await act({ cardId, action: "skip" });
+  assert.ok(skipped.ok);
+  assert.equal(skipped.card.myState?.status, "skipped");
+  assert.deepEqual(await ids(), [CONNECT_GITHUB_CARD_ID]);
+  assert.deepEqual(await ids(PROJECT, { user: "ben" }), [
+    CONNECT_GITHUB_CARD_ID,
+    CACHE_USAGE_CARD_ID,
+  ]);
+  assert.deepEqual(await listSkippedSteps(PROJECT, db), [SETUP_ESTABLISHED], "no step is skipped");
 });
