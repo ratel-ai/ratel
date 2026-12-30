@@ -27,11 +27,12 @@ test("a run gives its cost and time, and the change against the baseline of its 
   const view = experimentView(experiment, trials, "https://x", null, base);
   assert.equal(view.run?.figures.meanCostUsd, 0.03);
   assert.deepEqual(view.run?.variants[0].figures, view.run?.figures);
-  assert.equal(view.figuresDelta?.run?.costChange?.toFixed(3), "0.500");
-  assert.equal(view.figuresDelta?.run?.timeChange, -0.5);
+  assert.equal(view.figuresDelta?.run.comparison?.costChange?.toFixed(3), "0.500");
+  assert.equal(view.figuresDelta?.run.comparison?.timeChange, -0.5);
   assert.equal(experimentView(experiment, trials, "https://x").figuresDelta, null);
   const running = { ...experiment, state: "running" as const };
-  assert.equal(experimentView(running, trials, "https://x", null, base).figuresDelta, null);
+  const early = experimentView(running, trials, "https://x", null, base).figuresDelta;
+  assert.equal(early?.run.missing?.reason, "not_completed");
 });
 
 test("a matrix gives them for each variant, and no mean for the run", () => {
@@ -52,7 +53,7 @@ test("a matrix gives them for each variant, and no mean for the run", () => {
       ["small", null, 500],
     ],
   );
-  assert.equal(view.figuresDelta?.run, null);
+  assert.equal(view.figuresDelta?.run.missing?.reason, "variants");
   assert.deepEqual(
     view.figuresDelta?.variants.map(({ comparison }) => [
       comparison?.costChange,
@@ -69,4 +70,7 @@ test("a suite run has no figures: its evals can run different agents", () => {
   const { experiment, trials } = run("suite", { [EVAL]: { cases: { a: ["pass"] } } });
   const view = experimentView(experiment, trials, "https://x");
   assert.deepEqual([view.run, view.figuresDelta], [null, null]);
+  const base = run("base", { [EVAL]: { cases: { a: ["pass"] } } });
+  const against = experimentView(experiment, trials, "https://x", null, base);
+  assert.equal(against.figuresDelta?.run.missing?.reason, "suite_run");
 });

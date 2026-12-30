@@ -742,7 +742,10 @@ test("evals_get_run and evals_compare: the cost and the time, and their change a
     trials: async (id) => both.find((one) => one.experiment.id === id)?.trials ?? [],
     pinnedRun: async () => base,
   };
-  type Change = { run: { costChange: number; timeChange: number }; variants: unknown[] };
+  type Change = {
+    run: { comparison: { costChange: number; timeChange: number }; missing: null };
+    variants: unknown[];
+  };
   const read = ok<{ run: { figures: object; variants: unknown[] }; figuresDelta: Change }>(
     await call("evals_get_run", { runId: RUN }, deps),
   );
@@ -755,8 +758,8 @@ test("evals_get_run and evals_compare: the cost and the time, and their change a
     medianMs: 900,
     slowestMs: 900,
   });
-  assert.equal(read.data.figuresDelta.run.costChange, 0.5);
-  assert.equal(read.data.figuresDelta.run.timeChange, -0.5);
+  assert.equal(read.data.figuresDelta.run.comparison.costChange, 0.5);
+  assert.equal(read.data.figuresDelta.run.comparison.timeChange, -0.5);
   const compared = ok<{ figuresDelta: Change }>(
     await call("evals_compare", { runId: RUN, baselineRunId: BASE_RUN }, deps),
   );

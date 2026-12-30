@@ -69,8 +69,8 @@ export function experimentView(
 /**
  * The fields of a run of one eval (decision `runs-per-eval`): its eval, its dataset, its variants,
  * its score with the rule, the cost and the time of one run of the agent, and its deltas against the
- * baseline of its eval. Null for a suite run. `figuresDelta` is also null until the run ends, and
- * when the two runs do not compare.
+ * baseline of its eval. Null for a suite run. `figuresDelta` is null with no
+ * baseline; when the two runs do not compare, as while this one goes on, it says why.
  */
 export function runFields(
   experiment: Experiment,
@@ -78,6 +78,10 @@ export function runFields(
   baseline: Compared | null,
 ) {
   const { evalId, datasetId, variants } = experiment;
+  const other = baseline && baseline.experiment.id !== experiment.id ? baseline : null;
+  const figuresDelta = other
+    ? figureDifferences(other, { experiment, trials }, compare(other, { experiment, trials }))
+    : null;
   if (evalId === null) {
     return {
       evalId,
@@ -86,15 +90,13 @@ export function runFields(
       run: null,
       runDelta: null,
       runDeltaRefusal: null,
-      figuresDelta: null,
+      figuresDelta,
     };
   }
   const scored = runScore({ experiment, trials });
-  const other = baseline && baseline.experiment.id !== experiment.id ? baseline : null;
   const delta = other ? runDelta(other, { experiment, trials }) : null;
   const figures = figuresByVariant({ experiment, trials });
   const figuresOf = new Map(figures.variants.map((one) => [one.index, one.figures]));
-  const comparison = other ? compare(other, { experiment, trials }) : null;
   return {
     evalId,
     datasetId,
@@ -112,10 +114,7 @@ export function runFields(
         figures: variant ? (figuresOf.get(variant.index) ?? figures.run) : figures.run,
       })),
     },
-    figuresDelta:
-      other && comparison?.ok
-        ? figureDifferences(other, { experiment, trials }, comparison.cases)
-        : null,
+    figuresDelta,
     runDelta: delta?.ok ? { score: delta.score } : null,
     runDeltaRefusal: delta && !delta.ok ? { reason: delta.reason, message: delta.message } : null,
   };

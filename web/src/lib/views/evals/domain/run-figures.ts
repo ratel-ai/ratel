@@ -1,5 +1,5 @@
-import { type ComparedCase, isShared } from "./compare";
-import type { Experiment, Trial } from "./experiment";
+import { type ComparedCase, type CompareRefusal, type Comparison, isShared } from "./compare";
+import type { Experiment, Trial, Variant } from "./experiment";
 
 /**
  * What one run of the agent costs and how long it takes, from the trials of an eval run, and the
@@ -21,7 +21,7 @@ export type RunFigures = {
    * error. They are not in the median: an agent that breaks at once is not a fast one.
    */
   noTime: number;
-  /** The three costs and times are null when no trial has one. */
+  /** Each cost is null when no trial has one, and each time when no trial has one. */
   totalCostUsd: number | null;
   meanCostUsd: number | null;
   medianMs: number | null;
@@ -40,7 +40,7 @@ export type FiguresByVariant = {
 
 /** A run as the figures read it. */
 export type FiguredRun = {
-  experiment: Pick<Experiment, "evalId" | "variants">;
+  experiment: Pick<Experiment, "evalId" | "variants" | "params">;
   trials: ReadonlyArray<FigureTrial & Pick<Trial, "variant">>;
 };
 
@@ -54,12 +54,30 @@ export type FigureComparison = {
   timeChange: number | null;
 };
 
-/** The differences between two runs of one eval, for the run or for each variant. */
+/** Why there is no comparison of the cost and the time. */
+export type NoComparison = {
+  reason:
+    | "variants"
+    | "baseline_variants"
+    | "no_such_variant"
+    | "other_eval"
+    | "suite_run"
+    | CompareRefusal["reason"];
+  message: string;
+};
+
+/** One change against the baseline, with the params that each side gave to its agent. */
+export type FigureChange = {
+  /** The params of the run, over the ones of its eval, with the ones of the variant. */
+  params: Record<string, unknown>;
+  /** Null when the baseline has no trials to compare with. */
+  baselineParams: Record<string, unknown> | null;
+} & ({ comparison: FigureComparison; missing: null } | { comparison: null; missing: NoComparison });
+
+/** The changes between two runs, for the run and for each variant of its matrix. */
 export type FigureDifferences = {
-  /** Null when one of the runs has more than one variant: `variants` then has the differences. */
-  run: FigureComparison | null;
-  /** Of each variant of the candidate. Null: the baseline has a matrix with no such params. */
-  variants: Array<{ index: number; comparison: FigureComparison | null }>;
+  run: FigureChange;
+  variants: Array<{ index: number } & FigureChange>;
 };
 
 /** Of the trials that ended: a run that goes on has figures so far. */
@@ -122,30 +140,98 @@ export function compareFigures(
 
 /**
  * The figures of `compareFigures` for two runs of one eval. A variant reads the variant of the
- * baseline with the same params, else the baseline run when it has no matrix. Null for
- * two evals and for a suite run: they can run different agents.
+ * baseline with the same params, else the baseline run when it has no matrix. Two evals, and the
+ * evals of a suite run, can run different agents: there is no comparison then.
  */
 export function figureDifferences(
   baseline: FiguredRun,
   candidate: FiguredRun,
-  cases: readonly ComparedCase[],
-): FigureDifferences | null {
-  const { evalId } = candidate.experiment;
-  if (evalId === null || baseline.experiment.evalId !== evalId) return null;
-  const [before, after] = [baseline.experiment.variants, candidate.experiment.variants];
+  compared: Pick<Comparison, "ok" | "cases"> | CompareRefusal,
+): FigureDifferences {
+  const { variants } = candidate.experiment;
+  const [only] = variants.length === 1 ? variants : [];
+  const params = paramsOf(candidate, only);
+  const none = (missing: NoComparison) => ({
+    params,
+    baselineParams: null,
+    comparison: null,
+    missing,
+  });
+  if (!compared.ok) {
+    const { reason, message } = compared;
+    return { run: none({ reason, message }), variants: [] };
+  }
+  const refused = wholeRefusal(baseline, candidate);
+  if (refused) return { run: none(refused), variants: [] };
+
+  const before = baseline.experiment.variants;
   const of = ({ trials }: FiguredRun, index: number) =>
     trials.filter(({ variant }) => variant === index);
+  const change = (from: Variant | undefined, before: FiguredRun["trials"], to?: Variant) => ({
+    params: paramsOf(candidate, to),
+    baselineParams: paramsOf(baseline, from),
+    comparison: compareFigures(
+      before,
+      to ? of(candidate, to.index) : candidate.trials,
+      compared.cases,
+    ),
+    missing: null,
+  });
+  const run =
+    variants.length > 1
+      ? none(MISSING.variants)
+      : before.length > 1
+        ? none(MISSING.baseline_variants)
+        : change(before[0], baseline.trials, only);
   return {
-    run:
-      before.length > 1 || after.length > 1
-        ? null
-        : compareFigures(baseline.trials, candidate.trials, cases),
-    variants: after.map(({ index, params }) => {
-      const same = before.find((one) => paramsKey(one.params) === paramsKey(params));
-      const trials = same ? of(baseline, same.index) : before.length === 0 ? baseline.trials : null;
-      return { index, comparison: trials && compareFigures(trials, of(candidate, index), cases) };
+    run,
+    variants: variants.map((variant) => {
+      const same = before.find((one) => paramsKey(one.params) === paramsKey(variant.params));
+      if (same) return { index: variant.index, ...change(same, of(baseline, same.index), variant) };
+      if (before.length === 0) {
+        return { index: variant.index, ...change(undefined, baseline.trials, variant) };
+      }
+      return {
+        index: variant.index,
+        ...none(MISSING.no_such_variant),
+        params: paramsOf(candidate, variant),
+      };
     }),
   };
+}
+
+const MISSING = {
+  variants: {
+    reason: "variants",
+    message: "This run has more than one variant. Read the change of each variant.",
+  },
+  baseline_variants: {
+    reason: "baseline_variants",
+    message:
+      "The earlier run has more than one variant, so there is no one cost and time to compare with.",
+  },
+  no_such_variant: {
+    reason: "no_such_variant",
+    message: "The earlier run has no variant with these params.",
+  },
+  other_eval: {
+    reason: "other_eval",
+    message: "The two runs are of two evals, which can run different agents.",
+  },
+  suite_run: {
+    reason: "suite_run",
+    message: "A suite run holds many evals, which can run different agents.",
+  },
+} as const satisfies Record<string, NoComparison>;
+
+function wholeRefusal(baseline: FiguredRun, candidate: FiguredRun): NoComparison | null {
+  const [before, after] = [baseline.experiment.evalId, candidate.experiment.evalId];
+  if (before === null || after === null) return MISSING.suite_run;
+  return before === after ? null : MISSING.other_eval;
+}
+
+function paramsOf({ experiment }: FiguredRun, variant?: Variant): Record<string, unknown> {
+  return { ...experiment.params, ...variant?.params };
 }
 
 /** One figure as text: `$0.046`, and `no cost: 1 of 8 runs` when a run has none. */
@@ -187,7 +273,11 @@ export function timeText(figures: FigureComparison): string {
 }
 
 function oneCost(figures: RunFigures, value: number | null): FigureText {
-  if (value === null) return { value: ran(figures) ? NO_COST : NO_FIGURE, note: null };
+  // A matrix has a total and no mean: its agent did report a cost.
+  if (value === null) {
+    const silent = figures.totalCostUsd === null && ran(figures);
+    return { value: silent ? NO_COST : NO_FIGURE, note: null };
+  }
   return { value: usd(value), note: missingNote("noCost", [{ figures }]) };
 }
 

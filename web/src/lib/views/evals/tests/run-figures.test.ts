@@ -221,8 +221,13 @@ const ofVariant = (variant: number, costUsd: number | null, durationMs: number) 
 });
 const BIG = { index: 0, params: { model: "big", tone: "short" } };
 const SMALL = { index: 1, params: { model: "small", tone: "short" } };
-const figured = (variants: Variant[], trials: FiguredRun["trials"], evalId: string | null = "e") =>
-  ({ experiment: { evalId, variants }, trials }) satisfies FiguredRun;
+const figured = (
+  variants: Variant[],
+  trials: FiguredRun["trials"],
+  evalId: string | null = "e",
+  params: Record<string, unknown> = {},
+) => ({ experiment: { evalId, variants, params }, trials }) satisfies FiguredRun;
+const COMPARED = { ok: true as const, cases: [compared("a", "unchanged")] };
 
 test("the figures have no float noise", () => {
   const { totalCostUsd, meanCostUsd } = runFigures([0.1, 0.2, 0.3].map((usd) => trial(usd, 1)));
@@ -251,7 +256,6 @@ test("a matrix has the figures of each variant, and the run has no mean over its
 });
 
 test("the difference of a matrix is the one of each variant, with the same params", () => {
-  const cases = [compared("a", "unchanged")];
   // The other order of the variants and of the params.
   const before = figured(
     [
@@ -264,30 +268,69 @@ test("the difference of a matrix is the one of each variant, with the same param
     [BIG, SMALL, { index: 2, params: { model: "new", tone: "short" } }],
     [ofVariant(0, 0.4, 8_000), ofVariant(1, 0.01, 500), ofVariant(2, 1, 1)],
   );
-  const found = figureDifferences(before, after, cases);
-  assert.equal(found?.run, null);
+  const found = figureDifferences(before, after, COMPARED);
+  assert.equal(found.run.missing?.reason, "variants");
   assert.deepEqual(
-    found?.variants.map(({ comparison: one }) => one && [one.costChange, one.timeChange]),
+    found.variants.map(({ comparison: one }) => one && [one.costChange, one.timeChange]),
     [[1, 0], [0, -0.5], null],
+  );
+  assert.deepEqual(
+    found.variants.map(({ missing }) => missing?.reason ?? null),
+    [null, null, "no_such_variant"],
   );
 });
 
 test("each variant reads a baseline with no matrix, and a run with no matrix reads no matrix", () => {
-  const cases = [compared("a", "unchanged")];
   const single = figured([], [ofVariant(0, 0.2, 4_000)]);
   const matrix = figured([BIG, SMALL], [ofVariant(0, 0.4, 8_000), ofVariant(1, 0.1, 2_000)]);
+  const changes = figureDifferences(single, matrix, COMPARED).variants;
   assert.deepEqual(
-    figureDifferences(single, matrix, cases)?.variants.map(
-      ({ comparison: one }) => one?.costChange,
-    ),
+    changes.map(({ comparison: one }) => one?.costChange),
     [1, -0.5],
   );
-  assert.deepEqual(figureDifferences(matrix, single, cases), { run: null, variants: [] });
-  assert.equal(figureDifferences(single, single, cases)?.run?.costChange, 0);
-  const suite = figured([], single.trials, null);
-  assert.equal(figureDifferences(suite, suite, cases), null, "a suite run holds many evals");
-  const other = figured([], single.trials, "other");
-  assert.equal(figureDifferences(other, single, cases), null, "two evals can run two agents");
+  const back = figureDifferences(matrix, single, COMPARED);
+  assert.deepEqual(back.variants, []);
+  assert.equal(back.run.comparison, null);
+  assert.equal(back.run.missing?.reason, "baseline_variants");
+  assert.equal(figureDifferences(single, single, COMPARED).run.comparison?.costChange, 0);
+});
+
+test("a change names the params of both runs, also with no matrix", () => {
+  const trials = [ofVariant(0, 0.2, 4_000)];
+  const small = figured([], trials, "e", { model: "small", tone: "short" });
+  const large = figured([], trials, "e", { model: "large", tone: "short" });
+  const { run } = figureDifferences(small, large, COMPARED);
+  assert.deepEqual(run.baselineParams, { model: "small", tone: "short" });
+  assert.deepEqual(run.params, { model: "large", tone: "short" });
+  const matrix = figured([{ index: 0, params: { model: "big" } }], trials, "e", { tone: "short" });
+  const [variant] = figureDifferences(small, matrix, COMPARED).variants;
+  assert.deepEqual(variant.params, { model: "big", tone: "short" });
+  assert.deepEqual(variant.baselineParams, { model: "small", tone: "short" });
+});
+
+test("each missing comparison says why", () => {
+  const trials = [ofVariant(0, 0.2, 4_000)];
+  const single = figured([], trials);
+  const why = (before: FiguredRun, after: FiguredRun) => {
+    const { run, variants } = figureDifferences(before, after, COMPARED);
+    assert.deepEqual([run.comparison, variants], [null, []]);
+    return run.missing?.reason;
+  };
+  assert.equal(why(figured([], trials, null), figured([], trials, null)), "suite_run");
+  assert.equal(why(figured([], trials, "other"), single), "other_eval");
+  const refusal = { ok: false, reason: "not_completed", message: "It runs.", scorers: [] } as const;
+  assert.deepEqual(figureDifferences(single, single, { ...refusal, scorers: [] }).run.missing, {
+    reason: "not_completed",
+    message: "It runs.",
+  });
+});
+
+test("a matrix whose trials all have a cost never says that no cost is reported", () => {
+  const { run } = figuresByVariant(
+    figured([BIG, SMALL], [ofVariant(0, 0.02, 1), ofVariant(1, 0.02, 1)]),
+  );
+  const { meanCost, totalCost } = figureTexts(run);
+  assert.deepEqual([meanCost.value, totalCost.value], ["—", "$0.040"]);
 });
 
 test("the figures of one run as text use the words of the comparison", () => {

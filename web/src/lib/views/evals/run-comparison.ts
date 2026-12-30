@@ -4,11 +4,12 @@ import {
   type CaseSide,
   type CaseStatus,
   type ComparedCase,
+  type Comparison,
   changedCases,
   compare,
   type Verdict,
 } from "./domain/compare";
-import { costText, type FigureComparison, figureDifferences, timeText } from "./domain/run-figures";
+import { costText, type FigureChange, figureDifferences, timeText } from "./domain/run-figures";
 import { paramsText } from "./eval-page";
 import { runHref } from "./paths";
 
@@ -27,11 +28,13 @@ export type ChangedCase = {
   after: CaseStatus | null;
 };
 
-/**
- * The cost and the time of one run of the agent before and after, as the pull request comment says
- * them. `label` has the params of a variant, and is null for the run as a whole.
- */
-export type ComparedFigures = { label: string | null } & (
+/** The cost and the time of one run of the agent before and after, as the pull request comment says them. */
+export type ComparedFigures = {
+  /** The index of the variant. Null for the run as a whole. */
+  variant: number | null;
+  /** The params of the variant, and the ones that differ from the run before. Null: no such params. */
+  label: string | null;
+} & (
   | { cost: string; time: string }
   /** Why there are none. */
   | { missing: string }
@@ -83,41 +86,46 @@ export function runComparison(
       after: candidate?.status ?? null,
     })),
     excludedMessage: comparison.excludedMessage,
-    figures: figuresOf(before, after, comparison.cases),
+    figures: figuresOf(before, after, comparison),
   };
 }
 
-function figuresOf(
-  before: Compared,
-  after: Compared,
-  cases: readonly ComparedCase[],
-): ComparedFigures[] {
-  const text = (figures: FigureComparison) => ({
-    cost: costText(figures),
-    time: timeText(figures),
-  });
-  const found = figureDifferences(before, after, cases);
-  if (!found) return [];
-  const { variants } = after.experiment;
-  const labelOf = (index: number) =>
-    paramsText(variants.find((one) => one.index === index)?.params ?? {});
-  if (found.run) {
-    // At most one variant on each side. With other params before, the label has both.
-    const labels = [before.experiment.variants[0], variants[0]].flatMap((one) =>
-      one ? [paramsText(one.params)] : [],
-    );
-    return [{ label: [...new Set(labels)].join(" → ") || null, ...text(found.run) }];
+function figuresOf(before: Compared, after: Compared, comparison: Comparison): ComparedFigures[] {
+  const { run, variants } = figureDifferences(before, after, comparison);
+  if (variants.length > 1) {
+    return variants.map((one) => comparedFigures(one, one.index, paramsAt(after, one.index)));
   }
-  if (found.variants.length === 0) return [{ label: null, missing: BEFORE_IS_MATRIX }];
-  return found.variants.map(({ index, comparison }) => ({
-    label: labelOf(index),
-    ...(comparison ? text(comparison) : { missing: NOT_BEFORE }),
-  }));
+  return [comparedFigures(run, null, after.experiment.variants[0]?.params ?? {})];
 }
 
-const BEFORE_IS_MATRIX =
-  "The earlier run has more than one variant, so there is no one cost and time to compare with.";
-const NOT_BEFORE = "The earlier run has no variant with these params.";
+function comparedFigures(
+  change: FigureChange,
+  variant: number | null,
+  own: Record<string, unknown>,
+): ComparedFigures {
+  const at = { variant, label: changeLabel(change, own) };
+  return change.comparison
+    ? { ...at, cost: costText(change.comparison), time: timeText(change.comparison) }
+    : { ...at, missing: change.missing.message };
+}
+
+const paramsAt = ({ experiment }: Compared, index: number) =>
+  experiment.variants.find((one) => one.index === index)?.params ?? {};
+
+/** `model=small → model=large`: the params of the variant (`own`) and the ones that differ. */
+function changeLabel(
+  { params, baselineParams }: FigureChange,
+  own: Record<string, unknown>,
+): string | null {
+  const before = baselineParams ?? params;
+  const names = [...new Set([...Object.keys(before), ...Object.keys(params)])].filter(
+    (name) => name in own || JSON.stringify(before[name]) !== JSON.stringify(params[name]),
+  );
+  if (names.length === 0) return null;
+  const text = (of: Record<string, unknown>) =>
+    paramsText(Object.fromEntries(names.flatMap((name) => (name in of ? [[name, of[name]]] : []))));
+  return [...new Set([text(before), text(params)])].join(" → ");
+}
 
 /** Whether a run belongs to the eval. A suite run from before holds many evals. */
 export function runOfEval(experiment: Compared["experiment"], evalId: string): boolean {

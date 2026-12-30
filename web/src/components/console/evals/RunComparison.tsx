@@ -68,8 +68,14 @@ export function RunComparison({
             <Passing label="After" count={comparison.after} />
           </div>
           {comparison.figures.map((figures) => (
-            <Figures key={figures.label ?? ""} figures={figures} />
+            <Figures key={figures.variant ?? "run"} figures={figures} />
           ))}
+          {comparison.figures.some((figures) => "cost" in figures) ? (
+            <p className="text-xs text-fg-subtle">
+              One run of the agent is one trial. The change reads only the rows that are in both
+              runs.
+            </p>
+          ) : null}
           {comparison.excludedMessage ? (
             <Callout tone="warning">{comparison.excludedMessage}</Callout>
           ) : null}

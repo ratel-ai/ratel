@@ -437,6 +437,7 @@ test("a run with no matrix shows its cost and time, and their change against ano
   assert.match(text, /Slowest run\s*3\.9 s/);
   assert.match(text, /Mean cost of one run:\s*\$0\.032 → \$0\.045 \(no cost: 1 of 2 runs after\)/);
   assert.match(text, /Median time of one run:\s*4\.2 s → 3\.9 s \(−7%\)/);
+  assert.match(text, /One run of the agent is one trial\. The change reads only the rows/);
   const matrix = figured("r1", 0.032, 4_200);
   matrix.experiment.variants = ["a", "b"].map((model, index) => ({ index, params: { model } }));
   assert.match(page(runComparison(PROJECT_ID, "e1", matrix, after)), /more than one variant/);

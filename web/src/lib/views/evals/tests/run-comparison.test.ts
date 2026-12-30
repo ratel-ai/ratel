@@ -74,7 +74,7 @@ test("the comparison has the cost and the time in the words of the pull request 
   assert.ok(model?.ok);
   assert.equal(model.verdict, "unchanged", "the figures never change the verdict");
   assert.deepEqual(model.figures, [
-    { label: null, cost: "$0.032 → $0.045 (+41%)", time: "4.2 s → 3.9 s (−7%)" },
+    { variant: null, label: null, cost: "$0.032 → $0.045 (+41%)", time: "4.2 s → 3.9 s (−7%)" },
   ]);
 });
 
@@ -101,20 +101,58 @@ const SAME_TIME = "1.0 s → 1.0 s (0%)";
 test("a matrix compares each variant, and says when the run before has no such variant", () => {
   const after = matrixOf(AFTER, { big: 0.04, small: 0.01 });
   assert.deepEqual(figuresOf(matrixOf(BEFORE, { small: 0.02, old: 1 }), after), [
-    { label: "model=big", missing: "The earlier run has no variant with these params." },
-    { label: "model=small", cost: "$0.020 → $0.010 (−50%)", time: SAME_TIME },
+    {
+      variant: 0,
+      label: "model=big",
+      missing: "The earlier run has no variant with these params.",
+    },
+    { variant: 1, label: "model=small", cost: "$0.020 → $0.010 (−50%)", time: SAME_TIME },
   ]);
   // The big model was never in this run: a change against the small one would mislead.
   assert.ok("missing" in figuresOf(matrixOf(BEFORE, { small: 0.02 }), after)[0]);
   assert.deepEqual(figuresOf(figured(BEFORE, 0.02, 1_000), after), [
-    { label: "model=big", cost: "$0.020 → $0.040 (+100%)", time: SAME_TIME },
-    { label: "model=small", cost: "$0.020 → $0.010 (−50%)", time: SAME_TIME },
+    {
+      variant: 0,
+      label: "Defaults → model=big",
+      cost: "$0.020 → $0.040 (+100%)",
+      time: SAME_TIME,
+    },
+    {
+      variant: 1,
+      label: "Defaults → model=small",
+      cost: "$0.020 → $0.010 (−50%)",
+      time: SAME_TIME,
+    },
   ]);
+});
+
+test("the label names the params that differ between the runs, also when no run has a matrix", () => {
+  const plain = (id: string, params: Record<string, unknown>) => {
+    const made = figured(id, 0.02, 1_000);
+    made.experiment.params = params;
+    return made;
+  };
+  const labelOf = (before: Compared, after: Compared) => figuresOf(before, after)[0].label;
+  const [small, large] = ["small", "large"].map((model) => ({ model, tone: "short" }));
+  assert.equal(labelOf(plain(BEFORE, small), plain(AFTER, large)), "model=small → model=large");
+  assert.equal(
+    labelOf(plain(BEFORE, {}), plain(AFTER, { model: "large" })),
+    "Defaults → model=large",
+  );
+  assert.equal(labelOf(plain(BEFORE, small), plain(AFTER, small)), null);
+  // Only the earlier run has a matrix, of one model: its params are not the ones of this run.
+  const one = matrixOf(BEFORE, { big: 0.02 });
+  assert.equal(labelOf(one, plain(AFTER, { model: "small" })), "model=big → model=small");
 });
 
 test("one variant shows its params, and a run after a matrix says why it has no figures", () => {
   assert.deepEqual(figuresOf(matrixOf(BEFORE, { big: 0.02 }), matrixOf(AFTER, { small: 0.01 })), [
-    { label: "model=big → model=small", cost: "$0.020 → $0.010 (−50%)", time: SAME_TIME },
+    {
+      variant: null,
+      label: "model=big → model=small",
+      cost: "$0.020 → $0.010 (−50%)",
+      time: SAME_TIME,
+    },
   ]);
   const [same] = figuresOf(matrixOf(BEFORE, { big: 1 }), matrixOf(AFTER, { big: 1 }));
   assert.equal(same.label, "model=big");
@@ -122,4 +160,20 @@ test("one variant shows its params, and a run after a matrix says why it has no 
   assert.deepEqual(rest, []);
   assert.ok("missing" in only);
   assert.match(only.missing, /more than one variant/);
+});
+
+test("two suite runs say why they have no change in cost and time", () => {
+  const suite = (id: string) => run(id, { [EVAL]: { cases: { a: ["pass"] } } });
+  const [only] = figuresOf(suite(BEFORE), suite(AFTER));
+  assert.ok("missing" in only);
+  assert.match(only.missing, /suite run holds many evals/);
+});
+
+test("two variants with the same params keep a line each", () => {
+  const after = matrixOf(AFTER, { a: 0.01, b: 0.02 });
+  for (const variant of after.experiment.variants) variant.params = { model: "same" };
+  assert.deepEqual(
+    figuresOf(figured(BEFORE, 0.02, 1_000), after).map(({ variant }) => variant),
+    [0, 1],
+  );
 });
