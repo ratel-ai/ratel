@@ -5,10 +5,11 @@ import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
 import { getMetric } from "@/lib/synthesis/metrics/catalog";
 import { chartModel, formatMetric } from "@/lib/views/dashboards/chart-model";
 import { aggregationLabel } from "@/lib/views/dashboards/widget";
-import type { CardEvidenceData } from "@/lib/views/home/card-evidence";
+import type { CardEvidenceData, EvidencePlan } from "@/lib/views/home/card-evidence";
 import { chartNote, limitReading, wrongSideNote } from "@/lib/views/home/evidence-reading";
 import { overTime } from "@/lib/views/home/pictures/choose";
-import { Hero, TEXT } from "./frame";
+import { FactRows } from "./FactsEvidence";
+import { Hero, PARAGRAPH, TEXT } from "./frame";
 import { LineNames, TimeChart } from "./TimeChart";
 
 /** The evidence that is a chart: a widget of a dashboard, and an alert with its limit. */
@@ -86,14 +87,24 @@ export function ChartEvidence({ projectId, data }: { projectId: string; data: Da
   );
 }
 
-export function AlertEvidence({ data }: { data: Data<"alert"> }) {
+export function AlertEvidence({
+  data,
+  facts,
+}: {
+  data: Data<"alert">;
+  facts: EvidencePlan["facts"];
+}) {
   const [now] = useState(() => new Date());
   const { chart, rule, threshold, below } = data;
   const measure = chart?.form.measures[0];
   const rules = `${rule}.`;
+  // A query with no chart, or one that did not answer: the rule, and what the card found.
   if (!chart || !measure) {
     return (
-      <p className="text-[21px] leading-[30px] tracking-[-0.02em] text-pretty text-fg">{rules}</p>
+      <div className="flex min-h-0 flex-1 flex-col gap-6">
+        <p className={`shrink-0 text-pretty text-fg ${PARAGRAPH}`}>{rules}</p>
+        {facts.length > 0 ? <FactRows facts={facts} /> : null}
+      </div>
     );
   }
   const { result } = chart;

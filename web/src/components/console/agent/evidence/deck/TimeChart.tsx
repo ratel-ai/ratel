@@ -42,7 +42,7 @@ const HALO = 11;
 /** The least room for one date, in px. */
 const DATE_ROOM = 62;
 /** Readings this far apart have a mark each, in px: closer ones read as one line. */
-const MARK_ROOM = 40;
+const MARK_ROOM = 34;
 const DENSE_ROOM = 6;
 /** About the width of one character of a label, in px. */
 const LABEL_CHAR = 6.8;
