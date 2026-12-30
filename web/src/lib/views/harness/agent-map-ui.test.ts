@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { createElement } from "react";
+import { HarnessHome } from "@/components/console/harness/HarnessHome";
+import { stepsOf } from "@/components/console/harness/map-layout";
+import { LearnedPartView, PartView } from "@/components/console/harness/PartView";
 import {
   type AgentMap as AgentMapModel,
   type MapPart,
@@ -11,9 +14,6 @@ import {
   type Suggestion,
 } from "@/lib/views/harness/map-model";
 import { render, visibleText } from "@/lib/views/tasks/test-support";
-import { HarnessHome } from "./HarnessHome";
-import { stepsOf } from "./map-layout";
-import { LearnedPartView, PartView } from "./PartView";
 
 const suggestion = (id: string, over: Partial<Suggestion> = {}): Suggestion => ({
   id,
@@ -133,7 +133,10 @@ test("before a light runs, and with reduced motion, the whole run is written and
   assert.doesNotMatch(html, /data-lit/);
   assert.match(visibleText(html), /The user asks\. .*It answers the user\./);
   // Each animation and transition of the map is inside the media query that asks for motion.
-  const css = readFileSync(new URL("./harness-map.css", import.meta.url), "utf8");
+  const css = readFileSync(
+    new URL("../../../components/console/harness/harness-map.css", import.meta.url),
+    "utf8",
+  );
   const [still = "", moving = ""] = css.split("@media (prefers-reduced-motion: no-preference)");
   assert.doesNotMatch(still, /animation|transition/);
   assert.match(moving, /animation/);
