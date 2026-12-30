@@ -14,7 +14,7 @@ compileRql(text, { now, window?: { from, to, by? }, filter?, console?, propertie
   | { ok: true, query, columns: { name, type }[], table, window: { from, to }, limit, ownLimit, oneRow }
   | { ok: false, error: { code, message, fix, at?, property?, retryAfterMs? } }>
 describeRqlSchema(properties?): RqlSchemaDescription   // for describe_rql_schema
-rqlGuide(): string                                     // for the search of the Project Agent
+rqlGuide(now?): string                                 // for the search of the Project Agent
 runRql(compiled, { projectId }, deps?):
   | { ok: true, columns: { name, type }[], rows: unknown[][], truncated: boolean }
   | { ok: false, error: { code, message, fix } }

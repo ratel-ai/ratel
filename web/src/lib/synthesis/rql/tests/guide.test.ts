@@ -4,7 +4,7 @@ import { compileRql, describeRqlSchema, rqlGuide } from "../compile";
 import { RQL_FUNCTIONS, RQL_TABLES } from "../domain/catalog";
 
 const NOW = new Date("2026-11-25T12:00:00.000Z");
-const guide = rqlGuide();
+const guide = rqlGuide(NOW);
 
 /** The columns that the guide gives for a table, as a reader of it sees them. */
 function guideColumns(table: string): { name: string; type: string }[] {
@@ -72,6 +72,10 @@ test("what the guide says that RQL does not have is refused", async () => {
     assert.ok(guide.includes(name), name);
     assert.equal((await compileRql(query, { now: NOW })).ok, false, query);
   }
+});
+
+test("the guide gives the time now, so that a reader can give a window", () => {
+  assert.ok(guide.includes("The time now is 2026-11-25T12:00:00Z."));
 });
 
 test("the guide is a small part of the full description", () => {

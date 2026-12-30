@@ -10,7 +10,7 @@ import { RQL_LIMITS } from "./limits";
 
 const SYNTAX = [
   "One SELECT from one table. There is no JOIN, UNION, WITH, CASE, INTERVAL, cast or now(). One subquery in FROM is permitted, with a name: from (select ...) as s.",
-  `The params of run_rql are text (the query), since and until. The window comes from since and until, not from the query: 2026-11-01T00:00:00Z, at most ${RQL_LIMITS.maxWindowDays} days. Without them it is the last ${RQL_LIMITS.defaultWindowHours} hours, and the result gives that window: read the time of now there. In a query, compare a timestamp with a text: '2026-11-01T00:00:00Z'.`,
+  `The params of run_rql are text (the query), since and until. The window comes from since and until, not from the query: 2026-11-01T00:00:00Z, at most ${RQL_LIMITS.maxWindowDays} days. Without them it is the last ${RQL_LIMITS.defaultWindowHours} hours. In a query, compare a timestamp with a text: '2026-11-01T00:00:00Z'.`,
   "Count rows with count(*), and the rows of a condition with count_if(condition).",
   "The size of a time bucket is a text and comes first: time_bucket('1 hour', started_at).",
   "Test a text_list with contains(tools, 'name'), and group by its values with each(tools).",
@@ -25,7 +25,8 @@ const EXAMPLES = [
   "select trace_id, span_id, name, attributes['error.type'] as error_type from events where status = 'error' order by started_at desc limit 20",
 ];
 
-export function rqlGuide(): string {
+/** The guide at `now`: the reader needs the time to give a window. */
+export function rqlGuide(now: Date = new Date()): string {
   return [
     "RQL tables. A column with no type is text.",
     ...RQL_TABLES.map(
@@ -39,6 +40,7 @@ export function rqlGuide(): string {
     ),
     `Functions, and no others: ${RQL_FUNCTIONS.map((fn) => fn.signature).join("; ")}.`,
     ...SYNTAX,
+    `The time now is ${now.toISOString().replace(/\.\d+Z$/, "Z")}.`,
     "Examples:",
     ...EXAMPLES,
   ].join("\n");

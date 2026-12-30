@@ -136,7 +136,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
       description:
         "Runs one RQL (Ratel Query Language) SELECT over the trace data of the project and gives a table: the columns, the rows and a cut mark. describe_rql_schema gives the tables and the rules. An error gives a code, a message and a fix.",
       keywords: ["rql", "run rql", "sql over traces", "ad hoc query"],
-      guide: rqlGuide,
+      guide: () => rqlGuide(deps.now()),
       scope: "project",
       mutates: false,
       params: z.object({

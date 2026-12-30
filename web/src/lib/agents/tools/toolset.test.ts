@@ -6,7 +6,6 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import type { DispatchResult } from "@/lib/mcp/dispatch";
 import { assembleOperations } from "@/lib/mcp/operations";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
-import { rqlGuide } from "@/lib/synthesis/rql/compile";
 import { riskClass } from "./risk";
 import { type AgentToolsetDeps, buildAgentToolset } from "./toolset";
 
@@ -242,7 +241,9 @@ test("the first search that finds an operation with a guide gives the guide, and
 test("over the real operations, the agent has the RQL guide when it finds run_rql", async () => {
   const toolset = await buildAgentToolset({ auth }, { evalsEnabled: async () => false });
   const hits = await searchHits(toolset, "run an RQL query over traces");
-  assert.equal(hits.find((hit) => hit.toolId === "run_rql")?.guide, rqlGuide());
+  const guide = hits.find((hit) => hit.toolId === "run_rql")?.guide ?? "";
+  assert.match(guide, /^- events\(trace_id, /m);
+  assert.match(guide, /The time now is \d{4}-/);
   assert.deepEqual(
     hits.filter((hit) => hit.guide).map((hit) => hit.toolId),
     ["run_rql"],
