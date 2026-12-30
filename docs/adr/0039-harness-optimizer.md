@@ -280,6 +280,9 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
       prompt.
     - One round in 7 days for each part, and one open at a time. After two rounds with no gain Ratel stops,
       until something changes. No round starts while a result waits or a new text is compared.
+    - A round that Ratel starts learns and tests on the days of the drop, when they have at least 40
+      tasks. With all unread tasks, a small project would train on the healthy days before it. A round of a
+      person still reads all of them.
     - With a cost that is not known, only a person starts a round.
     - These numbers are first guesses in one file (`thresholds.ts`). No real project chose them.
 20. **Ratel sees a new text go live, compares, and offers the way back** (`sight.ts`, `live-texts.ts`,

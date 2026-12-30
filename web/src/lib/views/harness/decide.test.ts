@@ -130,15 +130,23 @@ test("tool errors, another model and other tools block a round", () => {
   assert.equal(blockOf({ ...same, tools: [stopped] }), null);
 });
 
-test("the words say what fell, the largest drop first", () => {
+test("the words say what fell, the largest drop first, and what is only too low", () => {
   const rule = (name: string, recent: [number, number], normal: [number, number]) => ({
     id: name,
     name,
     ...levels(recent, normal),
   });
   const text = dropText([
-    rule("Kind", [100, 80], [100, 90]),
+    rule("Kind", [100, 75], [100, 95]),
     rule("Says the date", [100, 60], [100, 95]),
   ]);
   assert.equal(text, '"Says the date" fell from 95% to 60%, and 1 more rule fell.');
+  // 57% to 50% on so few tasks is chance: the rule is only too low, and it did not fall.
+  const low = rule("No limits", [42, 21], [126, 72]);
+  assert.equal(dropText([low]), '"No limits" passes only 50%, and Ratel wants 80%.');
+  assert.equal(
+    dropText([low, rule("Kind", [100, 80], [100, 98])]),
+    '"Kind" fell from 98% to 80%, and 1 more rule is too low.',
+    "a real drop comes before a level that is only low",
+  );
 });

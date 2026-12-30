@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { eq } from "drizzle-orm";
+import { traceTurns } from "@/lib/ledger/schema";
 import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
 import { sandboxes, sandboxRuns, sandboxVersions } from "@/lib/views/sandboxes/schema";
 import { loadHarnessCases, prepareCases } from "../cases";
 import { getHarnessRun, insertHarnessRun, updateHarnessRun } from "../queries";
+import { HARNESS_ACTOR } from "../types";
 import { BASE_TEXT, harnessTraces, seedPrompt, seedTurns } from "./test-support";
 
 const TURNS = Array.from({ length: 40 }, (_, minute) => ({
@@ -18,7 +21,7 @@ async function setup(over: Parameters<typeof harnessTraces>[0] = {}) {
   const { db } = await createEvalsDb();
   const prompt = await seedPrompt(db);
   const deps = { db, datasets: createDrizzleDatasetStore(db), traces: harnessTraces(over) };
-  const newRun = (splitFrom: string | null = null) =>
+  const newRun = (splitFrom: string | null = null, startedBy = "user_1") =>
     insertHarnessRun(
       {
         projectId: PROJECT_ID,
@@ -31,7 +34,7 @@ async function setup(over: Parameters<typeof harnessTraces>[0] = {}) {
         methods: ["gepa"],
         seed: "seed",
         splitFrom,
-        startedBy: "user_1",
+        startedBy,
       },
       db,
     );
@@ -67,6 +70,30 @@ test("the newest turns become frozen cases, and a later run uses the same split"
   const later = await prepareCases(await t.newRun(run.id), t.deps);
   assert.deepEqual(later, prepared);
   assert.equal((await t.deps.datasets.list(PROJECT_ID)).length, 1);
+});
+
+test("a round that Ratel starts learns from the days of the drop, a round of a person from all", async () => {
+  const t = await setup();
+  const turnIds = await seedTurns(
+    t.db,
+    Array.from({ length: 140 }, (_, minute) => ({ session: `s${minute}`, minute })),
+  );
+  // The last 50 turns are of the last days, and the others are a month old.
+  const day = 86_400_000;
+  for (const [index, id] of turnIds.entries()) {
+    const endedAt = new Date(Date.now() - (index < 90 ? 30 * day : 5 * day) + index * 60_000);
+    await t.db.update(traceTurns).set({ endedAt }).where(eq(traceTurns.id, id));
+  }
+  const drop = new Set(turnIds.slice(90));
+  const learnedOf = async (actor: string) => {
+    const prepared = await prepareCases(await t.newRun(null, actor), t.deps);
+    assert.ok(prepared.ok);
+    return [...prepared.split.train, ...prepared.split.validation];
+  };
+  const own = await learnedOf(HARNESS_ACTOR);
+  assert.equal(own.length, 20);
+  assert.ok(own.every(({ id }) => drop.has(id)));
+  assert.ok((await learnedOf("user_1")).every(({ id }) => !drop.has(id)));
 });
 
 test("without consent a case has no text, and nothing is frozen", async () => {

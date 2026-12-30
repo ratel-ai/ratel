@@ -39,7 +39,7 @@ import {
   ROUND_EVERY_DAYS,
   ROUNDS_WITHOUT_GAIN,
 } from "./thresholds";
-import type { CandidateKind } from "./types";
+import { type CandidateKind, HARNESS_ACTOR } from "./types";
 import {
   changesIn,
   confirmsIn,
@@ -57,7 +57,6 @@ import {
 
 const DAY_MS = 86_400_000;
 /** Who started a round that Ratel started by itself. */
-export const HARNESS_ACTOR = "system:harness";
 
 export type WatchDeps = FactsDeps & {
   now: () => Date;

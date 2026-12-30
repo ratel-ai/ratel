@@ -8,7 +8,8 @@ import { createEvalsDb, ORGANIZATION_ID } from "@/lib/views/evals/tests/support"
 import type { RoundFunds } from "../month-budget";
 import { updateHarnessRun } from "../queries";
 import { type HarnessRunRow, harnessRuns, harnessSettings } from "../schema";
-import { HARNESS_ACTOR, listDecisions, type WatchDeps, watchProject } from "../watch";
+import { HARNESS_ACTOR } from "../types";
+import { listDecisions, type WatchDeps, watchProject } from "../watch";
 import { every, seedTraffic, type Traffic } from "./live-world";
 import { freeFunds, seedPrompt, seedRules } from "./test-support";
 

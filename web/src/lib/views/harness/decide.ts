@@ -221,24 +221,25 @@ export function placeId({ kind, key }: Pick<Place, "kind" | "key">): string {
   return `${kind}:${key}`;
 }
 
-/** What fell, in words. The rule that fell the most is first. */
+/** What is lower, in words: first the rule that fell the most, then the ones only under the floor. */
 export function dropText(rules: readonly RuleLevel[]): string {
-  const [first, ...others] = rules
-    .toSorted(
-      (a, b) =>
-        (a.recent.passRate ?? 1) -
-        (a.normal.passRate ?? 1) -
-        ((b.recent.passRate ?? 1) - (b.normal.passRate ?? 1)),
-    )
-    .map(({ name, recent, normal }) =>
-      normal.passRate !== null && normal.passRate > (recent.passRate ?? 0)
-        ? `"${name}" fell from ${fmtPercent(normal.passRate)} to ${fmtPercent(recent.passRate)}`
-        : `"${name}" passes only ${fmtPercent(recent.passRate)}`,
-    );
+  const change = ({ normal, recent }: RuleLevel) => (recent.passRate ?? 1) - (normal.passRate ?? 1);
+  const drops = rules.filter((rule) => fell(rule) === "drop");
+  const [first, ...others] = [
+    ...drops.toSorted((a, b) => change(a) - change(b)),
+    ...rules
+      .filter((rule) => !drops.includes(rule))
+      .toSorted((a, b) => (a.recent.passRate ?? 1) - (b.recent.passRate ?? 1)),
+  ];
   if (!first) return "";
-  return others.length > 0
-    ? `${first}, and ${others.length} more ${others.length === 1 ? "rule" : "rules"} fell.`
-    : `${first}.`;
+  const { name, recent, normal } = first;
+  const said = drops.includes(first)
+    ? `"${name}" fell from ${fmtPercent(normal.passRate)} to ${fmtPercent(recent.passRate)}`
+    : `"${name}" passes only ${fmtPercent(recent.passRate)}, and Ratel wants ${fmtPercent(FLOOR)}`;
+  if (others.length === 0) return `${said}.`;
+  const many = others.length === 1 ? "rule" : "rules";
+  if (drops.length === rules.length) return `${said}, and ${others.length} more ${many} fell.`;
+  return `${said}, and ${others.length} more ${many} ${others.length === 1 ? "is" : "are"} too low.`;
 }
 
 /** Where the failures are, in words. */

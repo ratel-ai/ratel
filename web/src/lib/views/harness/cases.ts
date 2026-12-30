@@ -12,7 +12,8 @@ import type { HarnessCases, HarnessRefusal } from "./run";
 import { partOfRun } from "./run-part";
 import { type HarnessRunRow, harnessCandidates, harnessRuns } from "./schema";
 import { MAX_TEST_CASES, type SplitSets, splitCases, withinLimits } from "./split";
-import type { HarnessCase, SplitCase, StoredSplit } from "./types";
+import { MIN_SCORED, RECENT_DAYS } from "./thresholds";
+import { HARNESS_ACTOR, type HarnessCase, type SplitCase, type StoredSplit } from "./types";
 
 /**
  * The cases of a round: the closed turns that ended after the last finished round of the part, split
@@ -48,7 +49,7 @@ export async function prepareCases(
   const { db, traces } = deps;
   const learned = await learnedSessions(run, db);
   if (run.splitFrom) return splitOfEarlier(run, run.splitFrom, learned, db);
-  const turns = await recentTurns(run.projectId, db, CASE_LIMIT, await readPointOf(run, db));
+  const turns = await unreadTurns(run, db);
   const mayRead = await traces.readContent(run.projectId);
   const contents = mayRead ? await contentsOf(run.projectId, turns, traces) : null;
   const saved = contents ? await savedCasesOf(run, deps) : null;
@@ -78,6 +79,20 @@ export async function prepareCases(
     },
     notes: saved?.note ? [saved.note] : [],
   };
+}
+
+/**
+ * The newest turns that the part did not read yet. A round that Ratel starts must learn from the drop
+ * that it saw. The test takes the newest turns, so in a project with little traffic it would take all
+ * the turns of the drop, and leave only healthy ones to learn from. So these rounds read the days of
+ * the drop only, when they have enough turns.
+ */
+async function unreadTurns(run: HarnessRunRow, db: HarnessDb): Promise<Turn[]> {
+  const turns = await recentTurns(run.projectId, db, CASE_LIMIT, await readPointOf(run, db));
+  if (run.startedBy !== HARNESS_ACTOR) return turns;
+  const since = run.createdAt.getTime() - RECENT_DAYS * 86_400_000;
+  const recent = turns.filter(({ endedAt }) => endedAt.getTime() >= since);
+  return recent.length >= MIN_SCORED ? recent : turns;
 }
 
 /** The split of an earlier run, unless a round of the part learned from its test cases since. */
