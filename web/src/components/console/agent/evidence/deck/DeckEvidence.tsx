@@ -8,12 +8,10 @@ import { acceptLine } from "@/lib/views/home/card-evidence";
 import { AgentCardDetails, hasMore } from "../../AgentCardDetails";
 import type { CardEvidenceProps } from "../CardEvidence";
 import { factOf, linkOf, titleOf } from "../words";
-import { AlertEvidence, ChartEvidence } from "./ChartEvidence";
-import { EvalEvidence } from "./EvalEvidence";
+import { ReadBody } from "./bodies";
 import { FactsEvidence, Reason } from "./FactsEvidence";
 import { FixEvidence } from "./FixEvidence";
 import { EvidenceFrame, TEXT } from "./frame";
-import { RunEvidence, RunsEvidence } from "./RunEvidence";
 
 /**
  * The evidence of a card in the deck (`cardDeck`): what `CardEvidence` shows beside a plain card,
@@ -106,18 +104,7 @@ function Body({ projectId, card, view }: CardEvidenceProps): ReactNode {
       />
     );
   }
-  switch (data?.kind) {
-    case "chart":
-      return <ChartEvidence projectId={projectId} data={data} />;
-    case "alert":
-      return <AlertEvidence data={data} facts={plan.facts} />;
-    case "run":
-      return <RunEvidence data={data} />;
-    case "runs":
-      return <RunsEvidence projectId={projectId} runs={data.runs} />;
-    case "eval":
-      return <EvalEvidence data={data} />;
-  }
+  if (data) return <ReadBody projectId={projectId} data={data} facts={plan.facts} />;
   if (plan.reads) {
     const { kind } = plan.body;
     return kind === "chart" || kind === "alert" ? <ReadingChart /> : <ReadingRows />;

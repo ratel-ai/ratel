@@ -3,7 +3,7 @@
 import { cn } from "@ratel/design-system/cn";
 import { Skeleton } from "@ratel/design-system/states";
 import { type CSSProperties, type KeyboardEvent, useEffect, useId, useState } from "react";
-import { chartModel, cursorAfter } from "@/lib/views/dashboards/chart-model";
+import { cursorAfter } from "@/lib/views/dashboards/chart-model";
 import {
   type FixCardCellState,
   type FixCardVisual,
@@ -13,8 +13,8 @@ import {
 } from "@/lib/views/fix-requests/card-visual";
 import type { CardEvidenceData, EvidenceExample } from "@/lib/views/home/card-evidence";
 import { usePointAt } from "../../CardPointer";
-import { Hero, LABEL, LINE_TEXT, Swell, TEXT } from "./frame";
-import { TimeChart } from "./TimeChart";
+import { LiveRuns } from "./bodies";
+import { LABEL, LINE_TEXT, Swell, TEXT } from "./frame";
 import { useRowsThatFit } from "./useRowsThatFit";
 
 /**
@@ -373,36 +373,14 @@ function Cases({ cells, total, airy }: Pick<FixEvalResult, "cells" | "total"> & 
   );
 }
 
-/** A fix with no test: the runs that fail now, day by day. */
+/** A fix with no test: the runs that fail now, day by day, or the figure of its issue. */
 function NotTested({ live }: { live: FixLiveMetric | null }) {
-  const [now] = useState(() => new Date());
   if (!live) return <p className={LABEL}>No test of this fix yet</p>;
-  if (!live.points) {
-    return (
-      <p className={cn("text-fg-muted", TEXT)}>
-        {live.label}: <span className="font-medium text-fg">{live.display}</span>
-      </p>
-    );
-  }
-  const values = live.points.map(({ value }) => value);
-  const result = {
-    kind: "metric" as const,
-    bucket: "day" as const,
-    buckets: live.points.map(({ day }) => `${day}T00:00:00.000Z`),
-    series: [{ groups: [], total: null, samples: 1, values }],
-  };
+  if (live.points) return <LiveRuns label={live.label} total={live.display} points={live.points} />;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <Hero figure={live.display} what={live.label} detail="In the last 7 days. No test yet" />
-      <TimeChart
-        model={chartModel(result, "count", "count", "line")}
-        result={result}
-        unit="count"
-        label={live.label}
-        now={now}
-        className="h-50 min-h-30 @min-[540px]/evidence:h-auto @min-[540px]/evidence:flex-1"
-      />
-    </div>
+    <p className={cn("text-fg-muted", TEXT)}>
+      {live.label}: <span className="font-medium text-fg">{live.display}</span>
+    </p>
   );
 }
 

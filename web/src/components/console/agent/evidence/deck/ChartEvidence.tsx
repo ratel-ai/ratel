@@ -136,6 +136,39 @@ export function AlertEvidence({
   );
 }
 
+/** The runs that fail like the ones of a fix, day by day. */
+export function LiveRuns({
+  label,
+  total,
+  points,
+}: {
+  label: string;
+  total: string;
+  points: readonly { day: string; value: number }[];
+}) {
+  const [now] = useState(() => new Date());
+  const values = points.map(({ value }) => value);
+  const result = {
+    kind: "metric" as const,
+    bucket: "day" as const,
+    buckets: points.map(({ day }) => `${day}T00:00:00.000Z`),
+    series: [{ groups: [], total: null, samples: 1, values }],
+  };
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <Hero figure={total} what={label} detail="In the last 7 days. No test yet" />
+      <TimeChart
+        model={chartModel(result, "count", "count", "line")}
+        result={result}
+        unit="count"
+        label={label}
+        now={now}
+        className="h-50 min-h-30 @min-[540px]/evidence:h-auto @min-[540px]/evidence:flex-1"
+      />
+    </div>
+  );
+}
+
 /** "p95", or the name of the metric for a count, a total and an average. */
 function whatOf(metric: string, aggregation: Parameters<typeof aggregationLabel>[0]): string {
   return aggregation === "p50" || aggregation === "p95" ? aggregationLabel(aggregation) : metric;
