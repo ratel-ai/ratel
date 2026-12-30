@@ -1,4 +1,4 @@
-import Module, { registerHooks } from "node:module";
+import Module from "node:module";
 import { setImmediate } from "node:timers/promises";
 import {
   AppRouterContext,
@@ -22,6 +22,16 @@ import { renderToStaticMarkup } from "react-dom/server";
   Module as unknown as { _extensions: Record<string, (module: { exports: unknown }) => void> }
 )._extensions[".css"] = (module) => {
   module.exports = {};
+};
+
+/** `registerHooks` of Node 24: the types of this package are older. */
+type Load = (
+  url: string,
+  context: unknown,
+  next: (url: string, context: unknown) => unknown,
+) => unknown;
+const { registerHooks } = Module as unknown as {
+  registerHooks(hooks: { load: Load }): { deregister(): void };
 };
 
 const ROUTER = {

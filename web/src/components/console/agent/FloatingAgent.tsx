@@ -221,7 +221,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const toastsInFront = useToastCount();
   // Only a change moves them: the pill coming back into view does not replay it.
   const wordsBox = useRef<HTMLSpanElement>(null);
-  // New words come in: the system's ease-out. The count's pop has its own curve.
+  // New words come in: the system's ease-out.
   useChangeMotion(wordsBox, words, WORDS_IN, 200, reducedMotion, "cubic-bezier(0.22, 1, 0.36, 1)");
 
   // Closing hands the focus back to the pill when it was inside the widget.
@@ -864,7 +864,7 @@ function useChangeMotion(
   keyframes: Keyframe[],
   ms: number,
   reducedMotion: boolean,
-  easing = "ease-out",
+  easing: string,
 ) {
   const before = useRef(value);
   useEffect(() => {

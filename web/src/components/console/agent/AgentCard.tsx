@@ -751,7 +751,11 @@ function useClamped(
   useLayoutEffect(() => {
     const node = target.current;
     if (!node || open) return;
-    const measure = () => setClamped(node.scrollHeight > node.clientHeight + GLYPH_PX);
+    const measure = () => {
+      // A hidden text has no size: it keeps the last measure too.
+      if (node.clientHeight === 0) return;
+      setClamped(node.scrollHeight > node.clientHeight + GLYPH_PX);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);

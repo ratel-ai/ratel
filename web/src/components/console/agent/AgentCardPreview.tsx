@@ -53,7 +53,7 @@ function PreviewSheet({ projectId, parts }: { projectId: string; parts: CardPart
       <SplitCardTitle ref={title.ref} id={title.id} title={card.title}>
         <span data-card-words>{card.title}</span>
       </SplitCardTitle>
-      {/* It stays on the page while the details show, so it keeps its measure (`cut`). */}
+      {/* It stays on the page while the details show, and `cut` keeps its last measure. */}
       <SplitCardText ref={summary.ref} id={summary.id} className="mt-2.5" hidden={opened}>
         <span data-card-words>{card.summary}</span>
       </SplitCardText>
