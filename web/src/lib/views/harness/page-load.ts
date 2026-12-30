@@ -27,7 +27,7 @@ import {
 import { type CostDeps, liveCostDeps, loadRoundCost, type RoundCost } from "./round-cost";
 import type { HarnessArmResultRow, HarnessRunRow } from "./schema";
 import { shipStatesOf } from "./ship";
-import { liveTrackDeps, loadLiveTrack, type TrackDeps } from "./track";
+import { liveTrackDeps, loadShownTrack, type TrackDeps } from "./track";
 import type { CandidateKind } from "./types";
 import { countedArms, isUntested, type OwnAgent } from "./untested";
 import { liveOwnAgent } from "./wiring";
@@ -106,7 +106,7 @@ export async function loadHarnessRunPage(
   ]);
   const times = [...ships.values()].flatMap(({ history }) => history);
   const [track, own] = await Promise.all([
-    loadLiveTrack(run, times, countedArms(run, arms), tracks),
+    loadShownTrack(run, times, countedArms(run, arms), tracks),
     isUntested(run) ? ownAgent(run) : null,
   ]);
   return runPageModel({

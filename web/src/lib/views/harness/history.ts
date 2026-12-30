@@ -122,32 +122,76 @@ function ratesText({ before, after }: Sides): string {
   return `${fmtPercent(before.passRate)} of the tasks passed before, and ${fmtPercent(after.passRate)} after`;
 }
 
-/** The state of a part in one line. */
+/** A new text that is live, and what its comparison says until now. */
+type LiveNow = Pick<HarnessLiveTextRow, "kind" | "liveAt" | "verdict" | "comparedAt">;
+
+/** The state of a part in one line: what is true now, not only what the last look decided. */
 export function statusOf({
   part,
   isOn,
   latest,
   isWorse,
   waits,
+  round,
+  live,
 }: {
   part: CandidateKind;
   isOn: boolean;
   /** The newest decision. Null: Ratel did not look yet. */
-  latest: Pick<HarnessDecisionRow, "code" | "part" | "reason"> | null;
+  latest: Pick<HarnessDecisionRow, "code" | "part" | "reason" | "decidedAt"> | null;
   /** The new text of the part is live and worse. */
   isWorse: boolean;
   /** A tested version of the part waits for a person. */
   waits: boolean;
+  /** The round that the newest decision started. */
+  round?: RoundEnd | undefined;
+  /** The newest text of Harness that is live, of any part: it changes the quality of the whole agent. */
+  live?: LiveNow | undefined;
 }): { tone: Tone; text: string } {
   if (isWorse) return { tone: "danger", text: `Live quality is worse with the new ${part}.` };
   if (!isOn) return { tone: "neutral", text: `Ratel does not train the ${part} by itself.` };
   if (waits) return { tone: "success", text: "A tested version waits for you." };
+  // The last look is older than the new text, or only waits for its comparison.
+  if (live && (!latest || latest.code === "comparing" || live.liveAt >= latest.decidedAt)) {
+    return liveStatus(live);
+  }
   if (!latest) return { tone: "neutral", text: "Ratel looks at the quality once a day." };
+  if (latest.code === "started" && round) return roundStatus(round, latest.part ?? part);
   const short = SHORT[latest.code];
   if (latest.code === "normal") {
     return { tone: "success", text: "Quality is normal. Nothing to do." };
   }
   return short ?? { tone: "warning", text: latest.reason };
+}
+
+function liveStatus({ kind, verdict, comparedAt }: LiveNow): { tone: Tone; text: string } {
+  const is = `The new ${kind} is live`;
+  if (verdict === "better") return { tone: "success", text: `${is}, and quality is better.` };
+  if (verdict === "worse") return { tone: "danger", text: `${is}, and quality is worse.` };
+  if (verdict === "no_change")
+    return { tone: "neutral", text: `${is}. No clear change in quality.` };
+  return comparedAt
+    ? { tone: "neutral", text: `${is}. Too few scored tasks show if it helped.` }
+    : { tone: "info", text: `${is}. Ratel compares the quality before and after it.` };
+}
+
+function roundStatus(
+  { status, better, waits, isUntested }: RoundEnd,
+  part: CandidateKind,
+): { tone: Tone; text: string } {
+  if (status === "open")
+    return { tone: "info", text: `Quality fell. A round of the ${part} goes on.` };
+  if (status === "stopped") return { tone: "warning", text: "Quality fell. The round stopped." };
+  if (isUntested) {
+    return {
+      tone: "warning",
+      text: "Quality fell. Ratel could not test its new version. Look at it.",
+    };
+  }
+  if (!better) return { tone: "warning", text: "Quality fell. The round found no better version." };
+  return waits
+    ? { tone: "info", text: `Quality fell. A tested ${part} waits for you.` }
+    : { tone: "warning", text: `Quality fell. The tested ${part} is not live.` };
 }
 
 const SHORT: Partial<Record<DecisionCode, { tone: Tone; text: string }>> = {

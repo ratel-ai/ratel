@@ -6,6 +6,7 @@ import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { ProjectNotice } from "@/lib/views/alerts/notices";
 import { createEvalsDb, ORGANIZATION_ID } from "@/lib/views/evals/tests/support";
 import { liveTextsOf } from "../live-texts";
+import { loadHarnessRunPage } from "../page-load";
 import { candidatesOf } from "../queries";
 import { createHarnessRegistration } from "../register";
 import { advanceHarnessRun } from "../run";
@@ -179,6 +180,11 @@ for (const part of ["playbook", "prompt"] as const) {
     assert.ok(shipped.ok, JSON.stringify(shipped));
     const now = await t.served();
     assert.notDeepEqual(now, old);
+    assert.equal(
+      (await t.healing()).status[part].text,
+      `The new ${part} is live. Ratel compares the quality before and after it.`,
+      "the drop of before is not the news any more",
+    );
 
     // The new text makes the live agent worse.
     await t.traffic({
@@ -202,6 +208,21 @@ for (const part of ["playbook", "prompt"] as const) {
       worse.history.find(({ tone }) => tone === "danger")?.text ?? "",
       /went live\. Live quality is worse: \d+% of the tasks passed before, and 25% after\./,
     );
+
+    // "On live traffic" has the numbers of the history, also when a new count gives other ones.
+    const page = await loadHarnessRunPage(t.projectId, run.id, t.db, {
+      db: t.db,
+      now: t.person.now,
+      scores: async () => assert.fail("the kept comparison is the one source"),
+    });
+    assert.match(page?.live?.message ?? "", /^Worse on live traffic/);
+    const rates = page?.live?.rows.find(({ id }) => id === "measured");
+    assert.deepEqual(
+      [rates?.before.rate, rates?.after.rate],
+      [live?.sides?.before.passRate, live?.sides?.after.passRate],
+    );
+    assert.equal(rates?.after.rate, 0.25);
+    assert.equal(page?.live?.rows.filter(({ name }) => name.startsWith("Scorer:")).length, 3);
 
     assert.ok((await takeBack(input, t.person)).ok);
     assert.match((await t.healing()).history[0]?.text ?? "", /A person took the new .* back/);

@@ -53,9 +53,12 @@ export async function loadSelfHealing(
     loadResults(projectId, NEWEST_RUNS, db),
     listLiveTexts(projectId, since, db),
     listDecisions(projectId, 1, db),
-    loadHistory(projectId, db, now),
+    readHistory(projectId, db, now),
   ]);
   const waiting = waitingRuns(results);
+  const [live] = lives
+    .filter(({ endedAt }) => !endedAt)
+    .toSorted((a, b) => b.liveAt.getTime() - a.liveAt.getTime());
   const statusOfPart = (part: CandidateKind) =>
     statusOf({
       part,
@@ -65,12 +68,14 @@ export async function loadSelfHealing(
         ({ kind, endedAt, verdict }) => kind === part && !endedAt && verdict === "worse",
       ),
       waits: waiting.has(part),
+      round: latest?.runId ? history.rounds.get(latest.runId) : undefined,
+      live,
     });
   return {
     settings,
     status: { prompt: statusOfPart("prompt"), playbook: statusOfPart("playbook") },
     chart: await chartOf(projectId, lives, now, deps),
-    history,
+    history: history.items,
   };
 }
 
@@ -117,6 +122,14 @@ export async function loadHistory(
   db: HarnessDb,
   now = new Date(),
 ): Promise<HistoryItem[]> {
+  return (await readHistory(projectId, db, now)).items;
+}
+
+async function readHistory(
+  projectId: string,
+  db: HarnessDb,
+  now: Date,
+): Promise<{ items: HistoryItem[]; rounds: Map<string, RoundEnd> }> {
   const since = new Date(now.getTime() - HISTORY_DAYS * DAY_MS);
   const [decisions, runs, results, lives] = await Promise.all([
     listDecisions(projectId, HISTORY_DAYS, db),
@@ -149,5 +162,5 @@ export async function loadHistory(
     }),
   );
   const recent = decisions.filter(({ decidedAt }) => decidedAt >= since);
-  return historyOf({ decisions: recent, rounds, lives });
+  return { items: historyOf({ decisions: recent, rounds, lives }), rounds };
 }

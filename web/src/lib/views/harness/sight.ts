@@ -356,7 +356,7 @@ async function compareLiveTexts(projectId: string, now: Date, deps: SightDeps): 
       .update(harnessLiveTexts)
       .set({
         verdict: track.verdict,
-        sides: track.measured,
+        sides: track.measured && { ...track.measured, scorers: track.scorers },
         comparedAt: isOver ? now : null,
       })
       .where(eq(harnessLiveTexts.id, live.id));

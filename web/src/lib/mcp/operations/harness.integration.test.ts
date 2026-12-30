@@ -14,6 +14,7 @@ import { type CostDeps, loadRoundCost } from "@/lib/views/harness/round-cost";
 import {
   harnessArmResults,
   harnessDecisions,
+  harnessLiveTexts,
   harnessMeasurements,
   harnessRuns,
 } from "@/lib/views/harness/schema";
@@ -468,6 +469,11 @@ test("a candidate is approved and shipped over MCP, but not by the project agent
   assert.equal(refused.error, "forbidden");
   await approve(playbook, "playbook", 1);
   assert.equal((await candidateOf(run.id)).ship.state, "live");
+  // The answer has the kept comparison, which the page and the history tell too.
+  const early = await t.read("get_harness_run", { runId: second.id });
+  assert.deepEqual([early.live.verdict, early.live.measured], ["not_enough_data", null]);
+  const { total, scorers } = LIVE;
+  await t.db.update(harnessLiveTexts).set({ verdict: "better", sides: { ...total, scorers } });
   const after = await t.read("get_harness_run", { runId: second.id });
   assert.equal(after.candidates[0].ship.state, "live");
   assert.deepEqual(

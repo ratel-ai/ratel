@@ -122,7 +122,7 @@ Every limit of this is in `thresholds.ts`. All of them are first guesses.
 | `proof.ts` | Pure: each test case with the question, both answers and both verdicts, the changed ones first (better, then worse) |
 | `separation.ts` | Pure: whether two arms can be told apart (the exact sign test over the changed cases, with the stricter limit of a test with three looks) |
 | `ship.ts` | "Approve and ship", one act: a prompt candidate is published with `publishPromptVersion` (one that is not in the Catalog cannot ship, and no candidate ships after the other part changed), a playbook becomes the one live playbook of the project. `withdrawPlaybook` takes it back. `livePlaybook` is what `GET /v1/agent-config` serves |
-| `track.ts` | A live text on live traffic: the pass rate of the scorers in the 7 days before and after it went live, beside the prediction of its arm. Better, worse, no change or not enough data |
+| `track.ts` | A live text on live traffic: the pass rate of the scorers in the 7 days before and after it went live, beside the prediction of its arm. Better, worse, no change or not enough data. `loadShownTrack` gives the page and MCP the result that `sight.ts` kept |
 | `ship-as-member.ts` | "Approve and ship" and "Withdraw" of the page, for a signed-in member |
 | `start-as-member.ts` | "Start a run" of the page, for a signed-in member |
 | `paths.ts` | The addresses of the pages |

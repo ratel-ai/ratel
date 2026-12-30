@@ -71,7 +71,7 @@ import { LIVE_TASKS_A_DAY, MAX_MONTHLY_LIMIT_USD } from "@/lib/views/harness/thr
 import {
   type LiveTrack,
   liveTrackDeps,
-  loadLiveTrack,
+  loadShownTrack,
   type Sides,
   type TrackDeps,
 } from "@/lib/views/harness/track";
@@ -528,7 +528,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         );
         const [method] = run.methods;
         const times = [...ships.values()].flatMap(({ history }) => history);
-        const live = await loadLiveTrack(run, times, rows, deps.track());
+        const live = await loadShownTrack(run, times, rows, deps.track());
         return {
           data: {
             run: {

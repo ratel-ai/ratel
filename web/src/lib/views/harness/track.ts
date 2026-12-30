@@ -22,8 +22,8 @@ import type { ArmName, CandidateKind } from "./types";
 
 /**
  * A text of Harness on live traffic (ADR-0039): the pass rate of the project's own scorers before
- * and after it went live, beside the pass rates that the arms predicted. It is computed on each read
- * from the stored scores, so it calls no model and keeps nothing.
+ * and after it went live, beside the pass rates that the arms predicted. It calls no model. The look at
+ * the live texts (`sight.ts`) keeps the result, and each page and answer shows that one.
  */
 
 /** Enough runs after it went live, or this time, whichever comes first. */
@@ -37,6 +37,11 @@ export type Sides = { before: Tally; after: Tally };
 export type TrackVerdict = "better" | "no_change" | "worse" | "not_enough_data";
 /** A time that a candidate was live, shipped or copied. */
 export type LiveTime = Pick<HarnessLiveTextRow, "kind" | "how" | "version" | "liveAt" | "endedAt">;
+
+type ScorerSides = Array<{ id: string; name: string } & Sides>;
+/** The result of the comparison as the live text keeps it. */
+export type KeptSides = Sides & { scorers?: ScorerSides };
+export type KeptTime = LiveTime & Pick<HarnessLiveTextRow, "verdict" | "sides" | "comparedAt">;
 
 export type LiveTrack = {
   /** What went live, as the arm that predicted it. */
@@ -53,13 +58,13 @@ export type LiveTrack = {
   /** The verdict in words, with the reason. */
   message: string;
   /** The scorers in the measure: the ones with results on both sides. Empty with no measure. */
-  scorers: Array<{ id: string; name: string } & Sides>;
+  scorers: ScorerSides;
 };
 
 export type LiveScores = {
   /** A run passes when each scorer that scored it passed. */
   total: Sides;
-  scorers: Array<{ id: string; name: string } & Sides>;
+  scorers: ScorerSides;
   /** The scored runs after it, also with a scorer that has no result from before it. */
   afterAny: number;
 };
@@ -152,12 +157,15 @@ export function trackOf(
     ...base,
     measured: scores.total,
     verdict,
-    message:
-      verdict === "better" || verdict === "worse"
-        ? `${verdict === "better" ? "Better" : "Worse"} on live traffic than before it went live.`
-        : "No clear change on live traffic. Chance alone can make this difference.",
+    message: verdictText(verdict),
     scorers: scores.scorers,
   };
+}
+
+function verdictText(verdict: TrackVerdict): string {
+  return verdict === "better" || verdict === "worse"
+    ? `${verdict === "better" ? "Better" : "Worse"} on live traffic than before it went live.`
+    : "No clear change on live traffic. Chance alone can make this difference.";
 }
 
 /**
@@ -211,6 +219,45 @@ export async function loadLiveTrack(
     logger.error({ err, project_id: run.projectId, run_id: run.id }, "harness_track_failed");
     return "unavailable";
   }
+}
+
+/**
+ * The track as the page and MCP show it: the kept result, which the history and the status tell too. So
+ * two texts of one page never have two results. Until a look kept one, it says what is missing.
+ */
+export async function loadShownTrack(
+  run: HarnessRunRow,
+  times: readonly KeptTime[],
+  arms: readonly HarnessArmResultRow[],
+  deps: TrackDeps,
+): Promise<LiveTrack | "unavailable" | null> {
+  const last = times.toSorted((a, b) => a.liveAt.getTime() - b.liveAt.getTime()).at(-1);
+  if (!last) return null;
+  const { kind, liveAt, verdict, sides, comparedAt } = last;
+  if (sides && verdict && verdict !== "not_enough_data") {
+    const rateOf = (arm: ArmName) => arms.find((one) => one.arm === arm)?.passRate ?? null;
+    return {
+      arm: kind,
+      liveAt,
+      predicted: { before: rateOf("baseline"), after: rateOf(kind) },
+      runs: sides.after.runs,
+      measured: { before: sides.before, after: sides.after },
+      verdict,
+      message: verdictText(verdict),
+      scorers: sides.scorers ?? [],
+    };
+  }
+  const track = await loadLiveTrack(run, times, arms, deps);
+  if (!track || track === "unavailable" || track.verdict === "not_enough_data") return track;
+  return {
+    ...track,
+    measured: null,
+    verdict: "not_enough_data",
+    message: comparedAt
+      ? "Not enough data. There were too few scored runs when the comparison ended."
+      : `${track.runs} scored runs since it went live. Ratel compares them in a few minutes.`,
+    scorers: [],
+  };
 }
 
 /** The traces of the sandbox runs in this time: they are Ratel's own tests, not live traffic. */

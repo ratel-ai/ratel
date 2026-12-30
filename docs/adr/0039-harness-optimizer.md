@@ -290,6 +290,8 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
     - Many teams copy the text into their own code. So Ratel looks for it in new traces: 3 tasks with at
       least 90% of its words make it live. A person can also say so.
     - A look before the 7 days are over needs 99% to say better or worse. The last look needs 95%.
+    - The look keeps its result with the live text. The history, the status line, "On live traffic" and the
+      MCP answers all read that one, so two texts of a page never give two results.
     - When live quality is worse, Ratel warns, and starts no round while that text is live. **It never
       puts a text live and never takes one back by itself**: a person does both. For a copied text, the page
       gives the text from before to copy.

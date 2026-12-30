@@ -19,7 +19,7 @@ import { runsOfPart } from "../home-model";
 import { MAX_MEASURE_ANSWERS } from "../measure";
 import { loadHarnessHome, loadHarnessRunPage } from "../page-load";
 import { getHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
-import { type HarnessRunRow, harnessArmResults, harnessRuns } from "../schema";
+import { type HarnessRunRow, harnessArmResults, harnessLiveTexts, harnessRuns } from "../schema";
 import {
   type ShipAsMemberDeps,
   shipCandidateAsMember,
@@ -459,7 +459,15 @@ test("a candidate has Approve and ship until it is live, and a support session h
   assert.match(text, /Not enough data\. 0 of 20 scored runs/);
   assert.match(text, /Predicted by the eval 33% 42%/);
   assert.doesNotMatch(text, /Measured on live traffic/);
-  const measured = await t.view(runId, liveScores([20, 50], [6, 40]));
+  // The look did not keep a result yet, so the page tells none before the history does.
+  const counted = liveScores([20, 50], [6, 40]);
+  const early = await t.view(runId, counted);
+  assert.match(early.text, /40 scored runs since it went live\. Ratel compares them/);
+  assert.doesNotMatch(early.text, /Measured on live traffic/);
+  await t.db
+    .update(harnessLiveTexts)
+    .set({ verdict: "worse", sides: { ...counted.total, scorers: counted.scorers } });
+  const measured = await t.view(runId);
   assert.match(measured.text, /Worse on live traffic than before it went live/);
   assert.match(measured.text, /Measured on live traffic 40% of 50 runs 15% of 40 runs/);
 

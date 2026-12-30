@@ -19,7 +19,7 @@ import { prompts, promptVersions } from "@/lib/catalog/agent-config/schema";
 import { projects } from "@/lib/platform/projects/schema";
 import type { EvalScorer } from "@/lib/views/evals/domain/eval";
 import type { DecisionCode, DecisionNumbers, DecisionOutcome } from "./decide";
-import type { Sides } from "./track";
+import type { KeptSides } from "./track";
 import type {
   ArmName,
   CandidateKind,
@@ -541,7 +541,7 @@ export const harnessLiveTexts = pgTable(
     endedHow: text("ended_how").$type<"replaced" | "gone" | "taken_back">(),
     /** The live quality after it, against the days before. Null: not known yet. */
     verdict: text("verdict").$type<"better" | "no_change" | "worse" | "not_enough_data">(),
-    sides: jsonb("sides").$type<Sides>(),
+    sides: jsonb("sides").$type<KeptSides>(),
     /** When the comparison ended. Null: it goes on. */
     comparedAt: timestamp("compared_at", { withTimezone: true }),
   },

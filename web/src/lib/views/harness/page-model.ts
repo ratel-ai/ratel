@@ -213,8 +213,8 @@ const METHOD_NAMES: Record<HarnessMethodId, string> = { gepa: "GEPA", ace: "ACE"
 
 const ARMS: Record<ArmName, { title: string; what: string }> = {
   baseline: { title: "Agent as it is", what: "The agent as it is" },
-  prompt: { title: "New prompt", what: "The new prompt from GEPA" },
-  playbook: { title: "With the playbook", what: "The lessons from ACE" },
+  prompt: { title: "New prompt", what: "The new prompt" },
+  playbook: { title: "With the playbook", what: "The new playbook" },
 };
 
 const PHASES: Record<MethodProgress["phase"] | "waiting", string> = {

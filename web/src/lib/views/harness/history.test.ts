@@ -137,12 +137,53 @@ test("a version that went live has its effect, and a version taken back has a li
   );
 });
 
+const LOOK = new Date("2026-12-20T06:00:00Z");
+
+test("the status says what is true now, after the round and after the new text went live", () => {
+  const of = (over: Partial<Parameters<typeof statusOf>[0]>) =>
+    statusOf({
+      part: "prompt",
+      isOn: true,
+      latest: { code: "started", part: "prompt", reason: "", decidedAt: LOOK },
+      isWorse: false,
+      waits: false,
+      ...over,
+    }).text;
+  const round = {
+    status: "completed",
+    better: { before: 0.5, after: 0.9 },
+    waits: false,
+    isUntested: false,
+    message: null,
+  } as const;
+  assert.match(of({ round: { ...round, status: "open" } }), /A round of the prompt goes on/);
+  assert.match(of({ round: { ...round, better: null } }), /found no better version/);
+  assert.match(of({ round: { ...round, better: null, isUntested: true } }), /could not test/);
+  assert.match(of({ round: { ...round, status: "stopped" } }), /The round stopped/);
+
+  const live = {
+    kind: "prompt",
+    liveAt: new Date("2026-12-20T15:00:00Z"),
+    verdict: null,
+    comparedAt: null,
+  } as const;
+  const after = (over: Partial<NonNullable<Parameters<typeof statusOf>[0]["live"]>>) =>
+    of({ round, live: { ...live, ...over } });
+  assert.match(after({}), /^The new prompt is live\. Ratel compares/);
+  assert.equal(after({ verdict: "better" }), "The new prompt is live, and quality is better.");
+  assert.match(after({ verdict: "no_change" }), /is live\. No clear change/);
+  assert.match(after({ verdict: "not_enough_data", comparedAt: LOOK }), /Too few scored tasks/);
+  // A drop after the text went live is newer than the text.
+  const earlier = { ...live, liveAt: new Date("2026-12-01T00:00:00Z") };
+  assert.match(of({ round: { ...round, status: "open" }, live: earlier }), /^Quality fell/);
+});
+
 test("the status of a part puts what a person must act on first", () => {
   const of = (over: Partial<Parameters<typeof statusOf>[0]>) =>
     statusOf({
       part: "prompt",
       isOn: true,
-      latest: { code: "normal", part: null, reason: "" },
+      latest: { code: "normal", part: null, reason: "", decidedAt: LOOK },
       isWorse: false,
       waits: false,
       ...over,
@@ -153,7 +194,7 @@ test("the status of a part puts what a person must act on first", () => {
   assert.match(of({ isOn: false }), /does not train the prompt by itself/);
   assert.match(of({ latest: null }), /once a day/);
   assert.match(
-    of({ latest: { code: "tool_errors", part: null, reason: "" } }),
+    of({ latest: { code: "tool_errors", part: null, reason: "", decidedAt: LOOK } }),
     /tool errors rose at the same time\. No training/,
   );
 });
