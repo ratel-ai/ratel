@@ -1,4 +1,5 @@
 import { calmPlate } from "./calm";
+import { isSea } from "./forms";
 import type { PlateFrame } from "./frame";
 import { inksOf, type PlateColors } from "./inks";
 import { mountainsPlate } from "./mountains";
@@ -21,7 +22,7 @@ export function plateOf(picture: PlatePicture, frame: PlateFrame): Plate {
     case "ring":
       return ringPlate(picture, frame);
     case "hills":
-      return picture.limit ? seaPlate(picture, frame) : mountainsPlate(picture, frame);
+      return isSea(picture) ? seaPlate(picture, frame) : mountainsPlate(picture, frame);
     case "tunnel":
       return tunnelsPlate(picture, frame);
     case "stems":

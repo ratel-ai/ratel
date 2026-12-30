@@ -38,12 +38,14 @@ class Part extends EventTarget {
 
 const html = new Part();
 const page = Object.assign(new EventTarget(), {
-  matchMedia: () => ({ matches: false }),
+  matchMedia: () => ({ matches: isCalm }),
   getSelection: () => null,
   setTimeout: (run: () => void) => setTimeout(run),
   innerWidth: 1440,
 });
-let frames: ((time: number) => void)[] = [];
+let isCalm = false;
+let frames = new Map<number, (time: number) => void>();
+let lastFrame = 0;
 let now = 0;
 const fakes: Record<string, unknown> = {
   Element: Part,
@@ -53,8 +55,11 @@ const fakes: Record<string, unknown> = {
     observe() {}
     disconnect() {}
   },
-  requestAnimationFrame: (run: (time: number) => void) => frames.push(run),
-  cancelAnimationFrame: () => {},
+  requestAnimationFrame: (run: (time: number) => void) => {
+    frames.set(++lastFrame, run);
+    return lastFrame;
+  },
+  cancelAnimationFrame: (frame: number) => frames.delete(frame),
 };
 const real = new Map<string, PropertyDescriptor | undefined>();
 
@@ -73,7 +78,8 @@ after(() => {
 const made: DeckTable[] = [];
 beforeEach(() => {
   for (const table of made.splice(0)) table.dispose();
-  frames = [];
+  frames = new Map();
+  isCalm = false;
   html.dataset = {};
 });
 
@@ -108,6 +114,92 @@ test("Undo while the card still leaves brings it back in full", async () => {
   assert.notEqual(deck.seat("A").style.visibility, "hidden");
   run(5000);
   await gone;
+  run(50);
+  deck.checkRest();
+});
+
+test("Undo in the spread, after the card left, shows the card", async () => {
+  const deck = open("ABC");
+  deck.table.keep("A");
+  deck.sync(["B", "C"]);
+  const gone = deck.table.throwOut("A").then(() => deck.table.giveBack("A"));
+  run(100);
+  deck.table.spread();
+  deck.sync(["A", "B", "C"], { kind: "drop" });
+  run(5000);
+  await gone;
+  run(4000);
+  assert.notEqual(deck.seat("A").style.visibility, "hidden");
+  deck.table.gather();
+  run(5000);
+  deck.checkRest();
+});
+
+test("a page that goes away in the middle ends each wait, and comes back at rest", async () => {
+  const deck = open("AB");
+  deck.table.keep("A");
+  deck.sync(["B"]);
+  const [left, waited] = [deck.table.leave("A", null), deck.table.wait(300)];
+  deck.sync(["B"], { kind: "next" });
+  run(120);
+  deck.table.dispose();
+  await Promise.all([left, waited, deck.table.wait(50), deck.table.throwOut("A")]);
+  for (const id of "AB") {
+    assert.deepEqual([deck.seat(id).style, "aloft" in deck.seat(id).dataset], [{}, false]);
+  }
+  assert.ok(!deck.room.flags.has("data-air"));
+  assert.equal(frames.size, 0);
+});
+
+test("the last card that is put off leaves the page, and does not come back over it", () => {
+  const deck = open("A");
+  deck.table.keep("A");
+  deck.sync([]);
+  void deck.table.putOff("A");
+  let last = 0;
+  for (let time = 0; time < 500; time += 50) {
+    run(50);
+    const x = Number(/translate3d\(([-\d.]+)px/.exec(deck.seat("A").style.transform ?? "")?.[1]);
+    assert.ok(x > last, `${x} after ${last}`);
+    last = x;
+  }
+});
+
+test("a card that waits for its answer goes under the pile when a person goes back", () => {
+  const deck = open("ABC");
+  deck.table.keep("A");
+  run(500);
+  deck.sync(["C", "A", "B"], { kind: "back" });
+  run(5000);
+  deck.checkRest();
+});
+
+test("with reduced motion a turned card keeps its back when the list changes", () => {
+  isCalm = true;
+  const deck = open("ABC");
+  deck.table.turn("A", true);
+  const back = () => "over" in (deck.seat("A").querySelector(".deck-card-body") as Part).dataset;
+  assert.ok(back());
+  deck.leave("C");
+  run(100);
+  assert.ok(back());
+  deck.table.turn("A", false);
+  run(100);
+  assert.ok(!back());
+  deck.checkRest();
+});
+
+test("with reduced motion each change is there at once, and a card that stood up lies flat again", () => {
+  isCalm = true;
+  const deck = open("ABC");
+  deck.sync(["B", "C", "A"], { kind: "next" });
+  deck.checkRest();
+  deck.table.spread();
+  deck.table.hold(1);
+  deck.table.gather();
+  deck.table.turn("B", true);
+  deck.table.turn("B", false);
+  run(100);
   deck.checkRest();
 });
 
@@ -169,6 +261,16 @@ test("a long drag sends the card, a short one brings it back, and only its own c
   assert.equal(deck.click(1), true, "a later press is not the end of the drag");
 });
 
+test("a drag whose release was lost ends with the next move of the mouse", () => {
+  const deck = open("AB");
+  deck.drag(200, false);
+  deck.move(260, 0);
+  assert.ok(!("cardDrag" in html.dataset));
+  run(5000);
+  assert.deepEqual(deck.sent, []);
+  deck.checkRest();
+});
+
 function open(ids: string) {
   const [room, root] = [new Part(), new Part()];
   root.parentElement = room;
@@ -181,9 +283,9 @@ function open(ids: string) {
   });
   made.push(table);
   const seat = (id: string) => root.seats.find(({ dataset }) => dataset.seat === id) as Part;
-  const pointer = (type: string, x: number, to: EventTarget, target?: Part) => {
+  const pointer = (type: string, x: number, to: EventTarget, target?: Part, buttons = 1) => {
     const event = new Event(type, { cancelable: true });
-    const at = { pointerId: 1, button: 0, pointerType: "mouse", clientX: x, clientY: 100 };
+    const at = { pointerId: 1, button: 0, pointerType: "mouse", buttons, clientX: x, clientY: 100 };
     Object.assign(event, at);
     if (target) Object.defineProperty(event, "target", { value: target });
     to.dispatchEvent(event);
@@ -213,6 +315,7 @@ function open(ids: string) {
       run(400);
       if (ends) deck.drop(by);
     },
+    move: (x: number, buttons: number) => pointer("pointermove", x, page, undefined, buttons),
     drop: (by: number) => pointer("pointerup", 100 + by, page),
     /** True when the press goes through. */
     click(detail: number) {
@@ -233,7 +336,7 @@ function open(ids: string) {
 function run(ms: number): void {
   for (const end = now + ms; now < end; now += 1000 / 60) {
     const due = frames;
-    frames = [];
-    for (const frame of due) frame(now);
+    frames = new Map();
+    for (const frame of due.values()) frame(now);
   }
 }

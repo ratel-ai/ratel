@@ -6,6 +6,7 @@ import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getTraceSpansWithTruncation } from "@/lib/synthesis/traces/queries";
 import { stepKind, stepTitle } from "@/lib/synthesis/traces/v2/span-kind";
 import { buildTraceWaterfall } from "@/lib/synthesis/traces/waterfall";
+import { previewWindow } from "@/lib/views/alerts/domain";
 import { conditionText } from "@/lib/views/alerts/format";
 import { parseRule } from "@/lib/views/alerts/parse-rule";
 import { loadAlertPreview } from "@/lib/views/alerts/preview";
@@ -133,7 +134,11 @@ export const cardEvidenceReads: CardEvidenceReads = {
     const parsed = await parseRule(alert, { project: projectId });
     if (!parsed.ok) return null;
     const { name, query, windowMinutes, threshold } = parsed.draft;
-    const preview = query.form ? await loadAlertPreview(projectId, query, windowMinutes) : null;
+    const now = new Date();
+    const { since, until } = previewWindow(now);
+    const preview = query.form
+      ? await loadAlertPreview(projectId, query, windowMinutes, now)
+      : null;
     return {
       kind: "alert",
       name,
@@ -142,7 +147,14 @@ export const cardEvidenceReads: CardEvidenceReads = {
       below: parsed.draft.operator === "below",
       windowMinutes,
       chart:
-        query.form && preview?.kind === "metric" ? { form: query.form, result: preview } : null,
+        query.form && preview?.kind === "metric"
+          ? {
+              form: query.form,
+              result: preview,
+              since: since.toISOString(),
+              until: until.toISOString(),
+            }
+          : null,
     };
   },
 };

@@ -107,7 +107,13 @@ export type CardEvidenceData =
       /** The time that one check of the alert reads. */
       windowMinutes: AlertWindow;
       /** Its metric over the last 7 days; null for a query with no chart, or one that failed. */
-      chart: { form: MetricForm; result: MetricResult } | null;
+      chart: {
+        form: MetricForm;
+        result: MetricResult;
+        /** The time that `result` covers, to the ms. */
+        since: string;
+        until: string;
+      } | null;
     };
 
 /** One ask of the test, and the answer to it now and with the fix. */

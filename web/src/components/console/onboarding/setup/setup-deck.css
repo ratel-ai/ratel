@@ -75,6 +75,10 @@
   display: none;
 }
 
+/* Papers with nothing on them are no pile: there is no next card to drag to. */
+.setup-seat[data-front]:not(:has(~ .card-deck-seat[data-seat])) .deck-card {
+  cursor: auto;
+}
 /* A step can need more room than the card: the page grows with it. */
 .setup-stage {
   height: auto;
