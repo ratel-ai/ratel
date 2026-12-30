@@ -396,7 +396,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       domain: "evals",
       title: "Read an eval",
       description:
-        "Sandbox evals, not the run_eval fix gate: use this tool to read one eval by its name or id. It returns its newest version: the sandbox, the default params, the trials, and each scorer with its check or its judge question. It also returns the cases of its dataset with the number of the version that counts.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to read one eval by its name or id. It returns its newest version: the sandbox, the default params, the matrix, the trials, and each scorer with its check or its judge question. It also returns the cases of its dataset with the number of the version that counts.",
       keywords: ["evals", "eval definition"],
       scope: "project",
       mutates: false,
@@ -422,6 +422,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
             sandboxName: version.sandboxName,
             ...serverOf(version),
             params: version.params,
+            matrix: version.matrix,
             trials: version.trials,
             scorers: version.scorers.map((scorer) => evalScorerView(scorer, readable)),
             cases: read.rows.map((evalCase) => ({
@@ -840,7 +841,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
           .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
           .default({})
           .describe(
-            "Values for the params of the runtime. They go over the defaults of each eval. A value that is not the default of the runtime also takes its param out of the matrix of the eval.",
+            "Values for the params of the runtime. They go over the defaults of each eval. A param that you name also replaces its part of the matrix of the eval (evals_get gives the matrix).",
           ),
         matrix: matrixParam
           .optional()

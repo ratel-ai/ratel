@@ -145,7 +145,9 @@ look different. Read each trial that it fails: it can show a wrong figure that n
 
 Test a new question in the same way, with replays, before you use it.
 
-Run the baseline (`production`, `default`) two times first, to know the noise, and pin it.
+Run the baseline (`production`, `default`) two times first, to know the noise, and pin it. Turn the
+matrix off for these runs, in "New run" or with `matrix: {}` in the API and MCP. With no change, a run
+uses the matrix of the eval.
 
 ## The eval of a pull request
 

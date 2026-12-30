@@ -4,6 +4,7 @@ import { getLogger } from "@/lib/platform/logger";
 import type { SandboxVersionSummary } from "@/lib/views/sandboxes";
 import { newestByName } from "@/lib/views/sandboxes/domain/by-name";
 import { refusedParam } from "@/lib/views/sandboxes/run-form";
+import { namedParams, replacedNote, type SentDefaults } from "./cli-defaults";
 import { resolveDataset } from "./datasets";
 import type { EvalCase } from "./domain/case";
 import { isQueryKind } from "./domain/dataset";
@@ -51,7 +52,14 @@ export type StartEvalRun = {
   mayCopyContent: boolean;
   name?: string;
   changes?: EvalRunChanges;
+  /** Set when the client sends defaults that nobody named (`cli-defaults`). */
+  sentDefaults?: SentDefaults;
 };
+
+/** `note` says which part of the request the run does not use. */
+export type StartedEvalRun =
+  | (Extract<StartExperimentResult, { ok: true }> & { note: string | null })
+  | Extract<StartExperimentResult, { ok: false }>;
 
 export type EvalRunChanges = {
   /** Another dataset (its id or its name), for this run only. */
@@ -65,8 +73,8 @@ export type EvalRunChanges = {
   /** The sandbox of `latest` when the eval names none. */
   sandbox?: string;
   /**
-   * They go over the default params of the eval. A value that is not the default of the runtime also
-   * takes its param out of the matrix of the eval (`savedMatrix`).
+   * They go over the default params of the eval. A param that the run names also replaces its part of
+   * the matrix of the eval.
    */
   params?: Record<string, unknown>;
   /** Replaces the matrix of the eval. `{}`: no matrix. */
@@ -87,9 +95,9 @@ const logger = getLogger("evals/eval-runs");
 
 export async function startEvalRun(
   subject: UsageSubject,
-  { eval: wanted, startedBy, mayCopyContent, name, changes = {} }: StartEvalRun,
+  { eval: wanted, startedBy, mayCopyContent, name, changes = {}, sentDefaults }: StartEvalRun,
   deps: ExperimentDeps,
-): Promise<StartExperimentResult> {
+): Promise<StartedEvalRun> {
   const { projectId, organizationId } = subject;
   if (!(await deps.sandboxes.enabled(projectId))) {
     return refused("sandboxes_off", "Sandboxes are not on for this project.");
@@ -118,9 +126,14 @@ export async function startEvalRun(
   const problem = runProblem({ scorers: scorers.scorers });
   if (problem) return refused("invalid_scorers", problem);
   const params = { ...version.params, ...changes.params };
-  const matrix =
-    changes.matrix ?? savedMatrix(version.matrix, runtime.version.params, changes.params);
-  const variants = variantsOf(runtime.version, params, matrix);
+  const askedParams = changes.params ?? {};
+  const named = sentDefaults
+    ? namedParams(askedParams, [...runtime.version.params, ...sentDefaults])
+    : askedParams;
+  const matrix = changes.matrix ?? savedMatrix(version.matrix, named);
+  const note = sentDefaults && !changes.matrix ? replacedNote(askedParams, matrix) : null;
+  const matrixName = changes.matrix ? "the matrix" : "the matrix of the eval";
+  const variants = variantsOf(runtime.version, params, matrix, matrixName);
   if (!variants.ok) return variants;
   const datasetId =
     changes.dataset === undefined
@@ -148,7 +161,8 @@ export async function startEvalRun(
     return refused("no_cases", "The dataset of the run has no row. Add a row first.");
   }
   if (count > MAX_EXPERIMENT_TRIALS) {
-    return refused("too_many_trials", tooManyTrials(rowCount, variants.variants.length, trials));
+    const size = { rows: rowCount, variants: variants.variants.length, trials };
+    return refused("too_many_trials", tooManyTrials(count, size, matrixName));
   }
   const extra =
     added.length === 0
@@ -186,7 +200,7 @@ export async function startEvalRun(
     return refused("too_many_running", message);
   }
   logEvalRun(experiment, count);
-  return { ok: true, experiment };
+  return { ok: true, experiment, note };
 }
 
 export type StartEachEvalRun = {
@@ -197,6 +211,8 @@ export type StartEachEvalRun = {
   mayCopyContent: boolean;
   name?: string;
   changes?: Omit<EvalRunChanges, "rows" | "scorers">;
+  /** As in `StartEvalRun`. */
+  sentDefaults?: SentDefaults;
 };
 
 /** One part of a start of each eval: its run, or why it did not start. */
@@ -212,7 +228,7 @@ export type EachRunPart = { eval: string; evalId: string } & (
  */
 export async function startEachEvalRun(
   subject: UsageSubject,
-  { evals: names, startedBy, mayCopyContent, name, changes = {} }: StartEachEvalRun,
+  { evals: names, startedBy, mayCopyContent, name, changes = {}, sentDefaults }: StartEachEvalRun,
   deps: ExperimentDeps,
 ): Promise<{ ok: true; runs: EachRunPart[] } | Refusal> {
   const { projectId } = subject;
@@ -244,16 +260,22 @@ export async function startEachEvalRun(
         mayCopyContent,
         ...(name ? { name } : {}),
         changes: other ? withoutVersion(changes) : changes,
+        ...(sentDefaults ? { sentDefaults } : {}),
       },
       deps,
     );
     const part = { eval: definition.name, evalId: definition.id };
-    const note = other
+    const otherRuntime = other
       ? `The version ${version.id} is of the sandbox ${version.name}. This eval runs on ${server ? "an MCP server" : own}, so it took its own runtime.`
       : null;
     runs.push(
       result.ok
-        ? { ...part, ok: true, experiment: result.experiment, note }
+        ? {
+            ...part,
+            ok: true,
+            experiment: result.experiment,
+            note: [otherRuntime, result.note].filter(Boolean).join(" ") || null,
+          }
         : { ...part, ...result },
     );
   }
@@ -326,22 +348,9 @@ async function findRuntime(
   return { ok: true, version: found };
 }
 
-/**
- * The matrix of the eval, without each param that the run sets itself. A value that is the declared
- * default does not count: the CLI sends the defaults of `ratel.yaml` with each run, so such a value
- * does not show that a person chose it.
- */
-function savedMatrix(
-  matrix: ParamMatrix,
-  declared: SandboxVersionSummary["params"],
-  asked: Record<string, unknown> = {},
-): ParamMatrix {
-  const isSet = (name: string) => {
-    if (asked[name] === undefined) return false;
-    const fallback = declared.find((param) => param.name === name)?.default ?? null;
-    return fallback === null || asked[name] !== fallback;
-  };
-  return Object.fromEntries(Object.entries(matrix).filter(([name]) => !isSet(name)));
+/** The matrix of the eval, without the params that the run names. The others stay. */
+function savedMatrix(matrix: ParamMatrix, named: Record<string, unknown>): ParamMatrix {
+  return Object.fromEntries(Object.entries(matrix).filter(([name]) => !Object.hasOwn(named, name)));
 }
 
 /** One variant for each combination, each checked against the declared params of the runtime. */
@@ -349,6 +358,7 @@ function variantsOf(
   runtime: SandboxVersionSummary,
   params: Record<string, unknown>,
   matrix: ParamMatrix,
+  matrixName: string,
 ): { ok: true; variants: Variant[] } | Refusal {
   const base = refusedParam(runtime.params, params);
   if (base) return refused("invalid_params", base);
@@ -364,7 +374,8 @@ function variantsOf(
   }));
   for (const variant of variants) {
     const refusal = refusedParam(runtime.params, { ...params, ...variant.params });
-    if (refusal) return refused("invalid_params", `The matrix: ${refusal}`);
+    if (refusal)
+      return refused("invalid_params", `${matrixName.replace("the", "The")}: ${refusal}`);
   }
   return { ok: true, variants };
 }
@@ -422,12 +433,25 @@ async function findDatasetId(
   return (byId ?? (await datasets.getByName(projectId, wanted)))?.id ?? null;
 }
 
-/** The size of the run that is over the limit, and what makes it smaller. */
-function tooManyTrials(rows: number, variants: number, trials: number): string {
-  const count = rows * Math.max(1, variants) * trials;
-  const size = `${rows} rows${variants > 0 ? ` × ${variants} variants` : ""} × ${trials} trials`;
-  const smaller = `Use fewer trials${variants > 0 ? ", fewer rows or a smaller matrix" : " or fewer rows"}.`;
-  return `The run has ${count} trials: ${size}. A run has at most ${MAX_EXPERIMENT_TRIALS}. ${smaller}`;
+/** The size of a run that is over the limit, and what makes it smaller. */
+function tooManyTrials(
+  count: number,
+  { rows, variants, trials }: { rows: number; variants: number; trials: number },
+  matrixName: string,
+): string {
+  const size = [counted(rows, "row"), ...(variants > 0 ? [counted(variants, "variant")] : [])];
+  const smaller = [
+    ...(trials > 1 ? ["fewer trials"] : []),
+    ...(rows > 1 ? ["fewer rows"] : []),
+    ...(variants > 1 ? [`fewer values in ${matrixName}`] : []),
+  ];
+  const last = smaller.pop();
+  const advice = smaller.length > 0 ? `${smaller.join(", ")} or ${last}` : last;
+  return `The run has ${count} trials: ${[...size, counted(trials, "trial")].join(" × ")}. A run has at most ${MAX_EXPERIMENT_TRIALS}. Use ${advice}.`;
+}
+
+function counted(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
 /** What the run changed, as a record: no captured text. */

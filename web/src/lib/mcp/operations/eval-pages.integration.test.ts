@@ -36,7 +36,7 @@ const VERSION: SandboxVersionSummary = {
   status: "ready",
   createdAt: new Date(),
   tools: [],
-  params: [{ name: "model", type: "string", default: null, description: null, options: [] }],
+  params: [{ name: "model", type: "string", default: "opus", description: null, options: [] }],
 };
 const auth = {
   kind: "api-key",
@@ -80,6 +80,7 @@ async function setup(readable = true) {
     consoleUrl: () => null,
     getEvalByName: (projectId, name) => evals.getByName(projectId, name),
     getEval: (projectId, id) => evals.get(projectId, id),
+    listCases: async () => [],
     createEval: (input) => evals.create(input),
     actions: () => actions,
     mayReadContent: async () => readable,
@@ -214,6 +215,8 @@ test("evals_start_run runs the matrix of the eval, unless the call gives another
       scorers: [{ name: "Safe", ref: { source: "predefined", key: "is_safe", settings: {} } }],
     }),
   );
+  const read = ok<{ matrix: object }>(await call("evals_get", { eval: "Refunds" }));
+  assert.deepEqual(read.data.matrix, { model: ["sonnet", "haiku"] });
   const variants = async (params: Record<string, unknown>) => {
     const started = ok<{ runs: Array<{ runId: string }> }>(
       await call("evals_start_run", { eval: "Refunds", ...params }),
@@ -223,7 +226,8 @@ test("evals_start_run runs the matrix of the eval, unless the call gives another
   };
   assert.deepEqual(await variants({}), [{ model: "sonnet" }, { model: "haiku" }]);
   assert.deepEqual(await variants({ matrix: {} }), []);
-  // The runtime declares no default for `model`, so the value of the call leaves the matrix.
+  // A named value replaces its part of the matrix, also when it is the default of the runtime.
+  assert.deepEqual(await variants({ params: { model: "fable" } }), []);
   assert.deepEqual(await variants({ params: { model: "opus" } }), []);
 });
 

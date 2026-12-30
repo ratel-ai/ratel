@@ -113,15 +113,15 @@ export const evalScorersSchema = z
 
 /**
  * For each chosen param, the values to try. A run has one variant for each combination, at most
- * `MAX_COMBINATIONS`. The declared params of the runtime are checked when a run starts.
+ * `MAX_COMBINATIONS`. The declared params of the runtime are checked when a run starts. It has no
+ * default: in a request that starts a run, no matrix and `{}` are not the same.
  */
-export const matrixValueSchema = z
+export const matrixSchema = z
   .record(z.string().regex(PARAM_NAME), z.array(z.json()).min(1).max(MAX_COMBINATIONS))
   .refine(
     (matrix) => combinationCount(matrix) <= MAX_COMBINATIONS,
     `a matrix has at most ${MAX_COMBINATIONS} combinations`,
   );
-export const matrixSchema = matrixValueSchema.default({});
 export type ParamMatrix = z.infer<typeof matrixSchema>;
 
 /** What a version of an eval freezes. */
@@ -130,7 +130,7 @@ export const evalContentSchema = z.object({
   datasetId: z.uuid().nullable().default(null),
   /** A pinned version of the sandbox. Null: the newest ready version of `sandboxName`. */
   sandboxVersionId: z.uuid().nullable().default(null),
-  matrix: matrixSchema,
+  matrix: matrixSchema.default({}),
   /** The sandbox that runs the eval. Null: the sandbox of the run. */
   sandboxName: z.string().trim().min(1).max(MAX_SANDBOX_NAME_CHARS).nullable().default(null),
   /** The params of a run, unless the run gives its own. */

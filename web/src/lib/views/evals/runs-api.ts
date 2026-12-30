@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { refuse, reply } from "@/lib/console/scope/member-access";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
+import { defaultsOfCli } from "./cli-defaults";
 import { currentVersion as currentRow } from "./domain/case";
 import {
   type Dataset,
@@ -17,7 +18,6 @@ import {
   evalScorerSchema,
   MAX_EVAL_TRIALS,
   matrixSchema,
-  matrixValueSchema,
   scorerRefSchema,
 } from "./domain/eval";
 import type { Experiment } from "./domain/experiment";
@@ -78,8 +78,8 @@ const changesSchema = z.object({
   sandbox: z.string().trim().min(1).max(200).optional(),
   dataset: z.string().trim().min(1).max(200).optional(),
   params: z.record(z.string(), paramValue).optional(),
-  /** No default: a request with no matrix runs the matrix of the eval, and `{}` runs none. */
-  matrix: matrixValueSchema.optional(),
+  /** Absent: the matrix of the eval. `{}`: no matrix. */
+  matrix: matrixSchema.optional(),
   trials: z.number().int().min(1).max(MAX_EVAL_TRIALS).optional(),
   name: z.string().trim().min(1).max(200).optional(),
 });
@@ -224,6 +224,8 @@ export function handleStartEvalRunByKey(
       ...(rows ? { rows: rows.rows } : {}),
       ...(scorers ? { scorers: scorers.scorers } : {}),
     };
+    const engine = deps.experiments();
+    const sentDefaults = await defaultsOfCli(request, subject.projectId, run, engine.sandboxes);
     const result = await startEvalRun(
       subject,
       {
@@ -232,8 +234,9 @@ export function handleStartEvalRunByKey(
         mayCopyContent: mayCopyContent(policy),
         ...(name ? { name } : {}),
         changes: run,
+        ...(sentDefaults ? { sentDefaults } : {}),
       },
-      deps.experiments(),
+      engine,
     );
     if (!result.ok) {
       return (
@@ -242,7 +245,7 @@ export function handleStartEvalRunByKey(
       );
     }
     const started = await startedView(result.experiment, subject, deps);
-    return reply(201, { v: 1, ...started });
+    return reply(201, { v: 1, ...started, ...(result.note ? { note: result.note } : {}) });
   });
 }
 
@@ -252,6 +255,8 @@ export function handleStartEachByKey(request: Request, deps: RunsApiDeps): Promi
     const body = eachRunSchema.safeParse(await readJson(request));
     if (!body.success) return invalid(body.error);
     const { name, evals, ...changes } = body.data;
+    const engine = deps.experiments();
+    const sentDefaults = await defaultsOfCli(request, subject.projectId, changes, engine.sandboxes);
     const result = await startEachEvalRun(
       subject,
       {
@@ -260,8 +265,9 @@ export function handleStartEachByKey(request: Request, deps: RunsApiDeps): Promi
         ...(evals ? { evals } : {}),
         ...(name ? { name } : {}),
         changes,
+        ...(sentDefaults ? { sentDefaults } : {}),
       },
-      deps.experiments(),
+      engine,
     );
     if (!result.ok) {
       return (
