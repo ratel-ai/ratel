@@ -121,6 +121,13 @@ test("the page, its hosts route and evals_server_get agree about an alias", asyn
   assert.equal(data.setup.step, "settings");
   assert.match(got.hint ?? "", /alias\.example\.com is an alias of api\.prod\.example/);
 
+  // With no read of the traces there is no answer: the page must not call a host a production host.
+  const lost = {
+    ...api,
+    service: () => ({ ...deps, productionHosts: async () => Promise.reject(new Error("no")) }),
+  };
+  assert.equal((await handleReadServerHosts(PROJECT_ID, serverId, lost)).status, 409);
+
   const outside = { ...api, findProjectScope: async () => null };
   assert.equal((await handleReadServerHosts(PROJECT_ID, serverId, outside)).status, 404);
 });

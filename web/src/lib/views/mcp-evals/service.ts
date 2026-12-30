@@ -100,7 +100,7 @@ export type Refusal = {
     | "not_admin"
     | "no_content_access";
   message: string;
-  /** What a person does about it on the page of the server. Absent: an agent or a new run lifts it. */
+  /** What only a person can do about it. Absent: an agent or a new run lifts it. */
   personStep?: string;
 };
 /** Who changes a profile. A key and the project agent are no person, and no admin. */
@@ -195,6 +195,7 @@ const SHOWN_HOSTS = 200;
 const LOG_CHARS = 4_000;
 const ENDED_VERSIONS: ReadonlySet<VersionStatus> = new Set(["ready", "failed", "retired"]);
 export const CHECK_PREFIX = "mcp_check:";
+export const OPERATOR_STEP = "An operator changes the settings of the deployment.";
 const logger = getLogger("mcp-evals/service");
 
 export const serverEvalSchema = z.object({
@@ -331,6 +332,9 @@ export async function getServerHosts(
     productionOrNull(found, deps),
     deps.store.permits(projectId, serverId),
   ]);
+  if (production === null) {
+    return refused("not_ready", "Ratel could not read the production hosts of the server.");
+  }
   return { ok: true, hosts: await hostViews(hosts, production, permits, deps.dns) };
 }
 
@@ -648,8 +652,9 @@ export async function planRun(
   if (!egress.ok) return refused("not_ready", egress.message, egress.personStep);
   const secrets = await openProfileSecrets(projectId, serverId, profile.secretNames, deps);
   if (!secrets.ok) {
-    const step = `An admin of the organization sets ${secrets.missing.join(", ")} under Secrets on the page of the server. Never ask for a secret value or pass one to a tool.`;
-    return refused("not_ready", secrets.message, secrets.missing.length > 0 ? step : undefined);
+    const { missing, message } = secrets;
+    const step = `An admin of the organization sets ${missing.join(", ")} under Secrets on the page of the server. Never ask for a secret value or pass one to a tool.`;
+    return refused("not_ready", message, missing.length > 0 ? step : OPERATOR_STEP);
   }
   return {
     ok: true,
@@ -759,7 +764,7 @@ function problemOf(found: EvalServer, deps: Pick<McpEvalDeps, "providerProblem">
     : {
         reason: "provider",
         message: provider,
-        next: "An operator changes the settings of the deployment.",
+        next: OPERATOR_STEP,
       };
 }
 

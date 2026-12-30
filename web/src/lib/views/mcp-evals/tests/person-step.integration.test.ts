@@ -41,6 +41,7 @@ async function refusalOf({ over, profile, image = true, asked, server }: Case) {
 
 const lost = async () => Promise.reject(new Error("ETIMEOUT"));
 const none = async () => [];
+const OPERATOR = /^An operator changes the settings of the deployment\.$/;
 const hosts = (...names: string[]) => ({ profile: { hosts: names } });
 
 test("a refusal that only a person can lift names the step on the page of the server", async () => {
@@ -54,17 +55,6 @@ test("a refusal that only a person can lift names the step on the page of the se
       /^A person takes alias\.example\.com off the hosts of the eval profile, or adds api\.prod\.example to them and permits it, in the Network section/,
     ],
     [
-      {
-        ...hosts("circle.example.com"),
-        over: { dns: { addresses: none, aliases: async () => ["circle.example.com"] } },
-      },
-      /^A person takes circle\.example\.com off the hosts of the eval profile, in the Network section/,
-    ],
-    [
-      { ...hosts("open.example.com"), over: { dns: { addresses: none, aliases: lost } } },
-      /^If the next run stops too, a person takes open\.example\.com off the hosts/,
-    ],
-    [
       { profile: { secretNames: ["API_TOKEN"] } },
       /^An admin of the organization sets API_TOKEN under Secrets on the page of the server\. Never ask for a secret value/,
     ],
@@ -72,7 +62,20 @@ test("a refusal that only a person can lift names the step on the page of the se
     [{ server: { transports: ["sse"] } }, /^Add the Streamable HTTP or the stdio transport/],
     [
       { over: { providerProblem: () => "Sandboxes are not configured on this deployment." } },
-      /^An operator changes the settings of the deployment\.$/,
+      OPERATOR,
+    ],
+    [
+      {
+        profile: { secretNames: ["API_TOKEN"] },
+        over: {
+          sealingKey: () => ({
+            ok: false,
+            reason: "not_configured",
+            message: "SANDBOX_SECRETS_KEY is not configured.",
+          }),
+        },
+      },
+      OPERATOR,
     ],
   ];
   for (const [one, expected] of cases) {
@@ -88,6 +91,17 @@ test("a refusal that an agent can lift, or that a new run lifts, names no step o
     [{ server: { status: "missing" } }, /did not find this server in the code/],
     [{ ...hosts("open.example.com"), over: { productionHosts: lost } }, /Start the run again/],
     [
+      { ...hosts("open.example.com"), over: { dns: { addresses: none, aliases: lost } } },
+      /Start the run again\. If it stops again, take open\.example\.com off/,
+    ],
+    [
+      {
+        ...hosts("circle.example.com"),
+        over: { dns: { addresses: none, aliases: async () => ["circle.example.com"] } },
+      },
+      /Take circle\.example\.com off the eval profile/,
+    ],
+    [
       { ...hosts("open.example.com"), over: { dns: { addresses: lost, aliases: none } } },
       /Start the run again/,
     ],
@@ -99,12 +113,13 @@ test("a refusal that an agent can lift, or that a new run lifts, names no step o
   }
 });
 
-test("the reference agent that cannot run gives its message, and no push", async () => {
+test("the reference agent that cannot run needs an operator, and no push", async () => {
   const { deps, serverId } = await setup({
     agent: { problem: async () => "No model key.", run: async () => assert.fail("no run") },
   });
   const target = { kind: "mcp_task", serverId } as const;
   const answer = await mcpServerPort(() => deps).runtime(SUBJECT, target, undefined);
   assert.ok(!answer.ok);
-  assert.equal(personStepOf(answer, PROJECT_ID, link), null);
+  assert.equal(answer.message, "No model key.");
+  assert.match(personStepOf(answer, PROJECT_ID, link)?.personStep ?? "", OPERATOR);
 });

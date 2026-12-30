@@ -47,7 +47,8 @@ export function ServerView({
   isAdmin: boolean;
   now: string;
 }) {
-  const server = useHostStates(projectId, loaded);
+  const server = { ...loaded, hosts: useHostStates(projectId, loaded) };
+  const stopped = server.hosts.flatMap(({ message }) => message ?? []);
   const { setup } = server;
   // A failure opens the settings one time, and keeps what a person already typed in them.
   const failed = setup.state === "failed";
@@ -77,6 +78,11 @@ export function ServerView({
       {server.problem ? (
         <Callout tone="warning" title={server.problem.message}>
           {server.problem.next}
+        </Callout>
+      ) : null}
+      {stopped.length > 0 ? (
+        <Callout tone="warning" title="No run starts with the present hosts">
+          {stopped.join(" ")} The hosts are in the settings, under Network.
         </Callout>
       ) : null}
       {hasEvals ? <ServerEvals projectId={projectId} server={server} /> : null}
@@ -278,17 +284,15 @@ function Blockers({ server }: { server: ServerEvalView }) {
   if (!server.image.readyVersionId) return null;
   const unset = server.secrets.filter(({ set }) => !set).map(({ name }) => name);
   const refused = server.hosts.filter(({ state }) => state === "refused").map(({ host }) => host);
-  const stopped = server.hosts.flatMap(({ message }) => message ?? []);
-  if (unset.length + refused.length + stopped.length === 0) return null;
+  if (unset.length + refused.length === 0) return null;
   return (
     <Callout tone="warning" title="The server cannot start yet">
       {unset.length > 0
         ? `An admin sets a test value for ${unset.join(", ")} under Secrets, or removes it. `
         : null}
       {refused.length > 0
-        ? `Production uses ${refused.join(", ")}. Take it off the network list, or permit it there. `
+        ? `Production uses ${refused.join(", ")}. Take it off the network list, or permit it there.`
         : null}
-      {stopped.join(" ")}
     </Callout>
   );
 }

@@ -1,19 +1,23 @@
 import { useEffect, useState } from "react";
-import type { HostView } from "@/lib/views/mcp-evals/domain/hosts";
-import { setupOf } from "@/lib/views/mcp-evals/domain/setup";
+import { type HostView, withAliases } from "@/lib/views/mcp-evals/domain/hosts";
 import type { ServerEvalView } from "@/lib/views/mcp-evals/service";
 import { evalsApi, send } from "../request";
 
 /**
- * The server with the aliases of its hosts. They come after the page, because DNS can be slow. The
- * step of the setup follows them: a host that stops a run is a thing to correct before the next one.
- * With no answer the hosts are `unchecked`, never `open`.
+ * The hosts of the server with their aliases. The aliases come after the page, because DNS can be
+ * slow. They change only the hosts: a late answer never moves the steps of the setup, so it takes
+ * away no form that a person works in.
  */
-export function useHostStates(projectId: string, server: ServerEvalView): ServerEvalView {
-  const { serverId } = server;
-  const asked = JSON.stringify(server.hosts);
-  const waits = server.hosts.some(({ state }) => state === "checking");
-  const [read, setRead] = useState<{ asked: string; hosts: HostView[] } | null>(null);
+export function useHostStates(
+  projectId: string,
+  { serverId, hosts }: Pick<ServerEvalView, "serverId" | "hosts">,
+): HostView[] {
+  const asked = JSON.stringify(hosts);
+  const waits = hosts.some(({ state }) => state === "checking");
+  const [read, setRead] = useState<{ asked: string | null; hosts: HostView[] }>({
+    asked: null,
+    hosts: [],
+  });
   useEffect(() => {
     if (!waits) return;
     let current = true;
@@ -25,14 +29,5 @@ export function useHostStates(projectId: string, server: ServerEvalView): Server
       current = false;
     };
   }, [projectId, serverId, asked, waits]);
-  if (!waits || read?.asked !== asked) return server;
-  const hosts = server.hosts.map((one) =>
-    one.state === "checking"
-      ? (read.hosts.find(({ host }) => host === one.host) ?? {
-          ...one,
-          state: "unchecked" as const,
-        })
-      : one,
-  );
-  return { ...server, hosts, setup: setupOf({ ...server, hosts }) };
+  return withAliases(hosts, { hosts: read.hosts, pending: read.asked !== asked });
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hostOf, hostStates } from "../domain/hosts";
+import { type HostView, hostOf, hostStates, withAliases } from "../domain/hosts";
 import { decideEgress, type HostDns } from "../egress";
 
 test("the host of an attribute value, in one form", () => {
@@ -182,4 +182,33 @@ test("the questions of a run go out together, at most 20 at a time", async () =>
     Array.from({ length: 50 }, (_, n) => `${prefix}${n}.example.com`);
   await decideEgress(names("a"), new Set(names("p")), [], { addresses: slow, aliases: slow });
   assert.equal(most, 20);
+});
+
+test("the page keeps what it knows about a host until the next answer, and never says open too soon", () => {
+  const view = (host: string, state: HostView["state"], message: string | null = null) => ({
+    host,
+    state,
+    permit: null,
+    message,
+  });
+  const loaded = [view("a.example.com", "checking"), view("b.example.com", "checking")];
+  const production = view("p.example.com", "refused");
+  const read = [view("a.example.com", "alias", "an alias"), view("gone.example.com", "open")];
+
+  const first = withAliases([...loaded, production], { hosts: [], pending: true });
+  assert.deepEqual(
+    first.map(({ state }) => state),
+    ["checking", "checking", "refused"],
+  );
+  const next = withAliases([...loaded, production], { hosts: read, pending: true });
+  assert.deepEqual(next, [read[0], loaded[1], production]);
+  const done = withAliases([...loaded, production], { hosts: read, pending: false });
+  assert.deepEqual(done, [read[0], view("b.example.com", "unchecked"), production]);
+  // The permission is of the page: the answer can be older.
+  const permit = { by: "ana", at: "2026-12-30T00:00:00.000Z" };
+  const [permitted] = withAliases([{ ...loaded[0], permit } as HostView], {
+    hosts: read,
+    pending: false,
+  });
+  assert.deepEqual(permitted, { ...read[0], permit });
 });

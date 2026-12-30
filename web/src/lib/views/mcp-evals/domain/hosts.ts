@@ -29,6 +29,22 @@ export function stopsRun({ state }: Pick<HostView, "state">): boolean {
   return state === "refused" || state === "alias" || state === "unclear";
 }
 
+/**
+ * The hosts of the page with an answer about their aliases, which comes later. While a new answer
+ * is `pending`, a host keeps the state of the last one. A host with no answer is never `open`.
+ */
+export function withAliases(
+  shown: readonly HostView[],
+  { hosts: read, pending }: { hosts: readonly HostView[]; pending: boolean },
+): HostView[] {
+  return shown.map((one) => {
+    if (one.state !== "checking") return one;
+    const known = read.find(({ host }) => host === one.host);
+    if (known) return { ...one, state: known.state, message: known.message };
+    return pending ? one : { ...one, state: "unchecked" };
+  });
+}
+
 export type HostPermit = { host: string; by: string; at: Date };
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;

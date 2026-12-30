@@ -1,6 +1,6 @@
 import type { McpServerPort } from "../evals/experiments";
 import type { SandboxRun } from "../sandboxes";
-import { type McpEvalDeps, planRun, workOf } from "./service";
+import { type McpEvalDeps, OPERATOR_STEP, planRun, workOf } from "./service";
 
 /**
  * The runs of evals on MCP servers (`evals/experiments.ts`): a trial is a run of `sandbox_runs`, as
@@ -12,8 +12,10 @@ export function mcpServerPort(deps: () => McpEvalDeps): McpServerPort {
     async runtime(subject, target, asked) {
       const { agent } = deps();
       const problem = target.kind === "mcp_task" ? await agent.problem(subject) : null;
-      const server = { id: target.serverId, personStep: null };
-      if (problem) return { ok: false, reason: "not_ready", message: problem, server };
+      if (problem) {
+        const server = { id: target.serverId, personStep: OPERATOR_STEP };
+        return { ok: false, reason: "not_ready", message: problem, server };
+      }
       const plan = await planRun(subject.projectId, target.serverId, asked, deps());
       if (plan.ok) return { ok: true, version: plan.version };
       const reason = plan.reason === "not_found" ? "not_found" : "not_ready";
@@ -21,7 +23,7 @@ export function mcpServerPort(deps: () => McpEvalDeps): McpServerPort {
         ok: false,
         reason,
         message: plan.message,
-        server: { ...server, personStep: plan.personStep ?? null },
+        server: { id: target.serverId, personStep: plan.personStep ?? null },
       };
     },
     mayUseTraces: (projectId) => deps().traceConsent(projectId),

@@ -14,7 +14,7 @@ export type EgressDecision =
       ok: false;
       refused: string[];
       message: string;
-      /** What a person does about it. Absent: a new run can work. */
+      /** What a person decides about it. Absent: a new run, or a change of the hosts, is enough. */
       personStep?: string;
     };
 
@@ -72,7 +72,6 @@ export async function decideEgress(
     if (error instanceof AliasesNotRead) {
       return stopped(
         `Ratel could not read the aliases of ${error.host}, so it opens no host. Start the run again. If it stops again, take ${error.host} off the eval profile.`,
-        `If the next run stops too, a person ${takesOff([error.host])}, ${IN_NETWORK}`,
       );
     }
     return stopped(
@@ -199,7 +198,6 @@ function aliasProblem(
   if (endless === undefined) return null;
   return stopped(
     `Ratel could not follow the aliases of ${endless}: they are more than ${MAX_ALIASES}, or they go in a circle. Take ${endless} off the eval profile.`,
-    `A person ${takesOff([endless])}, ${IN_NETWORK}`,
   );
 }
 
