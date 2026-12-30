@@ -411,7 +411,7 @@ export function observabilityOperations(
               serviceName: span.serviceName,
               inputTokens: span.inputTokens,
               outputTokens: span.outputTokens,
-              ...spanFacts(span, tracker, content),
+              ...spanFacts(span, tracker, content, ctx.auth),
             })),
             ...withheldMarker(content),
             // ADR-0020: what content the traces hold; null when unreadable.

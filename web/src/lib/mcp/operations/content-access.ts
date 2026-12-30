@@ -6,6 +6,7 @@ import {
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
+import { codeOrWithheld } from "@/lib/synthesis/rql/domain/error-code";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 
 /**
@@ -211,6 +212,15 @@ export function experimentAttributesFor(
   const reads = (key: string) =>
     auth.kind === "api-key" ? EXPERIMENT_FACTS.has(key) : key !== EXPERIMENT_QUERY_ATTRIBUTE;
   return Object.fromEntries(Object.entries(attributes).filter(([key]) => reads(key)));
+}
+
+/** The error type of a failed step: an API key with no content access reads it as a code. */
+export function errorTypeFor<T extends string | null>(
+  type: T,
+  content: boolean,
+  auth: OperationContext["auth"],
+): T | string {
+  return type === null || content || auth.kind !== "api-key" ? type : codeOrWithheld(type);
 }
 
 /** The marker a withheld result carries; nothing when the text was returned. */

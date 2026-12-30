@@ -1,6 +1,7 @@
 import { ATTRIBUTE_PREFIX } from "@/lib/contracts/check";
 import type { Query } from "@/lib/contracts/query";
 import { contentRefusal, readsWithoutContent } from "@/lib/synthesis/rql/domain/content-access";
+import { ERROR_CODE_KEYS, isErrorCode } from "@/lib/synthesis/rql/domain/error-code";
 import type { RqlError } from "@/lib/synthesis/rql/domain/errors";
 
 /**
@@ -12,7 +13,8 @@ import type { RqlError } from "@/lib/synthesis/rql/domain/errors";
 export function contentProblem(query: Query, indexed: readonly string[]): RqlError | null {
   if (query.kind === "clusters" || (query.kind === "step_flow" && query.start === "intent"))
     return INTENT_NAMES;
-  const key = attributeKeys(query).find((one) => !readsWithoutContent(one, indexed));
+  const key =
+    attributeKeys(query).find((one) => !readsWithoutContent(one, indexed)) ?? errorTypeStep(query);
   return key === undefined ? null : contentRefusal({ key });
 }
 
@@ -25,10 +27,24 @@ const INTENT_NAMES: RqlError = {
 
 /** The span attributes that the steps of a funnel test. */
 export function attributeKeys(query: Query): string[] {
+  return attributeSteps(query).map(({ key }) => key);
+}
+
+/** The error type of a step that does more than test for one code. */
+function errorTypeStep(query: Query): string | undefined {
+  return attributeSteps(query).find(
+    ({ key, op, value }) =>
+      ERROR_CODE_KEYS.includes(key) &&
+      op !== "exists" &&
+      !(op === "eq" && isErrorCode(String(value))),
+  )?.key;
+}
+
+function attributeSteps(query: Query) {
   if (query.kind !== "funnel") return [];
   return query.steps.flatMap(({ condition }) =>
     condition.type === "attribute" && condition.path.startsWith(ATTRIBUTE_PREFIX)
-      ? [condition.path.slice(ATTRIBUTE_PREFIX.length)]
+      ? [{ ...condition, key: condition.path.slice(ATTRIBUTE_PREFIX.length) }]
       : [],
   );
 }

@@ -351,7 +351,7 @@ function otlp(startMs: number): object {
         name: "exception",
         timeUnixNano: ns(500),
         attributes: attributes({
-          "exception.type": "Timeout",
+          "exception.type": `Failed: ${mark("spans.exception_type")}`,
           "exception.message": mark("spans.exception_message"),
           "exception.stacktrace": mark("spans.exception_stacktrace"),
         }),
@@ -373,13 +373,19 @@ function otlp(startMs: number): object {
           {
             scope: { name: "marked" },
             spans: [
-              span(ROOT_SPAN, "invoke_agent marked", {
-                "gen_ai.operation.name": "invoke_agent",
-                "gen_ai.agent.name": "marked",
-                "gen_ai.input.messages": message("spans.agent_input", "user"),
-                "gen_ai.output.messages": message("spans.agent_output", "assistant"),
-                user_prompt: mark("spans.user_prompt"),
-              }),
+              span(
+                ROOT_SPAN,
+                "invoke_agent marked",
+                {
+                  "gen_ai.operation.name": "invoke_agent",
+                  "gen_ai.agent.name": "marked",
+                  "gen_ai.input.messages": message("spans.agent_input", "user"),
+                  "gen_ai.output.messages": message("spans.agent_output", "assistant"),
+                  user_prompt: mark("spans.user_prompt"),
+                  "error.type": `Failed: ${mark("spans.run_error_type")}`,
+                },
+                { status: { code: 2 } },
+              ),
               span(
                 "e".repeat(16),
                 "chat gpt-5",
@@ -402,6 +408,7 @@ function otlp(startMs: number): object {
                   "gen_ai.tool.call.result": mark("spans.tool_result"),
                   "ratel.search.query": mark("spans.search_query"),
                   tool_input: mark("spans.tool_input"),
+                  "error.type": `Failed: ${mark("spans.tool_error_type")}`,
                   "ratel.experiment.name": EXPERIMENT,
                   "ratel.experiment.arm": "ratel",
                   "ratel.experiment.result_attrs": mark("spans.experiment_result"),

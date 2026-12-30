@@ -30,6 +30,28 @@ test("a funnel step reads a safe key and an indexed key, and no other", () => {
   }
 });
 
+test("a funnel step on an error type compares it with a code only", () => {
+  const step = (condition: object) =>
+    query({
+      kind: "funnel",
+      steps: [
+        {
+          name: "One",
+          condition: { type: "attribute", path: "attributes.error.type", ...condition },
+        },
+        { name: "Two", condition: { type: "no_error" } },
+      ],
+    });
+  for (const condition of [{ op: "exists" }, { op: "eq", value: "timeout" }])
+    assert.equal(contentProblem(step(condition), []), null, JSON.stringify(condition));
+  for (const condition of [
+    { op: "eq", value: "the words of a failure" },
+    { op: "contains", value: "timeout" },
+    { op: "ne", value: "timeout" },
+  ])
+    assert.equal(contentProblem(step(condition), [])?.code, "no_content_access");
+});
+
 test("the names of the intents need content access, and every other query needs none", () => {
   const start = (from: string) => query({ kind: "step_flow", node: "tool", start: from });
   assert.ok(contentProblem(start("intent"), []));

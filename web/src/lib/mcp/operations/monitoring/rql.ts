@@ -21,6 +21,7 @@ import {
   RQL_VERSION,
   SAFE_ATTRIBUTE_KEYS,
 } from "@/lib/synthesis/rql/compile";
+import { codeOrWithheld, ERROR_CODE_KEYS } from "@/lib/synthesis/rql/domain/error-code";
 import {
   ATTRIBUTE_KEY_LIMITS,
   type AttributeKeys,
@@ -250,6 +251,8 @@ function withoutCapturedValues(found: AttributeKeys): AttributeKeys {
     ...found,
     keys: found.keys.map(({ values, ...row }) => {
       if (!values) return row;
+      if (ERROR_CODE_KEYS.includes(row.key))
+        return { ...row, values: [...new Set(values.map(codeOrWithheld))] };
       const safe = SAFE_ATTRIBUTE_KEYS.some((key) => key === row.key);
       return safe ? { ...row, values } : { ...row, valuesWithheld: "content" };
     }),

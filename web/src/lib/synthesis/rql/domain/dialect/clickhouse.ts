@@ -2,6 +2,7 @@ import type { BinaryOp, UnaryOp } from "../ast";
 import type { RqlTable, RqlType } from "../catalog";
 import type { CheckedExpr, CheckedOrder, CheckedSelect, ParamType, ParamValue } from "../check";
 import type { RqlCheckedQuery } from "../compile";
+import { ERROR_CODE_KEYS, ERROR_CODE_PATTERN, WITHHELD_VALUE } from "../error-code";
 import { RQL_LIMITS } from "../limits";
 import { type PageFilterSyntax, pageFilterConditions, pageFilterListValues } from "../page-filter";
 import type { RqlWindow } from "../window";
@@ -104,7 +105,7 @@ export function printClickHouse(
   limit: number,
   { database = RQL_SCHEMA }: { database?: string } = {},
 ): ClickHouseSql {
-  const params = new Params(database);
+  const params = new Params(database, query.errorCodesOnly);
   params.add(query.window.from.toISOString(), "timestamptz");
   params.add(query.window.to.toISOString(), "timestamptz");
   const sql = printSelect(query.select, params, query.window, query.filter, "positions");
@@ -175,7 +176,10 @@ function condition(sql: string): string {
 
 /** The bound parameters of one query: `{pN:Type}`, an equal value with an equal type shared. */
 class Params {
-  constructor(readonly database: string) {}
+  constructor(
+    readonly database: string,
+    readonly errorCodesOnly: boolean,
+  ) {}
 
   readonly values: ParamValue[] = [];
   private readonly placeholders = new Map<string, string>();
@@ -435,6 +439,13 @@ class Printer {
     return `${this.expr(order.expr)} ${direction} nulls ${nulls}`;
   }
 
+  /** The read of one attribute. Every clause reads an error type through the same expression. */
+  private attribute(key: CheckedExpr, read: string): string {
+    const name = key.kind === "param" ? String(key.value) : "";
+    if (!this.params.errorCodesOnly || !ERROR_CODE_KEYS.includes(name)) return read;
+    return `multiIf(isNull(${read}), NULL, match(assumeNotNull(${read}), '${ERROR_CODE_PATTERN}'), ${read}, '${WITHHELD_VALUE}')`;
+  }
+
   expr(expr: CheckedExpr): string {
     const print = (inner: CheckedExpr) => this.expr(inner);
     switch (expr.kind) {
@@ -496,7 +507,7 @@ class Printer {
       case "each":
         return eachAlias(expr.column);
       case "attribute":
-        return mapRead(print(expr.target), print(expr.key));
+        return this.attribute(expr.key, mapRead(print(expr.target), print(expr.key)));
       case "property":
         return mapRead(quote("properties"), print(expr.key));
       case "binary": {

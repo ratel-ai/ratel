@@ -46,6 +46,8 @@ export interface RqlCheckedQuery {
   /** The window the query runs in, resolved. */
   window: RqlWindow;
   filter: RqlPageFilter;
+  /** The reader has no content access: an error type reads as a code (`error-code.ts`). */
+  errorCodesOnly: boolean;
 }
 
 export type RqlCompileResult =
@@ -103,7 +105,12 @@ export async function compileQuery(
     const limit = Math.min(select.limit ?? RQL_LIMITS.defaultLimit, RQL_LIMITS.maxLimit);
     return {
       ok: true,
-      query: { select, window, filter: options.filter ?? {} },
+      query: {
+        select,
+        window,
+        filter: options.filter ?? {},
+        errorCodesOnly: options.content !== "allowed",
+      },
       columns: select.items.map((item) => ({ name: item.name, type: item.type })),
       table: select.table.name,
       window: { from: window.from.toISOString(), to: window.to.toISOString() },

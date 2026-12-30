@@ -72,6 +72,8 @@ Project Agent use each tool.
 - A query that is not RQL text has its check in `runnableQuery` (`synthesis/metrics/content-access.ts`):
   a funnel step on a key that is not safe or indexed, the start `intent` and the kind `clusters` are
   refused. In a dashboard, only the widget that reads them is.
+- An error type is a code: a value that is not one short word reads as `(withheld)`, in the tools
+  (`errorTypeFor`) and in RQL (`synthesis/rql/domain/error-code.ts`).
 - A card of `show` keeps what its blocks read, so the keys with no content access have cards of their
   own (`show/cards.ts` `cardOwner`).
 

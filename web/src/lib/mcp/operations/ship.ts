@@ -1,9 +1,15 @@
 import { z } from "zod";
 import { decisionResult } from "@/lib/ingest/decisions/words";
 import { invalidParams, notFound } from "@/lib/mcp/errors";
-import { credentialMayReadContent, withheldMarker } from "@/lib/mcp/operations/content-access";
+import {
+  type ContentAccessDeps,
+  credentialMayReadContent,
+  errorTypeFor,
+  withheldFromKey,
+  withheldMarker,
+} from "@/lib/mcp/operations/content-access";
 import { projectScoped } from "@/lib/mcp/operations/params";
-import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
+import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, limitParam, round, TruncationTracker } from "@/lib/mcp/serialize";
 import {
   supplementaryReadTimeoutMs,
@@ -86,7 +92,7 @@ export interface LoadedSession {
   runs: WhatIfRunView[];
 }
 
-export interface ShipOperationDeps {
+export interface ShipOperationDeps extends Partial<ContentAccessDeps> {
   getOrganization: (projectId: string) => Promise<Organization | null>;
   loadShipments: (projectId: string) => Promise<ShipmentRow[]>;
   shipmentTrail: (
@@ -233,7 +239,7 @@ const WHAT_IF_TOOLS = 20;
 const WHAT_IF_RUNS = 10;
 
 /** An agent host's runs for the result: who called, how each ended, and its calls. */
-function sessionRunsData(runs: SessionRuns) {
+function sessionRunsData(runs: SessionRuns, withheld: boolean, auth: OperationContext["auth"]) {
   return {
     failedRuns: runs.failedRuns,
     totalCalls: runs.totalCalls,
@@ -243,7 +249,7 @@ function sessionRunsData(runs: SessionRuns) {
       traceId: run.traceId,
       caller: run.caller,
       failed: run.failed,
-      errorType: run.errorType,
+      errorType: errorTypeFor(run.errorType, !withheld, auth),
       version: run.version,
       startedAt: run.startedAt,
       durationMs: Math.round(run.durationMs),
@@ -253,7 +259,7 @@ function sessionRunsData(runs: SessionRuns) {
         startOffsetMs: Math.round(call.startOffsetMs),
         durationMs: Math.round(call.durationMs),
         failed: call.failed,
-        errorType: call.errorType,
+        errorType: errorTypeFor(call.errorType, !withheld, auth),
       })),
     })),
   };
@@ -539,11 +545,13 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
         // No turn holds the session: its stored runs, as the page shows them.
         if (!loaded) runs ??= await loadRuns();
         if (!loaded && runs && runs.runs.length > 0) {
+          const withheld = await withheldFromKey(ctx, { contentOptIn, ...deps });
           return {
             data: {
               sessionId: params.sessionId,
               profile,
-              runs: sessionRunsData(runs),
+              runs: sessionRunsData(runs, withheld, ctx.auth),
+              ...withheldMarker(!withheld),
               href: sessionReplayHref(ctx.projectId, params.sessionId),
             },
             truncated: runs.hiddenRuns > 0,
@@ -587,7 +595,7 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
             },
             href: sessionReplayHref(ctx.projectId, view.sessionId),
             ...(profile ? { profile } : {}),
-            ...(runs ? { runs: sessionRunsData(runs) } : {}),
+            ...(runs ? { runs: sessionRunsData(runs, withheld, ctx.auth) } : {}),
           },
           truncated: tracker.value,
           hint: profile

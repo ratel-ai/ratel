@@ -53,7 +53,7 @@ export const SAFE_ATTRIBUTE_KEYS: readonly string[] = [
   GEN_AI.requestPresencePenalty,
   GEN_AI.requestChoiceCount,
   "gen_ai.response.time_to_first_chunk",
-  // OpenTelemetry: the class or the code of an error. Not its message nor its stack trace.
+  // OpenTelemetry: the class or the code of an error (`error-code.ts`). Not its message nor its stack trace.
   "error.type",
   "exception.type",
   "http.request.method",
