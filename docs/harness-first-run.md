@@ -4,6 +4,8 @@ Date: 2026-12-29. Decision record: [ADR-0039](adr/0039-harness-optimizer.md).
 
 **Result: go on, and fix three things first.** Both methods beat the baseline on test cases that they did not see. The prompt of GEPA passed 79% of the cases, the playbook of ACE 68%, and the baseline 47% (mean of three rounds). The two together passed 77%, so the playbook added nothing to the prompt. The stand-in agent gave the same picture as the real agent. This is one synthetic project with room to improve by design: the size of the gain says nothing about a real project.
 
+**A second test, one day later,** compared the cheap training with this one: see [the section below](#second-test-the-cheap-training-against-the-full-one).
+
 ## What ran
 
 - **Project.** A made-up homeware shop with a support agent. No customer data. A local throwaway install of Ratel, with `FF_HARNESS` on only there.
@@ -168,3 +170,79 @@ The gain is real on this project, the cost is small, and the stand-in score can 
 3. **Show side effects and ask for a review.** Show the cases that got worse and the learned text beside the score, and keep the approval of a person.
 
 Then repeat the test on real traces of our own, with rules that check facts. Start with GEPA alone when a project has a Catalog prompt. Use ACE for a project without one. Do not offer both together by default: they cost 80% more for each answer and added nothing here.
+
+## Second test: the cheap training against the full one
+
+Date: 2026-12-30. Same made-up shop, agent, base prompt, judge and rules. No customer data.
+
+**Result: the cheap training kept all of the gain of the full prompt.** In this test its gain was 162% of the full gain (95% interval 121% to 273%), but this is one training run on one synthetic project, and the cheap run also had better evidence to learn from (see "What these numbers cannot show").
+
+### What ran
+
+- **Full prompt.** The GEPA prompt of run 2 above, with no change: 198 scored cases and 13 rewrites.
+- **Cheap prompt.** One new run with the plan of [ADR-0039](adr/0039-harness-optimizer.md), decision 7. The agent answered the 105 old turns again, and the run learned from them: 52 to train, 20 to validate. Ratel picked GEPA by itself. It made 8 candidates, scored each on 10 hard cases, and scored the best two on the validation cases. The winner passed 19 of 20 there, and the recorded answers passed 7.
+- **Test cases.** 60 new turns in 48 new chats, of the same 14 types of request. A model wrote the messages. They came after the training, so neither prompt learned from them. I scored them outside the run: in a run on all 165 turns the test set is 50 cases, and 10 of the new ones would go to the training.
+- **Scoring.** The real agent in the sandbox, two rounds for each prompt, all at the same time. No result was invalid.
+
+### Score on the same 60 cases
+
+| Prompt | Round 1 | Round 2 | Mean | 95% interval | Gain over the baseline |
+|---|---|---|---|---|---|
+| Baseline | 25 | 24 | 41% | 30% to 53% | |
+| Full | 46 | 40 | 72% | 60% to 82% | +31 points (16 to 44) |
+| Cheap | 54 | 55 | 91% | 85% to 96% | +50 points (38 to 62) |
+
+- Cheap against full: +19 points (8 to 32). The interval does not include 0. By case, the cheap prompt did better on 20 and worse on 6.
+- Against the baseline, the full prompt did better on 29 cases and worse on 4, and the cheap prompt better on 39 and worse on 2.
+- The gain of the full prompt is the same as in the first test: +31 points here, +32 there.
+- The intervals are paired bootstraps over the chats, because two turns of one chat are not independent.
+- The difference is mostly one rule. The full prompt broke the rule about the time of the next step in 25 of 120 answers, and the cheap prompt in 2.
+
+### Cost of each training
+
+| | Full (GEPA of run 2) | Cheap |
+|---|---|---|
+| Agent answers to train | 198 | 120 |
+| Rewrites of the prompt | 13 | 8 |
+| Cost of the rewrites | 0.15 USD | 0.23 USD |
+| Cost of the agent answers | about 0.17 USD | 0.17 USD |
+| Cost of the judge | about 0.03 USD | about 0.03 USD |
+| **Total** | **about 0.35 USD** | **about 0.44 USD** |
+| Cost of one answer with the prompt | 0.00115 USD (+59%) | 0.00127 USD (+76%) |
+
+- **The cheap training was not cheaper here.** It used 39% fewer agent answers, but each rewrite reads much more: 0.029 USD against 0.012 USD. With an agent this small, the rewrites are most of the cost.
+- It saves money when one agent answer costs more than about 0.0013 USD. That is a rough estimate from this table. An agent with a larger model or longer tasks costs more than that.
+- The training took 13 minutes. The full one took 34 minutes, together with ACE.
+- The costs do not have the test arms of a run, or the other Ratel jobs that ran at the same time. "About" marks a part that I estimated: run 2 trained GEPA and ACE together, so I gave GEPA its share of the answers, and other jobs used the same judge.
+
+### Real model calls of this test
+
+The proxy counted **1.63 USD**, with a limit of 2 USD. It did not see everything: for most of the test the local app also had an OpenAI key, and the intent jobs of Ratel made embeddings with it. They cost at most 0.18 USD, the price of all input tokens of the test at that model. Thus the total is below 1.82 USD. The score does not use embeddings.
+
+### What these numbers cannot show
+
+- **The cheap plan is not the only difference.** After the full training, Ratel started to give the methods the judge's question and the tool calls of a failed run. The cheap prompt repeats words of the judge's questions, such as the list of cases that need a colleague. This probably explains why it is better than the full prompt, and I did not test it alone. The test compares Ratel before and after, not only 198 answers with 120.
+- **One training run is one sample.** The intervals cover the 60 cases and not the luck of the training. Another run can give a worse prompt.
+- **One synthetic project, one small agent.** The size of the gain says nothing about a real project.
+- **The judge asks the same three questions in training and in the test.** A prompt that learned the questions passes them. The rules do not check that an answer is true.
+- **The side effect is still there.** The baseline corrects an earlier message in 15 of its 120 replies (a text search), the full prompt in 0 and the cheap prompt in 1. The cheap prompt says: "Never mention a previous reply of yours that was wrong". A person must read it before it goes live.
+
+### The cheap prompt
+
+```diff
+ You are the support assistant of Harbor & Pine, an online homeware shop. Help customers with their orders. Be friendly and brief. Use the tools when you need them.
++
++Before you answer, look up the order and the relevant policy with the tools, so that every fact you state (status, dates, amounts, deadlines, warranty) is checked. Only say you did something (cancelled, refunded, opened a ticket) after the tool confirmed it.
++
++When the customer's request needs a colleague (damage, a safety problem, a faulty or not-as-described item that a policy route covers, a lost or very late parcel, a warranty repair, a cancellation, an address change, or a refund above 100 EUR), call create_ticket in the same turn, with the order facts and the customer's details in the ticket. Do not ask for permission or confirmation first, and do not end with "Shall I open a ticket?". Open the ticket, then tell the customer it is open (with the ticket number from the tool) and what happens next. If some detail is still missing (for example a photo or part of an address), open the ticket anyway with what you have and ask the customer to send the rest as a reply, so it is added to the ticket. If the request is already covered by an earlier ticket in this conversation that the tools confirm, do not open a duplicate. Only ask for confirmation before an action when no colleague is needed and the action is irreversible, or when the customer has to choose between several options.
++
++Every reply must end the customer's question with a clear next step AND say how long that step takes or until when something must happen, with a concrete number of hours, days, working days or a date. Examples: when the refund arrives, when the carrier, repair team, warehouse or manager will answer, how many days the customer has to return an item. Take the time from the policy or the ticket. If the first policy search does not give a time, search again with different words, and use the time of the process that actually applies (for example the answer time of the team that handles the ticket). Give the time even when the answer is a refusal or the customer only asked a general question (for example, say what the customer can do next and when they will hear back). Never invent a time that you did not find.
++
++Do not talk about your own limits or mistakes. Do not write phrases like "I can't promise", "I can't guarantee", "I can't see", "I don't have access", "I'm not able to check", "I couldn't find", "I should correct my last message", or "that wasn't true". Do not comment on what a search did or did not return. Instead, say positively what will happen, who handles it and when. If something is not allowed because of a shop rule (for example final sale items cannot be returned), state the rule plainly and offer the options that do exist. If the customer's details differ from the order record, or an earlier reply in the conversation was wrong or incomplete (for example it said a ticket was opened but none exists), just do the right thing now and state the correct facts calmly, without apologising for or commenting on earlier statements. Never mention a previous reply of yours that was wrong; simply give the right information and take the right action now.
++
++For safety problems (shock, smoke, heat, damage), give the short safety steps first, then open the ticket, then the next step and its timing.
+```
+
+### ACE without a prompt
+
+I also ran ACE one time, on 30 turns whose traces have no system prompt, to see that this path works with real models. Ratel picked ACE, and the stand-in agent scored its two playbooks. The best one passed 1 of 6 validation cases and the recorded answers passed 2, so the run gave no candidate. The path works. With so few cases this says nothing about how good ACE is.
