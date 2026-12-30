@@ -121,7 +121,6 @@ export function liveScoringDeps(): LiveScoringDeps {
 export function liveHealingDeps(): SelfHealingDeps {
   return {
     ...liveSettingsDeps(),
-    client: telemetryReadClient,
     topicNames: projectTaskNames,
   };
 }
@@ -168,6 +167,7 @@ export function liveSettingsDeps(): SettingsDeps {
   const db = getDb();
   return {
     db,
+    client: telemetryReadClient,
     enabled: (projectId) => harnessEnabledForProject(projectId),
     now: () => new Date(),
     async tracesSharePrompt(projectId) {

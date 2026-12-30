@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { harnessOperations } from "@/lib/mcp/operations/harness";
 import { buildRegistry } from "@/lib/mcp/registry";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
 import { VERSIONS } from "@/lib/views/harness/measure";
 import { loadHarnessRunPage } from "@/lib/views/harness/page-load";
@@ -18,6 +19,7 @@ import {
 } from "@/lib/views/harness/schema";
 import { loadShares } from "@/lib/views/harness/shares";
 import { sharesView } from "@/lib/views/harness/shares-view";
+import { every, seedTraffic } from "@/lib/views/harness/tests/live-world";
 import {
   BASE_TEXT,
   freeFunds,
@@ -62,6 +64,7 @@ async function setup({ enabled = true, optIn = true, funds = freeFunds } = {}) {
       ship: () => ({ db, enabled: async () => enabled, now: () => new Date() }),
       settings: () => ({
         db,
+        client: telemetryReadClient,
         enabled: async () => enabled,
         now: () => new Date(),
         tracesSharePrompt: async () => false,
@@ -392,6 +395,31 @@ test("a client reads the settings and changes them, but not the project agent", 
   } as McpAuthContext);
   assert.ok(!agent.ok);
   assert.equal(agent.error, "forbidden");
+});
+
+test("the answer that turns a part on warns about a rule that fails often", async () => {
+  const t = await setup();
+  const [strict] = await seedRules(t.db);
+  assert.ok(strict);
+  await t.db.execute(sql`update trace_scorers set updated_at = now() - interval '30 days'`);
+  await seedTraffic(
+    { db: t.db, projectId: PROJECT_ID, now: new Date(), rules: [strict] },
+    { days: [9, 0], tasks: 50, fails: every(2) },
+  );
+  const { parts, warning, ratesNotKnown } = await t.read("change_harness_settings", {
+    playbook: true,
+  });
+  assert.equal(parts[1].on, true);
+  assert.match(warning.message, /1 rule passes less than 80%.*too strict.*change_scorer/);
+  assert.deepEqual(
+    warning.rules.map((rule: Record<string, unknown>) => [
+      rule.scorerId,
+      rule.passRate,
+      rule.scoredTasks,
+    ]),
+    [[strict, 0.5, 50]],
+  );
+  assert.match(ratesNotKnown, /“Cheap”, “No error”/);
 });
 
 test("the list says what a new run costs at most, as the page does", async () => {

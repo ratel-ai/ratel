@@ -209,7 +209,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "Get the harness settings",
       description:
-        "What Ratel may improve by itself: each part (prompt, playbook) on or off, why one cannot be on, the approved eval rules, and the monthly limit in USD with what live scoring and training spent of it. Both parts are off until a person turns one on. While one is on, Ratel scores at most 200 live tasks a day.",
+        "What Ratel may improve by itself: each part (prompt, playbook) on or off, why one cannot be on, the approved eval rules, a warning with each rule that passes less than 80% of the live tasks, and the monthly limit in USD with what live scoring and training spent of it. Both parts are off until a person turns one on. While one is on, Ratel scores at most 200 live tasks a day.",
       keywords: ["self-healing", "auto improve", "monthly limit", "harness budget"],
       scope: "project",
       mutates: false,
@@ -262,7 +262,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "writes",
       title: "Change the harness settings",
       description:
-        "Turn a part (prompt, playbook) on or off, or set the monthly limit in USD. A part that is on lets Ratel score live tasks and start training by itself, which spends money: call it only after a person said yes. It publishes nothing. A part needs 3 approved eval rules, and the prompt needs a prompt that Ratel can read. The project agent cannot change them.",
+        "Turn a part (prompt, playbook) on or off, or set the monthly limit in USD. A part that is on lets Ratel score live tasks and start training by itself, which spends money: call it only after a person said yes. It publishes nothing. A part needs 3 approved eval rules, and the prompt needs a prompt that Ratel can read. The answer warns about each rule that passes less than 80% of the live tasks: tell the person. The project agent cannot change them.",
       keywords: ["turn on harness", "self-healing", "monthly limit", "harness budget"],
       scope: "project",
       mutates: true,
@@ -558,6 +558,7 @@ function settingsData({
   budget,
   rules,
   replyOnly,
+  ruleWarning: { low, unknown },
   minRules,
   blocked,
   onSince,
@@ -568,6 +569,18 @@ function settingsData({
     rules,
     /** Their judge reads the tool calls too from the moment a part is turned on. */
     rulesThatReadOnlyTheReply: replyOnly,
+    /** Rules that a person should look at before Ratel starts rounds for them. */
+    warning: low && {
+      message: `${low.title}. ${low.why} change_scorer changes a rule.`,
+      rules: low.rules.map(({ id, name, href, scored, passRate }) => ({
+        scorerId: id,
+        name,
+        passRate: passRate === null ? null : round(passRate),
+        scoredTasks: scored,
+        href,
+      })),
+    },
+    ratesNotKnown: unknown,
     minRules,
     liveTasksADay: LIVE_TASKS_A_DAY,
     month: {

@@ -304,6 +304,14 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
       on a scorer waits until its window has scores of one reading. Both say why they wait.
     - Limit: an old judge that a person turns on again while a part is on keeps its reading until a save.
       The page names it.
+22. **A rule that fails often is named before Ratel acts on it** (`rule-rates.ts`). Ratel starts a round
+    for a rule under 80%, also on a healthy agent when the rule is too strict. Ratel cannot know which one
+    it is, so a person must look.
+    - The dialog that turns a part on names each rule under 80%, with its rate, its scored tasks and a link
+      to change it. The person can still turn the part on. The page keeps the warning while the part is on,
+      and the MCP answer has it too.
+    - A rate counts only the scores of the present reading of the judge (decision 21) in the last 35 days.
+      It needs 40 scored tasks, the least that Ratel acts on. With fewer, Ratel says that it is not known.
 
 ## Consequences
 

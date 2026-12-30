@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { eq, sql } from "drizzle-orm";
 import { ossHarnessTraining } from "@/lib/adapters/oss/harness-training";
 import type { HarnessTrainingPort } from "@/lib/contracts/harness-training";
+import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
 import { TASK_SCORERS_ACTOR } from "@/lib/views/scorers/config";
 import { createScorer } from "@/lib/views/scorers/store";
@@ -14,6 +15,7 @@ import { approvedRules } from "../rules";
 import { harnessLiveSpend, harnessRuns } from "../schema";
 import { changeSettings, loadSettings, type SettingsDeps } from "../settings";
 import { startHarnessRun } from "../start";
+import { every, seedTraffic } from "./live-world";
 import { freeFunds, seedPrompt, seedRules } from "./test-support";
 
 const SUBJECT = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
@@ -24,6 +26,7 @@ async function setup() {
   let shares = false;
   const deps: SettingsDeps = {
     db,
+    client: telemetryReadClient,
     enabled: async () => true,
     now: () => NOW,
     tracesSharePrompt: async () => shares,
@@ -215,4 +218,42 @@ test("a part that is turned on makes its old rules read the tool calls, and says
   assert.equal(codeOf(await t.change({ playbook: true })), "ok");
   assert.deepEqual((await loadSettings(PROJECT_ID, t.deps)).replyOnly, []);
   assert.deepEqual(await others(), before, "the other rules keep their scores");
+});
+
+test("a rule under 80% is named with its rate and its link, and the part can still go on", async () => {
+  const t = await setup();
+  const [strict, good, fresh] = await seedRules(t.db, ["Strict", "Good", "Fresh"]);
+  assert.ok(strict && good && fresh);
+  await t.db.execute(sql`update trace_scorers set updated_at = ${"2026-10-01"}`);
+  const seed = (rules: string[], tasks: number, n: number) =>
+    seedTraffic(
+      { db: t.db, projectId: PROJECT_ID, now: NOW, rules },
+      { days: [20, 0], tasks, fails: every(n) },
+    );
+  await seed([strict], 60, 2);
+  await seed([good], 60, 5);
+  await seed([fresh], 39, 1);
+  const { ruleWarning } = await loadSettings(PROJECT_ID, t.deps);
+  assert.equal(ruleWarning.low?.title, "1 rule passes less than 80% of the live tasks");
+  assert.match(ruleWarning.low?.why ?? "", /weak there, or the rule can be too strict/);
+  assert.deepEqual(
+    ruleWarning.low?.rules.map(({ name, scored, passRate, href }) => [
+      name,
+      scored,
+      passRate,
+      href,
+    ]),
+    [["Strict", 60, 0.5, `/project/${PROJECT_ID}/scorers/${strict}`]],
+  );
+  assert.match(ruleWarning.unknown ?? "", /not known yet for “Fresh”\./);
+  assert.equal(codeOf(await t.change({ playbook: true })), "ok");
+  assert.deepEqual((await loadSettings(PROJECT_ID, t.deps)).ruleWarning, ruleWarning);
+
+  // The scores of a rule before its change are of another question.
+  await t.db.execute(
+    sql`update trace_scorers set updated_at = ${"2026-11-19"} where id = ${strict}`,
+  );
+  const changed = (await loadSettings(PROJECT_ID, t.deps)).ruleWarning;
+  assert.equal(changed.low, null);
+  assert.match(changed.unknown ?? "", /“Strict”, “Fresh”/);
 });

@@ -87,6 +87,7 @@ Every limit of this is in `thresholds.ts`. All of them are first guesses.
 | `thresholds.ts` | Every number that decides when Harness acts by itself |
 | `rules.ts` | `approvedRules`: the eval rules of a project that a person made or approved |
 | `settings.ts`, `settings-as-member.ts` | The switch of each part and the monthly limit: read and change |
+| `rule-rates.ts` | How often each approved rule passes on live tasks, and the warning for a rule under the floor |
 | `month-budget.ts` | What scoring and training used this month, the worst-case cost of a round, and `checkFunds` before one starts |
 | `live-scoring.ts`, `metered-judge.ts` | The live tasks that Harness scores each day, and the cost of each judge call |
 | `decide.ts` | Pure: a real drop, what blocks a round, and the part that the cause points at |

@@ -1,3 +1,4 @@
+import type { ClickHouseClient } from "@clickhouse/client";
 import { eq } from "drizzle-orm";
 import { listPrompts } from "@/lib/catalog/agent-config/queries";
 import { readsOf } from "@/lib/views/scorers/config";
@@ -5,6 +6,7 @@ import { scorersHref } from "@/lib/views/scorers/paths";
 import { readToolCalls } from "@/lib/views/scorers/store";
 import { type MonthBudget, monthBudget } from "./month-budget";
 import type { HarnessDb } from "./queries";
+import { type RuleWarning, ruleRates, ruleWarning } from "./rule-rates";
 import { approvedRules } from "./rules";
 import { harnessSettings } from "./schema";
 import { DEFAULT_MONTHLY_LIMIT_USD, MAX_MONTHLY_LIMIT_USD, MIN_RULES } from "./thresholds";
@@ -27,6 +29,8 @@ export type SettingsView = HarnessSettings & {
   budget: MonthBudget;
   /** The names of the approved eval rules. */
   rules: string[];
+  /** Which rules pass too few live tasks, and which rates are not known. */
+  ruleWarning: RuleWarning;
   /** The rules that read only the reply until a part is turned on, or a person saves them. */
   replyOnly: string[];
   minRules: number;
@@ -38,6 +42,7 @@ export type SettingsView = HarnessSettings & {
 
 export type SettingsDeps = {
   db: HarnessDb;
+  client: () => Promise<ClickHouseClient>;
   enabled: (projectId: string) => Promise<boolean>;
   now: () => Date;
   /** Whether the traces of a project with no Catalog prompt share a prompt that a run can rewrite. */
@@ -68,10 +73,12 @@ export async function loadSettings(
     whyNoPrompt(projectId, deps),
   ]);
   const few = tooFewRules(rules.length);
+  const rates = await ruleRates(projectId, rules, now(), deps);
   return {
     ...settings,
     budget,
     rules: rules.map(({ scorer }) => scorer.name),
+    ruleWarning: ruleWarning(rates),
     replyOnly: rules.flatMap(({ scorer }) => (readsOf(scorer) === "reply" ? scorer.name : [])),
     minRules: MIN_RULES,
     blocked: { prompt: few ?? noPrompt, playbook: few },

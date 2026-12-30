@@ -15,6 +15,7 @@ import type { Tone } from "@/lib/views/harness/history";
 import type { SettingsView } from "@/lib/views/harness/settings";
 import type { ChangeSettingsInput } from "@/lib/views/harness/settings-as-member";
 import type { CandidateKind } from "@/lib/views/harness/types";
+import { LowRules } from "./RuleWarnings";
 
 const FAILED = { ok: false as const, message: "The settings did not change. Try again." };
 
@@ -28,7 +29,10 @@ export function HealingSwitch({
 }: {
   projectId: string;
   part: CandidateKind;
-  settings: Pick<SettingsView, "parts" | "budget" | "blocked" | "rulesHref" | "replyOnly">;
+  settings: Pick<
+    SettingsView,
+    "parts" | "budget" | "blocked" | "rulesHref" | "replyOnly" | "ruleWarning"
+  >;
   status: { tone: Tone; text: string };
   /** False in a support session. */
   canChange: boolean;
@@ -39,6 +43,7 @@ export function HealingSwitch({
   const [limit, setLimit] = useState(String(settings.budget.limitUsd));
   const [pending, startTransition] = useTransition();
   const { budget } = settings;
+  const { low, unknown } = settings.ruleWarning;
   const isOn = settings.parts[part];
   const why = isOn ? null : settings.blocked[part];
   const spent = budget.scoringUsd + budget.trainingUsd;
@@ -60,7 +65,7 @@ export function HealingSwitch({
   };
   const amount = limit.trim() === "" ? Number.NaN : Number(limit);
 
-  return (
+  const row = (
     <div
       className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-1 text-ui"
       data-healing={isOn ? "on" : "off"}
@@ -131,11 +136,17 @@ export function HealingSwitch({
               {problem}
             </Callout>
           ) : null}
-          {!isOn && !why && settings.replyOnly.length > 0 ? (
-            <Callout title="These rules will also read the tool calls">
-              {settings.replyOnly.join(", ")}. Until now they read only the reply, so their results
-              can change. Ratel compares only the scores from now on.
-            </Callout>
+          {!isOn && !why ? (
+            <>
+              {low ? <LowRules low={low} /> : null}
+              {unknown ? <p className="text-ui text-fg-muted">{unknown}</p> : null}
+              {settings.replyOnly.length > 0 ? (
+                <Callout title="These rules will also read the tool calls">
+                  {settings.replyOnly.join(", ")}. Until now they read only the reply, so their
+                  results can change. Ratel compares only the scores from now on.
+                </Callout>
+              ) : null}
+            </>
           ) : null}
           <Field
             label="Monthly limit in USD"
@@ -155,6 +166,19 @@ export function HealingSwitch({
           </Field>
         </DialogContent>
       </Dialog>
+    </div>
+  );
+  if (!isOn || (!low && settings.replyOnly.length === 0)) return row;
+  return (
+    <div className="flex flex-col gap-3">
+      {row}
+      {low ? <LowRules low={low} /> : null}
+      {settings.replyOnly.length > 0 ? (
+        <Callout title="These rules read only the reply">
+          {settings.replyOnly.join(", ")}. Open each one on the Scorers page and save it. Then its
+          judge reads the tool calls, as the tests of Harness do.
+        </Callout>
+      ) : null}
     </div>
   );
 }
