@@ -6,6 +6,10 @@ import { createContext, useContext } from "react";
 export type SetupSeat = {
   /** 0 is the front. */
   depth: number;
+  /** The deck changed since the page came: what stands beside the card comes up with it. */
+  moved?: boolean;
+  /** A help card comes from the side and lands on the card that it helps. */
+  drops?: boolean;
   /** Brings the card to the front; absent for a card that a help card covers. */
   onShow?: () => void;
 };

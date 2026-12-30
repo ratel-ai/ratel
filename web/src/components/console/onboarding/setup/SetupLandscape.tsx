@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import type { DeckCardRoom } from "@ratel/design-system/deck-card";
+import { type CSSProperties, useEffect, useState } from "react";
 import { preload } from "react-dom";
-import { landscapeOf } from "@/lib/console/onboarding/landscape";
+import { landSize, landscapeOf } from "@/lib/console/onboarding/landscape";
 import type { OnboardingPose } from "@/lib/contracts/onboarding-plan";
 import type { SetupCardView } from "./SetupCardFrame";
 
@@ -14,18 +15,23 @@ import type { SetupCardView } from "./SetupCardFrame";
 export function SetupLandscape({
   pose,
   mood,
-  foot,
+  room: { width, height, top, bottom: foot },
 }: {
   pose: OnboardingPose | null;
   mood: SetupCardView["mood"];
-  /** How far the words come up from the foot of the card, in px. */
-  foot: number;
+  /** What the words of the card leave to the picture. */
+  room: DeckCardRoom;
 }) {
   const name = landscapeOf(pose, mood);
   const [names, setNames] = useState([name]);
   if (names.at(-1) !== name) setNames([...names.filter((other) => other !== name), name]);
+  const size = landSize(width, height - top - foot);
   return (
-    <div className="setup-landscape">
+    <div
+      className="setup-landscape"
+      data-small={size < 1 ? "" : undefined}
+      style={{ "--land": size } as CSSProperties}
+    >
       {names.map((shown) => (
         <Picture
           key={shown}
@@ -39,8 +45,9 @@ export function SetupLandscape({
   );
 }
 
-/** Asks for the picture of a card before the card is there: from the server, or in a free moment. */
-export function usePreloadedLandscape(name: string): void {
+/** Asks for the picture with the page: the card draws it once its words have their size. */
+export function usePreloadedLandscape(name: string | null): void {
+  if (!name) return;
   preload(`/landscapes/${name}.avif`, { as: "image", type: "image/avif", fetchPriority: "high" });
 }
 

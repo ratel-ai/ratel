@@ -23,7 +23,7 @@ import {
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
 import { useHelp } from "./HelpPair";
 import { useSetupHold } from "./hold";
-import { useSetupLook } from "./look";
+import { plainLook } from "./look";
 
 /** With the look `deck` a card is a tall sheet in the deck, in a chunk of its own. */
 const SetupDeckCard = dynamic(() => import("./SetupDeckCard").then((all) => all.SetupDeckCard));
@@ -55,7 +55,7 @@ export type SetupCardView = {
 };
 
 /**
- * A card of the setup: the badger, its words and its actions at the left (`useSetupLook`), and what
+ * A card of the setup: the badger, its words and its actions at the left (`plainLook`), and what
  * it needs at the right (`SplitCard`). It gives both halves the card's controls (`useOnboardingCard`): the
  * skip, with its Undo, and the next read of the setup.
  */
@@ -83,7 +83,7 @@ export function SetupCardFrame({
 }) {
   const { words } = card;
   const deck = useCardLook() === "deck";
-  const look = useSetupLook({
+  const look = plainLook({
     ...words,
     mood: card.mood,
     close: closable ? (className) => <CloseCard className={className} /> : undefined,
@@ -92,6 +92,7 @@ export function SetupCardFrame({
     <>
       {deck ? (
         <SetupDeckCard
+          projectId={projectId}
           card={card}
           end={closable ? <CloseCard className="" /> : null}
           actions={actions ?? <SetupCardActions words={words} />}
@@ -144,7 +145,7 @@ export function SetupCardFrame({
  */
 export function SetupCardFace({ card, wide }: { card: SetupCardView; wide: boolean }) {
   const { words, mood } = card;
-  const look = useSetupLook({ ...words, mood });
+  const look = plainLook({ ...words, mood });
   if (useCardLook() === "deck") return <SetupDeckCard card={card} face />;
   return (
     <SplitCard

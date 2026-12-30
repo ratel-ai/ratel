@@ -27,11 +27,34 @@
   opacity: 0;
   transition: opacity 1200ms ease-in-out;
 }
+/* With long words the land is smaller, so the badger is whole, and its sides go out softly. */
+.setup-landscape[data-small] img {
+  left: calc((100% - var(--land) * 100%) / 2);
+  width: calc(var(--land) * 100%);
+  mask: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+}
 .setup-landscape img[data-here] {
   opacity: 1;
 }
 .setup-landscape picture:only-child > img[data-here] {
   transition-duration: 300ms;
+}
+
+/* The buttons of a step are its own words, and an edition has its own too: long ones take two lines. */
+.setup-seat .deck-card-actions :is(button, a) {
+  min-width: 0;
+  flex-shrink: 1;
+  white-space: normal;
+  line-height: 1.15;
+  text-align: center;
+}
+.setup-seat .deck-card-actions > * > :first-child:not(:only-child, button, a) {
+  margin-left: calc(-12 * var(--card-u));
+}
+.setup-seat .deck-card-actions > * > :first-child:not(:only-child, button, a) :is(button, a) {
+  padding-inline: calc(12 * var(--card-u));
+  font-weight: 450;
+  text-align: left;
 }
 
 /* The papers of the steps to come lie under a card that is alone. */

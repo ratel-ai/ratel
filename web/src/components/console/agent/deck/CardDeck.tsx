@@ -44,6 +44,10 @@ const READ_SEAL = 470;
 /** In the spread, the data of this many cards is read at a time. */
 const READS = 2;
 
+/** The seat of a setup card in front, on a new page and after a change. */
+const AT_REST = { depth: 0 };
+const MOVED = { depth: 0, moved: true };
+
 export function CardDeck({
   projectId,
   cards,
@@ -164,7 +168,10 @@ export function CardDeck({
         if (position >= 0) return go(position);
       }
     }
-    const isNew = before !== null && order[0] !== undefined && !before.includes(order[0]);
+    // A step of the setup takes its place under the one that leaves, which moves by itself.
+    const isStep = open !== undefined && ownCard?.(open) != null;
+    const isNew =
+      before !== null && !isStep && order[0] !== undefined && !before.includes(order[0]);
     table.current?.sync(order, move.current ?? (isNew ? { kind: "drop" } : undefined));
     move.current = null;
   }, [key, drawn]);
@@ -337,7 +344,9 @@ export function CardDeck({
             return drawn ? (
               <Fragment key={card.id}>
                 {depth === 0 ? (
-                  drawn.node
+                  <SetupSeatProvider value={stages.moved ? MOVED : AT_REST}>
+                    {drawn.node}
+                  </SetupSeatProvider>
                 ) : (
                   <SetupSeatProvider
                     value={{ depth: Math.max(1, depth), onShow: () => show(at + depth) }}

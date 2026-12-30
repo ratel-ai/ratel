@@ -134,11 +134,14 @@ export class DeckTable {
     for (const element of this.root.querySelectorAll<HTMLElement>(":scope > [data-seat]")) {
       const id = element.dataset.seat as string;
       found.add(id);
-      if (this.seats.get(id)?.element === element) continue;
+      const known = this.seats.get(id);
+      if (known?.element === element) continue;
       const seat = new Seat(id, element, this.slot);
       this.seats.set(id, seat);
       const depth = order.indexOf(id);
-      seat.stand(this.place(move.kind === "back" && depth === 0 ? order.length : depth));
+      // A setup card is drawn anew when it leaves the front or comes to it: it goes on from where it was.
+      if (known) seat.stand(known.where);
+      else seat.stand(this.place(move.kind === "back" && depth === 0 ? order.length : depth));
     }
     for (const [id, seat] of this.seats) {
       if (found.has(id)) continue;
@@ -796,6 +799,11 @@ class Seat {
     this.springs.turn.to(turn, feel);
     this.springs.size.to(size, feel);
     this.springs.shade.to(shade);
+  }
+
+  get where(): Place {
+    const { x, y, turn, size, shade } = this.springs;
+    return { x: x.value, y: y.value, turn: turn.value, size: size.value, shade: shade.value };
   }
 
   stand({ x, y, turn, size = 1, shade }: Place): void {

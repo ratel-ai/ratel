@@ -18,6 +18,8 @@ export function WelcomeLandscape({
   /** A step that is a card with its evidence, and not the words alone. */
   wide?: boolean;
 }) {
+  // A card has its own badger, so the land behind it has none.
+  const land = `/landscapes/welcome${wide ? "-empty" : ""}`;
   return (
     <main
       className="welcome"
@@ -26,24 +28,10 @@ export function WelcomeLandscape({
       style={paperStyle("evergreen")}
     >
       <picture className="welcome-land">
-        <source
-          media="(max-width: 767px)"
-          srcSet="/landscapes/welcome-phone.avif"
-          type="image/avif"
-        />
-        <source
-          media="(max-width: 767px)"
-          srcSet="/landscapes/welcome-phone.webp"
-          type="image/webp"
-        />
-        <source srcSet="/landscapes/welcome.avif" type="image/avif" />
-        <img
-          src="/landscapes/welcome.webp"
-          alt=""
-          fetchPriority="high"
-          decoding="async"
-          draggable={false}
-        />
+        <source media="(max-width: 767px)" srcSet={`${land}-phone.avif`} type="image/avif" />
+        <source media="(max-width: 767px)" srcSet={`${land}-phone.webp`} type="image/webp" />
+        <source srcSet={`${land}.avif`} type="image/avif" />
+        <img src={`${land}.webp`} alt="" fetchPriority="high" decoding="async" draggable={false} />
       </picture>
       <p className="welcome-brand welcome-calm">
         <BadgerMark className="h-4 w-auto" />
