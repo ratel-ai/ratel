@@ -15,10 +15,7 @@ export type DoneLately = {
   note?: ReactNode;
 };
 
-/**
- * Whether the cards of the page are the deck: with the look `deck`, once a card of the agent is
- * there. A pile of the setup alone stays as it is.
- */
+/** Whether the cards of the page are the deck: with the look `deck`, once there is a card. */
 export function inDeck(look: CardLook, cards: readonly NeedsYouCard[]): boolean {
-  return look === "deck" && cards.some((card) => !card.setup);
+  return look === "deck" && cards.length > 0;
 }

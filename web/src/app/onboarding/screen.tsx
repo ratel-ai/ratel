@@ -3,11 +3,13 @@ import type { ComponentProps, ReactElement } from "react";
 import { CardLookProvider } from "@/components/console/agent/CardLook";
 import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
 import { EditionCard } from "@/components/console/onboarding/setup/EditionCard";
+import { SetupDeckTable } from "@/components/console/onboarding/setup/SetupDeckCard";
 import { setupCardId } from "@/lib/agents/cards/setup";
 import { composition } from "@/lib/composition";
 import type { SetupStep } from "@/lib/console/onboarding/plan/setup";
 import type { CardLook } from "@/lib/contracts/card-look";
 import { WelcomeCard } from "./WelcomeCard";
+import { WelcomeLandscape } from "./WelcomeLandscape";
 
 /**
  * The page before the project exists, once `/onboarding` has read what it needs: one card alone,
@@ -36,52 +38,67 @@ export async function onboardingScreen({
   const Backdrop = ui?.OnboardingArt?.Backdrop ?? OnboardingBackground;
   const Fields = ui?.OnboardingWelcomeFields;
   const { id, slug, name, isFirstProject } = organization;
-  const page = (
-    <main className="relative flex min-h-dvh flex-col bg-app text-fg">
-      <Backdrop level={0} step={step.id} />
-      <p className="relative flex items-center gap-2.5 px-5 pt-5 text-ui font-medium sm:px-8 sm:pt-7">
-        <BadgerMark className="h-4 w-auto text-brand-cream" />
-        Ratel
-      </p>
-      <div className="relative flex w-full flex-1 flex-col justify-center px-4 py-8 sm:px-8">
-        <CardLookProvider look={look}>
-          {step.edition ? (
-            <div className="mx-auto w-full max-w-[1120px]">
-              <EditionCard
-                parts={ui?.OnboardingCards?.[step.id]}
-                props={{
-                  stepId: step.id,
-                  place: "before",
-                  organization: { id, slug },
-                  project: null,
-                  hasRun: false,
-                }}
-                card={{
-                  step: step.id,
-                  cardId: setupCardId(step.id),
-                  words: step.words,
-                  covers: step.covers,
-                  place,
-                  total,
-                  mood: "night",
-                }}
-              />
-            </div>
-          ) : (
-            <WelcomeCard
-              {...form}
-              words={step.words}
-              organization={organization}
-              fields={
-                Fields ? (
-                  <Fields organization={{ id, slug, name }} firstProject={isFirstProject} />
-                ) : undefined
-              }
-            />
-          )}
-        </CardLookProvider>
-      </div>
-    </main>
+  const editionCard = (
+    <EditionCard
+      parts={ui?.OnboardingCards?.[step.id]}
+      props={{
+        stepId: step.id,
+        place: "before",
+        organization: { id, slug },
+        project: null,
+        hasRun: false,
+      }}
+      card={{
+        step: step.id,
+        cardId: setupCardId(step.id),
+        words: step.words,
+        covers: step.covers,
+        place,
+        total,
+        mood: "night",
+      }}
+    />
   );
+  const welcomeCard = (
+    <WelcomeCard
+      {...form}
+      words={step.words}
+      organization={organization}
+      fields={
+        Fields ? (
+          <Fields organization={{ id, slug, name }} firstProject={isFirstProject} />
+        ) : undefined
+      }
+    />
+  );
+  const page =
+    look === "deck" ? (
+      <CardLookProvider look={look}>
+        {step.edition ? (
+          <WelcomeLandscape wide>
+            <SetupDeckTable>{editionCard}</SetupDeckTable>
+          </WelcomeLandscape>
+        ) : (
+          welcomeCard
+        )}
+      </CardLookProvider>
+    ) : (
+      <main className="relative flex min-h-dvh flex-col bg-app text-fg">
+        <Backdrop level={0} step={step.id} />
+        <p className="relative flex items-center gap-2.5 px-5 pt-5 text-ui font-medium sm:px-8 sm:pt-7">
+          <BadgerMark className="h-4 w-auto text-brand-cream" />
+          Ratel
+        </p>
+        <div className="relative flex w-full flex-1 flex-col justify-center px-4 py-8 sm:px-8">
+          <CardLookProvider look={look}>
+            {step.edition ? (
+              <div className="mx-auto w-full max-w-[1120px]">{editionCard}</div>
+            ) : (
+              welcomeCard
+            )}
+          </CardLookProvider>
+        </div>
+      </main>
+    );
   return ConsoleAccessGate ? <ConsoleAccessGate>{page}</ConsoleAccessGate> : page;
 }

@@ -22,6 +22,7 @@ import {
   firstDataArrivedAction,
   sendTestTraceAction,
 } from "@/app/(console)/project/[projectId]/setup-actions";
+import { useCardLook } from "@/components/console/agent/CardLook";
 import { ApiKeyRow } from "@/components/console/onboarding/ApiKeyRow";
 import { CaptureConsentPanel } from "@/components/console/onboarding/CaptureConsentPanel";
 import { SdkQuickstart } from "@/components/console/onboarding/SdkQuickstart";
@@ -29,6 +30,7 @@ import { useConnectCode } from "@/components/console/onboarding/use-connect-code
 import { usePollChange } from "@/components/console/onboarding/use-first-data-poll";
 import { onboardingTracesTarget } from "@/lib/console/connect/onboarding";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
+import { landscapeOf } from "@/lib/console/onboarding/landscape";
 import { IMPORT_PARAM, IMPORT_VALUE } from "@/lib/console/onboarding/plan/address";
 import { terminalCommand } from "@/lib/console/onboarding/plan/terminal";
 import { buildQuickstartSet, type QuickstartLang } from "@/lib/console/onboarding/quickstart";
@@ -36,6 +38,7 @@ import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
 import { setupPrompt } from "@/lib/views/sandboxes/setup-prompt";
 import { justArrived } from "./arrival";
 import { useKept } from "./hold";
+import { ListeningGround } from "./ListeningGround";
 import { SETUP_BODY } from "./parts";
 import {
   QuietButton,
@@ -43,6 +46,7 @@ import {
   SetupCardFrame,
   type SetupCardView,
 } from "./SetupCardFrame";
+import { useNextLandscape } from "./SetupLandscape";
 
 type Way = "agent" | "terminal" | "manual";
 
@@ -121,6 +125,18 @@ export function TracesCard({
 
   // The sentence and its switch are for what the person copies: `ratel connect` only saves a key,
   // and the curl call sends one fixed span.
+  const deck = useCardLook() === "deck";
+  // The first run has the next card, and it comes with no warning.
+  useNextLandscape(deck ? landscapeOf("celebration", "sunrise") : null);
+  const ways = (
+    <SegmentedControl
+      label="How to connect"
+      options={[...WAYS]}
+      value={way}
+      onValueChange={setWay}
+      className={deck ? "setup-ways" : undefined}
+    />
+  );
   const captures = way === "terminal" ? !connect.code : !(way === "manual" && lang === "curl");
 
   return (
@@ -144,16 +160,8 @@ export function TracesCard({
           className="[&>header]:h-auto [&>header]:min-h-7 [&>header]:flex-wrap [&_h4]:basis-36"
           icon={importing ? <Download strokeWidth={1.5} /> : <Cable strokeWidth={1.5} />}
           title={importing ? "Import past runs" : "Connect your agent"}
-          fact={
-            importing ? null : (
-              <SegmentedControl
-                label="How to connect"
-                options={[...WAYS]}
-                value={way}
-                onValueChange={setWay}
-              />
-            )
-          }
+          heading={importing ? undefined : ways}
+          fact={importing ? null : ways}
           footer={
             <Listening
               projectId={projectId}
@@ -162,7 +170,7 @@ export function TracesCard({
             />
           }
         >
-          <div className={cn("flex flex-col gap-4", SETUP_BODY)}>
+          <div className={cn("flex flex-col gap-4", deck ? "flex-1" : SETUP_BODY)}>
             {importing ? (
               importer
             ) : (
@@ -180,6 +188,7 @@ export function TracesCard({
                   keyNote={keyNote}
                 />
                 {captures ? <Reading content={content} onContent={setContent} /> : null}
+                {deck ? <ListeningGround /> : null}
               </>
             )}
           </div>
@@ -252,10 +261,15 @@ function WayBody({
     () => freshKeys.read(projectId),
     () => undefined,
   );
+  const deck = useCardLook() === "deck";
   // Hidden while a code is on its way, so the key does not flash.
   const key =
     way !== "manual" && (coded || minting) ? null : fresh ? (
-      <ApiKeyRow apiKey={fresh.apiKey} keyRevealable={fresh.keyRevealable} />
+      <ApiKeyRow
+        apiKey={fresh.apiKey}
+        keyRevealable={fresh.keyRevealable}
+        className={deck ? "setup-key" : undefined}
+      />
     ) : (
       keyNote
     );
@@ -281,9 +295,12 @@ function WayBody({
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a region that scrolls takes the keyboard.
         tabIndex={0}
         data-card-scroll
+        data-short={way === "terminal" ? "" : undefined}
         className={cn(
-          "touch-auto overflow-y-auto rounded-lg bg-rail px-4 py-3 font-mono text-xs leading-5 whitespace-pre-wrap text-fg-muted outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-focus",
-          way === "agent" ? "h-40" : "max-h-40",
+          deck
+            ? "setup-prompt"
+            : "touch-auto overflow-y-auto rounded-lg bg-rail px-4 py-3 font-mono text-xs leading-5 whitespace-pre-wrap text-fg-muted outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-focus",
+          !deck && (way === "agent" ? "h-40" : "max-h-40"),
           minting && "opacity-60",
         )}
       >

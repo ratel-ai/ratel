@@ -3,7 +3,9 @@
 import { ChevronDown, Maximize2, Minus } from "lucide-react";
 import {
   type ComponentProps,
+  createContext,
   type ReactNode,
+  useContext,
   useId,
   useLayoutEffect,
   useRef,
@@ -356,6 +358,20 @@ export function SplitCardText({
   );
 }
 
+const StageContext = createContext(false);
+
+/**
+ * The place of the evidence beside a deck card: the page itself, with no box. `SplitCardEvidence` in
+ * it has large type and thin lines, so a card that knows only the split card is at home in a deck.
+ */
+export function SplitCardStage({ className, ...props }: ComponentProps<"div">) {
+  return (
+    <StageContext.Provider value={true}>
+      <div className={cn("@container/split flex min-w-0 flex-col", className)} {...props} />
+    </StageContext.Provider>
+  );
+}
+
 /**
  * The right half: what it is, one fact about it, its body, and a last line. The body starts at
  * one height on each card; the head and the last line keep their places, level with the message's
@@ -364,6 +380,7 @@ export function SplitCardText({
 export function SplitCardEvidence({
   icon,
   title,
+  heading,
   fact,
   footer,
   className,
@@ -372,10 +389,50 @@ export function SplitCardEvidence({
 }: Omit<ComponentProps<"section">, "title"> & {
   icon?: ReactNode;
   title: string;
+  /** On a stage, in the place of the title and the fact: a switch that is the title itself. */
+  heading?: ReactNode;
   /** One fact, at the right of the title: a count, a window. Or the switch of what the body shows. */
   fact?: ReactNode;
   footer?: ReactNode;
 }) {
+  if (useContext(StageContext)) {
+    return (
+      <section
+        aria-label={title}
+        className={cn("flex flex-1 flex-col", className)}
+        data-stage-evidence=""
+        {...section}
+      >
+        <header className="flex min-h-7 min-w-0 shrink-0 flex-wrap items-baseline justify-between gap-x-6 gap-y-2">
+          {heading ?? (
+            <>
+              <h4 className="min-w-0 text-[21px] leading-7 font-semibold tracking-[-0.03em] text-fg [overflow-wrap:anywhere]">
+                {title}
+              </h4>
+              {fact ? (
+                <div className="shrink-0 text-ui text-fg-subtle tabular-nums">{fact}</div>
+              ) : null}
+            </>
+          )}
+        </header>
+        {/* A thin line that swells in the middle. */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 100 3"
+          preserveAspectRatio="none"
+          className="mt-4 block h-[3px] w-full shrink-0 fill-fg opacity-30"
+        >
+          <path d="M0 1.5Q50 0 100 1.5Q50 3 0 1.5Z" />
+        </svg>
+        <div className="flex flex-1 flex-col pt-7">{children}</div>
+        {footer ? (
+          <footer className="mt-6 flex min-h-8 items-center gap-2.5 text-[15px] leading-[23px] tracking-[-0.012em] text-fg-muted">
+            {footer}
+          </footer>
+        ) : null}
+      </section>
+    );
+  }
   return (
     <section aria-label={title} className={cn("flex flex-1 flex-col", className)} {...section}>
       <header

@@ -11,11 +11,13 @@ import {
 } from "@ratel/design-system/split-card";
 import { toast } from "@ratel/design-system/toast";
 import { X } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useCallback, useMemo, useTransition } from "react";
 import { skipOnboardingStepsAction, trackOnboardingActionAction } from "@/app/onboarding/actions";
 import { useAgentAsks } from "@/components/console/agent/AgentAsks";
+import { useCardLook } from "@/components/console/agent/CardLook";
 import { BadgerScene } from "@/components/console/badgers/BadgerScene";
 import { StepSeen } from "@/components/console/onboarding/setup/StepSeen";
 import { PASSED_PARAM } from "@/lib/console/onboarding/plan/address";
@@ -28,6 +30,9 @@ import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
 import { PICTOGRAMS, setupPaper } from "@/lib/views/home/card-paper";
 import { useHelp } from "./HelpPair";
 import { useSetupHold } from "./hold";
+
+/** With the look `deck` a card is a tall sheet in the deck, in a chunk of its own. */
+const SetupDeckCard = dynamic(() => import("./SetupDeckCard").then((all) => all.SetupDeckCard));
 
 /**
  * The height of the tallest card of the setup in one column on a phone, in one wide column and in
@@ -87,25 +92,39 @@ export function SetupCardFrame({
 }) {
   const { words } = card;
   const { closeHelp } = useHelp();
+  const deck = useCardLook() === "deck";
   const drawn = (
     <>
-      <SplitCard
-        aria-labelledby={`${card.cardId}-title`}
-        data-card={card.cardId}
-        data-setup-card={card.step}
-        tabIndex={-1}
-        foldable={false}
-        className={heightOf(card, Boolean(evidence), closeHelp !== null)}
-        paper={setupPaper(card.mood)}
-        head={<SetupCardHead words={words.topic}>{closable ? <CloseCard /> : null}</SetupCardHead>}
-        picture={<BadgerScene pose={words.pose ?? undefined} mood={card.mood} />}
-        evidence={evidence}
-        actions={actions ?? <SetupCardActions words={words} />}
-      >
-        <SplitCardTitle id={`${card.cardId}-title`}>{words.title}</SplitCardTitle>
-        <SplitCardText className="mt-2.5">{words.text}</SplitCardText>
-        {children}
-      </SplitCard>
+      {deck ? (
+        <SetupDeckCard
+          card={card}
+          end={closable ? <CloseCard /> : null}
+          actions={actions ?? <SetupCardActions words={words} />}
+          evidence={evidence}
+        >
+          {children}
+        </SetupDeckCard>
+      ) : (
+        <SplitCard
+          aria-labelledby={`${card.cardId}-title`}
+          data-card={card.cardId}
+          data-setup-card={card.step}
+          tabIndex={-1}
+          foldable={false}
+          className={heightOf(card, Boolean(evidence), closeHelp !== null)}
+          paper={setupPaper(card.mood)}
+          head={
+            <SetupCardHead words={words.topic}>{closable ? <CloseCard /> : null}</SetupCardHead>
+          }
+          picture={<BadgerScene pose={words.pose ?? undefined} mood={card.mood} />}
+          evidence={evidence}
+          actions={actions ?? <SetupCardActions words={words} />}
+        >
+          <SplitCardTitle id={`${card.cardId}-title`}>{words.title}</SplitCardTitle>
+          <SplitCardText className="mt-2.5">{words.text}</SplitCardText>
+          {children}
+        </SplitCard>
+      )}
       {projectId ? (
         <StepSeen
           projectId={projectId}
@@ -132,6 +151,7 @@ export function SetupCardFrame({
  */
 export function SetupCardFace({ card, wide }: { card: SetupCardView; wide: boolean }) {
   const { words, mood } = card;
+  if (useCardLook() === "deck") return <SetupDeckCard card={card} face />;
   return (
     <SplitCard
       data-setup-face=""
@@ -276,7 +296,9 @@ export function SetupCardActions({
   const { acted } = useOnboardingCard();
   return (
     <div className="flex w-full items-center justify-between gap-2 py-2">
-      <span className="-ml-2.5">{quiet ?? <SkipButton label={words.quiet} />}</span>
+      <span className="-ml-2.5" data-quiet="">
+        {quiet ?? <SkipButton label={words.quiet} />}
+      </span>
       {children ??
         (words.primary ? (
           <Link

@@ -3,12 +3,21 @@
 import "@ratel/design-system/deck-card.css";
 import "./deck.css";
 import type { Paper } from "@ratel/design-system/paper";
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { pileWords } from "@/lib/views/home/agent-recap";
 import { cardPaper } from "@/lib/views/home/card-paper";
 import { PILE_SHOWN, type Point, SPREAD_MOST } from "@/lib/views/home/deck/places";
 import { doneNote, sealWord } from "@/lib/views/home/done-note";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
+import { SetupSeatProvider } from "../../onboarding/setup/seat";
 import { AgentCard, type CardActInput, type CardDismissAction } from "../AgentCard";
 import type { NeedsYouCardsProps } from "../NeedsYouCards";
 import { focusAfterRemoval, HEADING, usePile } from "../pile";
@@ -268,6 +277,7 @@ export function CardDeck({
   // In the spread the cards read two at a time, from the left.
   const reads = wide ? shown.filter((id) => !read.includes(id)).slice(0, READS) : [];
   const lit = byId.get((wide && up !== null && shown[up]) || (staged ?? "")) ?? open;
+  const paperOf = (card: NeedsYouCard) => ownCard?.(card)?.paper ?? cardPaper(card);
   const words = pileWords({ waiting, cards: count, working: 0, done: 0, doneCapped: false });
   return (
     <section
@@ -280,7 +290,7 @@ export function CardDeck({
       onKeyDown={onKeyDown}
       data-card-stack="large"
     >
-      <Light papers={[...new Set(cards.map(cardPaper))]} lit={cardPaper(lit)} />
+      <Light papers={[...new Set(cards.map(paperOf))]} lit={paperOf(lit)} />
       <div className="card-deck-room">
         <DeckHeader
           title={title ?? words.title}
@@ -299,17 +309,25 @@ export function CardDeck({
           ref={surface}
           className="card-deck-table"
           data-deck=""
-          data-own={own ? "" : undefined}
           data-spread={wide ? "" : undefined}
         >
-          {own ? (
-            // A card of the setup that the page draws itself: whole, in the place of card and evidence.
-            <div className="card-deck-own" data-top="" data-front="">
-              {own.node}
-            </div>
-          ) : null}
-          {seats.map(({ card, depth }) =>
-            own && depth === 0 ? null : (
+          {seats.map(({ card, depth }) => {
+            // A card of the setup draws its own seat and what stands beside it. Behind the front
+            // only its face shows: the card itself would listen and count.
+            const drawn = ownCard?.(card);
+            return drawn ? (
+              <Fragment key={card.id}>
+                {depth === 0 ? (
+                  drawn.node
+                ) : (
+                  <SetupSeatProvider
+                    value={{ depth: Math.max(1, depth), onShow: () => show(at + depth) }}
+                  >
+                    {drawn.face}
+                  </SetupSeatProvider>
+                )}
+              </Fragment>
+            ) : (
               <AgentCard
                 key={card.id}
                 projectId={projectId}
@@ -364,8 +382,8 @@ export function CardDeck({
                   />
                 )}
               />
-            ),
-          )}
+            );
+          })}
         </div>
         {footer}
       </div>

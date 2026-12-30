@@ -7,20 +7,31 @@ import { Input } from "@ratel/design-system/input";
 import {
   SPLIT_CARD_NARROW,
   SplitCard,
+  SplitCardStage,
   SplitCardText,
   SplitCardTitle,
 } from "@ratel/design-system/split-card";
 import { X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useActionState, useEffect, useId, useState, useTransition } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useActionState,
+  useEffect,
+  useId,
+  useState,
+  useTransition,
+} from "react";
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
+import { useCardLook } from "@/components/console/agent/CardLook";
 import { BadgerScene } from "@/components/console/badgers/BadgerScene";
 import { HowIWork } from "@/components/console/onboarding/setup/HowIWork";
 import { QuietButton, SetupCardHead } from "@/components/console/onboarding/setup/SetupCardFrame";
 import { projectRoot } from "@/lib/console/navigation";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
+import { WelcomeLandscape } from "./WelcomeLandscape";
 
 /** No password manager fills these: they are names, not a sign-in. */
 const NO_FILL = {
@@ -79,53 +90,141 @@ export function WelcomeCard({
   // Until the Overview is there the card stays as it is, its button busy.
   const busy = pending || created !== null;
   const first = organization?.isFirstProject ?? true;
+  const deck = useCardLook() === "deck";
+  // Not `action`: React would reset the fields of the edition, which are its own.
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy) return;
+    const data = new FormData(event.currentTarget);
+    startCreate(() => action(data));
+  };
+  const organizationId = organization ? (
+    <input type="hidden" name="organizationId" value={organization.id} />
+  ) : null;
+  const close =
+    first || !organization ? null : (
+      <Link
+        href={`/org/${encodeURIComponent(organization.slug)}`}
+        aria-label="Close"
+        className={cn(
+          buttonVariants({ size: "icon-sm", variant: "ghost" }),
+          deck ? "welcome-close rounded-full" : "-mr-1.5 ml-auto rounded-full",
+        )}
+      >
+        <X aria-hidden />
+      </Link>
+    );
+  const nameInput = (id: string) => (
+    <Input
+      {...NO_FILL}
+      id={id}
+      name="name"
+      required
+      autoFocus
+      placeholder="support-copilot"
+      maxLength={60}
+      value={name}
+      onChange={(event) => setName(event.currentTarget.value)}
+      readOnly={busy}
+    />
+  );
+  const workspaceField =
+    workspaceName !== null ? (
+      <Field label="Name your workspace">
+        {(id) => (
+          <Input
+            {...NO_FILL}
+            id={id}
+            name="workspaceName"
+            required
+            maxLength={64}
+            value={workspace}
+            onChange={(event) => setWorkspace(event.currentTarget.value)}
+            readOnly={busy}
+          />
+        )}
+      </Field>
+    ) : null;
+  const problem =
+    state && !state.ok ? (
+      <p role="alert" className="text-ui text-danger">
+        {state.error}
+      </p>
+    ) : null;
+  const create = (
+    <Button type="submit" variant="primary" className="rounded-full" loading={busy}>
+      Create project
+    </Button>
+  );
+  const seeHow = (
+    <QuietButton expanded={how} onClick={() => setHow((open) => !open)}>
+      {how ? "Hide" : "See how I work"}
+    </QuietButton>
+  );
+
+  if (deck) {
+    // One field has its button in it. More fields stand one under the other, and the button after them.
+    const alone = !workspaceField && !fields;
+    return (
+      <WelcomeLandscape action={close}>
+        <form id={form} onSubmit={onSubmit} aria-labelledby={title} className="welcome-form">
+          {organizationId}
+          <div className="welcome-words welcome-calm">
+            <h1 id={title} className="welcome-title">
+              {words.title}
+            </h1>
+            <p className="welcome-text">{words.text}</p>
+            <div className="welcome-fields">
+              <Field label="Name your project">
+                {(id) =>
+                  alone ? (
+                    <div className="welcome-start">
+                      {nameInput(id)}
+                      {create}
+                    </div>
+                  ) : (
+                    nameInput(id)
+                  )
+                }
+              </Field>
+              {workspaceField}
+              {fields}
+              {problem}
+              <div className="welcome-row">
+                {alone ? null : create}
+                <span className={alone ? "-ml-2.5" : undefined}>{seeHow}</span>
+              </div>
+            </div>
+          </div>
+          {how ? (
+            <SplitCardStage className="welcome-how">
+              <HowIWork />
+            </SplitCardStage>
+          ) : null}
+        </form>
+      </WelcomeLandscape>
+    );
+  }
 
   return (
     <form
       id={form}
-      // Not `action`: React would reset the fields of the edition, which are its own.
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (busy) return;
-        const data = new FormData(event.currentTarget);
-        startCreate(() => action(data));
-      }}
+      onSubmit={onSubmit}
       className={cn("mx-auto w-full", how ? "max-w-[1120px]" : SPLIT_CARD_NARROW)}
     >
-      {organization ? <input type="hidden" name="organizationId" value={organization.id} /> : null}
+      {organizationId}
       <SplitCard
         aria-labelledby={title}
         className="card-enter"
         foldable={false}
         paper="evergreen"
-        head={
-          <SetupCardHead words={first ? words.topic : ["New project"]}>
-            {first || !organization ? null : (
-              <Link
-                href={`/org/${encodeURIComponent(organization.slug)}`}
-                aria-label="Close"
-                className={cn(
-                  buttonVariants({ size: "icon-sm", variant: "ghost" }),
-                  "-mr-1.5 ml-auto rounded-full",
-                )}
-              >
-                <X aria-hidden />
-              </Link>
-            )}
-          </SetupCardHead>
-        }
+        head={<SetupCardHead words={first ? words.topic : ["New project"]}>{close}</SetupCardHead>}
         picture={<BadgerScene pose={words.pose ?? undefined} className="h-40" />}
         evidence={how ? <HowIWork /> : undefined}
         actions={
           <div className="flex w-full items-center justify-between gap-2 py-2">
-            <span className="-ml-2.5">
-              <QuietButton expanded={how} onClick={() => setHow((open) => !open)}>
-                {how ? "Hide" : "See how I work"}
-              </QuietButton>
-            </span>
-            <Button type="submit" variant="primary" className="rounded-full" loading={busy}>
-              Create project
-            </Button>
+            <span className="-ml-2.5">{seeHow}</span>
+            {create}
           </div>
         }
       >
@@ -134,44 +233,10 @@ export function WelcomeCard({
         </SplitCardTitle>
         <SplitCardText className="mt-2.5">{words.text}</SplitCardText>
         <div className="mt-6 flex flex-col gap-5">
-          <Field label="Name your project">
-            {(id) => (
-              <Input
-                {...NO_FILL}
-                id={id}
-                name="name"
-                required
-                autoFocus
-                placeholder="support-copilot"
-                maxLength={60}
-                value={name}
-                onChange={(event) => setName(event.currentTarget.value)}
-                readOnly={busy}
-              />
-            )}
-          </Field>
-          {workspaceName !== null ? (
-            <Field label="Name your workspace">
-              {(id) => (
-                <Input
-                  {...NO_FILL}
-                  id={id}
-                  name="workspaceName"
-                  required
-                  maxLength={64}
-                  value={workspace}
-                  onChange={(event) => setWorkspace(event.currentTarget.value)}
-                  readOnly={busy}
-                />
-              )}
-            </Field>
-          ) : null}
+          <Field label="Name your project">{nameInput}</Field>
+          {workspaceField}
           {fields}
-          {state && !state.ok ? (
-            <p role="alert" className="text-ui text-danger">
-              {state.error}
-            </p>
-          ) : null}
+          {problem}
         </div>
       </SplitCard>
     </form>

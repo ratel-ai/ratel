@@ -95,19 +95,6 @@
     0 0 0 4px var(--ds-focus);
 }
 
-/* A card of the setup, drawn whole: it hides the pile. */
-.card-deck-own {
-  position: relative;
-  grid-area: 1 / 1 / 2 / -1;
-  z-index: 20;
-}
-.card-deck-table[data-own] {
-  grid-template-rows: auto;
-}
-.card-deck-table[data-own] > .card-deck-seat {
-  display: none;
-}
-
 /* A card in the air never takes the pointer from the page. */
 .card-deck-seat[data-aloft] {
   pointer-events: none;
