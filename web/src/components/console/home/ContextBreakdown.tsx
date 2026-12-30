@@ -89,6 +89,7 @@ export function ContextBreakdown({
                   {formatSharePercent(row.waste.share)}
                 </span>{" "}
                 {row.waste.label}
+                {row.waste.partial ? ", on the calls that report cache use" : ""}
               </p>
             ) : null}
           </li>
@@ -129,7 +130,7 @@ function PromptCacheLine({ use }: { use: PromptCacheUse }) {
   return (
     <p className="text-sm text-fg-muted">
       <span className="font-medium text-fg tabular-nums">{formatSharePercent(use.rate)}</span> of
-      input served from the prompt cache.
+      input served from the prompt cache{use.partial ? ", on the calls that report it" : ""}.
     </p>
   );
 }

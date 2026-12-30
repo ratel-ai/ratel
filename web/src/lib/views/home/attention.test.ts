@@ -287,6 +287,20 @@ test("one description update reads in the singular; a context row without waste 
     [items[1]!.title, items[1]!.tone, items[1]!.figure],
     ["History fills the prompt", "info", { value: "30%", caption: "of context" }],
   );
+  const partial = buildAttention(
+    input({
+      contextSuggestions: [{ source: "history", severity: "high" }],
+      contextSplit: {
+        ...SPLIT,
+        rows: SPLIT.rows.map((row) =>
+          row.source === "history"
+            ? { ...row, waste: { label: "re-read uncached", share: 1, partial: true } }
+            : row,
+        ),
+      },
+    }),
+  );
+  assert.deepEqual(partial.items[0]?.figure, { value: "100%", caption: "of reported history" });
   // Without a split there is no number to show, so no row.
   assert.equal(
     buildAttention(input({ contextSuggestions: [{ source: "tools", severity: "high" }] })).items

@@ -295,10 +295,10 @@ test("with part of the calls silent on their cache use, the uncached figure says
     ],
     [DAY],
   );
-  assert.match(
-    buildSuggestions(partial)[0]?.body ?? "",
-    /On the calls that report their cache use, 100% of history is re-read uncached: at least 50 per run/,
-  );
+  const [suggestion] = buildSuggestions(partial);
+  assert.equal(suggestion?.title, "100% of reported history is read uncached");
+  assert.match(suggestion?.body ?? "", /On the calls that report their cache use, 100%/);
+  assert.doesNotMatch(suggestion?.body ?? "", /per run is re-read|at least/);
   const [full] = buildSuggestions(buildDashboardModel([historyRow({ runs: 1 })], [DAY]));
   assert.match(full?.body ?? "", /About 900 per run is re-read uncached/);
 });

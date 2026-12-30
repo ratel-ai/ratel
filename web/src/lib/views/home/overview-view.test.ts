@@ -228,9 +228,11 @@ test("the context breakdown says when cache use is not reported, never 0%", () =
     );
   assert.match(html({ kind: "not_reported" }), /Your model calls do not report prompt cache use\./);
   assert.match(
-    html({ kind: "rate", rate: 0 }),
+    html({ kind: "rate", rate: 0, partial: false }),
     />0%<\/span> of input served from the prompt cache/,
   );
+  assert.match(html({ kind: "rate", rate: 1, partial: true }), /on the calls that report it/);
+  assert.doesNotMatch(html({ kind: "rate", rate: 1, partial: false }), /on the calls/);
   assert.doesNotMatch(html(null), /prompt cache/);
 });
 

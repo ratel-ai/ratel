@@ -55,6 +55,8 @@ export type BreakdownDay = {
   historyCached: number;
   /** Only of calls that reported their cache use. */
   historyUncached: number;
+  /** History of calls that did not report it: cached or not, nobody knows. */
+  historyUnreported: number;
 };
 
 /**
@@ -81,6 +83,8 @@ export type BreakdownView = {
    * that reported their cache use. Null when none did, or too little history is measured.
    */
   historyUncachedRate: number | null;
+  /** Some history is of calls that did not report their cache use, so the rate is of the others. */
+  historyPartial: boolean;
 };
 
 export type DashboardModel = {
@@ -366,11 +370,14 @@ function buildBreakdownView(days: BreakdownDay[], inputTokens: number): Breakdow
     historyUncachedTotal,
     toolsUnusedRate: measuredRate(toolsUnusedTotal, toolsFull, inputTokens),
     historyUncachedRate: measuredRate(historyUncachedTotal, historyFull, inputTokens),
+    historyPartial: days.some((d) => d.historyUnreported > 0),
   };
 }
 
 /** What the window says of the prompt cache: a rate, or that no call reported its cache use. */
-export type PromptCacheUse = { kind: "rate"; rate: number } | { kind: "not_reported" };
+export type PromptCacheUse =
+  // `partial`: some input is of calls that did not report it, so the rate is of the others.
+  { kind: "rate"; rate: number; partial: boolean } | { kind: "not_reported" };
 
 /**
  * The share of the input tokens served from the prompt cache, 0..1, over the calls that reported
@@ -383,7 +390,9 @@ export function promptCacheUse(totals: PromptCacheTotals | null): PromptCacheUse
   const { cachedTokens, inputTokens, reportedInputTokens } = totals;
   if (!totals.reported) return { kind: "not_reported" };
   const rate = measuredRate(Math.max(0, cachedTokens), reportedInputTokens, inputTokens);
-  return rate === null ? null : { kind: "rate", rate: Math.min(1, rate) };
+  return rate === null
+    ? null
+    : { kind: "rate", rate: Math.min(1, rate), partial: reportedInputTokens < inputTokens };
 }
 
 export function buildDashboardModel(
@@ -445,6 +454,7 @@ export function buildDashboardModel(
       toolsUnused: splits.tools_unused,
       historyCached: splits.history_cached,
       historyUncached: r?.historyUncachedReported ?? 0,
+      historyUnreported: r ? splits.history_uncached - r.historyUncachedReported : 0,
     });
   }
 
@@ -845,13 +855,11 @@ export function buildSuggestions(model: DashboardModel): Suggestion[] {
   const uncachedRate = breakdown.historyUncachedRate;
   const uncachedPerRun = breakdown.historyUncachedTotal / runs;
   const mostlyUncached = uncachedRate !== null && uncachedRate >= 0.5;
-  // Some calls did not report their cache use: the uncached tokens are then the least there are.
-  const partial =
-    breakdown.historyCachedTotal + breakdown.historyUncachedTotal < 0.99 * tokens.bySource.history;
+  const partial = breakdown.historyPartial;
   const uncachedBody = !uncachedRate
     ? ""
     : partial
-      ? ` On the calls that report their cache use, ${pct(uncachedRate)} of history is re-read uncached: at least ${fmtTokens(uncachedPerRun)} per run.`
+      ? ` On the calls that report their cache use, ${pct(uncachedRate)} of history is re-read uncached.`
       : ` About ${fmtTokens(uncachedPerRun)} per run is re-read uncached, which compounds every turn unless pruned.`;
 
   if (
@@ -864,7 +872,7 @@ export function buildSuggestions(model: DashboardModel): Suggestion[] {
       source: "history",
       severity: growing || (uncachedRate ?? 0) >= 0.6 ? "high" : "medium",
       title: mostlyUncached
-        ? `${pct(uncachedRate)} of history is read uncached`
+        ? `${pct(uncachedRate)} of ${partial ? "reported " : ""}history is read uncached`
         : growing
           ? "History keeps growing"
           : "History fills the prompt",

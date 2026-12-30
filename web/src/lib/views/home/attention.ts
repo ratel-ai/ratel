@@ -387,7 +387,10 @@ function contextItem(
     title: waste ? words.waste : words.share,
     subject: null,
     figure: waste
-      ? { value: formatSharePercent(waste.share), caption: `of ${row.label.toLowerCase()}` }
+      ? {
+          value: formatSharePercent(waste.share),
+          caption: `of ${waste.partial ? "reported " : ""}${row.label.toLowerCase()}`,
+        }
       : { value: formatSharePercent(row.share), caption: "of context" },
     target: { kind: "peek", peek },
   };

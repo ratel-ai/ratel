@@ -139,7 +139,12 @@ export interface ContextRow {
   /** Of all context tokens, 0 to 1. */
   share: number;
   /** The part of this source the model never needed, when it can be measured. */
-  waste: { label: string; share: number } | null;
+  waste: {
+    label: string;
+    share: number;
+    /** The share is only of the calls that reported their cache use. */
+    partial?: boolean;
+  } | null;
 }
 
 export interface ContextSplit {
@@ -169,7 +174,11 @@ export function buildContextSplit(model: DashboardModel): ContextSplit | null {
       source === "tools" && breakdown.toolsUnusedRate
         ? { label: "never called", share: breakdown.toolsUnusedRate }
         : source === "history" && breakdown.historyUncachedRate
-          ? { label: "re-read uncached", share: breakdown.historyUncachedRate }
+          ? {
+              label: "re-read uncached",
+              share: breakdown.historyUncachedRate,
+              ...(breakdown.historyPartial ? { partial: true } : {}),
+            }
           : null,
   }))
     .filter((row) => row.tokens > 0)
