@@ -81,6 +81,7 @@ async function setup(world: World) {
   const evaluator: HarnessEvaluator = {
     kind: "stand-in",
     sandboxRuns: () => 0,
+    scoreKey: async () => "key",
     async evaluate({ cases: some, variant }) {
       const candidate = numberOf(variant);
       const scores = some.map((one) => {
@@ -155,6 +156,7 @@ async function setup(world: World) {
       const key = feature === "harness_ace_reflect" ? "lessons" : "add";
       return { ok: true, text: JSON.stringify({ [key]: [`Lesson ${count}.`] }), costUsd: 0.01 };
     },
+    scoreVersions: async () => ({ ok: true, done: true }),
     scoreArms: (run, candidate, some) => scoreArms(run, candidate, some, parts),
   };
   const { id } = await insertHarnessRun(

@@ -10,7 +10,7 @@ import type { TrainerEvaluation } from "./trainer";
 import type { HarnessCase, HarnessVariant } from "./types";
 
 /**
- * The scorings of the candidates while a run trains (`train.ts`), with the evaluator of the arms. The same cases and text are scored one time in a run.
+ * The scorings of the candidates while a run trains (`train.ts`), and of the versions of a measurement (`measure.ts`), with the evaluator of the arms. The same cases and text are scored one time in a run.
  */
 
 export type BatchDeps = SandboxBudget & {
@@ -49,7 +49,7 @@ export async function scoreBatch(
     if (!row) throw new Error("the harness evaluation row is missing");
   }
   if (row.status !== "pending") return answerOf(row);
-  const name = `Harness training ${key.slice(0, 12)}: ${nameOf(run)}`;
+  const name = `Harness ${run.kind} ${key.slice(0, 12)}: ${nameOf(run)}`;
   const { id } = row;
   const result = await evaluator.evaluate({
     name,
@@ -90,6 +90,8 @@ async function heldRuns(run: HarnessRunRow, { db, evaluator }: BatchDeps): Promi
     .select({ cases: harnessEvaluations.cases })
     .from(harnessEvaluations)
     .where(and(eq(harnessEvaluations.runId, run.id), eq(harnessEvaluations.status, "pending")));
+  // A measurement has no arms, and it checked the budget of all its versions at its start.
+  if (run.kind === "measurement") return 0;
   const arms = armRuns(evaluator, run.split?.test.length ?? 0);
   return open.reduce((sum, one) => sum + evaluator.sandboxRuns(one.cases), arms);
 }

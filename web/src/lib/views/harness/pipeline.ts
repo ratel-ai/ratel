@@ -1,8 +1,9 @@
 import { armRuns, scoreArms } from "./arms";
 import { scoreBatch } from "./batches";
 import { checkSandboxBudget, type SandboxBudget } from "./budget";
-import { type CasesDeps, loadHarnessCases, prepareCases } from "./cases";
+import { type CasesDeps, loadHarnessCases, prepareCases, prepareMeasuredCases } from "./cases";
 import { chooseEvaluator, type EvaluatorDeps, evaluatorOf, runScorers } from "./evaluator";
+import { scoreVersions } from "./measure";
 import { servedTexts } from "./queries";
 import { olderAnswersNote, scoreRecordedAnswers } from "./recorded-answers";
 import type { HarnessDeps } from "./run";
@@ -29,7 +30,8 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
       const notes = [...chosen.notes];
       const found = await evaluatorOf({ ...run, evaluator, evalId }, parts);
       if (!found.ok) return found;
-      const cases = await prepareCases(run, { db, datasets, traces: parts.experiments.traces });
+      const prepared = run.kind === "measurement" ? prepareMeasuredCases : prepareCases;
+      const cases = await prepared(run, { db, datasets, traces: parts.experiments.traces });
       if (!cases.ok) return cases;
       const { datasetId, split } = cases;
       if (!datasetId) {
@@ -39,9 +41,16 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
       const inspected = await found.evaluator.inspect?.(split);
       if (inspected && !inspected.ok) return inspected;
       if (inspected) notes.push(...inspected.notes);
+      const systems = inspected ? [...inspected.systems.values()] : null;
+      const promptRecorded = systems?.some((system) => system?.trim()) ?? null;
+      if (run.kind === "measurement") {
+        return {
+          ok: true,
+          change: { evaluator, evalId, datasetId, split, promptRecorded, notes },
+        };
+      }
       const part = partOfRun(run);
       if (!part) throw new Error("the harness run has no part");
-      const systems = inspected ? [...inspected.systems.values()] : null;
       const base = promptBase(part, run.promptName, systems);
       if (!base.ok) return base;
       const { baseText, note } = base;
@@ -64,7 +73,7 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
           datasetId,
           split,
           ...(baseText === undefined ? {} : { baseText }),
-          promptRecorded: systems?.some((system) => system?.trim()) ?? null,
+          promptRecorded,
           notes,
         },
       };
@@ -88,6 +97,11 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
       if (!found.ok) return { status: "refused", message: found.message };
       const { evaluator } = found;
       return scoreBatch(run, cases, variant, { ...parts, evaluator });
+    },
+    async scoreVersions(run, cases) {
+      const found = await evaluatorOf(run, parts);
+      if (!found.ok) return found;
+      return scoreVersions(run, cases, { ...parts, evaluator: found.evaluator });
     },
     async scoreArms(run, candidate, cases) {
       const found = await evaluatorOf(run, parts);

@@ -62,7 +62,7 @@ export async function loadHarnessRunPage(
   tracks: TrackDeps = liveTrackDeps(db),
 ): Promise<RunPageModel | null> {
   const run = await getHarnessRun(projectId, runId, db);
-  if (!run) return null;
+  if (run?.kind !== "training") return null;
   const [candidates, arms, agentAnswers] = await Promise.all([
     candidatesOf(run.id, db),
     armResultsOf(run.id, db),

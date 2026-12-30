@@ -6,7 +6,8 @@ import {
 } from "@/lib/views/evals/domain/eval";
 import { countTrials, type Experiment, type Trial } from "@/lib/views/evals/domain/experiment";
 import { startEvalRun } from "@/lib/views/evals/eval-runs";
-import type { EvaluatorDeps, HarnessEvaluator } from "./evaluator";
+import { resolveScorers } from "@/lib/views/evals/scorer-library";
+import { type EvaluatorDeps, type HarnessEvaluator, hashOf, judgeOf } from "./evaluator";
 import { variantText } from "./playbook";
 import { harnessActor, versionWithText } from "./queries";
 import type { HarnessRunRow } from "./schema";
@@ -20,6 +21,8 @@ import { caseScoreOf, OUTPUT_CHARS, variantScoreOf } from "./variant-score";
 
 /** Where a start that repeats looks for the run that it made before. */
 const RECENT_RUNS = 100;
+/** The newest versions of the sandboxes, as the start of an eval run reads them. */
+const LATEST_VERSIONS = 100;
 
 export function createSandboxEvaluator(
   run: HarnessRunRow,
@@ -35,6 +38,26 @@ export function createSandboxEvaluator(
     sandboxRuns(cases) {
       const { matrix } = currentVersion(definition);
       return cases * Math.max(1, combinationCount(matrix));
+    },
+    async scoreKey(variant) {
+      const { scorers, sandboxName, sandboxVersionId, ...version } = currentVersion(definition);
+      const resolved = await resolveScorers(projectId, scorers, deps.experiments.library);
+      const newest = sandboxVersionId
+        ? null
+        : (await deps.experiments.sandboxes.listVersions(projectId, LATEST_VERSIONS)).find(
+            ({ status, name }) => status === "ready" && (!sandboxName || name === sandboxName),
+          );
+      return hashOf({
+        evaluator: "sandbox",
+        eval: definition.id,
+        params: version.params,
+        matrix: version.matrix,
+        scorers: resolved.ok ? resolved.scorers : scorers,
+        judge: await judgeOf(run, resolved.ok ? resolved.scorers : scorers, deps.experiments.judge),
+        agent: sandboxVersionId ?? newest?.id ?? null,
+        prompt: promptName,
+        text: variantText(run, variant),
+      });
     },
     async evaluate({ name, cases, variant, ref }) {
       if (ref && "experimentId" in ref) {

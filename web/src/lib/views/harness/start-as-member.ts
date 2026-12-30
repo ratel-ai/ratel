@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { startMeasurement } from "./measure";
 import { type StartHarnessDeps, startHarnessRun } from "./start";
 
 /** "Improve the prompt" and "Improve the playbook" of the Harness page, as `start_harness_run` over MCP. */
@@ -23,6 +24,28 @@ export type StartAsMemberDeps = {
   isRestricted: () => Promise<boolean>;
   start: () => StartHarnessDeps;
 };
+
+const measureSchema = z.object({ projectId: z.uuid() });
+export type MeasureInput = z.input<typeof measureSchema>;
+
+/** "Measure what each part adds" of the Harness page, as `measure_harness_parts` over MCP. */
+export async function measurePartsAsMember(
+  raw: unknown,
+  deps: StartAsMemberDeps,
+): Promise<StartHarnessAnswer> {
+  const input = measureSchema.safeParse(raw);
+  const scope = input.success ? await deps.findScope(input.data.projectId) : null;
+  if (!scope) return { ok: false, message: "There is no such project." };
+  if (await deps.isRestricted()) {
+    return { ok: false, message: "A support session cannot start a measurement." };
+  }
+  const { projectId, organizationId, userId } = scope;
+  const started = await startMeasurement(
+    { subject: { projectId, organizationId }, startedBy: userId },
+    deps.start(),
+  );
+  return started.ok ? { ok: true, runId: started.run.id } : { ok: false, message: started.message };
+}
 
 export async function startHarnessRunAsMember(
   raw: unknown,

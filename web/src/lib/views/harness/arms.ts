@@ -17,7 +17,7 @@ import {
   harnessArmResults,
 } from "./schema";
 import { BASELINE } from "./trainer";
-import type { ArmName, HarnessCase, HarnessVariant } from "./types";
+import type { ArmName, HarnessCase, HarnessVariant, StandInFacts } from "./types";
 
 /**
  * The two arms of a run: the baseline, which is the live prompt with the live playbook, and the
@@ -84,10 +84,16 @@ async function shareFidelity(
   const older = baseline?.olderTraces
     ? ` ${baseline.olderTraces} of these traces are older than the live prompt or playbook, and the agent can act in another way since: try again when there are newer traces.`
     : "";
+  return `${whyUnreliable(baseline)} and the run names no winner.${older}`;
+}
+
+/** Why the scores of the stand-in agent say nothing: it did not act as the traces of the live agent. */
+export function whyUnreliable(live: StandInFacts | null | undefined): string {
+  const fidelity = live?.fidelity;
   const why = fidelity?.total
     ? `With the prompt as it is, the stand-in agent did what the traces show in only ${fidelity.matched} of ${fidelity.total} cases`
     : "The stand-in agent could not run the cases with the prompt as it is";
-  return `${why}, so the scores are not reliable and the run names no winner.${older}`;
+  return `${why}, so the scores are not reliable`;
 }
 
 /** All rows in one statement, so a job that repeats finds each arm or none. */
@@ -98,10 +104,15 @@ async function insertArms(
   { db, evaluator }: ArmsDeps,
 ): Promise<HarnessArmResultRow[]> {
   const arms: ArmName[] = ["baseline", candidate.kind];
+  const candidateVariant = await variantOf(candidate, db);
+  const keys = await Promise.all(
+    arms.map((arm) => evaluator.scoreKey(arm === "baseline" ? BASELINE : candidateVariant)),
+  );
   return db
     .insert(harnessArmResults)
     .values(
-      arms.map((arm) => ({
+      arms.map((arm, index) => ({
+        scoreKey: keys[index],
         projectId: run.projectId,
         runId: run.id,
         arm,
@@ -152,7 +163,10 @@ async function advanceArm(
   return saved;
 }
 
-async function variantOf(candidate: HarnessCandidateRow, db: HarnessDb): Promise<HarnessVariant> {
+export async function variantOf(
+  candidate: HarnessCandidateRow,
+  db: HarnessDb,
+): Promise<HarnessVariant> {
   if (candidate.kind === "playbook") return { prompt: null, playbook: candidate.playbook };
   const text = (await candidateTexts([candidate], db)).get(candidate.id);
   if (text === undefined) throw new Error("the version of the candidate is missing");

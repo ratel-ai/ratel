@@ -112,8 +112,9 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
    calls count in the organization's one daily model budget (`evalGateSeams.spendSince`). Sandbox runs
    count in `sandbox_runs_per_day`: a run whose arms do not fit is refused before any sandbox run
    starts, and a scoring of the training is refused when it would take the runs of the arms.
-9. **New tables only** (migrations 0170 to 0176): `harness_runs`, `harness_candidates`,
-   `harness_evaluations` (the scorings that a training asked for) and `harness_arm_results`.
+9. **New tables only** (migrations 0170 to 0177): `harness_runs`, `harness_candidates`,
+   `harness_evaluations` (the scorings that a training or a measurement asked for),
+   `harness_arm_results` and `harness_measurements`.
 10. **A stand-in agent for a project that sends only traces.** Ratel's own agent runs the cases on
     the replay loop of the eval gate (`eval-gate/replay.ts`), with the conversation, the system
     prompt, the tools and the model of the trace. A candidate replaces the base text of
@@ -147,11 +148,32 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
       playbook goes at its end. When
       the traces have no system prompt, the playbook is the whole prompt and the result says that the
       agent ran without its real one.
-12. **No share of the gain.** A run has one candidate, so its gain is the difference between the two arms.
-    The first version trained both methods, scored a fourth arm `both`, and split the gain between
-    the candidates. It cost twice as much and changed no decision.
+12. **SHAP values say what each part adds, in a measurement of its own** (`shapley.ts`, `measure.ts`,
+    `shares.ts`; migration 0177). A run has one candidate, and its gain is on top of what was live then,
+    so the gains of two runs do not add up. The first version scored a fourth arm in each run to split
+    the gain. It made each run twice as expensive. Now a person starts a measurement, when both parts have
+    an improved version: the one that is live, else the one that waits and passed more cases than before.
+    - It scores four versions on the same test cases, at most 60: the prompt from before Harness with
+      no playbook, the new prompt only, the new playbook only, and both.
+    - The share of a part is its exact Shapley value: the mean of what it adds over each order of the
+      parts. With two parts, it is the mean of what it adds alone and what it adds to the other. The
+      shares add up to the whole gain. A harmful part has a negative share. The function takes a list of
+      parts, so a third one (skills, for example) needs no new math, but n parts need 2^n versions.
+      Each interval is a paired bootstrap over the cases. When it contains 0, the page says that the
+      test cannot tell. The page also shows what each part adds with the other one in place, because
+      a part can have a good share and add nothing now.
+    - A measurement trains nothing. Its cases are from sessions that no training of the project used.
+      They are the test cases of the newest run, or the newest such turns when these are more.
+    - It needs at most 240 agent answers. A score of an earlier run is used again only for the same case
+      with the same `score_key`: one hash of the evaluator, its scorers, the judge, the agent (the sandbox
+      version) and the text. An arm from before this column, and a run that is not reliable, give none.
+    - A measurement is a row of `harness_runs` with `kind = 'measurement'`, so it has the same job,
+      budget and claim, and never goes on beside a run. `harness_measurements` has its versions.
+    - The values are marked out of date when a part changes later. With one improved part, the page
+      shows the gain of its run and no SHAP values.
+    - The values are about the test cases. They say nothing about live traffic: decision 15 does.
 13. **MCP operations** `start_harness_run`, `list_harness_runs` and `get_harness_run`, listed only with
-    the switch on. The text of a candidate is learned from captured text, so a caller that may not
+    the switch on, and `measure_harness_parts` and `get_harness_shares` for decision 12. The text of a candidate is learned from captured text, so a caller that may not
     read captured text gets the numbers without it.
     - `list_harness_runs` and the page say for each part if a new run is worth its cost (`advice.ts`),
       from the last run of that part. It is worth it when the prompt changed, when the other part

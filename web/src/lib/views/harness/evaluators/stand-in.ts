@@ -15,9 +15,15 @@ import type { EvalScorer } from "@/lib/views/evals/domain/eval";
 import type { TrialRecord } from "@/lib/views/evals/domain/score";
 import type { JudgeDeps } from "@/lib/views/evals/judge";
 import { scoreRecord } from "@/lib/views/evals/score-record";
-import type { HarnessEvaluator } from "../evaluator";
+import { type HarnessEvaluator, hashOf, judgeOf } from "../evaluator";
 import { addModelSpend, holdModelSpend, type ModelSpendDeps } from "../model";
-import { playbookOf, playbookSection, recordedSection, withoutPlaybook } from "../playbook";
+import {
+  playbookOf,
+  playbookSection,
+  recordedSection,
+  variantText,
+  withoutPlaybook,
+} from "../playbook";
 import { servedTexts } from "../queries";
 import { type PromptOfRun, systemOf } from "../recorded-prompt";
 import type { HarnessRunRow } from "../schema";
@@ -122,6 +128,21 @@ export function createStandInEvaluator(
             ]
           : [];
       return { ok: true, systems, notes };
+    },
+
+    // The model of a case comes from its trace, so the same case has the same one.
+    async scoreKey(variant) {
+      return hashOf({
+        evaluator: "stand-in",
+        scorers,
+        judge: await judgeOf(run, scorers, deps.judge),
+        maxSteps: deps.maxSteps,
+        prompt: run.promptId,
+        promptRecorded: run.promptRecorded,
+        // A trace with another prompt keeps it, but only when the variant has the live one.
+        live: variant.prompt === null,
+        text: variantText(run, variant),
+      });
     },
 
     async evaluate({ cases, variant, ref, save }) {

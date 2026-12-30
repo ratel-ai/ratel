@@ -70,6 +70,20 @@ export type CaseScore = {
 /** The result of a case in an arm. It has no text, so everyone may read it. */
 export type CaseResult = Pick<CaseScore, "caseId" | "result">;
 
+/**
+ * One version of the agent in a measurement: the new version of `parts`, and the old version of the
+ * other part.
+ */
+export type StoredVersion = {
+  parts: CandidateKind[];
+  /** What scored it: see `harness_arm_results.score_key`. */
+  scoreKey: string;
+  /** The scores that an earlier run has with the same key. The other cases are scored now. */
+  reused: CaseResult[];
+  /** All its cases. Null: not scored yet. */
+  results: CaseResult[] | null;
+};
+
 export type VariantScore = {
   passed: number;
   failed: number;

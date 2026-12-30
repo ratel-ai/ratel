@@ -17,6 +17,7 @@ import {
   seedEval,
 } from "@/lib/views/evals/tests/support";
 import type { RecordedRun } from "../evaluators/stand-in";
+import { startMeasurement } from "../measure";
 import { createHarnessDeps } from "../pipeline";
 import { playbookSection } from "../playbook";
 import {
@@ -28,6 +29,7 @@ import {
 } from "../queries";
 import { advanceHarnessRun } from "../run";
 import { type HarnessEvaluationRow, harnessEvaluations } from "../schema";
+import { loadShares } from "../shares";
 import { shipHarnessCandidate, shipStatesOf } from "../ship";
 import { startHarnessRun } from "../start";
 import type { Proposal } from "../trainer";
@@ -309,6 +311,20 @@ async function setup(over: Setup = {}) {
     };
     return { id, advance };
   };
+  const measure = async () => {
+    const started = await startMeasurement(
+      {
+        subject: { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID },
+        startedBy: "user_1",
+      },
+      { db, enabled: async () => true, queue: async () => {} },
+    );
+    assert.ok(started.ok, JSON.stringify(started));
+    await advanceHarnessRun(PROJECT_ID, started.run.id, deps());
+    const row = await getHarnessRun(PROJECT_ID, started.run.id, db);
+    assert.ok(row);
+    return row;
+  };
   const ship = async (candidateId = "") => {
     const shipped = await shipHarnessCandidate(
       { projectId: PROJECT_ID, candidateId, actor: "user_1" },
@@ -316,7 +332,7 @@ async function setup(over: Setup = {}) {
     );
     assert.ok(shipped.ok, JSON.stringify(shipped));
   };
-  return { db, start, run, ship, prompts, asked, knobs };
+  return { db, start, run, ship, measure, prompts, asked, knobs };
 }
 
 /** A prompt for each turn, so that no text is the same in most of the traces. */
@@ -397,6 +413,25 @@ test("a project improves its prompt and then its playbook, each on top of what i
     assert.ok(times(text, "## Playbook") <= 1);
   }
   await t.ship((await candidatesOf(second.id, t.db))[0]?.id);
+
+  // The versions with the new prompt ran in the playbook run already.
+  t.prompts.splice(0);
+  const measured = await t.measure();
+  assert.deepEqual([measured.status, measured.outcomeCode], ["completed", null]);
+  assert.deepEqual(measured.split?.test, learned.split?.test);
+  assert.equal(new Set(t.prompts).size, 2, "the old prompt, alone and with the playbook");
+  assert.ok(t.prompts.every((text) => text.startsWith(`${BASE_TEXT}\nToday is Sunday.`)));
+  const { result } = await loadShares(PROJECT_ID, t.db);
+  // Each part alone passes all cases, so they share the gain. On top of the other, each adds nothing.
+  assert.deepEqual([result?.before, result?.after], [0, 1]);
+  assert.deepEqual(
+    result?.shares.map(({ change }) => change),
+    [0.5, 0.5],
+  );
+  assert.deepEqual(
+    result?.onTop.map(({ change }) => change),
+    [0, 0],
+  );
 
   // The traces have the live playbook now: each arm still has it one time.
   t.prompts.splice(0);

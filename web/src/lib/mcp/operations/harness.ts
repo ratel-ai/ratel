@@ -19,6 +19,11 @@ import { type AdviceDeps, liveAdviceDeps, loadRunAdvice } from "@/lib/views/harn
 import { changedCases } from "@/lib/views/harness/changed-cases";
 import { harnessEnabledForProject } from "@/lib/views/harness/gate";
 import { liveMapDeps, loadAgentMap, type MapDeps } from "@/lib/views/harness/map-load";
+import {
+  MAX_MEASURE_ANSWERS,
+  type StartMeasurementResult,
+  startMeasurement,
+} from "@/lib/views/harness/measure";
 import { playbookSection } from "@/lib/views/harness/playbook";
 import {
   agentAnswersOf,
@@ -35,6 +40,9 @@ import type {
   HarnessCandidateRow,
   HarnessRunRow,
 } from "@/lib/views/harness/schema";
+import { type Change, isProven } from "@/lib/views/harness/shapley";
+import { type HarnessShares, loadShares } from "@/lib/views/harness/shares";
+import { sharesView } from "@/lib/views/harness/shares-view";
 import {
   type ShipDeps,
   type ShipResult,
@@ -43,7 +51,11 @@ import {
   shipStatesOf,
   withdrawPlaybook,
 } from "@/lib/views/harness/ship";
-import { type StartHarnessDeps, startHarnessRun } from "@/lib/views/harness/start";
+import {
+  type StartHarnessDeps,
+  type StartHarnessResult,
+  startHarnessRun,
+} from "@/lib/views/harness/start";
 import {
   type LiveTrack,
   liveTrackDeps,
@@ -55,7 +67,7 @@ import { liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
 
 /**
  * The Harness optimizer as tools (ADR-0039, `harness`): read the parts of the agent, start a run, list the runs, read one
- * with its candidate and its two arms, approve and ship a candidate, and take the live playbook
+ * with its candidate and its two arms, measure what each part adds, approve and ship a candidate, and take the live playbook
  * back. A candidate is learned from captured text, so its text follows `content-access.ts`.
  */
 
@@ -142,6 +154,39 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         return {
           data: { run: runView(started.run) },
           hint: "get_harness_run reads its progress and, when it ends, its arms.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "measure_harness_parts",
+      domain: "writes",
+      title: "Measure what each harness part adds",
+      description:
+        "Score four versions of the agent on the same test cases: before Harness, new prompt only, new playbook only, and both. Needs an improved prompt and an improved playbook. At most 240 agent answers, less when earlier scores can be used again: tell the person before you start it. Spends the daily model budget, and sandbox runs. Trains and publishes nothing. Read it with get_harness_shares.",
+      keywords: ["shap", "shapley", "what does the playbook add", "contribution"],
+      scope: "project",
+      mutates: true,
+      apiKeyScope: "evals:write",
+      params: z.object({ ...projectScoped }),
+      async execute(ctx) {
+        await requireEnabled(deps, ctx);
+        const organizationId = ctx.organizationId ?? (await deps.organizationIdOf(ctx.projectId));
+        if (!organizationId) throw notFound("project");
+        const started = await startMeasurement(
+          {
+            subject: { projectId: ctx.projectId, organizationId },
+            startedBy: requester(ctx.auth),
+          },
+          deps.start(),
+        );
+        if (!started.ok) throw refusal(started);
+        const { id, status, createdAt } = started.run;
+        return {
+          data: {
+            measurement: { id, status, createdAt: createdAt.toISOString() },
+            maxAgentAnswers: MAX_MEASURE_ANSWERS,
+          },
+          hint: "get_harness_shares reads its progress and, when it ends, the share of each part.",
         };
       },
     }),
@@ -239,6 +284,30 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       },
     }),
     defineOperation({
+      id: "get_harness_shares",
+      domain: "improvement",
+      title: "Get what each harness part adds",
+      description:
+        "What the improved prompt and the improved playbook each add to the overall score of the agent, in SHAP values with 95% intervals. The shares add up to the gain. onTop says what a part adds when the other one is there. proven false: the interval contains 0, so the test cannot tell. stale names a part that changed since. About the test cases, not live traffic. gains has each part's own run.",
+      keywords: ["shap", "shapley", "contribution", "overall score", "prompt or playbook"],
+      scope: "project",
+      mutates: false,
+      apiKeyScope: "evals:read",
+      params: z.object({ ...projectScoped }),
+      async execute(ctx) {
+        await requireEnabled(deps, ctx);
+        const shares = await loadShares(ctx.projectId, deps.db());
+        return {
+          data: sharesData(ctx.projectId, shares),
+          hint: shares.result
+            ? "measure_harness_parts measures again after a part changed."
+            : shares.canMeasure
+              ? "measure_harness_parts starts the measurement."
+              : "A measurement needs an improved prompt and an improved playbook: start_harness_run.",
+        };
+      },
+    }),
+    defineOperation({
       id: "list_harness_runs",
       domain: "improvement",
       title: "List harness runs",
@@ -282,7 +351,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         await requireEnabled(deps, ctx);
         const db = deps.db();
         const run = await getHarnessRun(ctx.projectId, runId, db);
-        if (!run) throw notFound("harness run");
+        if (run?.kind !== "training") throw notFound("harness run");
         const candidates = await candidatesOf(run.id, db);
         const [ships, rows, readable, agentAnswers] = await Promise.all([
           shipStatesOf(run, candidates, db),
@@ -325,6 +394,47 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
   ];
 }
 
+function sharesData(projectId: string, shares: HarnessShares) {
+  const { result, gains, stale, open, problem, canMeasure, maxAgentAnswers } = shares;
+  const change = (one: Change) => ({
+    share: round(one.change),
+    interval: { low: round(one.low), high: round(one.high) },
+    proven: isProven(one),
+  });
+  return {
+    result: result && {
+      measurementId: result.runId,
+      measuredAt: result.measuredAt.toISOString(),
+      // The same line as on the page, in points that add up.
+      summary: sharesView(projectId, shares).result?.summary ?? null,
+      cases: result.cases,
+      before: round(result.before),
+      after: round(result.after),
+      gain: change(result.gain),
+      shares: result.shares.map(({ part, ...one }) => ({ part, ...change(one) })),
+      onTop: result.onTop.map(({ part, better, worse, ...one }) => {
+        const { share: adds, ...rest } = change(one);
+        return { part, adds, ...rest, better, worse };
+      }),
+      versions: result.versions.map(({ passRate, interval, ...one }) => ({
+        ...one,
+        passRate: round(passRate),
+        interval: interval && { low: round(interval.low), high: round(interval.high) },
+      })),
+    },
+    stale,
+    gains: gains.map((one) => ({
+      ...one,
+      before: round(one.before),
+      after: round(one.after),
+    })),
+    open,
+    problem,
+    canMeasure,
+    maxAgentAnswers,
+  };
+}
+
 async function requireEnabled({ enabled }: HarnessOperationDeps, ctx: OperationContext) {
   if (await enabled(ctx.projectId)) return;
   throw new McpOperationError("forbidden", "Harness is not on for this project (harness).", {
@@ -340,10 +450,14 @@ function requirePerson({ auth }: OperationContext, what: string): void {
 function refusal({
   code,
   message,
-}: Extract<Awaited<ReturnType<typeof startHarnessRun>>, { ok: false }>): McpOperationError {
+}: Extract<StartHarnessResult | StartMeasurementResult, { ok: false }>): McpOperationError {
   if (code === "not_found") return notFound("prompt");
   const kind =
-    code === "off" ? "forbidden" : code === "already_running" ? "conflict" : "invalid_params";
+    code === "off"
+      ? "forbidden"
+      : code === "already_running" || code === "not_ready"
+        ? "conflict"
+        : "invalid_params";
   return new McpOperationError(kind, message, { reason: code });
 }
 

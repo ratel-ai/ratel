@@ -27,6 +27,7 @@ export function LearnedPartView({
   noRun,
   advice,
   otherHref,
+  share,
   fixesComplete,
   children,
 }: {
@@ -39,6 +40,8 @@ export function LearnedPartView({
   advice: PartAdviceView;
   /** The page of the playbook, for a prompt that no run can rewrite. */
   otherHref: string;
+  /** What the part adds to the overall score. */
+  share?: ReactNode;
   fixesComplete: boolean;
   children?: ReactNode;
 }) {
@@ -50,6 +53,7 @@ export function LearnedPartView({
         {part.fact}
         {part.work ? ` (${part.work.label}: ${part.work.text})` : ""}
       </p>
+      {share}
       {part.blocked ? (
         <Callout
           title="No prompt that Ratel can rewrite"

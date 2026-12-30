@@ -25,6 +25,7 @@ import type {
   Playbook,
   StandInFacts,
   StoredSplit,
+  StoredVersion,
   VariantScore,
 } from "./types";
 
@@ -45,6 +46,9 @@ import type {
  * `status`: `queued` → `training` → `scoring` → `completed`; `refused` (it could not start: no
  * evaluator, too few cases, no budget) and `failed` are ends too. `outcome_code` and
  * `outcome_message` say why.
+ *
+ * `kind` = `measurement`: it trains nothing. It scores the versions of `harness_measurements`, and the
+ * two parts are the live ones at its start.
  */
 export const harnessRuns = pgTable(
   "harness_runs",
@@ -54,6 +58,7 @@ export const harnessRuns = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     organizationId: uuid("organization_id").notNull(),
+    kind: text("kind").$type<"training" | "measurement">().notNull().default("training"),
     promptId: uuid("prompt_id").references(() => prompts.id, { onDelete: "cascade" }),
     promptName: text("prompt_name"),
     baseVersionId: uuid("base_version_id").references(() => promptVersions.id, {
@@ -111,6 +116,7 @@ export const harnessRuns = pgTable(
       "harness_runs_status_check",
       sql`${t.status} in ('queued', 'training', 'scoring', 'completed', 'refused', 'failed')`,
     ),
+    check("harness_runs_kind_check", sql`${t.kind} in ('training', 'measurement')`),
     check("harness_runs_part_check", sql`${t.part} in ('prompt', 'playbook')`),
     check(
       "harness_runs_base_playbook_check",
@@ -234,6 +240,11 @@ export const harnessArmResults = pgTable(
     latencyMs: doublePrecision("latency_ms"),
     /** The model, the fidelity and the made-up answers of the stand-in agent; null for a sandbox. */
     standIn: jsonb("stand_in").$type<StandInFacts>(),
+    /**
+     * The evaluator, its scorers, the agent and the text of the variant in one hash: a measurement uses
+     * a score again only with the same key. Null: an older arm, whose scores are never used again.
+     */
+    scoreKey: text("score_key"),
   },
   (t) => [
     uniqueIndex("harness_arm_results_run_arm_idx").on(t.runId, t.arm),
@@ -246,6 +257,35 @@ export const harnessArmResults = pgTable(
       sql`${t.status} in ('pending', 'completed', 'refused', 'failed')`,
     ),
   ],
+);
+
+/**
+ * What each part adds to the overall score: the four versions of the agent, from the prompt before
+ * Harness with no playbook to both new parts, on the same test cases. The run of kind
+ * `measurement` has its cases, its evaluator and its state.
+ */
+export const harnessMeasurements = pgTable(
+  "harness_measurements",
+  {
+    runId: uuid("run_id")
+      .primaryKey()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    promptCandidateId: uuid("prompt_candidate_id")
+      .notNull()
+      .references(() => harnessCandidates.id, { onDelete: "cascade" }),
+    playbookCandidateId: uuid("playbook_candidate_id")
+      .notNull()
+      .references(() => harnessCandidates.id, { onDelete: "cascade" }),
+    /** The prompt from before Harness. */
+    originalText: text("original_text").notNull(),
+    /** Empty until the scoring starts. */
+    versions: jsonb("versions").$type<StoredVersion[]>().notNull().default([]),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("harness_measurements_project_idx").on(t.projectId, t.createdAt)],
 );
 
 /**
@@ -287,4 +327,5 @@ export type HarnessRunRow = typeof harnessRuns.$inferSelect;
 export type NewHarnessRunRow = typeof harnessRuns.$inferInsert;
 export type HarnessCandidateRow = typeof harnessCandidates.$inferSelect;
 export type HarnessEvaluationRow = typeof harnessEvaluations.$inferSelect;
+export type HarnessMeasurementRow = typeof harnessMeasurements.$inferSelect;
 export type HarnessArmResultRow = typeof harnessArmResults.$inferSelect;

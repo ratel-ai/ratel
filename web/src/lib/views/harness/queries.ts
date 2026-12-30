@@ -108,7 +108,7 @@ export async function getHarnessRun(
   return row ?? null;
 }
 
-/** The runs of a project, the newest first. */
+/** The runs that train a part, the newest first. A measurement is not one of them. */
 export async function listHarnessRuns(
   projectId: string,
   limit: number,
@@ -117,7 +117,7 @@ export async function listHarnessRuns(
   return db
     .select()
     .from(harnessRuns)
-    .where(eq(harnessRuns.projectId, projectId))
+    .where(and(eq(harnessRuns.projectId, projectId), eq(harnessRuns.kind, "training")))
     .orderBy(desc(harnessRuns.createdAt), desc(harnessRuns.id))
     .limit(limit);
 }

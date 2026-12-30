@@ -71,6 +71,7 @@ async function setup(method: HarnessMethodId, trainer: HarnessTrainer) {
     evaluate: async (_run, some) =>
       answers.shift() ?? { status: "scored", score: scoreOf(some, true) },
     complete: async () => ({ ok: false, reason: "no_model", message: "No model.", costUsd: 0 }),
+    scoreVersions: async () => ({ ok: true, done: true }),
     scoreArms: async (_run, { kind }) => {
       scoredKinds.push(kind);
       return { ok: true, done: true };

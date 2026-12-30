@@ -25,6 +25,7 @@ async function setup() {
     part?: CandidateKind;
     basePlaybookVersion?: number;
   };
+  let runs = 0;
   const run = (over: Over = {}) =>
     insertHarnessRun(
       {
@@ -49,7 +50,8 @@ async function setup() {
           : {}),
         seed: "seed",
         startedBy: "user_1",
-        createdAt: RUN_AT,
+        // A later run is newer.
+        createdAt: new Date(RUN_AT.getTime() + runs++),
       },
       db,
     ).then((row) => updateHarnessRun(row.id, { status: over.status ?? "completed" }, db));

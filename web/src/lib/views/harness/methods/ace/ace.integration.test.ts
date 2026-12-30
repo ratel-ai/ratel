@@ -41,6 +41,7 @@ test("a run with ACE stores one playbook candidate, on frozen cases and the real
       return { ok: true, change: { evaluator: "stand-in", datasetId, split } };
     },
     loadCases: (run) => loadHarnessCases(run, { datasets }),
+    scoreVersions: async () => ({ ok: true, done: true }),
     evaluate: async (_run, cases, { playbook }) => {
       const good = playbook?.items.some(({ text }) => text === LESSON) ?? false;
       const [passed, failed] = good ? [cases.length, 0] : [0, cases.length];

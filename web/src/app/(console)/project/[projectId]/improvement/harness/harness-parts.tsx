@@ -4,6 +4,8 @@ import { z } from "zod";
 import { HarnessHome } from "@/components/console/harness/HarnessHome";
 import { HarnessRuns } from "@/components/console/harness/HarnessRuns";
 import { HarnessRunView } from "@/components/console/harness/HarnessRunView";
+import { MeasureSharesDialog } from "@/components/console/harness/MeasureSharesDialog";
+import { PartShare, PartShares } from "@/components/console/harness/PartShares";
 import { LearnedPartView, PartView } from "@/components/console/harness/PartView";
 import { StartRunDialog } from "@/components/console/harness/StartRunDialog";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
@@ -15,6 +17,8 @@ import { loadAgentMap } from "@/lib/views/harness/map-load";
 import { isPartId, PART_TITLES } from "@/lib/views/harness/map-model";
 import { loadHarnessList, loadHarnessRunPage } from "@/lib/views/harness/page-load";
 import { noRunText, runsOfPart } from "@/lib/views/harness/page-model";
+import { loadShares } from "@/lib/views/harness/shares";
+import { sharesView } from "@/lib/views/harness/shares-view";
 
 /**
  * The server side of the Harness pages (`harness`, ADR-0039): the project comes from the console
@@ -38,6 +42,11 @@ const readList = cache(async (projectId: string) => {
 const readMap = cache(async (projectId: string) => {
   const { project } = await readScope(projectId);
   return loadAgentMap(project.id, { mayRead: true });
+});
+
+const readShares = cache(async (projectId: string) => {
+  const { project } = await readScope(projectId);
+  return sharesView(project.id, await loadShares(project.id));
 });
 
 const readRun = cache(async (projectId: string, runId: string) => {
@@ -68,8 +77,32 @@ export async function HarnessPartActions({ projectId, part }: PartIds) {
 }
 
 export async function HarnessMapBody({ projectId }: { projectId: string }) {
-  const [map, { advice }] = await Promise.all([readMap(projectId), readList(projectId)]);
-  return <HarnessHome map={map} advice={advice} />;
+  const [map, { project, canChange, advice }, shares] = await Promise.all([
+    readMap(projectId),
+    readList(projectId),
+    readShares(projectId),
+  ]);
+  return (
+    <HarnessHome
+      map={map}
+      advice={advice}
+      shares={
+        <PartShares
+          shares={shares}
+          start={
+            canChange ? (
+              <MeasureSharesDialog
+                projectId={project.id}
+                again={shares.result !== null}
+                limit={shares.limit}
+                cost={advice.cost}
+              />
+            ) : null
+          }
+        />
+      }
+    />
+  );
 }
 
 export async function HarnessHistory({ projectId }: { projectId: string }) {
@@ -98,7 +131,10 @@ export async function HarnessPartBody({ projectId, part }: PartIds) {
   if (found.id !== "prompt" && found.id !== "playbook") {
     return <PartView part={found} fixesComplete={fixesComplete} />;
   }
-  const { runs, canChange, advice } = await readList(projectId);
+  const [{ runs, canChange, advice }, shares] = await Promise.all([
+    readList(projectId),
+    readShares(projectId),
+  ]);
   const { runId, earlier } = runsOfPart(found.id, runs, found.suggestions);
   return (
     <LearnedPartView
@@ -107,6 +143,7 @@ export async function HarnessPartBody({ projectId, part }: PartIds) {
       noRun={runId ? null : noRunText(found.id)}
       advice={advice.parts[found.id]}
       otherHref={advice.parts.playbook.href}
+      share={<PartShare shares={shares} part={found.id} />}
       fixesComplete={fixesComplete}
     >
       {runId ? <HarnessRunBody projectId={projectId} runId={runId} /> : null}

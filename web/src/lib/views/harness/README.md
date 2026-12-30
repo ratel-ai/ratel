@@ -7,7 +7,8 @@ Learns from a project's traces and scores what it learned with the project's eva
 A run trains one part, which a person chooses: `prompt` (GEPA rewrites it) or `playbook` (ACE adds
 lessons to it). The run takes the project's cases, trains the method, keeps at most one candidate, and
 scores it beside the baseline on the same test cases. The other part is the live one in both arms, so
-each gain is on top of what is live.
+each gain is on top of what is live. A measurement (`measure.ts`) trains nothing: it says how much of the
+overall score comes from each part.
 
 ## Adding or filling a method
 
@@ -30,7 +31,8 @@ each gain is on top of what is live.
 Implement `HarnessEvaluator` in its own file, add its name to `EvaluatorKind` (`types.ts`), and add
 it to `chooseEvaluator` and `evaluatorOf`. The training and the arms use it with no other change. One
 that starts no sandbox run answers 0 from `sandboxRuns`, and can answer the score at once. One that
-depends on what the traces have says so in `inspect`, before the training.
+depends on what the traces have says so in `inspect`, before the training. `scoreKey` must change with
+everything that can change a score, because a measurement uses a score with the same key again.
 
 ## Files
 
@@ -44,7 +46,7 @@ depends on what the traces have says so in `inspect`, before the training.
 | `plan.ts` | Pure: the numbers of that plan and its choices, which are the hard cases, the finalists and the winner |
 | `methods/gepa/` | GEPA. `trainer.ts` picks the best prompt until now and what the model reads, `reflect.ts` is the model call |
 | `methods/ace/` | ACE. `trainer.ts` reads the recorded runs batch by batch (reflect, curate), and the playbook after a batch is a candidate. `edits.ts` adds lessons inside the size limit, `prompts.ts` has the two model calls |
-| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results`, `harness_shipments` (migrations 0170 to 0176) |
+| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results`, `harness_measurements`, `harness_shipments` (migrations 0170 to 0177) |
 | `queries.ts` | The reads and writes of a run and its candidates, the claim of one job, the spend that counts in the shared daily budget |
 | `split.ts` | `splitCases` (pure): train, validation and test sets. A session is in one set, the test set is the newest sessions, and the seed picks the validation sessions. At most 60 cases to test and 20 to validate |
 | `cases.ts` | The newest closed turns as cases, without the runs of a sandbox: frozen in an eval dataset when the project allows it, else without text. A run can use the split of an earlier run |
@@ -60,6 +62,10 @@ depends on what the traces have says so in `inspect`, before the training.
 | `variant-score.ts` | The score of a variant from its cases, the same for each evaluator |
 | `batches.ts` | The scorings of the candidates while a run trains: each one is kept, and leaves enough sandbox runs for the arms |
 | `arms.ts` | The two arms, `baseline` and the candidate: their budget, their start and their results |
+| `improved.ts` | The improved version of each part (the live one, else the one that waits), and the prompt from before Harness |
+| `measure.ts` | What each part adds: `startMeasurement`, and `scoreVersions` for the four versions, which uses the scores of earlier runs again when the cases, texts, scorers and agent are the same |
+| `shapley.ts` | Pure: the exact Shapley value of each part with its interval, for any number of parts |
+| `shares.ts`, `shares-view.ts` | The numbers of the newest measurement for the page and `get_harness_shares`, and their words |
 | `changed-cases.ts` | Pure: the cases that an arm made better or worse |
 | `page-model.ts`, `page-load.ts` | The Harness pages: their reads, and what they show in words. `gainOf` says what a run gained, on top of which live versions, and if the test proves it. `runsOfPart` says which run the prompt or the playbook part opens with: the one that waits for a person, else the newest one |
 | `separation.ts` | Pure: whether two arms can be told apart (the exact sign test over the changed cases) |

@@ -65,7 +65,8 @@ export async function startHarnessRun(
   if (input.promptId && !base) return refused("not_found", "There is no such prompt.");
   if (input.splitFrom) {
     const earlier = await getHarnessRun(projectId, input.splitFrom, deps.db);
-    if (!earlier?.split) return refused("no_split", "The earlier run has no split to use.");
+    if (!earlier?.split || earlier.kind !== "training")
+      return refused("no_split", "The earlier run has no split to use.");
   }
   const open = (await listOpenRunsOf(projectId, deps.db)).find(
     (one) =>
@@ -75,10 +76,9 @@ export async function startHarnessRun(
       one.promptId === (base?.promptId ?? null),
   );
   if (open) {
-    const what = partOfRun(open) ?? "agent";
     return refused(
       "already_running",
-      `A run of the ${what} goes on. Wait for its end: two runs at the same time would hide which one helped.`,
+      `${openRunText(open)} Wait for its end: two runs at the same time would hide which one helped.`,
     );
   }
   const playbook = await livePlaybookOf(projectId, deps.db);
@@ -103,6 +103,13 @@ export async function startHarnessRun(
   return { ok: true, run };
 }
 
+/** What an open run does, so a person knows what to wait for. */
+export function openRunText(open: HarnessRunRow): string {
+  return open.kind === "measurement"
+    ? "A measurement of both parts goes on."
+    : `A run of the ${partOfRun(open) ?? "agent"} goes on.`;
+}
+
 /** The live prompt of a project that has one and no more. */
 async function onlyPrompt({ subject }: StartHarnessRun, db: HarnessDb): Promise<string | null> {
   const live = await listPrompts(subject.projectId, { status: "published" }, db);
@@ -110,7 +117,7 @@ async function onlyPrompt({ subject }: StartHarnessRun, db: HarnessDb): Promise<
 }
 
 /** The live version of a prompt, as the columns of a run. */
-async function publishedPrompt(projectId: string, promptId: string, db: HarnessDb) {
+export async function publishedPrompt(projectId: string, promptId: string, db: HarnessDb) {
   const prompt = await getPrompt(projectId, promptId, db);
   if (!prompt || prompt.status === "archived") return null;
   const [version] = await db

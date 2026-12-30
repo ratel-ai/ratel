@@ -18,7 +18,8 @@ import type { HarnessCase, HarnessMethodId, HarnessVariant, MethodProgress } fro
 /**
  * The pipeline of a harness run (ADR-0039), the same for each method: prepare the cases, train the
  * method of the part that a person chose, keep its candidate, score it beside the baseline. A job takes the run as far as it
- * can go in a short time, and saves after each step, so the next job goes on from there.
+ * can go in a short time, and saves after each step, so the next job goes on from there. A
+ * measurement (`measure.ts`) is a run that trains nothing: it goes from its cases to its scores.
  */
 
 export type HarnessRefusal = { ok: false; code: string; message: string };
@@ -57,6 +58,11 @@ export type HarnessDeps = {
     feature: HarnessFeatureId,
     request: TextRequest,
   ): Promise<TrainerReply>;
+  /** The same for the four versions of a measurement. */
+  scoreVersions(
+    run: HarnessRunRow,
+    cases: readonly HarnessCase[],
+  ): Promise<{ ok: true; done: boolean; unreliable?: string } | HarnessRefusal>;
   /** Starts both arms, and reads the ones that ended. `unreliable`: why no arm can be the winner. */
   scoreArms(
     run: HarnessRunRow,
@@ -98,13 +104,18 @@ export async function advanceHarnessRun(
 }
 
 async function prepare(run: HarnessRunRow, deps: HarnessDeps): Promise<HarnessRunRow> {
-  if (run.methods.length === 0) {
+  const trains = run.kind === "training";
+  if (trains && run.methods.length === 0) {
     const message = "This run started before a person chose its part. Start a new run.";
     return end(run, "refused", "no_part", message, deps);
   }
   const ready = await deps.prepare(run);
   if (!ready.ok) return end(run, "refused", ready.code, ready.message, deps);
-  return updateHarnessRun(run.id, { ...ready.change, status: "training" }, deps.db);
+  return updateHarnessRun(
+    run.id,
+    { ...ready.change, status: trains ? "training" : "scoring" },
+    deps.db,
+  );
 }
 
 async function train(
@@ -132,13 +143,19 @@ async function train(
 
 async function score(run: HarnessRunRow, deps: HarnessDeps): Promise<HarnessRunRow> {
   const { test } = await deps.loadCases(run);
-  const [candidate] = await candidatesOf(run.id, deps.db);
-  if (!candidate) throw new Error("the harness run has no candidate");
-  const arms = await deps.scoreArms(run, candidate, test);
+  const arms = await (run.kind === "measurement"
+    ? deps.scoreVersions(run, test)
+    : scoreCandidate(run, test, deps));
   if (!arms.ok) return end(run, "refused", arms.code, arms.message, deps);
   if (!arms.done) return run;
   const { unreliable } = arms;
   return end(run, "completed", unreliable ? "unreliable" : null, unreliable ?? null, deps);
+}
+
+async function scoreCandidate(run: HarnessRunRow, test: readonly HarnessCase[], deps: HarnessDeps) {
+  const [candidate] = await candidatesOf(run.id, deps.db);
+  if (!candidate) throw new Error("the harness run has no candidate");
+  return deps.scoreArms(run, candidate, test);
 }
 
 async function end(
