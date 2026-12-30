@@ -20,6 +20,7 @@ export function createDrizzleCodeAgentStore(db: Db): CodeAgentStore & {
           language: codeAgents.language,
           agentKey: codeAgents.agentKey,
           manual: codeAgents.manual,
+          modelFacts: codeAgents.modelFacts,
         })
         .from(codeAgents)
         .where(and(eq(codeAgents.projectId, projectId), eq(codeAgents.repositoryId, repositoryId)));
@@ -30,6 +31,7 @@ export function createDrizzleCodeAgentStore(db: Db): CodeAgentStore & {
       for (const agent of agents) {
         const values = {
           ...agent.fields,
+          modelFacts: agent.modelFacts ?? null,
           status: agent.status,
           detectedAtSha: sha,
           detectedAt: now,
