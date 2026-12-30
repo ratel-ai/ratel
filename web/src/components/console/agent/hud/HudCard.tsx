@@ -15,7 +15,6 @@ import {
   useState,
 } from "react";
 import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
-import { topicWords } from "@/lib/views/home/card-topic";
 import type { CardParts } from "../AgentCard";
 import { CardPointerProvider } from "../CardPointer";
 import { DeckWords } from "../deck/DeckWords";
@@ -107,7 +106,7 @@ export function HudCard({
       {isBare || isNarrow === null ? null : (
         <CardPointerProvider>
           <header className="hud-card-head">
-            <DeckCardTopic words={topicWords(card)} pictogram={cardPictogram(card)} />
+            <DeckCardTopic words={parts.topic} pictogram={cardPictogram(card)} />
             <div className="hud-card-end">
               {severe ? null : severity}
               {nav ? null : parts.age}
