@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // DESIGN.md token check for the design system and the v2 views: class strings use the semantic
 // tokens (bg-app, text-fg-muted, border-line, bg-accent, ...) and nothing else. Ported from the
-// ESLint rule the Cloud app used; biome has no custom rules, so this runs as a test.
+// ESLint rule the Cloud app used; biome has no custom rules, so this runs as a test. No shadow token
+// of the design system's styles is `none`.
 //   node scripts/check-ds-tokens.mjs            from web; raw colors anywhere in src, every rule in the scoped folders
 // `findDsViolations(value)` is exported on its own so it can be tested without a file tree.
 
@@ -10,6 +11,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const APP_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "src");
+const STYLES = resolve(APP_ROOT, "../../packages/design-system/src/styles.css");
 
 /** Folders held to every rule; elsewhere only raw colors are refused, as they cannot follow a theme. */
 export const SCOPED = ["components/shell", "components/intent-map"];
@@ -37,6 +39,8 @@ export const MESSAGES = {
     "Legacy palette class. Use the semantic tokens (bg-app, text-fg-muted, border-line, bg-accent, ...).",
   raw: "Raw color. Use a semantic token; status and chart colors have their own.",
   small: "Text under 12px. The smallest size is text-xs (12/16).",
+  shadow:
+    "A shadow token of `none` is not valid in a list, so it takes the focus ring away. Use `0 0 #0000`.",
   eyebrow: "Uppercase tracked label. Section headings are sentence case, text-sm font-semibold.",
 };
 
@@ -80,6 +84,15 @@ export function scanSource(text) {
   return out;
 }
 
+/** The shadow tokens of a stylesheet that are `none`. */
+export function scanStyles(css = readFileSync(STYLES, "utf8")) {
+  return css
+    .split(/\r?\n/)
+    .flatMap((line, i) =>
+      /^\s*--[\w-]*shadow[\w-]*:\s*none\s*;/.test(line) ? [{ line: i + 1, kind: "shadow" }] : [],
+    );
+}
+
 export function scanTree(root = APP_ROOT) {
   const hits = [];
   const visit = (dir) => {
@@ -111,7 +124,10 @@ function under(rel, folder) {
 }
 
 if (process.argv[1] != null && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const hits = scanTree();
+  const hits = [
+    ...scanTree(),
+    ...scanStyles().map((hit) => ({ path: "packages/design-system/src/styles.css", ...hit })),
+  ];
   for (const h of hits) console.error(`${h.path}:${h.line}  ${MESSAGES[h.kind]}`);
   if (hits.length > 0) process.exit(1);
   console.log("design tokens clean: no raw colors in src, every rule in the scoped folders");

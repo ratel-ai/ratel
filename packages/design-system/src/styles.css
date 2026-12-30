@@ -224,9 +224,10 @@
   --ds-support-banner: oklch(76.9% 0.188 70.08);
   --ds-support-banner-fg: oklch(92.4% 0.12 95.746);
 
-  /* A card at rest and a control, on the page. Dark says it with the line alone. */
-  --ds-shadow-card: none;
-  --ds-shadow-control: none;
+  /* A card at rest and a control, on the page. Dark says it with the line alone. An empty shadow is
+     never `none`: it stands in a list with the focus ring, and would make the list invalid. */
+  --ds-shadow-card: 0 0 #0000;
+  --ds-shadow-control: 0 0 #0000;
   --ds-shadow-overlay: 0 0 0 1px rgb(240 241 238 / 0.09), 0 16px 32px -8px rgb(0 0 0 / 0.6);
   --ds-shadow-dialog: 0 0 0 1px rgb(240 241 238 / 0.1), 0 32px 64px -12px rgb(0 0 0 / 0.7);
   /* The ink of a one-off shadow (a lifted card, a mascot's drop shadow): mix it toward transparent

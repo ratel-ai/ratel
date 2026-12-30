@@ -613,6 +613,19 @@ ab fill 'input[name="email"]' -- "$ADMIN_EMAIL" >/dev/null || fail "fill the set
 ab fill 'input[name="password"]' -- "$ADMIN_PASSWORD" >/dev/null || fail "fill the setup form"
 ab fill 'input[name="confirm"]' -- "$ADMIN_PASSWORD" >/dev/null || fail "fill the setup form"
 unset ADMIN_PASSWORD
+# The keyboard: Tab goes from the last field to the primary button, which shows its focus ring.
+for THEME in dark light; do
+  ab eval "document.documentElement.dataset.theme = '$THEME'" >/dev/null || fail "set the $THEME theme"
+  ab focus 'input[name="confirm"]' >/dev/null || fail "focus the setup form"
+  for _ in 1 2 3; do
+    ab press Tab >/dev/null || fail "press Tab"
+    [[ $(ab eval 'document.activeElement.matches("button[type=submit]")' | tail -1) == true ]] && break
+  done
+  ab wait --fn 'document.activeElement.matches("button[type=submit]") && getComputedStyle(document.activeElement).boxShadow.includes("0px 0px 0px 4px")' >/dev/null ||
+    fail "Tab shows no focus ring on the primary button in the $THEME theme"
+done
+ok "the primary button shows its focus ring in both themes"
+unset ADMIN_PASSWORD
 ab click 'button[type="submit"]' >/dev/null || fail "submit setup"
 ab wait --fn '!location.pathname.startsWith("/setup")' >/dev/null || fail "setup did not sign in"
 ACCOUNTS=$(docker exec "$DB_CONTAINER" psql -U ratel -d ratel -Atc \

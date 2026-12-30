@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
-import { findDsViolations, scanSource, scanTree } from "./check-ds-tokens.mjs";
+import { findDsViolations, scanSource, scanStyles, scanTree } from "./check-ds-tokens.mjs";
 
 describe("findDsViolations", () => {
   it("accepts semantic tokens", () => {
@@ -93,5 +93,17 @@ describe("scanTree", () => {
 
   it("is clean on the current tree", () => {
     assert.deepEqual(scanTree(), []);
+  });
+
+  it("refuses a shadow token of `none`: it takes the focus ring away", () => {
+    const css = [
+      ":root {",
+      "  --ds-shadow-card: none;",
+      "  --ds-shadow-x: 0 0 #0000;",
+      "  box-shadow: none;",
+      "}",
+    ];
+    assert.deepEqual(scanStyles(css.join("\n")), [{ line: 2, kind: "shadow" }]);
+    assert.deepEqual(scanStyles(), []);
   });
 });
