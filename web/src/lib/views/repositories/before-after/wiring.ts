@@ -73,7 +73,12 @@ export function checkDrainDeps(): DrainDeps {
       organizationOf: async () => null,
       mayCopyContent: async () => false,
     }),
-    headVersion: (check) => versionToWaitFor(check, { commits, versions: { get: versionFacts } }),
+    headVersion: (check) =>
+      versionToWaitFor(check, {
+        commits,
+        versions: { get: versionFacts },
+        sourceBuild: sourceBuildFacts(db),
+      }),
     queue: (check) => queueBeforeAfter(check, db, { replace: false }),
     post: (checkId) => postComment(checkId, postDeps()),
     now: () => new Date(),

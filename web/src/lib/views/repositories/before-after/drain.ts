@@ -22,7 +22,7 @@ export type DrainDeps = {
   checks: Pick<CheckStore, "active" | "update" | "timeOut">;
   runs: Pick<EvalRuns, "state">;
   /** The version of the head commit that the check waits for, when it has one. */
-  headVersion(check: Check): Promise<VersionFacts | null>;
+  headVersion(check: Check): Promise<Pick<VersionFacts, "status"> | null>;
   queue(check: Check): Promise<unknown>;
   /** Writes the PR comment of a check that changed. A failure never fails the step. */
   post?(checkId: string): Promise<unknown>;

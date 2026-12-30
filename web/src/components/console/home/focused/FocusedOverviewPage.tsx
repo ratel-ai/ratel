@@ -431,7 +431,7 @@ async function ContextSection({ projectId, window }: At) {
     <ContextBreakdown
       split={context.split}
       suggestions={context.suggestions}
-      promptCacheHitRate={context.promptCacheHitRate}
+      promptCache={context.promptCache}
     />
   );
 }

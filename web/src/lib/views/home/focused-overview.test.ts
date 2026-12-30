@@ -118,7 +118,7 @@ function reads(over: Partial<FocusedReads> = {}) {
     alertRules: async () => ({ total: 0, on: 0, noData: 0 }),
     dashboards: async () => ({}),
     costSplit: async () => NO_COST_SPLIT,
-    context: async () => ({ split: null, suggestions: [], promptCacheHitRate: null }),
+    context: async () => ({ split: null, suggestions: [], promptCache: null }),
     ...over,
   };
   const logged = Object.fromEntries(

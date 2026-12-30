@@ -138,7 +138,8 @@ So the walls are:
 
 `rows` are arrays in the order of `columns` (not records: the RQL names can repeat). An integer
 or a number is a JS number (ClickHouse gives a 64-bit integer as a string), a timestamp is an
-ISO string. A cell over `RQL_LIMITS.maxCellChars` (2000) is cut to that length: a text keeps its
+ISO string. A boolean is true or false (ClickHouse gives a comparison as 0 or 1).
+A cell over `RQL_LIMITS.maxCellChars` (2000) is cut to that length: a text keeps its
 start, and a list or `attributes` becomes the start of its JSON, a text. The rows stop before
 their JSON passes `RQL_LIMITS.maxResultBytes` (1 MB). `truncated` is true when a cap of Ratel cut
 the result: the query had more rows than the default limit or `maxLimit` (also a LIMIT of

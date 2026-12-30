@@ -487,6 +487,9 @@ export const MODEL_PRICES: Record<string, BuiltInPrice> = {
     cachedInput: 0.15,
     earlier: [{ lastDay: "2026-12-31", input: 0.75, output: 3.75, cachedInput: 0.075 }],
   },
+  // Global endpoint, checked 2026-12-28; other endpoints cost 10% more:
+  // https://cloud.google.com/vertex-ai/generative-ai/pricing
+  "gemini-3.5-flash": { input: 1.5, output: 9, cachedInput: 0.15 },
   "gemini-3.5-flash-lite": { input: 0.3, output: 2.5, cachedInput: 0.03 },
   "gemini-3.1-flash-lite": { input: 0.25, output: 1.5, cachedInput: 0.025 },
   "gemini-3.1-pro-preview": {
