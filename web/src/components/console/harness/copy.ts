@@ -1,2 +1,2 @@
 export const HARNESS_DESCRIPTION =
-  "Your agent, built from its traces. Open a part to see how to improve it.";
+  "Ratel trains your system prompt and your playbook on your traces, and shows if the new text is better.";

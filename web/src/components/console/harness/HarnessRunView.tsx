@@ -1,17 +1,21 @@
 "use client";
 
+import { StatusDot } from "@ratel/design-system/badge";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
 import type { ReactNode } from "react";
 import { useRefreshWhile } from "@/components/console/evals/use-refresh-while";
-import type { RunPageModel } from "@/lib/views/harness/page-model";
-import { GainSummary } from "./GainSummary";
-import { RunDetails } from "./RunDetails";
-import { WhatToShip } from "./WhatToShip";
+import type { RunNow, RunPageModel } from "@/lib/views/harness/page-model";
+import { HowTrained } from "./HowTrained";
+import { LiveResult } from "./LiveResult";
+import { Proof } from "./Proof";
+import { ResultCard } from "./ResultCard";
+import { TrainedText } from "./TrainedText";
+import { WhatChanged } from "./WhatChanged";
 
 /**
- * One run, from the top: what it gained, what to ship, and closed, how the test ran. The page of a
- * run and the prompt and playbook parts of the agent show the same view.
+ * One run, in the order of the questions of a reader: what it trained and what that gained, what
+ * changed, the proof, the full text, and closed, how it was trained.
  */
 export function HarnessRunView({
   model,
@@ -19,6 +23,7 @@ export function HarnessRunView({
   canShip,
   configUrl,
   newRun,
+  shares,
 }: {
   model: RunPageModel;
   projectId: string;
@@ -28,35 +33,77 @@ export function HarnessRunView({
   configUrl: string;
   /** The button that starts a run of the same part. */
   newRun?: ReactNode;
+  /** What each part adds to the overall score. */
+  shares?: ReactNode;
 }) {
   useRefreshWhile(model.state.open);
+  const { outcome, now, live, proof, prompt, playbook } = model;
+  const trained = prompt ?? playbook;
+  const failed = model.arms?.filter(({ state }) => state === "failed") ?? [];
   return (
     <>
-      {model.outcome ? (
-        <Callout tone={model.outcome.tone} title={model.outcome.title}>
-          {model.outcome.text}
+      {outcome ? (
+        <Callout
+          tone={outcome.tone}
+          title={outcome.title}
+          // A run with a text has its next step at the text.
+          action={trained ? undefined : newRun}
+        >
+          {outcome.text}
         </Callout>
       ) : null}
-      {model.state.open ? <Progress model={model} /> : null}
-      <GainSummary model={model} />
-      <WhatToShip model={model} projectId={projectId} canShip={canShip} newRun={newRun} />
-      <RunDetails model={model} configUrl={configUrl} />
+      {now ? <Now now={now} message={model.progress?.message ?? null} /> : null}
+      <ResultCard model={model} projectId={projectId} canShip={canShip} newRun={newRun} />
+      {failed.map(({ arm, title, message }) => (
+        <Callout key={arm} tone="danger" title={`${title}: could not be scored`}>
+          {message}
+        </Callout>
+      ))}
+      {live ? (
+        <Section
+          title="On live traffic"
+          description="Your own scorers, on the runs from the 7 days before and the 7 days after the ship."
+        >
+          <LiveResult live={live} />
+        </Section>
+      ) : null}
+      {trained ? <WhatChanged changes={trained.changes} /> : null}
+      {proof ? <Proof proof={proof} /> : null}
+      <TrainedText prompt={prompt} playbook={playbook} />
+      <HowTrained model={model} configUrl={configUrl} shares={shares} />
     </>
   );
 }
 
-function Progress({ model: { progress, state } }: { model: RunPageModel }) {
-  if (!progress) return <p className="text-ui text-fg-muted">{state.label}</p>;
-  const { method, phase, steps, message } = progress;
+function Now({ now: { title, text, share }, message }: { now: RunNow; message: string | null }) {
   return (
-    <Section title="Progress">
-      <div className="text-ui">
-        <span className="font-medium text-fg">{method}</span>{" "}
-        <span className="text-fg-muted">
-          {phase}, {steps === 1 ? "1 step" : `${steps} steps`}
-        </span>
-        {message ? <p className="text-xs text-fg-subtle">{message}</p> : null}
-      </div>
-    </Section>
+    <section
+      aria-label="Progress"
+      className="flex flex-col gap-2 rounded-lg border border-line bg-raised p-5 shadow-card"
+      data-now=""
+    >
+      <h2 className="text-lg font-semibold text-fg">{title}</h2>
+      <p className="max-w-3xl text-ui text-fg-muted">{text}</p>
+      {share === null ? null : (
+        <div
+          role="progressbar"
+          aria-label="Answers done"
+          aria-valuenow={Math.round(share * 100)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          className="h-2 max-w-3xl overflow-hidden rounded-full bg-mark-track"
+        >
+          <span
+            className="block h-full rounded-full bg-fg-muted"
+            style={{ width: `${share * 100}%` }}
+          />
+        </div>
+      )}
+      {message ? (
+        <p className="text-xs">
+          <StatusDot tone="warning" label={message} />
+        </p>
+      ) : null}
+    </section>
   );
 }

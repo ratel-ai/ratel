@@ -3,8 +3,10 @@ import { getDb } from "@/lib/platform/db/client";
 import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
 import { type AdviceDeps, liveAdviceDeps, loadRunAdvice } from "./advice";
 import { type AnswersDeps, liveAnswersDeps, loadArmAnswers } from "./arm-answers";
-import { loadHarnessCases } from "./cases";
+import { loadHarnessCases, recentTurns } from "./cases";
 import { DEFAULT_SCORERS } from "./evaluator";
+import { openPart, type PartChoice, partChoices, promptBlocked, waitingRuns } from "./home-model";
+import { loadResults } from "./improved";
 import {
   type AdviceView,
   adviceView,
@@ -25,6 +27,7 @@ import {
 import type { HarnessRunRow } from "./schema";
 import { shipStatesOf } from "./ship";
 import { liveTrackDeps, loadLiveTrack, type TrackDeps } from "./track";
+import type { CandidateKind } from "./types";
 
 /** The reads of the Harness pages. The callers check the project and the switch first. */
 
@@ -32,26 +35,45 @@ const LIST_LIMIT = 100;
 /** What the page shows of a question. */
 const QUESTION_CHARS = 2_000;
 
-export type HarnessListPage = {
+export type HarnessHome = {
   runs: RunListRow[];
+  /** The two parts, each with its state and its score. */
+  choices: PartChoice[];
+  /** The part that the page opens with. */
+  part: CandidateKind;
+  /** The proven result of each part that waits for a person. */
+  waiting: ReadonlyMap<CandidateKind, string>;
+  /** Why no run can rewrite the prompt. Null: one can, or no run looked. */
+  promptBlocked: string | null;
+  hasTraces: boolean;
   /** Whether a new run of each part is worth its cost, and that cost. */
   advice: AdviceView;
   /** The Catalog prompts that a run can improve. */
   prompts: Array<{ id: string; name: string }>;
 };
 
-export async function loadHarnessList(
+export async function loadHarnessHome(
   projectId: string,
   db: HarnessDb = getDb(),
   costs: AdviceDeps = liveAdviceDeps(db),
-): Promise<HarnessListPage> {
-  const [runs, prompts, advice] = await Promise.all([
+): Promise<HarnessHome> {
+  const [runs, prompts, advice, results, turns] = await Promise.all([
     listHarnessRuns(projectId, LIST_LIMIT, db),
     listPrompts(projectId, { status: "published" }, db),
     loadRunAdvice(projectId, costs),
+    loadResults(projectId, LIST_LIMIT, db),
+    recentTurns(projectId, db, 1),
   ]);
+  const rows = runs.map(runListRow);
+  const waiting = waitingRuns(results);
+  const blocked = promptBlocked(prompts.length > 0, runs);
   return {
-    runs: runs.map(runListRow),
+    runs: rows,
+    choices: partChoices({ projectId, runs, rows, results, waiting, blocked }),
+    part: openPart({ runs, waiting, blocked }),
+    waiting,
+    promptBlocked: blocked,
+    hasTraces: turns.length > 0,
     advice: adviceView(projectId, advice),
     prompts: prompts.map(({ id, name }) => ({ id, name })),
   };

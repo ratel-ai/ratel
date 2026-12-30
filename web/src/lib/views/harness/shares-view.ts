@@ -1,5 +1,5 @@
 import { formatPercent } from "@/lib/synthesis/traces/v2/format";
-import { PART_TITLES } from "./map-model";
+import { PART_TITLES } from "./parts";
 import { harnessPartHref } from "./paths";
 import { type Change, isProven, pointsOf } from "./shapley";
 import type { HarnessShares, MeasuredShares } from "./shares";

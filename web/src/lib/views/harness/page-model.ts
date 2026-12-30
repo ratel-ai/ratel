@@ -6,7 +6,7 @@ import { type DiffRow, diffLines } from "@/lib/views/prompt-edits/domain/edit";
 import type { PartAdvice, RunAdvice } from "./advice";
 import type { ArmAnswers } from "./arm-answers";
 import { changedCases } from "./changed-cases";
-import { PART_TITLES, type PartId, type Suggestion } from "./map-model";
+import { PART_TITLES } from "./parts";
 import { harnessPartHref, harnessRunHref } from "./paths";
 import { playbookSection } from "./playbook";
 import { proofOf, type RunProof, rulesOf } from "./proof";
@@ -22,9 +22,11 @@ import type {
   EvaluatorKind,
   HarnessMethodId,
   MethodProgress,
+  Playbook,
   PlaybookItem,
   StandInFacts,
 } from "./types";
+import { lessonChanges, promptChanges, type TextChanges } from "./what-changed";
 
 /** What the Harness pages show, in plain data and words. Pure. */
 
@@ -38,15 +40,11 @@ export type RunListRow = {
   name: string;
   method: string;
   /** The part of the agent that it improves. Null: the run did not choose its method yet. */
-  part: PartId | null;
+  part: CandidateKind | null;
   state: RunState;
   createdAt: string;
   testCases: number | null;
 };
-
-/** `ask`: what the person asked, in one short line. */
-export type CaseLink = { id: string; href: string; ask: string };
-const ASK_CHARS = 160;
 
 /** One fact of how the part was trained, in plain words. */
 export type TrainingFact = { id: string; label: string; text: string };
@@ -69,8 +67,6 @@ export type ArmView = {
   latencyMs: number | null;
   /** Against the baseline, on the same cases. Null for the baseline and for an unreliable run. */
   verdict: { kind: Separation; text: string } | null;
-  better: CaseLink[];
-  worse: CaseLink[];
   /** The eval run with each answer, when the project's own agent ran. */
   evalRunHref: string | null;
 };
@@ -79,6 +75,8 @@ export type ArmView = {
 export type GainView = {
   /** `unreliable`: the numbers are no result, so nothing says which one is better. */
   kind: Separation | "unreliable";
+  /** The result in words, for a reader who sees only this. */
+  title: string;
   /** The difference in points, with whether the test proves it. */
   headline: string;
   /** What proves it, or what is missing. */
@@ -89,6 +87,9 @@ export type GainView = {
   before: ArmView;
   after: ArmView;
 };
+
+/** `share`: how far it is, 0 to 1. Null: nothing says it. */
+export type RunNow = { title: string; text: string; share: number | null };
 
 export type RunPageModel = {
   id: string;
@@ -108,6 +109,8 @@ export type RunPageModel = {
   notes: string[];
   /** Null: the run did not choose its method yet. */
   progress: { method: string; phase: string; steps: number; message: string | null } | null;
+  /** What an open run does now. Null: it ended. */
+  now: RunNow | null;
   /** The candidates that the method made and scored. Null: it did not start. */
   tried: number | null;
   /** Null: no arm started. */
@@ -124,14 +127,24 @@ export type RunPageModel = {
   live: LiveView | null;
   /** `inCatalog` false: Ratel cannot publish it, so a person copies the text. */
   prompt: {
-    summary: string;
     text: string;
+    /** The prompt that the run started from. Empty: Ratel does not know it. */
+    old: string;
+    changes: TextChanges;
     diff: DiffRow[];
     inCatalog: boolean;
     ship: ShipView;
   } | null;
   /** `markdown`: the section that goes at the end of the system prompt. */
-  playbook: { summary: string; items: PlaybookItem[]; markdown: string; ship: ShipView } | null;
+  playbook: {
+    items: PlaybookItem[];
+    markdown: string;
+    /** The live playbook when the run started. Null: there was none. */
+    old: { items: PlaybookItem[]; markdown: string } | null;
+    changes: TextChanges;
+    diff: DiffRow[];
+    ship: ShipView;
+  } | null;
 };
 
 export type LiveRow = {
@@ -258,11 +271,6 @@ export function runPageModel(input: {
 }): RunPageModel {
   const { run, candidates, texts, arms, agentAnswers, questions, ships, track } = input;
   const unreliable = run.outcomeCode === "unreliable";
-  const caseLink = (id: string): CaseLink => ({
-    id,
-    href: turnHref(run.projectId, id),
-    ask: oneLine(questions.get(id)) ?? `Turn ${id.slice(0, 8)}`,
-  });
   const gepa = candidates.find(({ kind }) => kind === "prompt");
   const text = gepa && texts.get(gepa.id);
   const ace = candidates.find(({ kind }) => kind === "playbook");
@@ -272,7 +280,7 @@ export function runPageModel(input: {
       ? null
       : arms
           .toSorted((a, b) => Number(b.arm === "baseline") - Number(a.arm === "baseline"))
-          .map((row) => armView(row, { run, arms, unreliable, caseLink }));
+          .map((row) => armView(row, { run, arms, unreliable }));
   const tried = triedOf(method && run.progress[method]);
   const rules = rulesOf(input.answers);
   return {
@@ -300,6 +308,7 @@ export function runPageModel(input: {
           message: run.progress[method]?.message ?? null,
         }
       : null,
+    now: runNow(run, tried, agentAnswers),
     tried,
     arms: views,
     gain: views && gainOf(run, views),
@@ -321,21 +330,36 @@ export function runPageModel(input: {
     prompt:
       gepa && text !== undefined
         ? {
-            summary: gepa.summary,
             text,
+            old: run.baseText,
+            changes: promptChanges(run.baseText, text),
             diff: diffLines(run.baseText, text),
             inCatalog: run.promptId !== null,
             ship: shipView(gepa, ships),
           }
         : null,
     playbook: ace?.playbook
-      ? {
-          summary: ace.summary,
-          items: ace.playbook.items,
-          markdown: playbookSection(ace.playbook) ?? "",
-          ship: shipView(ace, ships),
-        }
+      ? playbookView(run.basePlaybook, ace.playbook, shipView(ace, ships))
       : null,
+  };
+}
+
+function playbookView(
+  base: Playbook | null,
+  playbook: Playbook,
+  ship: ShipView,
+): RunPageModel["playbook"] {
+  const old = base && base.items.length > 0 ? base : null;
+  const markdownOf = (one: Playbook | null) => (one && playbookSection(one)) ?? "";
+  const textsOf = (one: Playbook | null) => (one?.items ?? []).map(({ text }) => text);
+  const markdown = markdownOf(playbook);
+  return {
+    items: playbook.items,
+    markdown,
+    old: old && { items: old.items, markdown: markdownOf(old) },
+    changes: lessonChanges(textsOf(old), textsOf(playbook)),
+    diff: diffLines(markdownOf(old), markdown),
+    ship,
   };
 }
 
@@ -420,15 +444,15 @@ function methodText({ methods: [method] }: HarnessRunRow): string {
   return method ? METHOD_NAMES[method] : "Not started";
 }
 
-function runState({ status, outcomeCode }: HarnessRunRow): RunState {
+export function runState({ status, outcomeCode }: HarnessRunRow): RunState {
   const ended = (label: string, tone: StateTone) => ({ label, tone, open: false });
   if (status === "queued") return { label: "Waiting", tone: "neutral", open: true };
   if (status === "training") return { label: "Learning", tone: "info", open: true };
-  if (status === "scoring") return { label: "Scoring", tone: "info", open: true };
+  if (status === "scoring") return { label: "Testing", tone: "info", open: true };
   if (status === "refused") return ended("Stopped", "warning");
   if (status === "failed") return ended("Failed", "danger");
-  if (outcomeCode === "no_candidate") return ended("Done, nothing better found", "neutral");
-  if (outcomeCode === "unreliable") return ended("Done, not reliable", "warning");
+  if (outcomeCode === "no_candidate") return ended("Nothing better found", "neutral");
+  if (outcomeCode === "unreliable") return ended("Not reliable", "warning");
   return ended("Done", "success");
 }
 
@@ -442,7 +466,7 @@ function outcomeOf({ status, outcomeCode, outcomeMessage }: HarnessRunRow) {
   }
   return outcomeCode === "unreliable"
     ? { tone: "warning" as const, title: "The scores are not reliable", text: outcomeMessage }
-    : { tone: "info" as const, title: "No candidate", text: outcomeMessage };
+    : { tone: "info" as const, title: "Nothing better found", text: outcomeMessage };
 }
 
 function armView(
@@ -451,10 +475,9 @@ function armView(
     run: HarnessRunRow;
     arms: readonly HarnessArmResultRow[];
     unreliable: boolean;
-    caseLink: (id: string) => CaseLink;
   },
 ): ArmView {
-  const { run, arms, unreliable, caseLink } = context;
+  const { run, arms, unreliable } = context;
   const { arm } = row;
   const base = { arm, ...ARMS[arm] };
   if (row.status !== "completed") {
@@ -470,8 +493,6 @@ function armView(
       costUsd: null,
       latencyMs: null,
       verdict: null,
-      better: [],
-      worse: [],
       evalRunHref: null,
     };
   }
@@ -493,8 +514,6 @@ function armView(
       changed && !unreliable
         ? verdictOf(changed.better.length, changed.worse.length, scored)
         : null,
-    better: (changed?.better ?? []).map(caseLink),
-    worse: (changed?.worse ?? []).map(caseLink),
     evalRunHref:
       row.ref && "experimentId" in row.ref
         ? experimentHref(run.projectId, row.ref.experimentId)
@@ -506,6 +525,42 @@ function armView(
 function triedOf(progress: MethodProgress | undefined): number | null {
   const state = progress?.state as { proposals?: unknown } | undefined;
   return Array.isArray(state?.proposals) ? state.proposals.length : null;
+}
+
+function runNow(
+  run: HarnessRunRow,
+  tried: number | null,
+  { training, test }: AgentAnswers,
+): RunNow | null {
+  const part = partOfRun(run) === "playbook" ? "playbook" : "prompt";
+  if (run.status === "queued") {
+    return {
+      title: "The run waits to start",
+      text: "It starts by itself in a minute or two. You can leave this page.",
+      share: null,
+    };
+  }
+  if (run.status === "training") {
+    const until = [
+      ...(tried ? [`${tried} ${part}${tried === 1 ? "" : "s"} tried`] : []),
+      ...(training > 0 ? [`${training} answers asked from the agent`] : []),
+    ].join(", ");
+    return {
+      title: `The run learns a better ${part}`,
+      text: `It reads past answers of your agent, writes new versions and tries each one.${until ? ` Until now: ${until}.` : ""} You can leave this page.`,
+      share: null,
+    };
+  }
+  if (run.status !== "scoring") return null;
+  const count = run.split?.test.length ?? 0;
+  const text = `The agent answers the same ${cases(count)} with the old ${part} and with the new one.`;
+  // The runs of a sandbox start together, so nothing says how many ended.
+  const of = run.evaluator === "stand-in" ? 2 * count : 0;
+  return {
+    title: `The run tests the new ${part}`,
+    text: of > 0 ? `${text} ${test} of ${of} answers are done.` : text,
+    share: of > 0 ? Math.min(1, test / of) : null,
+  };
 }
 
 /** Each number comes from the run, because a later version of the training can use other ones. */
@@ -576,6 +631,7 @@ function gainOf(run: HarnessRunRow, arms: readonly ArmView[]): GainView | null {
     return {
       ...pair,
       kind: "unreliable",
+      title: "This run has no result",
       headline: "Not a result",
       text: "The scores are not reliable, so they do not say which one is better.",
     };
@@ -590,7 +646,31 @@ function gainOf(run: HarnessRunRow, arms: readonly ArmView[]): GainView | null {
       ? "than the old prompt"
       : `than ${old ? "the old" : "without the"} playbook`;
   const proof = kind === "close" ? "not proven" : `${kind} ${than}`;
-  return { ...pair, kind, headline: `${difference}, ${proof}`, text };
+  return {
+    ...pair,
+    kind,
+    title: titleOf(kind, after.arm, old, before.passRate, after.passRate),
+    headline: `${difference}, ${proof}`,
+    text,
+  };
+}
+
+function titleOf(
+  kind: Separation,
+  arm: ArmName,
+  old: boolean,
+  before: number,
+  after: number,
+): string {
+  const [was, now] = [formatPercent(before), formatPercent(after)];
+  const name = arm === "prompt" ? "new system prompt" : "new playbook";
+  const passes =
+    arm === "prompt" || old
+      ? `${kind === "better" ? "New" : "The new"} ${name.slice(4)} passes ${now} of your test cases. The old one passed ${was}.`
+      : `With the playbook, your agent passes ${now} of your test cases. Without it, ${was}.`;
+  if (kind === "close") return `No clear gain. ${passes}`;
+  if (kind === "worse") return `The ${name} is worse. ${passes}`;
+  return passes;
 }
 
 /** Which live versions the gain is on top of. An older run did not keep its playbook. */
@@ -609,27 +689,6 @@ export function measuredAgainst(run: HarnessRunRow): string {
   return `On top of ${prompt}${also}.`;
 }
 
-/**
- * The run that a part of the agent opens with: the one that waits for a person, else the newest
- * one. Pure.
- */
-export function runsOfPart(
-  part: PartId,
-  runs: readonly RunListRow[],
-  suggestions: readonly Suggestion[],
-): { runId: string | null; earlier: RunListRow[] } {
-  const own = runs.filter((run) => run.part === part);
-  const runId = suggestions.find((one) => one.runId)?.runId ?? own[0]?.id ?? null;
-  return { runId, earlier: own.filter(({ id }) => id !== runId) };
-}
-
-/** What a part with no run of its own says. A run of the other part is no result here. */
-export function noRunText(part: CandidateKind): string {
-  return part === "playbook"
-    ? "No run has improved the playbook yet. A run learns lessons that go after the live prompt."
-    : "No run has improved the prompt yet. A run rewrites it and keeps the live playbook.";
-}
-
 function verdictOf(
   better: number,
   worse: number,
@@ -640,7 +699,7 @@ function verdictOf(
   const counts = `${cases(better)} improved and ${worse} regressed`;
   if (kind === "better") return { kind, text: `The test proves it: ${counts}.` };
   if (kind === "worse") return { kind, text: `The test proves it: ${counts}.` };
-  const close = `Too close to separate: ${counts}. Chance alone can do that.`;
+  const close = `The test cannot tell the two apart: ${counts}. Chance alone can do that.`;
   if (better <= worse) return { kind, text: close };
   const tooSmall = `This test of ${cases(scored)} is too small to prove a gain of this size: with ${worse} regressed, at least ${neededToProve(worse)} must improve.`;
   return { kind, text: `${close} ${tooSmall}` };
@@ -686,12 +745,6 @@ function standInOf(arms: readonly HarnessArmResultRow[]): StandInView | null {
       ...all(({ notes }) => notes),
     ],
   };
-}
-
-function oneLine(text: string | undefined): string | null {
-  const line = text?.replace(/\s+/g, " ");
-  if (!line) return null;
-  return line.length > ASK_CHARS ? `${line.slice(0, ASK_CHARS)}…` : line;
 }
 
 function tasks(count: number): string {

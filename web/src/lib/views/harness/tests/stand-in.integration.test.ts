@@ -424,7 +424,6 @@ test("a project that turns content reading off shows each verdict, and why the t
     );
   }
   assert.doesNotMatch(JSON.stringify(model?.proof), /Monday|Soon|Where is the order/);
-  assert.ok(model?.gain?.after.better.every(({ ask }) => ask.startsWith("Turn ")));
 });
 
 /** How many times a text is in another one. */

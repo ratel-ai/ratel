@@ -2,18 +2,28 @@ import { CodeBlock } from "@ratel/design-system/code";
 import { Disclosure } from "@ratel/design-system/disclosure";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
-import { formatPercent, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
+import type { ReactNode } from "react";
+import { fmtCost } from "@/lib/platform/format";
+import { formatDuration, formatPercent, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
 import type { ArmView, RunPageModel } from "@/lib/views/harness/page-model";
-import { CaseList } from "./CaseList";
 import { playbookSnippets } from "./playbook-snippets";
 
-/** What a person opens to check the result. Each part is closed. */
-export function RunDetails({ model, configUrl }: { model: RunPageModel; configUrl: string }) {
-  const { arms, gain, playbook } = model;
-  const scored = arms?.filter(({ state }) => state === "scored") ?? [];
+/** What a person opens to check how the part was trained and tested. Each part is closed. */
+export function HowTrained({
+  model,
+  configUrl,
+  shares,
+}: {
+  model: RunPageModel;
+  /** The address of `GET /v1/agent-config` on this deployment. */
+  configUrl: string;
+  /** What each part adds to the overall score. */
+  shares?: ReactNode;
+}) {
+  const scored = model.arms?.filter(({ state }) => state === "scored") ?? [];
   return (
     <div className="flex flex-col gap-1" data-details="">
-      {playbook ? (
+      {model.playbook ? (
         <Disclosure title="Read the playbook in your agent">
           <div className="flex flex-col gap-3 pb-4">
             <p className="max-w-3xl text-ui text-fg-muted">
@@ -24,41 +34,71 @@ export function RunDetails({ model, configUrl }: { model: RunPageModel; configUr
           </div>
         </Disclosure>
       ) : null}
-      {scored.length > 0 ? (
-        <Disclosure title="How the test ran" hint={whoScored(model)}>
-          <div className="flex max-w-3xl flex-col gap-4 pb-4 text-ui text-fg-muted">
-            <p>
-              Both ran the same {model.cases ? `${model.cases.test} test cases` : "test cases"}. The
-              method did not see them while it learned.
-            </p>
-            <StandIn model={model} />
-            {scored.map((arm) => (
-              <Interval key={arm.arm} arm={arm} />
-            ))}
-          </div>
-        </Disclosure>
-      ) : null}
-      {gain && gain.after.better.length + gain.after.worse.length > 0 ? (
-        <Disclosure
-          title="All changed cases"
-          hint={`${gain.after.worse.length} worse, ${gain.after.better.length} better`}
-        >
-          <div className="grid gap-6 pb-4 md:grid-cols-2">
-            <Changed title="Worse" cases={gain.after.worse} />
-            <Changed title="Better" cases={gain.after.better} />
-          </div>
-        </Disclosure>
-      ) : null}
-      <Disclosure title="About this run" hint={model.state.label}>
-        <About model={model} />
+      <Disclosure title={model.prompt || model.playbook ? "How it was trained" : "About this run"}>
+        <div className="flex flex-col gap-6 pb-4">
+          <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-3" data-training="">
+            {[...model.training, ...answerFacts(model), ...aboutFacts(model)].map(
+              ({ id, label, text }) => (
+                <div key={id} className="min-w-0">
+                  <dt className="text-xs text-fg-subtle">{label}</dt>
+                  <dd className="text-ui text-fg wrap-anywhere">{text}</dd>
+                </div>
+              ),
+            )}
+          </dl>
+          {scored.length > 0 ? (
+            <div className="flex max-w-3xl flex-col gap-4 text-ui text-fg-muted">
+              <StandIn model={model} />
+              {scored.map((arm) => (
+                <Interval key={arm.arm} arm={arm} />
+              ))}
+            </div>
+          ) : null}
+          {model.notes.length > 0 ? (
+            <ul className="flex max-w-3xl list-disc flex-col gap-1 pl-4 text-ui text-fg-muted">
+              {model.notes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          ) : null}
+          {shares}
+        </div>
       </Disclosure>
     </div>
   );
 }
 
-function whoScored({ evaluator, standIn }: RunPageModel): string | undefined {
-  if (standIn) return "Scored by a stand-in agent";
-  return evaluator === "sandbox" ? "Scored on your own agent" : undefined;
+type Fact = RunPageModel["training"][number];
+
+/** What one answer costs and how long it takes, with the old part and with the new one. */
+function answerFacts({ gain }: RunPageModel): Fact[] {
+  if (!gain) return [];
+  const { before, after } = gain;
+  const was = (now: number | null, old: number | null, text: (value: number) => string) =>
+    now === null ? null : `${text(now)}${old === null ? "" : `, was ${text(old)}`}`;
+  const cost = was(after.costUsd, before.costUsd, fmtCost);
+  const time = was(after.latencyMs, before.latencyMs, formatDuration);
+  return [
+    ...(cost ? [{ id: "answer-cost", label: "Cost per answer", text: cost }] : []),
+    ...(time ? [{ id: "answer-time", label: "Time per answer", text: time }] : []),
+  ];
+}
+
+function aboutFacts({ method, evaluator, createdAt, finishedAt }: RunPageModel): Fact[] {
+  return [
+    { id: "method", label: "Method", text: method },
+    ...(evaluator
+      ? [
+          {
+            id: "evaluator",
+            label: "Tested on",
+            text: evaluator === "sandbox" ? "Your own agent" : "A stand-in agent of Ratel",
+          },
+        ]
+      : []),
+    { id: "started", label: "Started", text: formatTimestamp(createdAt) },
+    ...(finishedAt ? [{ id: "ended", label: "Ended", text: formatTimestamp(finishedAt) }] : []),
+  ];
 }
 
 /** Who made the scores, when it was not the project's own agent, and how far to trust them. */
@@ -89,7 +129,7 @@ function Interval({ arm }: { arm: ArmView }) {
             href={evalRunHref}
             className="inline-flex items-center gap-1 rounded-md text-xs outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
           >
-            See each answer
+            Open the eval run
             <ArrowUpRight aria-hidden className="size-3" />
           </Link>
         ) : null}
@@ -121,44 +161,5 @@ function Interval({ arm }: { arm: ArmView }) {
         </p>
       ) : null}
     </div>
-  );
-}
-
-function Changed({ title, cases }: { title: string; cases: ArmView["better"] }) {
-  return (
-    <section className="flex min-w-0 flex-col gap-2" data-cases={title.toLowerCase()}>
-      <h3 className="text-ui font-medium text-fg">
-        {title} ({cases.length})
-      </h3>
-      {cases.length > 0 ? (
-        <CaseList cases={cases} />
-      ) : (
-        <p className="text-ui text-fg-subtle">No case</p>
-      )}
-    </section>
-  );
-}
-
-function About({ model }: { model: RunPageModel }) {
-  const { cases, agentAnswers, notes } = model;
-  return (
-    <ul className="flex max-w-3xl list-disc flex-col gap-1 pb-4 pl-4 text-ui text-fg-muted">
-      <li>Method: {model.method}</li>
-      <li>
-        Started {formatTimestamp(model.createdAt)}
-        {model.finishedAt ? `, ended ${formatTimestamp(model.finishedAt)}` : null}
-      </li>
-      {cases ? (
-        <li>
-          {cases.train} cases to learn, {cases.validation} to validate, {cases.test} to test
-        </li>
-      ) : null}
-      <li data-agent-answers="">
-        Agent answers: {agentAnswers.training} to learn, {agentAnswers.test} to test
-      </li>
-      {notes.map((note) => (
-        <li key={note}>{note}</li>
-      ))}
-    </ul>
   );
 }

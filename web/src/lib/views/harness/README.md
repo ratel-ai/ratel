@@ -34,6 +34,17 @@ that starts no sandbox run answers 0 from `sandboxRuns`, and can answer the scor
 depends on what the traces have says so in `inspect`, before the training. `scoreKey` must change with
 everything that can change a score, because a measurement uses a score with the same key again.
 
+## The page
+
+One page (`app/(console)/project/[projectId]/improvement/harness/harness-parts.tsx`) with three
+addresses: the part that waits for a person, a part (`parts/<part>`) and a run (`<runId>`). It answers
+in this order: what was trained, before and after, what changed, the proof, the full text. The method
+and the statistics are only in the closed part, "How it was trained". A result that the test does not
+prove has no green and no main button.
+
+Settings of the page (an on/off switch, a monthly limit) go in the body before `HarnessChoices`, and a
+history of what Ratel did goes beside `HarnessRuns`.
+
 ## Files
 
 | File | What it holds |
@@ -67,7 +78,10 @@ everything that can change a score, because a measurement uses a score with the 
 | `shapley.ts` | Pure: the exact Shapley value of each part with its interval, for any number of parts |
 | `shares.ts`, `shares-view.ts` | The numbers of the newest measurement for the page and `get_harness_shares`, and their words |
 | `changed-cases.ts` | Pure: the cases that an arm made better or worse |
-| `page-model.ts`, `page-load.ts` | The Harness pages: their reads, and what they show in words. `gainOf` says what a run gained, on top of which live versions, and if the test proves it. `runsOfPart` says which run the prompt or the playbook part opens with: the one that waits for a person, else the newest one |
+| `page-model.ts`, `page-load.ts` | One run on the Harness page: its reads, and what it shows in words. `gainOf` says what a run gained, on top of which live versions, and if the test proves it |
+| `home-model.ts` | Pure: the two choices at the top of the page, the proven results that wait for a person (`waitingRuns`), the part that is open first, the run that a part opens with (the one that waits, else the newest), and why no run can rewrite the prompt |
+| `parts.ts` | The two parts and their names |
+| `what-changed.ts` | Pure: the sentences or lessons that a new text has and the old one does not, and the other way round |
 | `arm-answers.ts` | What the agent answered in each test case of an arm, and what each eval rule said. The text is read from where the evaluator keeps it (the `ref` of a stand-in arm, the trials of an eval run), and only while the project lets Ratel read captured text |
 | `proof.ts` | Pure: each test case with the question, both answers and both verdicts, the changed ones first (better, then worse) |
 | `separation.ts` | Pure: whether two arms can be told apart (the exact sign test over the changed cases) |

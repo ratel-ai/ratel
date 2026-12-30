@@ -93,10 +93,7 @@ import { FixEvalSkeleton } from "@/components/console/eval-gate/EvalGateSkeleton
 import { ExploreSkeleton } from "@/components/console/explore/ExploreSkeleton";
 import { FixesSkeleton } from "@/components/console/fixes/FixesSkeleton";
 import { HallucinationsSkeleton } from "@/components/console/hallucinations/HallucinationsSkeleton";
-import {
-  HarnessMapSkeleton,
-  HarnessResultSkeleton,
-} from "@/components/console/harness/HarnessSkeletons";
+import { HarnessSkeleton } from "@/components/console/harness/HarnessSkeletons";
 import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
 import { OverviewSkeleton } from "@/components/console/home/OverviewSkeleton";
 import { IncidentSkeleton } from "@/components/console/incidents/IncidentSkeleton";
@@ -179,9 +176,9 @@ const HEADER_PAGES: readonly [string, Page, (props: never) => ReactNode, object?
   ["Quality, Descriptions", qualityDescriptionsPage, QualitySkeleton],
   ["Improvements (to Fixes)", improvementPage, FixesSkeleton],
   ["Fixes", fixesPage, FixesSkeleton],
-  ["Harness", harnessPage, HarnessMapSkeleton],
-  ["Harness part", harnessPartPage, HarnessResultSkeleton],
-  ["Harness run", harnessRunPage, HarnessResultSkeleton],
+  ["Harness", harnessPage, HarnessSkeleton],
+  ["Harness part", harnessPartPage, HarnessSkeleton],
+  ["Harness run", harnessRunPage, HarnessSkeleton],
   ["Fix eval gate", fixEvalPage, FixEvalSkeleton],
   ["Adaptive ranking", rankingPage, RankingSkeleton],
   ["Intent graph", rankingGraphPage, RankingSkeleton],
