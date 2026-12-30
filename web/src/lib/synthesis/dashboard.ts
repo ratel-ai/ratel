@@ -491,7 +491,10 @@ export function buildDashboardModel(
   if (runs > 0) for (const c of CHART_CATEGORIES) latencyCatPerRun[c] = latencyCatTotals[c] / runs;
 
   const trend = {} as DashboardModel["trend"];
-  for (const k of CONTEXT_SOURCES) trend[k] = trendOf(srcSeries[k]);
+  // Over the days with a call: an empty day is no measure, and a new project would always grow.
+  for (const k of CONTEXT_SOURCES) {
+    trend[k] = trendOf(srcSeries[k].filter((_, i) => runsSeries[i] > 0));
+  }
   const categoryTrend = {} as DashboardModel["categoryTrend"];
   for (const c of CHART_CATEGORIES) categoryTrend[c] = trendOf(catSeries[c]);
 

@@ -413,6 +413,30 @@ test("an export that sends a call's text and its usage on two spans keeps its wa
   assert.deepEqual(growing(2_500), [], "240 of 5,000 is not 5%");
 });
 
+test("days without a call are no evidence that history grows", () => {
+  const window = Array.from({ length: 30 }, (_, i) => `2026-06-${String(i + 1).padStart(2, "0")}`);
+  const trend = (...history: number[]) => {
+    const active = window.slice(-history.length);
+    const rows = history.map((tokens, i) =>
+      historyRow({
+        day: active[i],
+        spend: {
+          skills: 0,
+          tools: 0,
+          history: tokens,
+          memory: 0,
+          user_input: 0,
+          unattributed: 0,
+        },
+      }),
+    );
+    return buildDashboardModel(rows, window).trend.history;
+  };
+  assert.equal(trend(900), "flat", "one call in a new project");
+  assert.equal(trend(1_100, 1_000, 900, 800, 700), "down");
+  assert.equal(trend(700, 800, 900, 1_000, 1_100), "up");
+});
+
 test("history that grows on a tiny sample raises no suggestion", () => {
   const days = ["2026-06-21", "2026-06-22", "2026-06-23", DAY];
   const rows = days.map((day, i) =>
