@@ -102,6 +102,44 @@ test("hills that stop at a gap have no line and no solid part over a time with n
   });
 });
 
+test("hills that stop at a gap are one range: a thin straight line and the ground go over it", () => {
+  each((random) => {
+    const count = 3 + Math.floor(random() * 80);
+    const values = Array.from({ length: count }, () => (random() < 0.5 ? null : random()));
+    const { readings, bridges, shade } = hills({ values, max: 1, box: HILLS, gaps: "stop" });
+    const known = readings.flatMap((reading, index) => (reading ? [{ ...reading, index }] : []));
+    const gaps = known.flatMap((from, at) => {
+      const to = known[at + 1];
+      return to && to.index - from.index > 1 ? [{ from, to }] : [];
+    });
+    const drawn = shapes(bridges);
+    assert.equal(drawn.length, gaps.length);
+    drawn.forEach((bridge, at) => {
+      const { from, to } = gaps[at] as (typeof gaps)[number];
+      const xs = bridge.map(([x]) => x);
+      assert.ok(Math.min(...xs) >= from.x - 1 && Math.max(...xs) <= to.x + 1);
+      for (const [x, y] of bridge) {
+        const straight = from.y + ((to.y - from.y) * (x - from.x)) / (to.x - from.x);
+        // Half of its width, measured across the line.
+        const across = Math.abs(y - straight) * Math.cos(Math.atan2(to.y - from.y, to.x - from.x));
+        assert.ok(across <= 0.55, `${across} from the straight line`);
+      }
+    });
+    // Readings of one height, so the straight line is known: the ground has no sign of the gaps.
+    const level = 0.2 + random() * 0.8;
+    const flat = values.map((value, index) =>
+      value === null && index > 0 && index < count - 1 ? null : level,
+    );
+    const box = { max: 1, box: HILLS, gaps: "stop" } as const;
+    const [some, all] = [
+      hills({ values: flat, ...box }),
+      hills({ values: flat.map(() => level), ...box }),
+    ];
+    assert.deepEqual([some.shade, some.shine], [all.shade, all.shine]);
+    assert.equal(all.bridges, "");
+  });
+});
+
 test("a ring has one mark for each case, all in its box, and discs that never touch the count", () => {
   each((random) => {
     const states: RingCase[] = ["pass", "fixed", "fail"];

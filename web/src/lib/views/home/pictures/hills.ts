@@ -4,8 +4,10 @@ import { clamp, outline, polygon, type StrokePoint, smooth, swell } from "./stro
  * A chart over time as a range of hills. The front line is the data: it passes through each reading,
  * from zero, and never over one. Beside a time with no reading it comes down at once to the plain, so
  * a reading alone is a peak. Where that would read as a fall to zero (`gaps: "stop"`: a rate, or a
- * limit that a value must not fall under), it stops at the last reading, and a reading alone is a dot. The lines under it follow its form and become the plain: the left sides
- * are in the light, the right sides are dark. A limit is a straight line, and what is on the wrong
+ * limit that a value must not fall under), it stops at the last reading, and a reading alone is a dot:
+ * a thin straight line (`bridges`) goes on to the next reading, so the range stays one shape and a
+ * person sees where there is data. The lines under it follow its form and become the plain: the left
+ * sides are in the light, the right sides are dark. A limit is a straight line, and what is on the wrong
  * side of it is solid.
  */
 
@@ -24,6 +26,8 @@ export type Hills = {
   line: string;
   /** The parts of the data on the wrong side of the limit. */
   over: string;
+  /** Over each gap where the line stops: thin and straight, from the last reading to the next one. */
+  bridges: string;
   /** The readings alone, when the line stops at a gap. */
   dots: { x: number; y: number; over: boolean }[];
   limitY: number | null;
@@ -39,6 +43,8 @@ const COLUMNS = 120;
 const DENSE = 90;
 /** How far beside its last reading the front line is on the plain. */
 const FLANK = 15;
+/** The width of the line over a gap: it says that nothing is known there. */
+const BRIDGE = 0.8;
 
 export function hills({
   values,
@@ -72,6 +78,13 @@ export function hills({
       .filter((crest) => crest.length > 1)
       .map((crest) => outline(weighed(crest)))
       .join(""),
+    bridges:
+      gaps === "stop"
+        ? crests
+            .slice(1)
+            .map((crest, index) => bridge(crests[index]?.at(-1), crest[0]))
+            .join("")
+        : "",
     dots: alone.map(({ x, y }) => ({
       x,
       y,
@@ -79,12 +92,7 @@ export function hills({
     })),
     over: limit && limitY !== null ? crests.map((c) => beyond(c, limitY, limit.side)).join("") : "",
     limitY,
-    ...slopes(
-      (x) => (base - heightAt(crests, x, base, gaps)) / (base - top),
-      box,
-      lines,
-      gaps === "stop" ? (x) => crests.some((crest) => within(crest, x)) : undefined,
-    ),
+    ...slopes((x) => (base - heightAt(crests, x, base, gaps)) / (base - top), box, lines),
   };
 }
 
@@ -99,8 +107,8 @@ type Spot = { x: number; y: number };
 const wrongSide = (side: HillsLimit["side"], limitY: number, y: number) =>
   side === "above" ? y < limitY : y > limitY;
 
-const within = (crest: readonly Spot[], x: number) =>
-  crest.length > 1 && x >= (crest[0]?.x ?? 0) && x <= (crest.at(-1)?.x ?? 0);
+const bridge = (from: Spot | undefined, to: Spot | undefined): string =>
+  from && to ? outline([from, to].map((spot) => ({ ...spot, w: BRIDGE }))) : "";
 
 /** The front line: one for each stretch of readings with no gap, from the plain and back to it. */
 function crestsOf(readings: Hills["readings"], { w, base }: HillsBox, gaps: HillsGaps): Spot[][] {
@@ -203,13 +211,7 @@ function beyond(
 }
 
 /** The lines under the crest, each one flatter and lower than the one before it. */
-function slopes(
-  at: (x: number) => number,
-  { w, top, base, floor }: HillsBox,
-  lines: number,
-  /** Whether a slope stands here; without one there is only the plain. */
-  stands: (x: number) => boolean = () => true,
-) {
+function slopes(at: (x: number) => number, { w, top, base, floor }: HillsBox, lines: number) {
   const xs = Array.from(
     { length: COLUMNS },
     (_, i) => -BLEED + (i / (COLUMNS - 1)) * (w + 2 * BLEED),
@@ -237,7 +239,7 @@ function slopes(
         xs.map((x, i) => ({
           x,
           y: ys[i] ?? 0,
-          w: width(slope(i), x) * ends * (stands(x) ? 1 : smooth(0.4, 0.75, t)),
+          w: width(slope(i), x) * ends,
         })),
       );
     // On the plain a line breaks into long strokes that are never equal.

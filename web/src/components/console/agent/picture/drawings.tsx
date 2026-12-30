@@ -59,6 +59,7 @@ function HillsPicture({
       <path d={drawn.shade} fill={INK} />
       <path d={drawn.shine} fill={LIGHT} />
       <path d={drawn.over} fill={LIGHT} />
+      <path d={drawn.bridges} fill={INK} opacity="0.6" />
       {limit ? (
         // Round ends: a line of two hours is as short as it is wide.
         <path d={drawn.line} fill={INK} stroke={INK} strokeWidth="0.8" strokeLinejoin="round" />
@@ -82,7 +83,7 @@ function HillsPicture({
           r={DOT}
           fill={limit ? (over ? LIGHT : INK) : ACCENT}
           stroke={INK}
-          strokeWidth="1.1"
+          strokeWidth="0.8"
         />
       ))}
     </Svg>
@@ -90,7 +91,7 @@ function HillsPicture({
 }
 
 /** The radius of a reading alone. */
-const DOT = 2.8;
+const DOT = 1.7;
 
 /** A plain with no data on it, and the limit of an alert that waits for its first reading. */
 function PlainPicture({ limit, ...size }: PictureSize & { limit: number | null }) {

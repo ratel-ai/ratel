@@ -310,7 +310,8 @@ from the data of that card.
 - The picture has only what is in the data. No shape can read as data that is not there.
 - A time with no reading: the hills go down to the plain. For a rate, a score, or a limit that a value
   must not fall under, that would read as a fall to zero. There the line stops, and a reading alone is
-  a dot.
+  a dot. A thin quiet line goes straight to the next reading, and so does the ground: the range is one
+  shape, and a person sees where there is data.
 - With no reading at all, the plain is calm. An alert keeps its limit there: a rate has its true
   height between 0% and 100%.
 - The accent colors one thing: the data that matters (the line, a failed run, the slowest step).
