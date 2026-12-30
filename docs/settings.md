@@ -196,7 +196,7 @@ The vendor of the text and chat models (`lib/readings/models`); unset, Claude as
 | `MODEL_FEATURE_ALERT_DRAFT` | `modelVendor.features.alert_draft` | unset | The model of `alert_draft`: Drafts an alert from a sentence, on the project agent's model |
 | `MODEL_FEATURE_SCORER_DRAFT` | `modelVendor.features.scorer_draft` | unset | The model of `scorer_draft`: Drafts a scorer's criteria from a sentence, on the project agent's model |
 | `MODEL_FEATURE_SESSION_ISSUE_JUDGE` | `modelVendor.features.session_issue_judge` | unset | The model of `session_issue_judge`: Reads the sessions of a stored session issue and names its cause and fix |
-| `MODEL_FEATURE_HARNESS_GEPA_REFLECT` | `modelVendor.features.harness_gepa_reflect` | unset | The model of `harness_gepa_reflect`: Harness, GEPA: reads scored cases and rewrites the prompt, at most 0.25 USD a call |
+| `MODEL_FEATURE_HARNESS_GEPA_REFLECT` | `modelVendor.features.harness_gepa_reflect` | unset | The model of `harness_gepa_reflect`: Harness, GEPA: reads scored cases and edits the prompt, at most 0.25 USD a call |
 | `MODEL_FEATURE_HARNESS_ACE_REFLECT` | `modelVendor.features.harness_ace_reflect` | unset | The model of `harness_ace_reflect`: Harness, ACE: reads runs and writes lessons, at most 0.15 USD a call |
 | `MODEL_FEATURE_HARNESS_ACE_CURATE` | `modelVendor.features.harness_ace_curate` | unset | The model of `harness_ace_curate`: Harness, ACE: puts the lessons in the playbook, at most 0.15 USD a call |
 | `MODEL_REASONING_MODELS` | `modelVendor.reasoningModels` | unset | Comma-separated id prefixes of a server's models that think. |
@@ -211,6 +211,7 @@ What each vendor of `modelVendor` or `decisions` is reached with, beside `anthro
 | --- | --- | --- | --- |
 | `TYPESAFE_API_KEY` | `vendors.typesafeApiKey` | unset | **Secret.** The decision vendor `typesafe` (Jev). |
 | `SAGE_API_KEY` | `vendors.sageApiKey` | unset | **Secret.** The decision vendor `levanto` (Sage 2.1). |
+| `SAGE_BASE_URL` | `vendors.sageBaseUrl` | unset | The address of `levanto`, an http or https one, for Sage in one region; unset, `https://sage.levanto.ai`. `SAGE_API_KEY` is sent there. `decisions.baseUrl` is ahead of it when `decisions.vendor` names `levanto`. |
 | `GEMINI_API_KEY` | `vendors.geminiApiKey` | unset | **Secret.** The decision vendor `google` (the Gemini API, not Google Cloud). |
 | `OPENROUTER_API_KEY` | `vendors.openrouterApiKey` | unset | **Secret.** The text vendor `openrouter`: one key for many vendors' models, written `vendor/model`. |
 | `AI_GATEWAY_API_KEY` | `vendors.aiGatewayApiKey` | unset | **Secret.** The text vendor `vercel` (Vercel AI Gateway): one key for many vendors' models. |

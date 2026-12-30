@@ -152,6 +152,8 @@ const readServer = cache(async (projectId: string, serverId: string) => {
         { projectId: project.id, organizationId: organization.id },
         serverId,
         mcpEvalDeps(),
+        // The page reads them after it shows: DNS can be slow.
+        { aliases: "later" },
       ),
       dialogData(project.id),
     ]),

@@ -10,6 +10,7 @@ import { createDrizzleExperimentStore } from "./adapters/drizzle-experiment-stor
 import { projectTaskNames } from "./adapters/task-names";
 import type { Compared } from "./baseline";
 import { datasetPageModel, datasetsPageModel, KIND_LABELS } from "./datasets-page";
+import { isQueryKind } from "./domain/dataset";
 import { currentVersion, type EvalDefinition } from "./domain/eval";
 import type { Trial } from "./domain/experiment";
 import type { FormContext, RunDefaults, SandboxOption } from "./eval-form";
@@ -17,7 +18,7 @@ import { libraryKey } from "./eval-form";
 import { evalPageModel } from "./eval-page";
 import { evalsPageModel } from "./evals-page";
 import { evalHistory, evalsOverview, withPinnedRuns } from "./history-view";
-import { PREVIEW_CHARS } from "./page-model";
+import { PREVIEW_CHARS, withoutCapturedText } from "./page-model";
 import { runComparison, runOfEval } from "./run-comparison";
 import { runPageModel } from "./run-page";
 import { listScorerLibrary } from "./scorer-library";
@@ -36,7 +37,8 @@ const HISTORY_RUNS = 100;
 const VERSIONS = 50;
 
 export type DialogData = FormContext & {
-  datasets: Array<{ id: string; name: string; kindLabel: string }>;
+  /** `fromTraces`: a query finds its rows, so they have no expected answer. */
+  datasets: Array<{ id: string; name: string; kindLabel: string; fromTraces: boolean }>;
   tasks: Array<{ id: string; name: string }>;
 };
 
@@ -200,13 +202,18 @@ export async function loadTrialPair(
       : null;
   const paired = pairedTrial(run, other, trialId);
   if (!paired) return null;
+  const readContent = await contentOptIn(projectId);
+  const shown = async (trial: Trial) =>
+    !readContent && (await createDrizzleExperimentStore(db).trialFromTrace(projectId, trial.id))
+      ? withoutCapturedText(trial)
+      : trial;
   return {
     evalName: definition.name,
     caseName: paired.caseName,
-    candidate: { runId: run.experiment.id, trial: paired.trial },
+    candidate: { runId: run.experiment.id, trial: await shown(paired.trial) },
     baseline:
       paired.baselineTrial && paired.baselineId
-        ? { runId: paired.baselineId, trial: paired.baselineTrial }
+        ? { runId: paired.baselineId, trial: await shown(paired.baselineTrial) }
         : null,
   };
 }
@@ -230,6 +237,7 @@ export async function dialogData(projectId: string): Promise<DialogData> {
       id,
       name,
       kindLabel: KIND_LABELS[query.kind],
+      fromTraces: isQueryKind(query),
     })),
     tasks: taskList(names),
   };
@@ -244,12 +252,19 @@ export function sandboxOptions(versions: readonly SandboxVersionSummary[]): Sand
     const sandbox = sandboxes.get(version.name) ?? { name: version.name, versions: [] };
     sandbox.versions.push({
       id: version.id,
-      label: `${version.git?.commit.slice(0, 7) ?? version.id.slice(0, 8)} · ${version.createdAt.toISOString().slice(0, 16).replace("T", " ")}`,
+      label: `${originOf(version)}${version.git?.commit.slice(0, 7) ?? version.id.slice(0, 8)} · ${version.createdAt.toISOString().slice(0, 16).replace("T", " ")}`,
       params: version.params,
+      ...(version.onlyById ? { onlyById: true as const } : {}),
     });
     sandboxes.set(version.name, sandbox);
   }
   return [...sandboxes.values()];
+}
+
+/** The pull request or the branch of a version that a run by name never takes, for its label. */
+function originOf({ onlyById, origin }: SandboxVersionSummary): string {
+  if (!onlyById) return "";
+  return origin?.pullRequest ? `pull request #${origin.pullRequest} · ` : `${origin?.branch} · `;
 }
 
 /** What a run of the eval uses unless it changes it. */

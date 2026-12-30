@@ -1,138 +1,40 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
-import { drizzle } from "drizzle-orm/pglite";
 import { deleteModelPrice, saveModelPrice } from "@/lib/ingest/model-pricing/store";
 import { and, ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
-import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
-import type { getDb } from "@/lib/platform/db/client";
-import * as schema from "@/lib/platform/db/tables";
 import { createFreshPGlite, createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { traceFilterCondition } from "@/lib/synthesis/traces/clickhouse/trace-filter-sql";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
-import { repriceProjectModel, repriceStored, repriceUnpriced } from "./reprice";
+import { repriceCalls, repriceProjectModel, repriceStored, repriceUnpriced } from "./reprice";
+import {
+  around,
+  call,
+  clickHouse,
+  DAY_MS,
+  type Db,
+  ELSEWHERE,
+  event,
+  eventCosts,
+  fixed,
+  ORG,
+  OTHER,
+  OTHER_ORG,
+  PROJECT,
+  type Summary,
+  setup,
+  span,
+  spanCost,
+  summaryOf,
+  sweep,
+} from "./test-support";
 
 /**
  * RC-482: stored rows keep the cost they were ingested with. A price added
  * later (built-in or the project's own) reaches them only through a re-price.
  * The spans and summaries are in ClickHouse (ADR-0025); the events stay in Postgres.
  */
-
-const ORG = "22222222-2222-4222-8222-222222222221";
-const OTHER_ORG = "22222222-2222-4222-8222-222222222222";
-// Owned (ADR-0004): organizations are the edition's, so a change names its organization by id.
-const PROJECT = "11111111-1111-4111-8111-111111111111";
-const OTHER = "11111111-1111-4111-8111-111111111112";
-const ELSEWHERE = "11111111-1111-4111-8111-111111111113";
-
-type Db = ReturnType<typeof getDb>;
-
-const clickHouse = () => {
-  const test = testProcessClickHouse();
-  if (!test) throw new Error("ClickHouse is required: set TEST_CLICKHOUSE_URL");
-  return test.client;
-};
-
-async function setup(open = createMigratedPGlite): Promise<{ client: PGlite; db: Db }> {
-  // The runs without a project read every project's spans: each test starts with none.
-  for (const table of ["spans", "traces", "model_calls"])
-    await clickHouse().command({ query: `TRUNCATE TABLE ${table}` });
-  const client = await open();
-  await client.exec(`
-    insert into organizations (id, name, slug) values ('${ORG}', 'Org', 'org'), ('${OTHER_ORG}', 'Other', 'other');
-    insert into projects (id, organization_id, name, slug) values
-      ('${PROJECT}', '${ORG}', 'A', 'a'), ('${OTHER}', '${ORG}', 'B', 'b'), ('${ELSEWHERE}', '${OTHER_ORG}', 'C', 'c');
-  `);
-  return { client, db: drizzle(client, { schema }) as unknown as Db };
-}
-
-let spanSeq = 0;
-async function span(
-  _client: PGlite,
-  projectId: string,
-  model: string | null,
-  usage: { input: number | null; output: number | null; cached?: number; written?: number },
-  costUsd: string | null = null,
-  extraAttributes: Record<string, unknown> = {},
-  startedAt = new Date(),
-): Promise<string> {
-  spanSeq += 1;
-  const id = `b0000000-0000-4000-8000-${String(spanSeq).padStart(12, "0")}`;
-  const attributes = {
-    ...(usage.written ? { "gen_ai.usage.cache_creation.input_tokens": usage.written } : {}),
-    ...extraAttributes,
-  };
-  const now = new Date();
-  await seedSpans([
-    {
-      id,
-      projectId,
-      traceId: "trace",
-      spanId: `span${spanSeq}`,
-      name: "chat",
-      kind: 1,
-      spanClass: "llm_call",
-      startedAt,
-      endedAt: startedAt,
-      durationMs: 1,
-      statusCode: 0,
-      model,
-      inputTokens: usage.input,
-      outputTokens: usage.output,
-      cachedTokens: usage.cached ?? null,
-      costUsd,
-      attributes,
-      // Received before the summary sweep's least lag, so a sweep sees it.
-      receivedAt: new Date(now.getTime() - 120_000),
-    },
-  ]);
-  return id;
-}
-
-async function event(
-  client: PGlite,
-  projectId: string,
-  model: string,
-  input: number,
-  output: number,
-  spanId: string | null = null,
-  costUsd: string | null = null,
-  occurredAt: Date | null = new Date(),
-): Promise<string> {
-  const { rows } = await client.query<{ id: string }>(
-    `insert into events (project_id, occurred_at, model, input_tokens, output_tokens, cost_usd, trace_id, span_id)
-     values ($1, $8, $2, $3, $4, $7, $5, $6) returning id`,
-    [projectId, model, input, output, spanId ? "trace" : null, spanId, costUsd, occurredAt],
-  );
-  const id = rows[0]!.id;
-  await client.query(
-    `insert into event_metrics (event_id, project_id, event_time, tokens_by_category, splits, input_tokens, output_tokens, cost_usd, categorizer_version)
-     values ($1, $2, now(), '{}', '{}', $3, $4, $5, 1)`,
-    [id, projectId, input, output, costUsd],
-  );
-  return id;
-}
-
-/** The cost of a span in ClickHouse, as Postgres printed `numeric(12,6)`. */
-async function spanCost(_client: PGlite, id: string): Promise<string | null> {
-  const [row] = await chRows<{ cost: string | null }>(
-    clickHouse(),
-    ch`SELECT toString(cost_usd) AS cost FROM spans FINAL WHERE id = ${id}`,
-  );
-  return fixed(row!.cost);
-}
-
-const fixed = (value: string | null): string | null =>
-  value === null ? null : Number(value).toFixed(6);
-
-async function eventCosts(client: PGlite, id: string): Promise<[string | null, string | null]> {
-  const { rows } = await client.query<{ event: string | null; metric: string | null }>(
-    `select e.cost_usd::text as event, m.cost_usd::text as metric from events e join event_metrics m on m.event_id = e.id where e.id = $1`,
-    [id],
-  );
-  return [rows[0]!.event, rows[0]!.metric];
-}
 
 test("re-pricing unpriced rows fills the cost of every model that has a current price", async () => {
   const { client, db } = await setup();
@@ -487,7 +389,6 @@ test("a dry run writes nothing and totals the changes by organization and model"
     assert.deepEqual(result.changes, [
       {
         organizationId: ORG,
-        organizationSlug: ORG,
         model: "gpt-5.5",
         table: "spans",
         rows: 2,
@@ -497,7 +398,6 @@ test("a dry run writes nothing and totals the changes by organization and model"
       },
       {
         organizationId: ORG,
-        organizationSlug: ORG,
         model: "gpt-5.5-turbo",
         table: "spans",
         rows: 1,
@@ -507,7 +407,6 @@ test("a dry run writes nothing and totals the changes by organization and model"
       },
       {
         organizationId: OTHER_ORG,
-        organizationSlug: OTHER_ORG,
         model: "gpt-5-mini",
         table: "events",
         rows: 1,
@@ -517,7 +416,6 @@ test("a dry run writes nothing and totals the changes by organization and model"
       },
       {
         organizationId: OTHER_ORG,
-        organizationSlug: OTHER_ORG,
         model: "gpt-5-mini",
         table: "spans",
         rows: 1,
@@ -695,6 +593,257 @@ test("a stored call with no book price keeps, or gets, the cost its emitter sent
     await repriceUnpriced(db, { projectId: PROJECT });
     assert.equal(await spanCost(client, missing), "0.070000");
     assert.equal(await spanCost(client, alias), "0.400000");
+  } finally {
+    await client.close();
+  }
+});
+
+test("a re-price keeps the time of the summary, so no reader takes the trace for a new one", async () => {
+  const { client, db } = await setup();
+  try {
+    await seedSpans([call("t", new Date(Date.now() - 30 * DAY_MS))]);
+    await sweep(db);
+    const before = await summaryOf("t");
+    await repriceUnpriced(db);
+    assert.deepEqual(await summaryOf("t"), { ...before, cost: 2.5 });
+    const version = await saveModelPrice(PROJECT, "gpt-4o", { input: 1, output: 1 }, "u", db);
+    await repriceProjectModel(PROJECT, "gpt-4o", version, db);
+    assert.deepEqual(await summaryOf("t"), { ...before, cost: 1 });
+    await deleteModelPrice(PROJECT, "gpt-4o", db);
+    await repriceStored(db);
+    assert.deepEqual(await summaryOf("t"), { ...before, cost: 2.5 });
+  } finally {
+    await client.close();
+  }
+});
+
+for (const when of ["before", "after"] as const)
+  test(`the summary sweep writes the trace of a page ${when} its transaction: the new time and the new spans stay`, async () => {
+    const { client, db } = await setup();
+    try {
+      const old = new Date(Date.now() - 30 * DAY_MS);
+      await seedSpans([call("t", old)]);
+      await sweep(db);
+      const before = await summaryOf("t");
+
+      let swept: Summary | undefined;
+      const late = async () => {
+        if (swept) return;
+        // On another day than the call, so a page that reads the day of the call only misses it.
+        await seedSpans([
+          call("t", new Date(old.getTime() + 3 * DAY_MS), {
+            inputTokens: 7,
+            costUsd: "0.000018",
+            receivedAt: new Date(Date.now() - 120_000),
+          }),
+        ]);
+        await sweep(db);
+        swept = await summaryOf("t");
+      };
+      await repriceUnpriced(around(db, when, late));
+
+      assert.ok(swept && swept.updatedAt > before.updatedAt);
+      assert.deepEqual(await summaryOf("t"), { ...swept, input: 1_000_007, cost: 2.500018 });
+    } finally {
+      await client.close();
+    }
+  });
+
+test("a trace that grew over midnight in one batch, after the run read its days, keeps every span", async () => {
+  const { client, db } = await setup();
+  try {
+    const day = new Date("2026-11-10T12:00:00Z");
+    await seedSpans([call("t", day)]);
+    await sweep(db);
+    const receivedAt = new Date(Date.now() - 120_000);
+    const grow = async (transaction: number) => {
+      if (transaction > 1) return;
+      // One receipt time for the batch: the new span of the known day says nothing of the other one.
+      const priced = { inputTokens: 7, costUsd: "0.000018", receivedAt };
+      await seedSpans([
+        call("t", day, priced),
+        call("t", new Date("2026-11-11T01:00:00Z"), priced),
+      ]);
+      await sweep(db);
+    };
+    await repriceUnpriced(around(db, "before", grow));
+    const { input, cost } = await summaryOf("t");
+    assert.deepEqual([input, cost], [1_000_014, 2.500036]);
+  } finally {
+    await client.close();
+  }
+});
+
+test("a trace that goes over midnight keeps every span in its summary", async () => {
+  const { client, db } = await setup();
+  try {
+    const night = new Date("2026-11-10T23:59:00Z");
+    await seedSpans([
+      call("night", night),
+      call("night", new Date("2026-11-11T00:01:00Z")),
+      call("night", new Date("2026-11-14T09:00:00Z"), {
+        model: null,
+        spanClass: "tool",
+        inputTokens: 5,
+      }),
+      call("day", new Date("2026-11-11T12:00:00Z")),
+    ]);
+    await sweep(db);
+    const before = await summaryOf("night");
+    const { spans } = await repriceUnpriced(db);
+    assert.equal(spans, 3);
+    assert.deepEqual(await summaryOf("night"), { ...before, input: 2_000_005, cost: 5 });
+    assert.equal((await summaryOf("day")).cost, 2.5);
+  } finally {
+    await client.close();
+  }
+});
+
+test("a run that stopped between two pages goes on with the rest", async () => {
+  const { client, db } = await setup();
+  try {
+    const day = new Date("2026-11-05T10:00:00Z");
+    await seedSpans(Array.from({ length: 2_500 }, (_, n) => call(`t${n}`, day)));
+    const stopped = around(db, "before", async (transaction) => {
+      if (transaction === 2) throw new Error("stopped");
+    });
+    await assert.rejects(repriceUnpriced(stopped), /stopped/);
+    assert.equal((await repriceUnpriced(db)).spans, 1_500);
+    assert.equal((await repriceUnpriced(db)).spans, 0);
+    assert.equal((await repriceStored(db)).spans, 0);
+  } finally {
+    await client.close();
+  }
+});
+
+for (const table of ["traces", "spans"])
+  test(`a run whose write of the ${table} failed leaves nothing that the next run does not repair`, async () => {
+    const { client, db } = await setup();
+    const alter = (change: string) =>
+      clickHouse().command({ query: `ALTER TABLE ${table} ${change}` });
+    try {
+      await seedSpans([call("t", new Date("2026-11-05T10:00:00Z"))]);
+      await sweep(db);
+      await alter("ADD CONSTRAINT stop CHECK coalesce(cost_usd, 0) = 0");
+      await assert.rejects(repriceUnpriced(db), /stop/);
+      await alter("DROP CONSTRAINT stop");
+      assert.equal((await repriceUnpriced(db)).spans, 1);
+      assert.equal((await summaryOf("t")).cost, 2.5);
+    } finally {
+      await alter("DROP CONSTRAINT IF EXISTS stop");
+      await client.close();
+    }
+  });
+
+test("a sweep that writes the old cost during the run after a stopped one does not win", async () => {
+  const { client, db } = await setup();
+  const alter = (change: string) => clickHouse().command({ query: `ALTER TABLE spans ${change}` });
+  try {
+    const at = new Date("2026-11-05T10:00:00Z");
+    await seedSpans([call("t", at)]);
+    await sweep(db);
+    await alter("ADD CONSTRAINT stop CHECK coalesce(cost_usd, 0) = 0");
+    await assert.rejects(repriceUnpriced(db), /stop/);
+    await alter("DROP CONSTRAINT stop");
+    // The summary is right now and the span is not. The sweep reads the span before it is written.
+    const late = async (transaction: number) => {
+      if (transaction > 1) return;
+      const receivedAt = new Date(Date.now() - 120_000);
+      await seedSpans([call("t", at, { inputTokens: 7, costUsd: "0.000018", receivedAt })]);
+      await sweep(db);
+      assert.equal((await summaryOf("t")).cost, 0.000018);
+    };
+    await repriceUnpriced(around(db, "after", late));
+    assert.equal((await summaryOf("t")).cost, 2.500018);
+  } finally {
+    await alter("DROP CONSTRAINT IF EXISTS stop");
+    await client.close();
+  }
+});
+
+test("an event reads the cache writes of its span, also when the span is not on its day", async () => {
+  const { client, db } = await setup();
+  try {
+    // claude-sonnet-5-5: $2 per 1M input, $2.50 per 1M cache write.
+    const attributes = { "gen_ai.usage.cache_creation.input_tokens": 1_000_000 };
+    const at = new Date("2026-11-05T10:00:00Z");
+    const ids: string[] = [];
+    // The last one was sent again with a start on the next day.
+    const starts = [
+      at,
+      new Date(0),
+      new Date("2027-11-05T10:00:00Z"),
+      new Date("2026-11-06T00:00:01Z"),
+    ];
+    for (const [n, startedAt] of starts.entries()) {
+      const row = call("trace", startedAt, {
+        model: "claude-sonnet-5-5",
+        attributes,
+        receivedAt: at,
+        spanId: `clock${n}`,
+      });
+      await seedSpans([row]);
+      ids.push(
+        await event(client, PROJECT, "claude-sonnet-5-5", 1_000_000, 0, row.spanId, null, at),
+      );
+    }
+    await repriceUnpriced(db);
+    for (const id of ids) assert.deepEqual(await eventCosts(client, id), ["2.500000", "2.500000"]);
+  } finally {
+    await client.close();
+  }
+});
+
+test("a dry run of the calls with no cost counts those that get one, and writes nothing", async () => {
+  const { client, db } = await setup();
+  try {
+    const row = await span(client, PROJECT, "gpt-4o", { input: 1_000_000, output: 0 });
+    await span(client, PROJECT, "my-own-model", { input: 1_000_000, output: 0 });
+    const stored = await event(client, PROJECT, "gpt-4o", 1_000_000, 0);
+    const change = {
+      organizationId: ORG,
+      model: "gpt-4o",
+      rows: 1,
+      unpricedNow: 0,
+      oldUsd: 0,
+      newUsd: 2.5,
+    };
+    const expected = {
+      spans: 1,
+      events: 1,
+      changes: [
+        { ...change, table: "events" },
+        { ...change, table: "spans" },
+      ],
+    };
+    assert.deepEqual(await repriceCalls(db, { calls: "unpriced", dryRun: true }), expected);
+    assert.equal(await spanCost(client, row), null);
+    assert.deepEqual(await eventCosts(client, stored), [null, null]);
+    assert.deepEqual(await repriceCalls(db, { calls: "unpriced" }), expected);
+    assert.equal(await spanCost(client, row), "2.500000");
+  } finally {
+    await client.close();
+  }
+});
+
+test("with keepUnpriced a call whose model has no price now keeps its cost, and its metric follows it", async () => {
+  const { client, db } = await setup();
+  try {
+    const usage = { input: 100_000, output: 0 };
+    const kept = await span(client, PROJECT, "gpt-5.5-turbo", usage, "0.250000");
+    const old = await span(client, PROJECT, "gpt-5.5", usage, "0.250000");
+    const metric = await event(client, PROJECT, "gpt-5.5-turbo", 100_000, 0, null, "0.250000");
+    await client.query("update event_metrics set cost_usd = 0.1 where event_id = $1", [metric]);
+
+    const result = await repriceStored(db, { keepUnpriced: true });
+    assert.deepEqual([result.spans, result.events], [1, 1]);
+    assert.equal(await spanCost(client, kept), "0.250000");
+    assert.equal(await spanCost(client, old), "0.500000");
+    assert.deepEqual(await eventCosts(client, metric), ["0.250000", "0.250000"]);
+
+    // The default stays: the call loses its cost.
+    await repriceStored(db);
+    assert.equal(await spanCost(client, kept), null);
   } finally {
     await client.close();
   }

@@ -2,7 +2,7 @@ import type { PriceBook } from "@/lib/ingest/pricing";
 import { getLogger } from "@/lib/platform/logger";
 import type { ModelCall } from "@/lib/views/eval-gate/calls";
 import { CANT_SIMULATE } from "@/lib/views/eval-gate/method";
-import { type EvalModels, SpendMeter } from "@/lib/views/eval-gate/models";
+import { type AgentModel, type EvalModels, SpendMeter } from "@/lib/views/eval-gate/models";
 import { MAX_FULL_CALLS, replayStep, stepOf } from "@/lib/views/eval-gate/one-step";
 import {
   type Recording,
@@ -32,6 +32,7 @@ import type {
   HarnessVariant,
   StandInCase,
   StandInFacts,
+  Tokens,
   VariantScore,
 } from "../types";
 import { caseScoreOf, variantScoreOf } from "../variant-score";
@@ -235,8 +236,9 @@ export function createStandInEvaluator(
       replacedWholePrompt: !system.found && candidate !== null,
       keptOtherPrompt: !system.found && candidate === null && run.promptId !== null,
     };
+    const { models, tokens } = counted(call.models);
     const replayDeps: ReplayDeps = {
-      models: call.models,
+      models,
       spend: call.meter,
       maxSteps: deps.maxSteps,
       toolDefs: new Map(),
@@ -253,6 +255,7 @@ export function createStandInEvaluator(
         score: await scoreStep(run, one.id, one.content, step, next, scorers, deps.judge),
         costUsd,
         latencyMs,
+        tokens,
         replay: {
           model,
           replacedModel,
@@ -299,6 +302,7 @@ export function createStandInEvaluator(
       }),
       costUsd,
       latencyMs,
+      tokens,
       replay: {
         ...replayOf(facts, trace),
         ...promptOfCase,
@@ -306,6 +310,27 @@ export function createStandInEvaluator(
       },
     };
   }
+}
+
+/** The same models, with a count of what the agent uses. A made-up tool answer is not of the agent. */
+function counted(models: EvalModels): { models: EvalModels; tokens: Tokens } {
+  const tokens: Tokens = { input: 0, output: 0 };
+  const { agent } = models;
+  if (!agent) return { models, tokens };
+  const counting = (model: AgentModel): AgentModel => ({
+    ...model,
+    async next(input) {
+      const reply = await model.next(input);
+      tokens.input += reply.usage.inputTokens;
+      tokens.output += reply.usage.outputTokens;
+      return reply;
+    },
+  });
+  const agentOf: typeof agent = (context) => {
+    const model = agent(context);
+    return model && counting(model);
+  };
+  return { models: { ...models, agent: agentOf }, tokens };
 }
 
 /** What the scorers read of a replay, as they read a sandbox trial. */

@@ -274,7 +274,7 @@ function workOf(run: OpenRun): { part: PartId; work: PartWork } | null {
       part,
       work: {
         label: "Testing",
-        text: of > 0 ? `${done} of ${of} test answers` : "The test starts",
+        text: of > 0 ? `${done} of at most ${of} test answers` : "The test starts",
         share: of > 0 ? Math.min(1, done / of) : null,
         href,
       },

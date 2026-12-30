@@ -16,6 +16,7 @@ import {
   checkServer,
   createServerEval,
   EVAL_KINDS,
+  getServerHosts,
   type McpEvalDeps,
   permitHost,
   removeSecret,
@@ -81,6 +82,19 @@ export function handleSaveServerProfile(
     if (!saved.ok) return refusal(saved);
     await deps.track("feature.mcp_evals.profile_saved", member, { server_id: serverId });
     return reply(200, { profile: saved.profile });
+  });
+}
+
+/** GET /api/projects/[projectId]/evals/servers/[serverId]/hosts: the hosts, with their aliases. */
+export function handleReadServerHosts(
+  projectId: string,
+  serverId: string,
+  deps: McpEvalApiDeps,
+): Promise<Response> {
+  const span = { feature: "mcp_evals", operation: "read_hosts" } as const;
+  return forMember(projectId, span, deps, async (member) => {
+    const found = await getServerHosts(member.projectId, serverId, deps.service());
+    return found.ok ? reply(200, { hosts: found.hosts }) : refusal(found);
   });
 }
 

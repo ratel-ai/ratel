@@ -1,13 +1,16 @@
 import { eq } from "drizzle-orm";
 import { isFaithful } from "@/lib/views/eval-gate/score";
 import { checkSandboxBudget, type SandboxBudget } from "./budget";
+import { costChangeOf, costWarning } from "./cost-change";
 import type { HarnessEvaluator } from "./evaluator";
+import { lookAfter, nextLook, testOrder } from "./plan";
 import {
   armResultsOf,
   candidateTexts,
   dropScoringVersions,
   type HarnessDb,
   nameOf,
+  updateHarnessRun,
 } from "./queries";
 import type { HarnessRefusal } from "./run";
 import {
@@ -21,9 +24,9 @@ import type { ArmName, HarnessCase, HarnessVariant, StandInFacts } from "./types
 
 /**
  * The two arms of a run: the baseline, which is the live prompt with the live playbook, and the
- * candidate in its part of it, on the same test cases with the same
- * scorers. The first call checks the budget for both together and starts them. A later call reads the
- * ones that ended.
+ * candidate in its part of it, on the same test cases with the same scorers. The first call checks the
+ * budget of the whole test and starts both on the first look. When both ended a look and the result is
+ * not clear (`lookAfter`), they go on with more cases, up to all of them.
  */
 
 export type ArmsDeps = SandboxBudget & { db: HarnessDb; evaluator: HarnessEvaluator };
@@ -40,27 +43,81 @@ export async function scoreArms(
   deps: ArmsDeps,
 ): Promise<{ ok: true; done: boolean; unreliable?: string } | HarnessRefusal> {
   const { db, evaluator } = deps;
+  const inOrder = testOrder(cases, run.seed);
   let rows = await armResultsOf(run.id, db);
   if (rows.length === 0) {
     const needed = armRuns(evaluator, cases.length);
     const budget = await checkSandboxBudget(run, "The arms of the run need", needed, deps);
     if (!budget.ok) return budget;
-    rows = await insertArms(run, candidate, cases.length, deps);
+    rows = await insertArms(run, candidate, nextLook(0, cases.length) ?? 0, deps);
   }
-  const results: HarnessArmResultRow[] = [];
-  for (const row of rows) {
-    results.push(
-      row.status === "pending" ? await advanceArm(run, row, candidate, cases, deps) : row,
-    );
+  let results: HarnessArmResultRow[];
+  for (;;) {
+    results = [];
+    for (const row of rows) {
+      results.push(
+        row.status === "pending" ? await advanceArm(run, row, candidate, inOrder, deps) : row,
+      );
+    }
+    if (results.some(({ status }) => status === "pending")) return { ok: true, done: false };
+    const tested = Math.max(...results.map((row) => row.cases));
+    const next = results.every(({ status }) => status === "completed")
+      ? lookAfter(results, tested, cases.length)
+      : null;
+    if (next === null) break;
+    rows = await openLook(run.id, next, db);
   }
-  if (results.some(({ status }) => status === "pending")) return { ok: true, done: false };
   if (results.some(({ status }) => status === "completed")) {
+    await keepCostChange(run, results, db);
     if (evaluator.kind !== "stand-in") return { ok: true, done: true };
     const unreliable = await shareFidelity(results, db);
     return { ok: true, done: true, ...(unreliable ? { unreliable } : {}) };
   }
   const message = results.find((row) => row.message)?.message ?? "No arm could be scored.";
   return { ok: false, code: "no_result", message };
+}
+
+/** Both arms go on with more cases. What an arm ran stays in its `ref`, and is not run again. */
+async function openLook(runId: string, cases: number, db: HarnessDb) {
+  await db
+    .update(harnessArmResults)
+    .set({ ...NO_NUMBERS, status: "pending", cases, finishedAt: null })
+    .where(eq(harnessArmResults.runId, runId));
+  return armResultsOf(runId, db);
+}
+
+/** An arm that stops in a later look has no result, and not the one of the look before. */
+const NO_NUMBERS = {
+  passed: null,
+  failed: null,
+  invalid: null,
+  passRate: null,
+  caseResults: null,
+  costUsd: null,
+  latencyMs: null,
+  inputTokens: null,
+  outputTokens: null,
+  standIn: null,
+};
+
+/** Keeps what the candidate changes in the cost of an answer. Much more is a warning on the run. */
+async function keepCostChange(
+  run: HarnessRunRow,
+  results: readonly HarnessArmResultRow[],
+  db: HarnessDb,
+): Promise<void> {
+  const [before, after] = [
+    results.find(({ arm }) => arm === "baseline"),
+    results.find(({ arm }) => arm !== "baseline"),
+  ];
+  if (!before || !after) return;
+  const costChange = costChangeOf(before, after);
+  if (costChange === null) return;
+  await db.update(harnessArmResults).set({ costChange }).where(eq(harnessArmResults.id, after.id));
+  const warning = costWarning(costChange);
+  if (warning && !run.notes.includes(warning)) {
+    await updateHarnessRun(run.id, { notes: [...run.notes, warning] }, db);
+  }
 }
 
 /**
@@ -134,7 +191,7 @@ async function advanceArm(
 ): Promise<HarnessArmResultRow> {
   const result = await evaluator.evaluate({
     name: `Harness arm ${row.arm}: ${nameOf(run)}`,
-    cases,
+    cases: cases.slice(0, row.cases),
     variant: row.arm === "baseline" ? BASELINE : await variantOf(candidate, db),
     ref: row.ref,
     save: async (ref) => {

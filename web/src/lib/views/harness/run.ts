@@ -10,6 +10,7 @@ import {
   releaseHarnessRun,
   updateHarnessRun,
 } from "./queries";
+import { markRead } from "./rounds";
 import type { HarnessCandidateRow, HarnessRunRow, NewHarnessRunRow } from "./schema";
 import { trainMethod } from "./train";
 import type { TrainerEvaluation, TrainerReply } from "./trainer";
@@ -24,8 +25,13 @@ import type { HarnessCase, HarnessMethodId, HarnessVariant, MethodProgress } fro
 
 export type HarnessRefusal = { ok: false; code: string; message: string };
 
-/** The cases that the method learns from and the ones that score its candidate. */
-export type HarnessCases = Record<"train" | "validation" | "test", HarnessCase[]>;
+/**
+ * The cases that the method learns from, the ones that score its candidate, and the saved hard cases
+ * that the candidate must still pass.
+ */
+export type HarnessCases = Record<"train" | "validation" | "test" | "saved", HarnessCase[]>;
+
+export type ScoringOptions = { again?: boolean };
 
 export type HarnessDeps = {
   db: HarnessDb;
@@ -47,11 +53,15 @@ export type HarnessDeps = {
   loadCases(run: HarnessRunRow): Promise<HarnessCases>;
   /** Scores the recorded answers of the cases, each one time, with no agent run. */
   scoreRecorded(run: HarnessRunRow, cases: readonly HarnessCase[]): Promise<TrainerEvaluation>;
-  /** Scores a candidate during the training. The same cases and variant are scored one time. */
+  /**
+   * Scores a candidate during the training. The same cases and variant are scored one time. `again`
+   * asks for a second try, which is scored one time too.
+   */
   evaluate(
     run: HarnessRunRow,
     cases: readonly HarnessCase[],
     variant: HarnessVariant,
+    options?: ScoringOptions,
   ): Promise<TrainerEvaluation>;
   complete(
     run: HarnessRunRow,
@@ -132,11 +142,11 @@ async function train(
   };
   await trainMethod(run, method, cases, deadline, save, deps);
 
-  const { phase, message = "" } = run.progress[method] ?? {};
+  const { phase, message = "", unread } = run.progress[method] ?? {};
   if (phase === "failed") return end(run, "failed", "training_failed", message, deps);
   if (phase !== "done") return run;
   if ((await candidatesOf(run.id, deps.db)).length === 0) {
-    return end(run, "completed", "no_candidate", message, deps);
+    return end(run, "completed", "no_candidate", message, deps, !unread);
   }
   return updateHarnessRun(run.id, { status: "scoring" }, deps.db);
 }
@@ -164,15 +174,19 @@ async function end(
   outcomeCode: string | null,
   outcomeMessage: string | null,
   deps: HarnessDeps,
+  /** The round used its cases, so the next one starts after them. */
+  isRead = status === "completed",
 ): Promise<HarnessRunRow> {
   await dropScoringVersions(run, { runEnds: true }, deps.db);
   logger.info(
     { project_id: run.projectId, run_id: run.id, status, outcome: outcomeCode },
     "harness run ended",
   );
-  return updateHarnessRun(
-    run.id,
-    { status, outcomeCode, outcomeMessage, finishedAt: deps.now() },
-    deps.db,
-  );
+  const finishedAt = deps.now();
+  return deps.db.transaction(async (transaction) => {
+    const tx = transaction as unknown as HarnessDb;
+    // Together: a run that ended and did not move the point would give its cases to the next one.
+    if (isRead && run.kind === "training") await markRead(run, finishedAt, tx);
+    return updateHarnessRun(run.id, { status, outcomeCode, outcomeMessage, finishedAt }, tx);
+  });
 }

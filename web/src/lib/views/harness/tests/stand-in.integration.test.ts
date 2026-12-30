@@ -53,7 +53,7 @@ const DRAFTS = {
     playbook: { items: [{ id: "a", text: LESSON, helpful: 1, harmful: 0 }] },
   },
 } satisfies Record<string, Proposal>;
-const TEST_CASES = 6;
+const TEST_CASES = 20;
 /** Passes when the answer has the word: a check, so no judge is needed. */
 const SAYS_DATE: EvalScorer = {
   id: "date",
@@ -193,7 +193,7 @@ async function setup(over: Setup = {}) {
   const prompt = over.inCatalog === false ? null : await seedPrompt(db);
   await seedTurns(
     db,
-    Array.from({ length: 20 }, (_, minute) => ({ session: `s${Math.floor(minute / 2)}`, minute })),
+    Array.from({ length: 32 }, (_, minute) => ({ session: `s${Math.floor(minute / 2)}`, minute })),
   );
   await seedEval(db, { name: "Dates", content: { scorers: [SAYS_DATE] } });
   const system = over.system ?? (() => `${BASE_TEXT}\nToday is Sunday.`);
@@ -367,6 +367,12 @@ test("a Catalog prompt trains only GEPA, and each arm gets one stand-in result w
       notes: [],
     });
   }
+  // The baseline makes two model calls and the candidate three: the made-up tool answer is not one.
+  const [before, after] = [byArm.get("baseline"), byArm.get("prompt")];
+  assert.deepEqual([before?.inputTokens, before?.outputTokens], [200, 20]);
+  assert.deepEqual([after?.inputTokens, after?.outputTokens], [300, 30]);
+  assert.deepEqual([before?.costChange, after?.costChange?.toFixed(2)], [null, "0.50"]);
+  assert.match(ended.notes.at(-1) ?? "", /costs about 50% more than an answer of the live version/);
   const batches = await t.db.select().from(harnessEvaluations);
   const batch = batches.find(({ evaluator }: HarnessEvaluationRow) => evaluator === "stand-in");
   assert.match(
@@ -401,7 +407,7 @@ test("a project improves its prompt and then its playbook, each on top of what i
     [learned.part, learned.methods, learned.baseText],
     ["playbook", ["ace"], REWRITE],
   );
-  assert.match(learned.notes[1] ?? "", /Of the 14 recorded answers.*14 come from an older prompt/);
+  assert.match(learned.notes[1] ?? "", /Of the 12 recorded answers.*12 come from an older prompt/);
   const byArm = new Map((await armResultsOf(second.id, t.db)).map((row) => [row.arm, row]));
   assert.deepEqual([...byArm.keys()].sort(), ["baseline", "playbook"]);
   assert.equal(byArm.get("baseline")?.passed, TEST_CASES, "it is the live prompt, not the old one");
@@ -436,6 +442,10 @@ test("a project improves its prompt and then its playbook, each on top of what i
   // The traces have the live playbook now: each arm still has it one time.
   t.prompts.splice(0);
   live = `${REWRITE}\n\n${playbookSection(DRAFTS.ace.playbook)}`;
+  await seedTurns(
+    t.db,
+    Array.from({ length: 32 }, (_, index) => ({ session: `new-${index}`, minute: 100 + index })),
+  );
   const third = await t.run("Dates", "prompt");
   const ended = await third.advance();
   assert.equal(ended.basePlaybookVersion, 1);
@@ -482,7 +492,7 @@ test("a baseline that leaves the recorded path makes the run unreliable, with no
   const ended = await advance();
   assert.equal(ended.status, "completed");
   assert.equal(ended.outcomeCode, "unreliable");
-  assert.match(ended.outcomeMessage ?? "", /only 0 of 6 cases.*names no winner/);
+  assert.match(ended.outcomeMessage ?? "", /only 0 of 20 cases.*names no winner/);
   for (const { standIn } of await armResultsOf(id, t.db)) {
     assert.deepEqual(standIn?.fidelity, { matched: 0, total: TEST_CASES });
   }
@@ -540,7 +550,7 @@ test("traces that share a prompt train GEPA without the Catalog, and the candida
   const ended = await advance();
   assert.equal(ended.status, "completed", ended.outcomeMessage ?? "");
   assert.deepEqual([ended.methods, ended.promptId, ended.baseText], [["gepa"], null, BASE_TEXT]);
-  assert.match(ended.notes[1] ?? "", /20 of 20 cases have the same one/);
+  assert.match(ended.notes[1] ?? "", /32 of 32 cases have the same one/);
   const [candidate] = await candidatesOf(id, t.db);
   assert.deepEqual([candidate?.promptText, candidate?.promptVersionId], [REWRITE, null]);
   const arms = (await armResultsOf(id, t.db)).map(({ arm }) => arm).sort();
@@ -628,7 +638,7 @@ test("a scorer that needs the final answer runs the long case in full, and the n
     assert.deepEqual(standIn?.oneStep, { cases: 0, of: TEST_CASES });
     assert.match(
       standIn?.notes[0] ?? "",
-      /^6 of 6 cases have more than 6 model calls and ran in full/,
+      /^20 of 20 cases have more than 6 model calls and ran in full/,
     );
   }
   assert.ok(t.asked.includes(1));
@@ -642,7 +652,7 @@ test("with the daily budget used, the run waits, pays nothing, and goes on later
   t.knobs.dailyBudgetUsd = 10;
   assert.equal((await advance()).status, "completed");
   const spent = await harnessSpendSince(PROJECT_ID, new Date(Date.now() - 60_000), t.db);
-  assert.ok(spent > 0 && spent < 0.1, `only what the calls used stays: ${spent}`);
+  assert.ok(spent > 0 && spent < 0.2, `only what the calls used stays: ${spent}`);
 });
 
 test("a run that needs more than one job keeps its cases, and runs each one a single time", async () => {
@@ -659,7 +669,7 @@ test("a run that needs more than one job keeps its cases, and runs each one a si
   const { advance } = await t.run();
   let jobs = 1;
   let row = await advance();
-  for (; row.status !== "completed" && jobs < 60; jobs += 1) row = await advance();
+  for (; row.status !== "completed" && jobs < 200; jobs += 1) row = await advance();
   assert.equal(row.status, "completed", row.outcomeMessage ?? "");
   assert.ok(jobs > 3, `${jobs} jobs`);
   assert.deepEqual(t.prompts.toSorted(), whole.prompts.toSorted());

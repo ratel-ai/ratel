@@ -11,7 +11,8 @@ test("a few changed cases are too close to separate, however one-sided they are"
 });
 
 test("enough changed cases on one side separate two arms", () => {
-  assert.equal(separation(6, 0), "better");
-  assert.equal(separation(10, 2), "better");
-  assert.equal(separation(2, 10), "worse");
+  assert.equal(separation(6, 0), "close", "one of three looks: 5% is not enough");
+  assert.equal(separation(7, 0), "better");
+  assert.equal(separation(12, 2), "better");
+  assert.equal(separation(2, 12), "worse");
 });

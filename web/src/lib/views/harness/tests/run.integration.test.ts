@@ -58,6 +58,7 @@ async function setup(method: HarnessMethodId, trainer: HarnessTrainer) {
     train: [harnessCase("train")],
     validation: [harnessCase("validation")],
     test: [harnessCase("test")],
+    saved: [],
   };
   const answers: TrainerEvaluation[] = [];
   const scoredKinds: string[] = [];
@@ -167,7 +168,8 @@ test("GEPA stores its best prompt as one proposal, with the model inside its cap
       model: () =>
         fakeTextModel({
           model: "claude-sonnet-5-5",
-          reply: () => JSON.stringify({ prompt: "Look up the order first." }),
+          reply: () =>
+            JSON.stringify({ edits: [{ find: "", replace: "Look up the order first." }] }),
         }),
       dailyBudgetUsd: 10,
     });
@@ -177,7 +179,10 @@ test("GEPA stores its best prompt as one proposal, with the model inside its cap
   assert.equal(others.length, 0);
   assert.ok(candidate?.promptVersionId);
   const version = await getPromptVersion(PROJECT_ID, candidate.promptVersionId, t.db);
-  assert.deepEqual([version?.source, version?.text], ["proposal", "Look up the order first."]);
+  assert.deepEqual(
+    [version?.source, version?.text],
+    ["proposal", `${BASE_TEXT}\nLook up the order first.`],
+  );
 });
 
 test("GEPA with no candidate ends the run with its reason", async () => {

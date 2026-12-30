@@ -224,6 +224,7 @@ A person uses the console. An agent uses MCP. Both must be able to do the same w
 3. Report each main view without a block of `show` as a finding.
 4. Report a feature module that the parity test does not cover as a finding.
 5. Report a proof without the MCP path as a finding.
+6. A PR that changes the model, the effort or the prompt of the project agent needs the result of the eval `project-agent`. Name this result in the review. Report a missing result as a finding. See `web/sandbox/project-agent/README.md`.
 
 ## Feature flags
 

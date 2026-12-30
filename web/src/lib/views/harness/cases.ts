@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, gte, sql } from "drizzle-orm";
 import { traceTurns } from "@/lib/ledger/schema";
 import { resolveDataset } from "@/lib/views/evals/datasets";
 import { currentVersion } from "@/lib/views/evals/domain/case";
@@ -7,23 +7,29 @@ import type { DatasetStore, NewRow } from "@/lib/views/evals/ports/dataset-store
 import type { TraceSource } from "@/lib/views/evals/ports/trace-source";
 import { sandboxRuns } from "@/lib/views/sandboxes/schema";
 import { getHarnessRun, type HarnessDb, harnessActor, nameOf } from "./queries";
+import { baseVersionOf, learnedSessions, readPointOf, savedCasesOf } from "./rounds";
 import type { HarnessCases, HarnessRefusal } from "./run";
+import { partOfRun } from "./run-part";
 import { type HarnessRunRow, harnessCandidates, harnessRuns } from "./schema";
-import { MAX_TEST_CASES, MIN_CASES, type SplitSets, splitCases, withinLimits } from "./split";
+import { MAX_TEST_CASES, type SplitSets, splitCases, withinLimits } from "./split";
 import type { HarnessCase, SplitCase, StoredSplit } from "./types";
 
 /**
- * The cases of a run: the newest closed turns of the project, split into three sets. With the
+ * The cases of a round: the closed turns that ended after the last finished round of the part, split
+ * into three sets, and the saved hard cases of the part. With the
  * project's consent to read captured text, each case is frozen as a row of a fixed eval dataset, so
  * the sandbox runs the same input in every arm. Without it a case holds only what the ledger has:
  * its session, its time and whether it failed.
  */
 
-/** The turns of a run: enough for a full test set (`MAX_TEST_CASES` is 30% of it) and many to learn from. */
+/** The newest unread turns that a round chooses from: more than it uses, so that failed ones are there. */
 export const CASE_LIMIT = 200;
 
 /** The OTLP turns' key is this and their trace id (`ledger/schema.ts`). */
 const OTLP_KEY = "otlp:";
+
+/** The fewest cases of a measurement. */
+const MIN_MEASURED_CASES = 5;
 
 export type CasesDeps = {
   db: HarnessDb;
@@ -36,21 +42,29 @@ type Turn = Pick<HarnessCase, "id" | "sessionId" | "endedAt" | "failed">;
 export async function prepareCases(
   run: HarnessRunRow,
   deps: CasesDeps,
-): Promise<{ ok: true; datasetId: string | null; split: StoredSplit } | HarnessRefusal> {
-  if (run.splitFrom) {
-    const earlier = await getHarnessRun(run.projectId, run.splitFrom, deps.db);
-    return earlier?.split
-      ? { ok: true, datasetId: earlier.datasetId, split: withinLimits(earlier.split) }
-      : { ok: false, code: "no_split", message: "The earlier run has no split to use." };
-  }
-  const turns = await recentTurns(run.projectId, deps.db);
-  const contents = (await deps.traces.readContent(run.projectId))
-    ? await contentsOf(run.projectId, turns, deps.traces)
-    : null;
+): Promise<
+  { ok: true; datasetId: string | null; split: StoredSplit; notes: string[] } | HarnessRefusal
+> {
+  const { db, traces } = deps;
+  const learned = await learnedSessions(run, db);
+  if (run.splitFrom) return splitOfEarlier(run, run.splitFrom, learned, db);
+  const turns = await recentTurns(run.projectId, db, CASE_LIMIT, await readPointOf(run, db));
+  const mayRead = await traces.readContent(run.projectId);
+  const contents = mayRead ? await contentsOf(run.projectId, turns, traces) : null;
+  const saved = contents ? await savedCasesOf(run, deps) : null;
   // A turn with no captured input cannot run again.
-  const split = splitCases(contents ? turns.filter(({ id }) => contents.has(id)) : turns, run.seed);
+  const usable = contents ? turns.filter(({ id }) => contents.has(id)) : turns;
+  const guards = (saved?.cases ?? []).map((one) => ({ ...one, endedAt: new Date(one.endedAt) }));
+  const split = splitCases(usable, run.seed, { learned, saved: guards.length });
   if (!split.ok) return split;
-  const frozen = contents ? await freeze(run, split.sets, contents, deps) : null;
+  const frozen = contents
+    ? await freeze(
+        run,
+        { ...split.sets, saved: guards },
+        new Map([...contents, ...(saved?.contents ?? [])]),
+        deps,
+      )
+    : null;
   const kept = (set: readonly Turn[]) => keptCases(set, frozen?.caseIds);
   return {
     ok: true,
@@ -60,8 +74,35 @@ export async function prepareCases(
       train: kept(split.sets.train),
       validation: kept(split.sets.validation),
       test: kept(split.sets.test),
+      saved: kept(guards),
     },
+    notes: saved?.note ? [saved.note] : [],
   };
+}
+
+/** The split of an earlier run, unless a round of the part learned from its test cases since. */
+async function splitOfEarlier(
+  run: HarnessRunRow,
+  earlierId: string,
+  learned: ReadonlySet<string>,
+  db: HarnessDb,
+): ReturnType<typeof prepareCases> {
+  const earlier = await getHarnessRun(run.projectId, earlierId, db);
+  const refuse = (message: string) => ({ ok: false, code: "no_split", message }) as const;
+  if (!earlier?.split) return refuse("The earlier run has no split to use.");
+  const { saved = [], ...sets } = earlier.split;
+  if (sets.test.some(({ sessionId }) => learned.has(sessionId))) {
+    return refuse("A later run learned from the test cases of that run. Start a run without it.");
+  }
+  // The saved cases are about one version of one part.
+  const part = partOfRun(run);
+  const isSameBase =
+    part !== null &&
+    part === partOfRun(earlier) &&
+    earlier.promptId === run.promptId &&
+    baseVersionOf(earlier, part) === baseVersionOf(run, part);
+  const split = withinLimits({ ...sets, saved: isSameBase ? saved : [] });
+  return { ok: true, datasetId: earlier.datasetId, split, notes: [] };
 }
 
 /**
@@ -72,7 +113,7 @@ export async function prepareCases(
 export async function prepareMeasuredCases(
   run: HarnessRunRow,
   deps: CasesDeps,
-): Promise<{ ok: true; datasetId: string | null; split: StoredSplit } | HarnessRefusal> {
+): ReturnType<typeof prepareCases> {
   const { projectId, seed } = run;
   const trainings = await deps.db
     .selectDistinct({
@@ -96,10 +137,11 @@ export async function prepareMeasuredCases(
     : [];
   const splitOf = (test: SplitCase[]): StoredSplit => ({ seed, train: [], validation: [], test });
   const ofNewest = {
-    ok: true,
+    ok: true as const,
     datasetId: newest?.datasetId ?? null,
     split: splitOf(tested),
-  } as const;
+    notes: [] as string[],
+  };
   if (tested.length >= MAX_TEST_CASES) return ofNewest;
   const turns = (await recentTurns(projectId, deps.db)).filter(
     ({ sessionId }) => !learned.has(sessionId),
@@ -107,8 +149,8 @@ export async function prepareMeasuredCases(
   const contents = await contentsOf(projectId, turns, deps.traces);
   const fresh = turns.filter(({ id }) => contents.has(id)).slice(0, MAX_TEST_CASES);
   const most = Math.max(fresh.length, tested.length);
-  if (most < MIN_CASES.test) {
-    const message = `Only ${most} turns are new to both trainings. A measurement needs at least ${MIN_CASES.test}: wait for more traces.`;
+  if (most < MIN_MEASURED_CASES) {
+    const message = `Only ${most} turns are new to both trainings. A measurement needs at least ${MIN_MEASURED_CASES}: wait for more traces.`;
     return { ok: false, code: "too_few_cases", message };
   }
   if (tested.length === most) return ofNewest;
@@ -118,6 +160,7 @@ export async function prepareMeasuredCases(
     ok: true,
     datasetId: frozen.datasetId,
     split: splitOf(keptCases(test, frozen.caseIds)),
+    notes: [],
   };
 }
 
@@ -159,8 +202,13 @@ export async function loadHarnessCases(
         recordedOutput: version?.sourceOutput ?? null,
       };
     });
-  const { train, validation, test } = run.split;
-  return { train: full(train), validation: full(validation), test: full(test) };
+  const { train, validation, test, saved = [] } = run.split;
+  return {
+    train: full(train),
+    validation: full(validation),
+    test: full(test),
+    saved: full(saved),
+  };
 }
 
 /** A turn failed when a tool call failed, or when the agent searched and called nothing. */
@@ -191,11 +239,15 @@ export async function failedTurnsSince(
   return row?.failed ?? 0;
 }
 
-/** The newest closed turns, the newest first. */
+/**
+ * The newest closed turns, the newest first. `after`: only the ones that ended later. A stored time
+ * is finer than a `Date`, so the next millisecond is the first one that counts.
+ */
 export async function recentTurns(
   projectId: string,
   db: HarnessDb,
   limit = CASE_LIMIT,
+  after: Date | null = null,
 ): Promise<Turn[]> {
   return db
     .select({
@@ -205,7 +257,12 @@ export async function recentTurns(
       failed: FAILED,
     })
     .from(traceTurns)
-    .where(ownTurns(projectId))
+    .where(
+      and(
+        ownTurns(projectId),
+        after ? gte(traceTurns.endedAt, new Date(after.getTime() + 1)) : undefined,
+      ),
+    )
     .orderBy(desc(traceTurns.endedAt), desc(traceTurns.id))
     .limit(limit);
 }
@@ -246,8 +303,8 @@ async function freeze(
   if (!dataset) throw new Error("the dataset of the harness run is missing");
   let rows = await datasets.rows(projectId, dataset.id);
   if (rows.length === 0) {
-    const newRows = (["train", "validation", "test"] as const).flatMap((set) =>
-      sets[set].flatMap(({ id }): NewRow[] => {
+    const newRows = (["train", "validation", "test", "saved"] as const).flatMap((set) =>
+      (sets[set] ?? []).flatMap(({ id }): NewRow[] => {
         const content = contents.get(id);
         if (!content) return [];
         const { turnId, sourceOutput } = content;

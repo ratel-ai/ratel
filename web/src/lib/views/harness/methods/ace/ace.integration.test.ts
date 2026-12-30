@@ -18,7 +18,7 @@ test("a run with ACE stores one playbook candidate, on frozen cases and the real
   const { db } = await createEvalsDb();
   await seedTurns(
     db,
-    Array.from({ length: 24 }, (_, minute) => ({ session: `s${Math.floor(minute / 2)}`, minute })),
+    Array.from({ length: 32 }, (_, minute) => ({ session: `s${Math.floor(minute / 2)}`, minute })),
   );
   const datasets = createDrizzleDatasetStore(db);
   const model = fakeTextModel({

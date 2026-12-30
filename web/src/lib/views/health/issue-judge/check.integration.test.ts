@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { resolveConfig } from "@/config";
+import { composition } from "@/lib/composition/ports";
 import { buildProblemsDemo } from "@/lib/console/seed/problems-demo";
 import type { ClosedQuestionClient } from "@/lib/contracts/closed-questions";
 import { ch } from "@/lib/platform/clickhouse/read-sql";
@@ -399,6 +400,38 @@ test("through the job: with the flag off nothing is asked; on, a judged cause is
     "select count(*)::int as n from session_issue_findings where check_counts is not null",
   );
   assert.equal(all[0]?.n, (rows[0]?.n ?? 0) + (empty[0]?.n ?? 0));
+});
+
+test("through the job: the edition's engine is asked only for an organization with its vendor", async (t) => {
+  const { db } = await seeded();
+  const edition = trueCause();
+  const previous = composition.closedQuestions;
+  composition.closedQuestions = {
+    vendor: "levanto",
+    configured: () => true,
+    client: () => edition.client,
+  };
+  t.after(() => {
+    composition.closedQuestions = previous;
+  });
+  const checkFor = (decisions: "custom" | "levanto") =>
+    judgeSessionIssuesJob(PROJECT_ID, {
+      db,
+      now: () => NOW,
+      organization: async () => ORG,
+      agentEnabled: async () => true,
+      allowContent: async () => true,
+      checksOnly: true,
+      providers: { decisions, claude: null },
+    });
+  // `custom` has no address here, so the core's engine has no client: no call leaves the test.
+  const other = await checkFor("custom");
+  assert.equal(edition.calls(), 0);
+  assert.equal(other.checked, 0);
+
+  const own = await checkFor("levanto");
+  assert.ok(edition.calls() > 0);
+  assert.equal(own.checked, 1);
 });
 
 test("with fewer than CHECK_MIN_ANSWERED sessions on a side, nothing is asked or reserved, and the cause stays a Hypothesis", async () => {

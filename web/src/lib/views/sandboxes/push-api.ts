@@ -5,7 +5,7 @@ import type { UsageLimitsPort, UsageRefusal } from "@/lib/contracts/usage-limits
 import type { ResolvedApiKeyProject } from "@/lib/platform/api-key-bearer";
 import { getLogger } from "@/lib/platform/logger";
 import { createVersionSchema } from "./domain/config";
-import { versionOriginOf } from "./domain/origin";
+import { type VersionOrigin, versionOriginOf } from "./domain/origin";
 import { bundleKey, type SandboxVersion, versionView } from "./domain/version";
 import { sandboxHref } from "./paths";
 import type { NewVersion, VersionStore } from "./ports/version-store";
@@ -116,7 +116,13 @@ export function handleCreateVersion(req: Request, deps: PushApiDeps): Promise<Re
  */
 export async function pushVersionInProcess(
   projectId: string,
-  version: { config: unknown; bundle: BundleInfo; body: AsyncIterable<Uint8Array> },
+  version: {
+    config: unknown;
+    bundle: BundleInfo;
+    body: AsyncIterable<Uint8Array>;
+    /** The change that the build is for: a version never waits for its build to name it. */
+    origin?: VersionOrigin | null;
+  },
   deps: PushPipelineDeps,
 ): Promise<{ versionId: string }> {
   if (deps.offForAll() || !(await deps.enabled(projectId))) {
@@ -131,7 +137,8 @@ export async function pushVersionInProcess(
     "sandboxes",
     "push_in_process",
     async () => {
-      const created = await createVersion(projectId, null, input.data, deps);
+      const { origin = null } = version;
+      const created = await createVersion(projectId, null, { ...input.data, origin }, deps);
       if (!created.ok) throw new Error(String(created.body.message));
       const versionId = created.version.id;
       try {

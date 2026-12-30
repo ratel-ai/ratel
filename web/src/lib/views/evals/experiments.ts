@@ -7,6 +7,7 @@ import type {
   StartRunOptions,
   StartRunResult,
 } from "@/lib/views/sandboxes";
+import { newestByName, onlyByIdRefusal } from "@/lib/views/sandboxes/domain/by-name";
 import { EVAL_TRIAL_PREFIX } from "@/lib/views/sandboxes/domain/run";
 import type { VersionStatus } from "@/lib/views/sandboxes/domain/version";
 import { refusedParam } from "@/lib/views/sandboxes/run-form";
@@ -128,6 +129,16 @@ export type StartExperimentResult =
        * still building: its status. A push does not help it, so a tool says no person's step.
        */
       versionStatus?: VersionStatus;
+      /**
+       * Set on `not_ready` when the ready versions are all of pull requests or other branches: the
+       * message says the two ways on, and a plain push is not one of them.
+       */
+      onlyById?: true;
+      /**
+       * Set when the eval runs on an MCP server: its id, and what a person does on its page. Null:
+       * an agent or a new run lifts the refusal. The steps of a sandbox do not help a server.
+       */
+      server?: { id: string; personStep: string | null };
     };
 export type StartRefusal =
   | "sandboxes_off"
@@ -749,9 +760,7 @@ async function findVersion(
   const ofRun = sandbox ?? sandboxOfEvals(all, names);
   if (ofRun !== null && typeof ofRun === "object") return ofRun;
   const versions = await sandboxes.listVersions(projectId, LATEST_OF);
-  const version = versions.find(
-    ({ status, name }) => status === "ready" && (ofRun === null || name === ofRun),
-  );
+  const version = newestByName(versions, ofRun);
   if (version) return { ok: true, version };
   return notReady(projectId, ofRun, versions, { sandboxes });
 }
@@ -813,7 +822,8 @@ export function versionNotReady(
 }
 
 /**
- * The refusal when no version of the sandbox (or of the project, with no sandbox) is ready. When the
+ * The refusal when a run by name finds no version of the sandbox (or of the project, with no
+ * sandbox). When all ready versions are of pull requests or other branches, it names them. When the
  * newest version failed and needs secrets that are not set, it names them: a push alone does not
  * help, a person sets them first. Names only, never a value. `versions` is newest first.
  */
@@ -823,7 +833,10 @@ export async function notReady(
   versions: readonly SandboxVersionSummary[],
   deps: Pick<ExperimentDeps, "sandboxes">,
 ): Promise<Extract<StartExperimentResult, { ok: false }>> {
-  const newest = versions.find(({ name }) => sandbox === null || name === sandbox);
+  // A version of a pull request is not the one to wait for or to repair.
+  const newest = versions.find(
+    ({ name, onlyById }) => !onlyById && (sandbox === null || name === sandbox),
+  );
   const unset = newest?.status === "failed" ? await missingSecrets(projectId, newest, deps) : null;
   if (unset?.secrets && unset.sandbox) {
     return {
@@ -835,6 +848,8 @@ export async function notReady(
     };
   }
   if (newest && BUILDING.has(newest.status)) return versionNotReady(newest, "newest");
+  const unmerged = onlyByIdRefusal(versions, sandbox);
+  if (unmerged) return { ...refused("not_ready", unmerged), onlyById: true };
   return sandbox === null
     ? refused("not_ready", "No sandbox version is ready. Push one first.")
     : refused("not_ready", `No version of the sandbox ${sandbox} is ready. Push one first.`);

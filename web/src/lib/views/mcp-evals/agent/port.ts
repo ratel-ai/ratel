@@ -20,6 +20,8 @@ export type AgentTask = {
   subject: UsageSubject;
   /** The input of the row. */
   input: unknown;
+  /** The date that the agent gets as today, `YYYY-MM-DD`. Null: the UTC date at the start of the run. */
+  date: string | null;
   tools: readonly ServerTool[];
   /** Why Ratel does not run this tool, or null. */
   refusal(tool: ServerTool): string | null;

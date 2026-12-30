@@ -169,8 +169,8 @@ test("the most that a run costs is the mean of the priced turns, and unknown is 
   assert.equal((await t.advice()).maxCostUsd, null, "a partial cost is not a cost");
   t.costs.set("d", cost(0.01)).set("e", cost(0.03));
   const known = await t.advice();
-  assert.equal(known.maxCostUsd?.toFixed(2), "4.80");
-  assert.match(known.cost, /about \$4\.80 at most: 240 answers at \$0\.02/);
+  assert.equal(known.maxCostUsd?.toFixed(2), "3.60");
+  assert.match(known.cost, /about \$3\.60 at most: 180 answers at \$0\.02/);
   t.deps.costs = async () => {
     throw new Error("the store is down");
   };

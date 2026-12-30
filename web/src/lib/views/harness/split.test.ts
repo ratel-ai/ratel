@@ -37,7 +37,7 @@ test("the test set is the newest sessions", () => {
   const { train, validation, test: held } = sets(cases(20, 3));
   const newest = Math.max(...[...train, ...validation].map((one) => one.endedAt.getTime()));
   assert.ok(held.every((one) => one.endedAt.getTime() > newest));
-  assert.equal(held.length, 18);
+  assert.equal(held.length, 36);
 });
 
 test("the same cases and seed give the same split in any order, and another seed another one", () => {
@@ -56,7 +56,10 @@ test("too few cases, or one session with most of them, is refused with the reaso
   const few = splitCases(cases(enough - 1, 1), "seed");
   assert.ok(!few.ok);
   assert.equal(few.code, "too_few_cases");
-  assert.match(few.message, /has 12 cases in 12 sessions.*at least 5 cases to train/);
+  assert.match(
+    few.message,
+    /has 27 unread cases in 27 sessions, and 27 of them can test.*at least 5 cases to train/,
+  );
   assert.ok(!splitCases(cases(2, 30), "seed").ok);
   assert.ok(!splitCases([], "seed").ok);
 });

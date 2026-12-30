@@ -2,7 +2,7 @@ import type { CaseContent } from "@/lib/views/evals/domain/case";
 
 /** The words of the Harness optimizer that its tables, its pipeline and its methods share. */
 
-/** `gepa` rewrites the prompt. `ace` builds a playbook of lessons. */
+/** `gepa` edits the prompt. `ace` builds a playbook of lessons. */
 export type HarnessMethodId = "gepa" | "ace";
 export type CandidateKind = "prompt" | "playbook";
 /** The agent as it is, and the candidate of the run, named by its kind. */
@@ -44,6 +44,11 @@ export type StoredSplit = {
   train: SplitCase[];
   validation: SplitCase[];
   test: SplitCase[];
+  /**
+   * The saved hard cases of the part, which guard against forgetting. They are frozen in the dataset
+   * of the run too. No method reads them. Absent on an older run.
+   */
+  saved?: SplitCase[];
 };
 
 /**
@@ -93,6 +98,9 @@ export type VariantScore = {
   /** The mean of one trial, over the trials that reported it. Null, never 0, when none did. */
   costUsd: number | null;
   latencyMs: number | null;
+  /** The mean tokens of one answer of the agent. Null or absent: not known. */
+  inputTokens?: number | null;
+  outputTokens?: number | null;
   cases: CaseScore[];
   /** Set when the stand-in agent made the score. */
   standIn?: StandInFacts;
@@ -123,11 +131,16 @@ export type StandInFacts = {
   notes: string[];
 };
 
+/** The tokens of one answer of the agent, over all its model calls. */
+export type Tokens = { input: number; output: number };
+
 /** One case that the stand-in agent ran. */
 export type StandInCase = {
   score: CaseScore;
   costUsd: number | null;
   latencyMs: number | null;
+  /** What the model calls of the agent used. Absent on a case that did not run, and on an older one. */
+  tokens?: Tokens;
   /** Null when the case could not run. */
   replay: {
     model: string;
@@ -152,6 +165,13 @@ export type SandboxRef = {
   experimentId: string;
   /** The prompt version that its agent reads. */
   promptVersionId: string;
+  /**
+   * How many of the cases have started: the first ones of the list. The list of an arm grows with each
+   * look of the test, and the new cases get an eval run of their own. Absent: all of them.
+   */
+  cases?: number;
+  /** The eval runs of the looks before this one. */
+  earlier?: string[];
 };
 /** The cases that the stand-in agent ran until now. A later job runs the rest. */
 export type StandInRef = { standIn: StandInCase[] };
@@ -165,4 +185,6 @@ export type MethodProgress = {
   errors?: number;
   /** Why it failed, or why it ended with no candidate. */
   message?: string;
+  /** It ended before it could learn from its cases, so the next round reads them again. */
+  unread?: true;
 };
