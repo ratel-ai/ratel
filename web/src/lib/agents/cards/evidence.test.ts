@@ -83,6 +83,13 @@ test("a prompt edit shows only the lines that move", () => {
     ],
     more: 0,
     changes: [],
+    excerpt: [
+      { type: "same", text: "Be kind." },
+      { type: "del", text: "Offer a refund." },
+      { type: "add", text: "Check the date." },
+      { type: "same", text: "Be brief." },
+    ],
+    example: null,
   });
   assert.equal(changeOf(fix({ ...detail, candidateText: null })), null, "nothing was drafted");
 });
@@ -107,4 +114,66 @@ test("a change with no text is said in sentences, and the rest is counted", () =
   const change = changeOf(fix({ source: "issue", changes: ["a", "b", "c", "d"], caveat: null }));
   assert.deepEqual([change?.lines, change?.changes, change?.more], [null, ["a", "b"], 2]);
   assert.equal(changeOf(fix({ source: "issue", changes: [], caveat: null })), null);
+});
+
+test("a long line of a prompt is cut around what changes in it", () => {
+  const same = "You answer questions about orders. ".repeat(20);
+  const change = changeOf(
+    fix({
+      source: "prompt",
+      promptName: "refunds",
+      baseLabel: "v3",
+      publishedVersion: null,
+      baseText: `${same}Offer a refund. ${same}`,
+      candidateText: `${same}Check the date. ${same}`,
+    }),
+  );
+  const [before, after] = change?.excerpt ?? [];
+  for (const [row, words] of [
+    [before, "Offer a refund."],
+    [after, "Check the date."],
+  ] as const) {
+    assert.ok(row?.text.includes(words), row?.text);
+    assert.ok(row.text.startsWith("…") && row.text.endsWith("…") && row.text.length <= 170);
+  }
+  // The whole lines stay for the plain card.
+  assert.equal(change?.lines?.[0]?.text.length, `${same}Offer a refund. ${same}`.length);
+});
+
+test("a tested fix has one ask with its two answers, cut, and a failed read costs only them", async () => {
+  const detail = {
+    source: "prompt",
+    promptName: "refunds",
+    baseLabel: "v3",
+    publishedVersion: null,
+    baseText: "Offer a refund.",
+    candidateText: "Check the date.",
+  };
+  const example = {
+    caseName: "Day 45",
+    change: "fixed" as const,
+    input: "Can I still get my money back?",
+    current: "word ".repeat(300),
+    candidate: "The window has closed.",
+    candidateHref: "/trial",
+    withheld: false,
+  };
+  const reading = (found: CardEvidenceReads["example"]) =>
+    read([{ type: "fix", fixId: "f" }], { fix: async () => fix(detail), example: found });
+  const whole = await reading(async () => example);
+  assert.ok(whole?.kind === "fix" && whole.example);
+  assert.equal(whole.example.input, example.input);
+  assert.ok(
+    (whole.example.current?.length ?? 0) <= 262 && whole.example.current?.endsWith("word…"),
+  );
+  const hidden = await reading(async () => ({
+    ...example,
+    input: null,
+    current: null,
+    candidate: null,
+    withheld: true,
+  }));
+  assert.ok(hidden?.kind === "fix" && hidden.example?.withheld);
+  const failed = await reading(async () => Promise.reject(new Error("no answer")));
+  assert.ok(failed?.kind === "fix" && failed.example === null && failed.lines?.length === 2);
 });

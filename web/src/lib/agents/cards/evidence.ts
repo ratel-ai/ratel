@@ -1,8 +1,10 @@
+import type { FixExample } from "@/lib/views/fix-tests/example";
 import type { Fix } from "@/lib/views/fixes/types";
 import {
   type CardEvidenceData,
   type CardEvidenceInput,
   cardEvidence,
+  type EvidenceExample,
   type EvidenceRun,
   type EvidenceStep,
   runSteps,
@@ -22,6 +24,8 @@ export interface CardEvidenceReads {
   chart(projectId: string, definition: unknown): Promise<Data<"chart"> | null>;
   /** An open fix of the project by its id or an alias. */
   fix(projectId: string, fixId: string): Promise<Fix | null>;
+  /** One case that the test of the fix changes. Absent, and null, where no card shows it. */
+  example?(projectId: string, fix: Fix): Promise<FixExample | null>;
   /** The runs of the project among these ids, in any order. */
   runs(projectId: string, traceIds: readonly string[]): Promise<EvidenceRun[]>;
   steps(projectId: string, traceId: string): Promise<EvidenceStep[]>;
@@ -32,6 +36,12 @@ export interface CardEvidenceReads {
 /** The changed lines of a fix that a card shows; the fix's panel has them all. */
 export const CHANGED_LINES = 4;
 const CHANGES = 2;
+/** The characters of a line, an ask and an answer that the deck shows. */
+const EXCERPT_CHARS = 160;
+const ASK_CHARS = 160;
+const ANSWER_CHARS = 260;
+/** What stays of a long line before the first word that changes. */
+const LEAD_CHARS = 36;
 
 /** The evidence of one card for the signed-in member; an error when they do not see the card. */
 export async function agentCardEvidence(
@@ -61,7 +71,11 @@ export async function readCardEvidence(
     }
     case "fix": {
       const fix = await reads.fix(projectId, body.fixId);
-      return fix ? changeOf(fix) : null;
+      const change = fix && changeOf(fix);
+      if (!change) return null;
+      // The example is one more look at the change: without it the card still shows the change.
+      const example = await reads.example?.(projectId, fix).catch(() => null);
+      return { ...change, example: example ? exampleOf(example) : null };
     }
     case "run": {
       const [[run], steps] = await Promise.all([
@@ -103,15 +117,18 @@ export function changeOf(fix: Pick<Fix, "short" | "detail">): Data<"fix"> | null
   const { detail } = fix;
   if (detail.source === "prompt") {
     if (!detail.candidateText) return null;
-    const changed = diffLines(detail.baseText, detail.candidateText).filter(
-      ({ type, text }) => type !== "same" && text.trim() !== "",
+    const rows = diffLines(detail.baseText, detail.candidateText).filter(
+      ({ text }) => text.trim() !== "",
     );
+    const changed = rows.filter(({ type }) => type !== "same");
     return {
       kind: "fix",
       title: detail.promptName,
       versions: `${detail.baseLabel} → ${detail.publishedVersion ? detail.candidateLabel : "candidate"}`,
       ...cut(changed),
       changes: [],
+      excerpt: excerptOf(rows),
+      example: null,
     };
   }
   if (detail.source === "rewrite") {
@@ -123,15 +140,18 @@ export function changeOf(fix: Pick<Fix, "short" | "detail">): Data<"fix"> | null
         .join("")
         .trim();
     const before = side("added");
+    const rows: DiffRow[] = [
+      ...(before && change === "rewrites" ? [{ type: "del" as const, text: before }] : []),
+      { type: "add", text: side("removed") },
+    ];
     return {
       kind: "fix",
       title: toolName,
       versions: null,
-      ...cut([
-        ...(before && change === "rewrites" ? [{ type: "del" as const, text: before }] : []),
-        { type: "add" as const, text: side("removed") },
-      ]),
+      ...cut(rows),
       changes: [],
+      excerpt: excerptOf(rows),
+      example: null,
     };
   }
   const changes = sentencesOf(detail);
@@ -143,6 +163,8 @@ export function changeOf(fix: Pick<Fix, "short" | "detail">): Data<"fix"> | null
     lines: null,
     changes: changes.slice(0, CHANGES),
     more: Math.max(0, changes.length - CHANGES),
+    excerpt: null,
+    example: null,
   };
 }
 
@@ -153,6 +175,60 @@ function cut(rows: readonly DiffRow[]): { lines: DiffRow[]; more: number } {
     lines: rows.slice(0, CHANGED_LINES),
     more: Math.max(0, rows.length - CHANGED_LINES),
   };
+}
+
+/** The lines that `cut` keeps, with the line before the first one and the line after the last one. */
+function excerptOf(rows: readonly DiffRow[]): DiffRow[] {
+  const changed = rows.flatMap((row, index) => (row.type === "same" ? [] : [index]));
+  const shown = changed.slice(0, CHANGED_LINES);
+  const [first, last] = [shown.at(0), shown.at(-1)];
+  if (first === undefined || last === undefined) return [];
+  const lines = shown.flatMap((index) => rows[index] ?? []);
+  const removed = lines.filter(({ type }) => type === "del");
+  const added = lines.filter(({ type }) => type === "add");
+  // The n-th line that goes and the n-th one that comes are two versions of one line.
+  const other = (line: DiffRow) =>
+    line.type === "del" ? added[removed.indexOf(line)] : removed[added.indexOf(line)];
+  const around = (index: number) => {
+    const row = rows[index];
+    return row?.type === "same" ? [{ ...row, text: shorten(row.text, EXCERPT_CHARS) }] : [];
+  };
+  return [
+    ...around(first - 1),
+    ...lines.map((line) => ({ ...line, text: aroundChange(line.text, other(line)?.text) })),
+    ...around(last + 1),
+  ];
+}
+
+/** A long line from a few words before the first one that `other` does not have. */
+function aroundChange(text: string, other: string | undefined): string {
+  if (text.length <= EXCERPT_CHARS || other === undefined) return shorten(text, EXCERPT_CHARS);
+  let same = 0;
+  while (same < text.length && text[same] === other[same]) same++;
+  const from = same > LEAD_CHARS ? text.indexOf(" ", same - LEAD_CHARS) + 1 : 0;
+  return from > 0 && from <= same
+    ? `…${shorten(text.slice(from), EXCERPT_CHARS)}`
+    : shorten(text, EXCERPT_CHARS);
+}
+
+function exampleOf({ change, withheld, ...texts }: FixExample): EvidenceExample {
+  const part = (text: string | null, max: number) => text && shorten(text, max);
+  return {
+    change,
+    withheld,
+    input: part(texts.input, ASK_CHARS),
+    current: part(texts.current, ANSWER_CHARS),
+    candidate: part(texts.candidate, ANSWER_CHARS),
+  };
+}
+
+/** At most `max` characters and "…", on one line, cut between two words. */
+function shorten(text: string, max: number): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  if (line.length <= max) return line;
+  const cut = line.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 function sentencesOf(

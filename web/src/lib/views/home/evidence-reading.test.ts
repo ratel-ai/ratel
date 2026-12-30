@@ -1,0 +1,160 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  chartNote,
+  figureParts,
+  gridUpTo,
+  limitReading,
+  timeTicks,
+  valueTicks,
+  wrongSideNote,
+} from "./evidence-reading";
+
+const days = (count: number, last = "2026-12-30") =>
+  Array.from({ length: count }, (_, index) =>
+    new Date(Date.parse(`${last}T00:00:00Z`) - (count - 1 - index) * 86_400_000).toISOString(),
+  );
+const hours = (count: number, first: string) =>
+  Array.from({ length: count }, (_, index) =>
+    new Date(Date.parse(first) + index * 3_600_000).toISOString(),
+  );
+const plain = (text: string | null | undefined) => text?.replaceAll("\u00a0", " ");
+
+test("a figure is its number and its unit, and a sign or a suffix stays on the number", () => {
+  const parts = (text: string) => figureParts(text).map(({ value, unit }) => [value, unit]);
+  assert.deepEqual(parts("3.8\u00a0s"), [["3.8", "s"]]);
+  assert.deepEqual(parts("1\u00a0min 20\u00a0s"), [
+    ["1", "min"],
+    ["20", "s"],
+  ]);
+  assert.deepEqual(parts("$3.20"), [["$3.20", null]]);
+  assert.deepEqual(parts("12.4K"), [["12.4K", null]]);
+});
+
+test("the note says the last reading, and its change from the first one of the chart", () => {
+  const note = (values: (number | null)[], more = {}) => {
+    const read = chartNote({
+      values,
+      buckets: days(values.length, "2026-12-30"),
+      bucket: "day",
+      unit: "ms",
+      what: "p95",
+      ...more,
+    });
+    return read && [plain(read.figure), read.what, plain(read.change)];
+  };
+  assert.deepEqual(note([1200, 2000, 1500, 3000, 2500, 3900, 4400, 3800]), [
+    "3.8 s",
+    "p95, Wed 30",
+    "2.6 s more than on Wed 23",
+  ]);
+  assert.deepEqual(note([null, 3800, 1200, null]), [
+    "1.2 s",
+    "p95, Tue 29",
+    "2.6 s less than on Mon 28",
+  ]);
+  assert.deepEqual(note([5, 9, 5]), ["5 ms", "p95, Wed 30", "The same as on Mon 28"]);
+  assert.deepEqual(note([null, 5, null]), ["5 ms", "p95, Tue 29", "The only reading"]);
+  assert.deepEqual(note([0.021, 0.034], { unit: "ratio", what: "Rate" }), [
+    "3.4%",
+    "Rate, Wed 30",
+    "1.3 points more than on Tue 29",
+  ]);
+  const point = note([0.02, 0.03], { unit: "ratio", what: "Rate" });
+  assert.equal(point?.[2], "1 point more than on Tue 29");
+  const half = note([0.02, 0.015], { unit: "ratio", what: "Rate" });
+  assert.equal(half?.[2], "0.5 points less than on Tue 29");
+  assert.equal(note([null, null]), null);
+});
+
+test("a change too small for its unit is no change, and an hour has its time", () => {
+  const cents = chartNote({
+    values: [3.201, 3.203],
+    buckets: hours(2, "2026-12-30T10:00:00Z"),
+    bucket: "hour",
+    unit: "usd",
+    what: "Total",
+  });
+  assert.equal(cents?.what, "Total, Wed 30, 11:00 UTC");
+  assert.equal(cents?.change, "About the same as on Wed 30, 10:00 UTC");
+});
+
+test("the days on the wrong side of a limit count one time each", () => {
+  // Two readings over 40 on the first day, one on the third. 40 itself is not over it.
+  const values = [10, 41, 58, ...Array<number>(21).fill(40), ...Array<null>(24).fill(null), 43, 12];
+  const read = limitReading({
+    values,
+    buckets: hours(values.length, "2026-12-16T00:00:00Z"),
+    bucket: "hour",
+    threshold: 40,
+    below: false,
+  });
+  assert.deepEqual(read, {
+    wrongDays: 2,
+    extreme: { value: 58, at: "Wed 16, 02:00 UTC" },
+  });
+  assert.deepEqual(
+    limitReading({
+      values: [5, null, 2],
+      buckets: days(3),
+      bucket: "day",
+      threshold: 3,
+      below: true,
+    }),
+    { wrongDays: 1, extreme: { value: 2, at: "Wed 30" } },
+  );
+  assert.equal(
+    limitReading({ values: [null], buckets: days(1), bucket: "day", threshold: 3, below: true })
+      .extreme,
+    null,
+  );
+  assert.equal(wrongSideNote(3, false), "days over the limit in the last 7 days");
+  assert.equal(wrongSideNote(1, true), "day under the limit in the last 7 days");
+});
+
+test("each line of the grid has a label of its own", () => {
+  const labels = (max: number, unit: Parameters<typeof valueTicks>[1]) =>
+    valueTicks(max, unit).map(({ label }) => plain(label));
+  assert.deepEqual(labels(5000, "ms"), ["0", "1 s", "2 s", "3 s", "4 s", "5 s"]);
+  assert.deepEqual(labels(2, "count"), ["0", "1", "2"]);
+  assert.deepEqual(labels(1, "count"), ["0", "1"]);
+  assert.deepEqual(labels(1, "ratio"), ["0", "20%", "40%", "60%", "80%", "100%"]);
+  assert.deepEqual(labels(0.01, "usd"), ["0", "$0.01"]);
+  // A time over a minute has round steps too, inside the same scale.
+  assert.deepEqual(labels(200_000, "ms"), ["0", "1 min", "2 min", "3 min"]);
+  for (const unit of ["count", "ratio", "ms", "tokens", "usd", "score", "number"] as const) {
+    for (let exp = -4; exp <= 9; exp++) {
+      for (const step of [1, 2, 5]) {
+        const max = step * 10 ** exp;
+        const ticks = valueTicks(max, unit);
+        assert.equal(new Set(ticks.map(({ label }) => label)).size, ticks.length, `${max} ${unit}`);
+        assert.ok(ticks.length <= 6 && ticks.every(({ value }) => value <= max * 1.0001));
+      }
+    }
+  }
+});
+
+test("the scale ends at the first line of the grid over what the chart shows", () => {
+  const top = (max: number, peak: number, unit: Parameters<typeof valueTicks>[1] = "count") =>
+    gridUpTo({ scaleMax: max, peak, unit }).top;
+  assert.equal(top(100, 58), 60);
+  assert.equal(top(100, 60), 60);
+  assert.equal(top(5000, 4400, "ms"), 5000);
+  assert.equal(top(5, 3.2, "score"), 5, "a score keeps its whole scale");
+  assert.equal(top(1, 0), 1, "zeros keep a scale");
+  // The steps of a long time do not end at the top of the scale: nothing is over the last line.
+  assert.equal(top(200_000, 190_000, "ms"), 200_000);
+  assert.deepEqual(gridUpTo({ scaleMax: 100, peak: 58, unit: "count" }).ticks.at(-1), {
+    value: 60,
+    label: "60",
+  });
+});
+
+test("the dates keep the last one, and today has its word", () => {
+  const now = new Date("2026-12-30T12:00:00Z");
+  const labels = (buckets: string[], bucket: "day" | "hour", target: number) =>
+    timeTicks({ buckets, bucket, target, now }).map(({ label }) => label);
+  assert.deepEqual(labels(days(8), "day", 4), ["Dec 24", "Dec 26", "Dec 28", "Today"]);
+  assert.deepEqual(labels(days(3, "2026-12-20"), "day", 7), ["Dec 18", "Dec 19", "Dec 20"]);
+  assert.deepEqual(labels(hours(50, "2026-12-28T12:00:00Z"), "hour", 7), ["Dec 29", "Today"]);
+});

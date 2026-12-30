@@ -3,6 +3,7 @@ import type { MetricResult } from "@/lib/synthesis/metrics/query";
 import type { StepKind } from "@/lib/synthesis/traces/v2/span-kind";
 import type { DashboardRange } from "@/lib/views/dashboards/links";
 import type { WidgetInput, WidgetResult } from "@/lib/views/dashboards/types";
+import type { FixExample } from "@/lib/views/fix-tests/example";
 import type { DiffRow } from "@/lib/views/prompt-edits/domain/edit";
 import { acceptWords, operationLabel } from "./card-buttons";
 import type { NeedsYouCard } from "./needs-you";
@@ -63,6 +64,13 @@ export type CardEvidenceData =
       /** What to change, in sentences, for a change that is not a text. */
       changes: string[];
       more: number;
+      /**
+       * The same lines for the deck: a long one cut around what changes in it, with the line before
+       * the change and the one after it. Null when the change is not a text.
+       */
+      excerpt: DiffRow[] | null;
+      /** One case that the fix changes, for the deck only; null with no test, or when it failed to read. */
+      example: EvidenceExample | null;
     }
   | {
       kind: "run";
@@ -92,9 +100,17 @@ export type CardEvidenceData =
       /** "Latency p95 is above 2 s over 5 minutes". */
       rule: string;
       threshold: number;
+      /** The alert fires under the threshold, not over it. */
+      below: boolean;
       /** Its metric over the last 7 days; null for a query with no chart, or one that failed. */
       chart: { form: MetricForm; result: MetricResult } | null;
     };
+
+/** One ask of the test, and the answer to it now and with the fix. */
+export type EvidenceExample = Pick<
+  FixExample,
+  "change" | "input" | "current" | "candidate" | "withheld"
+>;
 
 export type EvidenceRun = {
   traceId: string;

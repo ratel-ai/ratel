@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { loadFixStages } from "@/lib/agents/fix-requests/view";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getTraceSpansWithTruncation } from "@/lib/synthesis/traces/queries";
 import { stepKind, stepTitle } from "@/lib/synthesis/traces/v2/span-kind";
@@ -13,9 +15,13 @@ import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import { evalsEnabledForProject } from "@/lib/views/evals/gate";
 import { loadEvalPage, loadRunPage } from "@/lib/views/evals/pages-load";
 import { runHref } from "@/lib/views/evals/paths";
+import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
+import { fixTestExample } from "@/lib/views/fix-tests/example";
+import { liveExampleDeps } from "@/lib/views/fix-tests/wiring";
 import { isHallucinationFix } from "@/lib/views/fixes/hallucination-fixes";
 import { loadFixes } from "@/lib/views/fixes/load";
 import type { EvidenceRun } from "@/lib/views/home/card-evidence";
+import { cardLook } from "@/lib/views/home/card-look-gate";
 import { loadRecords } from "@/lib/views/traces/records-route";
 import type { CardEvidenceReads } from "./evidence";
 
@@ -24,6 +30,8 @@ import type { CardEvidenceReads } from "./evidence";
  * shows the thing in full (a dashboard's widget, the Traces list, an eval's run), so a card and
  * that page never disagree. Server only.
  */
+
+const logger = getLogger("agents/card-evidence");
 
 /** A chart of a card covers the days that a new dashboard opens on. */
 const CHART_RANGE = "7d";
@@ -132,8 +140,38 @@ export const cardEvidenceReads: CardEvidenceReads = {
       name,
       rule: conditionText({ query }, parsed.draft),
       threshold,
+      below: parsed.draft.operator === "below",
       chart:
         query.form && preview?.kind === "metric" ? { form: query.form, result: preview } : null,
     };
   },
 };
+
+/**
+ * The same reads for one person. With the look `deck` a tested fix also has its example, behind the
+ * switch of the fix's panel, which shows it in full.
+ */
+export function cardEvidenceReadsFor(actor: () => Promise<string | null>): CardEvidenceReads {
+  return {
+    ...cardEvidenceReads,
+    async example(projectId, fix) {
+      if (fix.detail.source !== "prompt") return null;
+      try {
+        const [organization, by] = await Promise.all([
+          getOrganizationByProjectId(projectId),
+          actor(),
+        ]);
+        if (!organization || !by) return null;
+        const subject = { organizationId: organization.id, projectId, actor: by };
+        if ((await cardLook(subject)) !== "deck" || !(await fixRequestsEnabled(subject))) {
+          return null;
+        }
+        const test = (await loadFixStages(projectId, [fix]))[fix.id]?.test;
+        return test ? await fixTestExample(projectId, test, liveExampleDeps()) : null;
+      } catch (err) {
+        logger.warn({ err, project_id: projectId, fix_id: fix.id }, "card_evidence_example_failed");
+        return null;
+      }
+    },
+  };
+}

@@ -8,10 +8,10 @@ import type { Organization } from "@/lib/platform/organizations";
 import { reportServerException } from "@/lib/platform/telemetry";
 import { listEvalBadges } from "@/lib/views/eval-gate/service";
 import type { EvalBadge } from "@/lib/views/eval-gate/types";
-import { experimentDeps } from "@/lib/views/evals/experiment-deps";
 import { type FixCardVisual, fixCardVisual, LIVE_DAYS } from "@/lib/views/fix-requests/card-visual";
 import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
 import { type FixExample, fixTestExample } from "@/lib/views/fix-tests/example";
+import { liveExampleDeps } from "@/lib/views/fix-tests/wiring";
 import { type ArchivedFix, loadArchivedFixes } from "@/lib/views/fixes/archived";
 import { loadFixes } from "@/lib/views/fixes/load";
 import { listProjectShipments } from "@/lib/views/fixes/loop-queries";
@@ -143,13 +143,7 @@ async function loadReview(
     const tested = prompts.filter((fix) => stages[fix.id]?.test?.state === "done");
     const examples: Record<string, FixExample> = {};
     if (tested.length > 0) {
-      const { experiments, traces } = experimentDeps();
-      const deps = {
-        caseVersion: (versionId: string) => experiments.caseVersion(versionId),
-        trialEvidence: (id: string, trialId: string) => experiments.trialEvidence(id, trialId),
-        trialFromTrace: (id: string, trialId: string) => experiments.trialFromTrace(id, trialId),
-        readContent: (id: string) => traces.readContent(id),
-      };
+      const deps = liveExampleDeps();
       await Promise.all(
         tested.map(async (fix) => {
           const test = stages[fix.id]?.test;
