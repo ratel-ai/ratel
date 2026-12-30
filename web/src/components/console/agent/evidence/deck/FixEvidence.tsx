@@ -68,7 +68,14 @@ export function FixEvidence({
   const live = fix ? liveShown(fix) : null;
   const example = change?.example?.withheld ? null : change?.example;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-7 @min-[540px]/evidence:justify-between @min-[540px]/evidence:gap-5">
+    <div
+      className={cn(
+        "flex min-h-0 flex-1 flex-col gap-7",
+        // The parts share the height; only words under the change stay beside it.
+        (test || live?.points) &&
+          "@min-[540px]/evidence:justify-between @min-[540px]/evidence:gap-5",
+      )}
+    >
       {change ? (
         <>
           <Lines change={change} />
@@ -99,7 +106,7 @@ export function FixEvidence({
               airy={change !== null && !example}
             />
           ) : (
-            <NotTested live={live} stage={fix.stage.code} />
+            <NotTested live={live} stage={fix.stage.code} told={fix.attention.length > 0} />
           )}
           <Attention fix={fix} />
         </div>
@@ -378,16 +385,25 @@ function Cases({ cells, total, airy }: Pick<FixEvalResult, "cells" | "total"> & 
 }
 
 /** A fix with no result: the runs that fail now, day by day, or the figure of its issue. */
-function NotTested({ live, stage }: { live: FixLiveMetric | null; stage: string }) {
+function NotTested({
+  live,
+  stage,
+  told,
+}: {
+  live: FixLiveMetric | null;
+  stage: string;
+  told: boolean;
+}) {
   const state = stage === "testing" ? "The test runs now" : "No test result yet";
   if (live?.points) {
     return <LiveRuns label={live.label} total={live.display} points={live.points} state={state} />;
   }
   return (
     <>
-      <p className={LABEL}>{state}</p>
+      {/* What needs a person says it already. */}
+      {told ? null : <p className={cn("mb-2", LABEL)}>{state}</p>}
       {live ? (
-        <p className={cn("mt-2 text-fg-muted", TEXT)}>
+        <p className={cn("text-fg-muted", TEXT)}>
           {live.label}: <span className="font-medium text-fg">{live.display}</span>
         </p>
       ) : null}
