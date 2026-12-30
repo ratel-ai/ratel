@@ -1,0 +1,133 @@
+import type { HillsGaps } from "../pictures/hills";
+import { clamp } from "./noise";
+
+/**
+ * The line of a chart in a picture. It passes through each reading and never goes over one or under
+ * one. A time with no reading is not a value: the line comes down to the ground beside it (`fall`), or
+ * it stops at the last reading (`stop`) and a thin straight line goes on to the next one.
+ */
+
+export type Spot = { x: number; y: number };
+
+export type SeriesBox = {
+  left: number;
+  width: number;
+  /** The height of zero, and how far over it the value `max` stands. */
+  base: number;
+  rise: number;
+};
+
+export type Series = {
+  /** Where each reading stands; null where there is none. */
+  readings: (Spot | null)[];
+  /** The line: one for each stretch with no gap in it. */
+  stretches: Spot[][];
+  /** Over each gap where the line stops: from the last reading to the next one. */
+  bridges: [Spot, Spot][];
+  /** The readings with a gap at both sides, where the line stops at a gap. */
+  alone: Spot[];
+  /** The height of the ground at a place. Over a gap it goes level between the two readings. */
+  yAt: (x: number) => number;
+};
+
+/** How far beside its last reading the line is on the ground: as a share of the width. */
+const FLANK = 0.05;
+/** The length of a step along the curve between two readings, in px. */
+const STEP = 1.6;
+
+export function seriesOf(
+  { values, max, gaps }: { values: readonly (number | null)[]; max: number; gaps: HillsGaps },
+  { left, width, base, rise }: SeriesBox,
+): Series {
+  const last = values.length - 1;
+  const readings = values.map((value, index) =>
+    value === null
+      ? null
+      : {
+          x: left + (last > 0 ? index / last : 0.5) * width,
+          y: base - clamp(value / (max > 0 ? max : 1)) * rise,
+        },
+  );
+  const parts: Spot[][] = [];
+  readings.forEach((reading, index) => {
+    if (!reading) return;
+    if (index > 0 && readings[index - 1]) parts.at(-1)?.push(reading);
+    else parts.push([reading]);
+  });
+  const stretches = parts.map((part, index) => {
+    const line = curved(part);
+    if (gaps === "stop") return line;
+    const flank = (from: Spot, way: 1 | -1) => {
+      const other = way > 0 ? parts[index + 1]?.[0] : parts[index - 1]?.at(-1);
+      // The line of a chart goes to its two ends. A reading that is all of it stands alone.
+      if (!other && last > 0) return [];
+      // Two stretches share the room between them.
+      const reach = Math.min(FLANK * width, other ? Math.abs(other.x - from.x) / 2 : width);
+      return [0.12, 0.26, 0.42, 0.6, 0.8, 1].map((t) => ({
+        x: from.x + way * t * reach,
+        y: base - (base - from.y) * (1 - t) ** 1.7,
+      }));
+    };
+    return [...flank(part[0] as Spot, -1).reverse(), ...line, ...flank(part.at(-1) as Spot, 1)];
+  });
+  const isStop = gaps === "stop";
+  return {
+    readings,
+    stretches: stretches.filter((stretch) => stretch.length > 1),
+    bridges: isStop
+      ? parts.slice(1).map((part, index) => [parts[index]?.at(-1) as Spot, part[0] as Spot])
+      : [],
+    alone: isStop ? parts.filter((part) => part.length === 1).flat() : [],
+    yAt: heightOf(stretches.flat(), base),
+  };
+}
+
+/** The way of a line at one of its points: how much `y` grows for each px to the right. */
+export function slopeAt(line: readonly Spot[], index: number): number {
+  const a = line[Math.max(0, index - 1)] as Spot;
+  const b = line[Math.min(line.length - 1, index + 1)] as Spot;
+  return b.x === a.x ? 0 : (b.y - a.y) / (b.x - a.x);
+}
+
+function heightOf(spots: readonly Spot[], base: number): Series["yAt"] {
+  const last = spots.length - 1;
+  return (x) => {
+    if (last < 0) return base;
+    if (x <= (spots[0] as Spot).x) return (spots[0] as Spot).y;
+    if (x >= (spots[last] as Spot).x) return (spots[last] as Spot).y;
+    let [low, high] = [0, last];
+    while (high - low > 1) {
+      const middle = (low + high) >> 1;
+      if ((spots[middle] as Spot).x <= x) low = middle;
+      else high = middle;
+    }
+    const [a, b] = [spots[low] as Spot, spots[high] as Spot];
+    return b.x === a.x ? b.y : a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x);
+  };
+}
+
+/** The readings with a smooth curve between them, which is level at each top and each bottom. */
+function curved(readings: readonly Spot[]): Spot[] {
+  const rises = readings.slice(1).map((spot, i) => spot.y - (readings[i] as Spot).y);
+  const leans = readings.map((_, i) => {
+    const [a, b] = [rises[i - 1], rises[i]];
+    if (a === undefined || b === undefined || a * b <= 0) return 0;
+    return (2 * a * b) / (a + b);
+  });
+  return readings.flatMap((spot, i) => {
+    const next = readings[i + 1];
+    if (!next) return [spot];
+    const steps = Math.max(1, Math.ceil((next.x - spot.x) / STEP));
+    const [from, to] = [Math.min(spot.y, next.y), Math.max(spot.y, next.y)];
+    return Array.from({ length: steps }, (_, step) => {
+      const t = step / steps;
+      const [t2, t3] = [t * t, t * t * t];
+      const y =
+        (2 * t3 - 3 * t2 + 1) * spot.y +
+        (t3 - 2 * t2 + t) * (leans[i] as number) +
+        (3 * t2 - 2 * t3) * next.y +
+        (t3 - t2) * (leans[i + 1] as number);
+      return { x: spot.x + (next.x - spot.x) * t, y: clamp(y, from, to) };
+    });
+  });
+}
