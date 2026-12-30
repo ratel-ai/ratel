@@ -306,15 +306,15 @@ export function OverviewWidgets({
 
 /**
  * The agent's block in the grid: its cell has a height, and what is taller scrolls inside it. A box
- * that scrolls cuts what goes out of it. So it reaches out of its cell, over the gap, by the shadow
- * of a card (`surface-split`: 28 px down, 10 px to each side) and by a focus ring at the top. Its
- * padding gives that back, and nothing moves.
+ * that scrolls cuts what goes out of it. So it reaches 10 px out of its cell, for the shadow of the
+ * open card (9 px) and a focus ring (4 px), and its padding gives that back: nothing moves. It stays
+ * in the gap (16 px), so it covers no part of the next card.
  */
 function AgentBlock({ children }: { children: ReactNode }) {
   return (
     <div
       data-agent-block=""
-      className="-mx-2.5 -mt-1 -mb-7 flex min-h-0 flex-auto flex-col overflow-y-auto px-2.5 pt-1 pb-7"
+      className="-m-2.5 flex min-h-0 flex-auto flex-col overflow-y-auto p-2.5"
     >
       {children}
     </div>

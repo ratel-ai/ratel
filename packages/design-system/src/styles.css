@@ -518,9 +518,11 @@ button:not(:disabled),
   &[data-lifted="true"] {
     border-color: var(--ds-line-active);
   }
-  /* Each edge of a pile lies in the shadow of the card over it, so two of one paper stay two. */
+  /* Each edge of a pile lies in the shadow of the card over it, so two of one paper stay two. It is
+     short, so the agent's block on the Overview (`data-agent-block`), which scrolls, does not cut it. */
   &[data-pile],
-  [data-top] > & {
+  [data-top] &,
+  [data-agent-block] & {
     box-shadow: 0 5px 8px -4px rgb(0 0 0 / 0.38);
   }
 }

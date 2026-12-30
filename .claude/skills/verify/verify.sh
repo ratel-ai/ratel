@@ -625,7 +625,6 @@ for THEME in dark light; do
     fail "Tab shows no focus ring on the primary button in the $THEME theme"
 done
 ok "the primary button shows its focus ring in both themes"
-unset ADMIN_PASSWORD
 ab click 'button[type="submit"]' >/dev/null || fail "submit setup"
 ab wait --fn '!location.pathname.startsWith("/setup")' >/dev/null || fail "setup did not sign in"
 ACCOUNTS=$(docker exec "$DB_CONTAINER" psql -U ratel -d ratel -Atc \
