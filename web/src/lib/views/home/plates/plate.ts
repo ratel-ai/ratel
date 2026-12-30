@@ -4,7 +4,7 @@ import type { Spot } from "./series";
 
 /** What can change in a picture that stands: the ring has all of it, and the others nothing. */
 export type PlateState = {
-  /** A case that a person points at, or null. */
+  /** The place in the ring of the case that a person points at, or null. */
   pointed: number | null;
   /** How many of the moons that only the fix fills are full, in their order: 2.5 is two and a half. */
   filled: number;

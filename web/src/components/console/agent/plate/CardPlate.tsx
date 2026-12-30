@@ -35,7 +35,7 @@ const FILL = { after: 450, each: 190, most: 1600 };
 export type CardPlateProps = Pick<PlateFrame, "place" | "words"> & {
   picture: PlatePicture;
   paper: Paper;
-  /** A case of the ring that a person points at. */
+  /** The place in the ring of the case that a person points at: `moonOfCase` gives it. */
   pointed?: number | null;
   /** The last state, with no movement: a card behind another one. It moves when it comes to the front. */
   still?: boolean;
