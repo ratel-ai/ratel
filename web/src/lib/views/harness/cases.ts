@@ -107,7 +107,7 @@ const FAILED = sql<boolean>`(${traceTurns.errorCount} > 0 or ${traceTurns.abando
  * The closed turns of the project. The runs of a sandbox are left out: they are Ratel's own tests,
  * and a method must not learn from the scoring of an earlier candidate.
  */
-function ownTurns(projectId: string) {
+export function ownTurns(projectId: string) {
   return and(
     eq(traceTurns.projectId, projectId),
     eq(traceTurns.status, "closed"),

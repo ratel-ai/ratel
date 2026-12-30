@@ -18,6 +18,7 @@ import { wilsonInterval } from "@/lib/readings/stats";
 import { type AdviceDeps, liveAdviceDeps, loadRunAdvice } from "@/lib/views/harness/advice";
 import { changedCases } from "@/lib/views/harness/changed-cases";
 import { harnessEnabledForProject } from "@/lib/views/harness/gate";
+import { liveMapDeps, loadAgentMap, type MapDeps } from "@/lib/views/harness/map-load";
 import { playbookSection } from "@/lib/views/harness/playbook";
 import {
   agentAnswersOf,
@@ -52,7 +53,7 @@ import {
 import { liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
 
 /**
- * The Harness optimizer as tools (ADR-0039, `harness`): start a run, list the runs, read one
+ * The Harness optimizer as tools (ADR-0039, `harness`): read the parts of the agent, start a run, list the runs, read one
  * with its candidate and its two arms, approve and ship a candidate, and take the live playbook
  * back. A candidate is learned from captured text, so its text follows `content-access.ts`.
  */
@@ -64,6 +65,7 @@ export type HarnessOperationDeps = {
   ship: () => ShipDeps;
   track: () => TrackDeps;
   advice: () => AdviceDeps;
+  map: () => MapDeps;
   organizationIdOf: (projectId: string) => Promise<string | null>;
   contentOptIn: (projectId: string) => Promise<boolean>;
 };
@@ -75,6 +77,7 @@ const liveDeps: HarnessOperationDeps = {
   ship: liveShipDeps,
   track: () => liveTrackDeps(),
   advice: () => liveAdviceDeps(),
+  map: () => liveMapDeps(),
   organizationIdOf: async (projectId) => (await getOrganizationByProjectId(projectId))?.id ?? null,
   ...defaultContentAccessDeps,
 };
@@ -206,6 +209,29 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
             endedAt: endedAt?.toISOString() ?? null,
           },
           hint: "approve_harness_candidate makes a playbook live again.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "get_harness_map",
+      domain: "improvement",
+      title: "Get the parts of the agent",
+      description:
+        "The agent as its traces show it: system prompt, playbook, skills, LLM, tool catalog and tool calls, each with one fact and the suggestions that wait there. A suggestion is a harness candidate that beat the baseline and is not shipped, or an open fix (source fix: read it with get_fix). work says that a run trains the part now. known false means that the traces do not show the part.",
+      keywords: ["agent map", "agent parts", "what to improve", "harness suggestions"],
+      scope: "project",
+      mutates: false,
+      apiKeyScope: "evals:read",
+      params: z.object({ ...projectScoped }),
+      async execute(ctx) {
+        await requireEnabled(deps, ctx);
+        const mayRead = await mayReadContent(ctx, deps);
+        const map = await loadAgentMap(ctx.projectId, { mayRead }, deps.map());
+        return {
+          data: map,
+          hint: map.ready
+            ? "get_harness_run reads the result with its text. A person approves it."
+            : "get_fix reads a fix. start_harness_run learns a new prompt or playbook.",
         };
       },
     }),

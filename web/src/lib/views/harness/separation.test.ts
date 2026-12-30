@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { separation } from "./page-model";
+import { separation } from "./separation";
 
 test("a few changed cases are too close to separate, however one-sided they are", () => {
   assert.equal(separation(0, 0), "close");

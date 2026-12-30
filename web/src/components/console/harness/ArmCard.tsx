@@ -4,7 +4,8 @@ import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { fmtCost } from "@/lib/platform/format";
 import { formatDuration, formatPercent, MISSING } from "@/lib/synthesis/traces/v2/format";
-import type { ArmView, CaseLink, Separation } from "@/lib/views/harness/page-model";
+import type { ArmView, CaseLink } from "@/lib/views/harness/page-model";
+import type { Separation } from "@/lib/views/harness/separation";
 
 const VERDICT_TONE: Record<Separation, "success" | "danger" | "neutral"> = {
   better: "success",
