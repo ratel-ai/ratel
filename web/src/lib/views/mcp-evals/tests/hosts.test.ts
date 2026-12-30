@@ -194,6 +194,10 @@ test("the page keeps what it knows about a host until the next answer, and never
   const loaded = [view("a.example.com", "checking"), view("b.example.com", "checking")];
   const production = view("p.example.com", "refused");
   const read = [view("a.example.com", "alias", "an alias"), view("gone.example.com", "open")];
+  // An old "open" can be wrong now, for example after a person took a permission back.
+  const old = [view("a.example.com", "open"), view("b.example.com", "unchecked")];
+  assert.deepEqual(withAliases(loaded, { hosts: old, pending: true }), loaded);
+  assert.deepEqual(withAliases(loaded, { hosts: old, pending: false }), old);
 
   const first = withAliases([...loaded, production], { hosts: [], pending: true });
   assert.deepEqual(

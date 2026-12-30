@@ -58,6 +58,8 @@ export function ServerSettings({
   const formId = useId();
   const unset = secrets.filter(({ set }) => !set).length;
   const refused = hosts.filter(stopsRun).length;
+  // The aliases come later: they do not open a part of the page by themselves.
+  const [showsNetwork] = useState(refused > 0);
   return (
     <div className="flex max-w-3xl flex-col gap-4">
       {server.dockerfileRead ? null : (
@@ -96,7 +98,7 @@ export function ServerSettings({
       <Disclosure
         title="Network"
         hint={refused > 0 ? `${refused} refused` : networkHint(hosts.length)}
-        defaultOpen={refused > 0}
+        defaultOpen={showsNetwork}
       >
         <ServerNetwork projectId={projectId} server={server} canEdit={canEdit} now={now} />
       </Disclosure>
