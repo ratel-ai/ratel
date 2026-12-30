@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inProcessAstParser } from "../adapters/pgsql-ast-parser";
 import { compileRql } from "../compile";
+import { shapeRows } from "../domain/result";
 import { type RqlResultShape, resultShape } from "../domain/result-shape";
 
 /**
  * What the rows of a checked query are: one trace, session or span each, or neither, and which
  * output column holds a real id, a duration or a cost. The console draws its tables from this.
+ * And the value of a cell by the type of its column.
  */
 
 const NOW = new Date("2026-11-25T12:00:00.000Z");
@@ -138,4 +140,23 @@ test("a column under its own name says which column of the table it is", async (
     columns.map(({ source }) => source),
     ["trace_id", "cost_usd", undefined, undefined],
   );
+});
+
+test("a boolean cell is true, false or null, and a number cell keeps its 0 and 1", () => {
+  const { rows } = shapeRows(
+    [
+      [0, 0, 0, "0"],
+      [1, 1, 1, "1"],
+      [false, null, null, null],
+      [true, undefined, 0.5, "2"],
+    ],
+    ["boolean", "boolean", "number", "integer"],
+    { limit: 10, capped: true },
+  );
+  assert.deepEqual(rows, [
+    [false, false, 0, 0],
+    [true, true, 1, 1],
+    [false, null, null, null],
+    [true, null, 0.5, 2],
+  ]);
 });
