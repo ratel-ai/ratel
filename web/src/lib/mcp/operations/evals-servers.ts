@@ -174,8 +174,8 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       domain: "evals",
       title: "Set the eval profile of an MCP server",
       description:
-        "Sandbox evals of an MCP server, not the run_eval fix gate: use this tool to change how its image is built and its container starts: Dockerfile, stage, port, path, command, variables, open hosts, secret names. A field that you omit keeps its value. Changes data. Never give a secret value: a person sets it. Only a signed-in person can set disposableData to true.",
-      keywords: ["evals", "eval profile", "open hosts", "secret names"],
+        "Sandbox evals of an MCP server, not the run_eval fix gate: use this tool to change how its image is built and its container starts (Dockerfile, stage, port, path, command, variables, open hosts, secret names) and the date that the agent gets. A field that you omit keeps its value. Changes data. Never give a secret value: a person sets it. Only a signed-in person can set disposableData to true.",
+      keywords: ["evals", "eval profile", "open hosts", "secret names", "agent date"],
       scope: "project",
       mutates: true,
       apiKeyScope: "evals:write",

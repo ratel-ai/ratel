@@ -210,7 +210,7 @@ function ProfileForm({
   }
 
   const text = (
-    key: "port" | "path" | "buildContext" | "seedCommand",
+    key: "port" | "path" | "buildContext" | "seedCommand" | "agentDate",
     label: string,
     description: string,
   ) => (
@@ -327,21 +327,11 @@ function ProfileForm({
               "Seed command (optional)",
               "Runs in the container before the first call, to add test data.",
             )}
-            <Field
-              label="Date for the agent (optional)"
-              description="Set it when the test data is from a fixed time: agent tasks get it as today. Empty: the current UTC date."
-            >
-              {(control) => (
-                <Input
-                  {...control}
-                  type="date"
-                  max="9999-12-31"
-                  value={draft.agentDate}
-                  disabled={!canEdit}
-                  onChange={(event) => set({ agentDate: event.target.value })}
-                />
-              )}
-            </Field>
+            {text(
+              "agentDate",
+              "Date for the agent (optional)",
+              "As YYYY-MM-DD, when the test data is from a fixed time: agent tasks get it as today. Empty: the current UTC date.",
+            )}
             <Field
               label="Command (optional)"
               description="One argument on each line. Empty: the command of the image."

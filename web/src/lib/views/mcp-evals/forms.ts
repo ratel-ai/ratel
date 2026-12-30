@@ -122,7 +122,7 @@ export function profileOfDraft(
       env,
       tokenSecret: draft.tokenSecret || null,
       disposableData: draft.disposableData,
-      agentDate: draft.agentDate || null,
+      agentDate: draft.agentDate.trim() || null,
     },
   };
 }
