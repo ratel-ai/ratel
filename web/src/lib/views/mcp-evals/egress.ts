@@ -1,5 +1,5 @@
 import { Resolver } from "node:dns/promises";
-import { type HostPermit, hostStates, isIpv4, refusedHosts } from "./domain/hosts";
+import { type HostPermit, type HostView, hostStates, isIpv4, refusedHosts } from "./domain/hosts";
 import type { EgressPolicy } from "./server/server-container";
 
 /**
@@ -10,7 +10,13 @@ import type { EgressPolicy } from "./server/server-container";
  */
 export type EgressDecision =
   | { ok: true; policy: EgressPolicy }
-  | { ok: false; refused: string[]; message: string };
+  | {
+      ok: false;
+      refused: string[];
+      message: string;
+      /** What a person decides about it. Absent: a new run, or a change of the hosts, is enough. */
+      personStep?: string;
+    };
 
 /** DNS, one record type at a time: none for a name with no record. A lost answer throws. */
 export type HostDns = {
@@ -19,6 +25,8 @@ export type HostDns = {
   /** The next name of an alias (CNAME). */
   aliases(host: string): Promise<string[]>;
 };
+
+type Stopped = Extract<EgressDecision, { ok: false }>;
 
 const PARALLEL = 20;
 /** The gateway follows as many (`gateway-program.ts`). */
@@ -34,11 +42,12 @@ export async function decideEgress(
     .filter(({ state }) => state === "refused")
     .map(({ host }) => host);
   if (refused.length > 0) {
-    return {
-      ok: false,
+    const one = refused.length === 1;
+    return stopped(
+      `The production traces of the server show ${refused.join(", ")}, so Ratel does not open ${one ? "it" : "them"}. Take ${one ? "it" : "them"} off the eval profile, or let a person permit each host.`,
+      `A person ${takesOff(refused)}, or permits ${one ? "it" : "each one"}, ${IN_NETWORK}`,
       refused,
-      message: `The production traces of the server show ${refused.join(", ")}, so Ratel does not open ${refused.length === 1 ? "it" : "them"}. Take ${refused.length === 1 ? "it" : "them"} off the eval profile, or let a person permit each host.`,
-    };
+    );
   }
   const closed = refusedHosts(production, permits);
   // With no open host there is nothing that a refused host could hide behind.
@@ -46,7 +55,7 @@ export async function decideEgress(
     return { ok: true, policy: { allow: [], refused: [], refusedAddresses: [] } };
   }
   const addresses = new Set(closed.filter(isIpv4));
-  const names = closed.filter((host) => !isIpv4(host) && !host.includes(":"));
+  const names = closedNames(production, permits);
   const chains = new Map<string, AliasChain>();
   const questions = [
     // With no closed host, an alias has nothing to name.
@@ -60,10 +69,13 @@ export async function decideEgress(
   try {
     await inParallel(questions, (ask) => ask());
   } catch (error) {
+    if (error instanceof AliasesNotRead) {
+      return stopped(
+        `Ratel could not read the aliases of ${error.host}, so it opens no host. Start the run again. If it stops again, take ${error.host} off the eval profile.`,
+      );
+    }
     return stopped(
-      error instanceof AliasesNotRead
-        ? `Ratel could not read the aliases of ${error.host}, so it opens no host. Start the run again. If it stops again, take ${error.host} off the eval profile.`
-        : "Ratel could not read the addresses of the production hosts, so it opens no host. Start the run again.",
+      "Ratel could not read the addresses of the production hosts, so it opens no host. Start the run again.",
     );
   }
   const problem = aliasProblem(asked, chains, new Set(names));
@@ -72,6 +84,48 @@ export async function decideEgress(
     ok: true,
     policy: { allow: [...asked], refused: names, refusedAddresses: [...addresses] },
   };
+}
+
+/** The production names that nobody permitted: an alias can name one of them, and no IP address. */
+export function closedNames(
+  production: ReadonlySet<string>,
+  permits: readonly HostPermit[],
+): string[] {
+  return refusedHosts(production, permits).filter((host) => !isIpv4(host) && !host.includes(":"));
+}
+
+/**
+ * What a run would say about the aliases of each of these hosts, for a view. A host with no answer
+ * in the time limit is not in the result. After the limit there is no new question.
+ */
+export async function readAliases(
+  hosts: readonly string[],
+  closed: readonly string[],
+  dns: HostDns,
+  limitMs: number,
+): Promise<Map<string, Pick<HostView, "state" | "message">>> {
+  const read = new Map<string, Pick<HostView, "state" | "message">>();
+  if (hosts.length === 0) return read;
+  let late = false;
+  const inTime: HostDns = {
+    ...dns,
+    aliases: (name) => (late ? Promise.reject(new Error("late")) : dns.aliases(name)),
+  };
+  const all = inParallel(hosts, async (host) => {
+    const chain = await aliasChain(host, inTime).catch(() => null);
+    if (late || !chain) return;
+    const problem = aliasProblem([host], new Map([[host, chain]]), new Set(closed));
+    const state = problem === null ? "open" : problem.refused.length > 0 ? "alias" : "unclear";
+    read.set(host, { state, message: problem?.message ?? null });
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, limitMs);
+  });
+  await Promise.race([all, limit]);
+  clearTimeout(timer);
+  late = true;
+  return read;
 }
 
 /** DNS of this deployment. */
@@ -123,7 +177,7 @@ function aliasProblem(
   asked: readonly string[],
   chains: ReadonlyMap<string, AliasChain>,
   closed: ReadonlySet<string>,
-): EgressDecision | null {
+): Stopped | null {
   const found = asked.flatMap((host) => {
     const production = (chains.get(host)?.names ?? []).filter((name) => closed.has(name));
     return production.length > 0 ? [{ host, production }] : [];
@@ -136,6 +190,7 @@ function aliasProblem(
     const one = refused.length === 1;
     return stopped(
       `${pairs.join(", ")}. The production traces of the server show ${refused.join(", ")}, so Ratel does not open ${one ? "it" : "them"}. Take ${found.map(({ host }) => host).join(", ")} off the eval profile. Or add ${refused.join(", ")} to its hosts, and let a person permit ${one ? "it" : "each one"}.`,
+      `A person ${takesOff(found.map(({ host }) => host))}, or adds ${refused.join(", ")} to them and permits ${one ? "it" : "each one"}, ${IN_NETWORK}`,
       refused,
     );
   }
@@ -146,8 +201,14 @@ function aliasProblem(
   );
 }
 
-function stopped(message: string, refused: string[] = []): EgressDecision {
-  return { ok: false, refused, message };
+const IN_NETWORK = "in the Network section of the page of the server.";
+
+function takesOff(hosts: readonly string[]): string {
+  return `takes ${hosts.join(", ")} off the hosts of the eval profile`;
+}
+
+function stopped(message: string, personStep?: string, refused: string[] = []): Stopped {
+  return { ok: false, refused, message, ...(personStep ? { personStep } : {}) };
 }
 
 async function inParallel<T>(items: readonly T[], work: (item: T) => Promise<void>) {

@@ -140,6 +140,11 @@ export type StartExperimentResult =
        * message says the two ways on, and a plain push is not one of them.
        */
       onlyById?: true;
+      /**
+       * Set when the eval runs on an MCP server: its id, and what a person does on its page. Null:
+       * an agent or a new run lifts the refusal. The steps of a sandbox do not help a server.
+       */
+      server?: { id: string; personStep: string | null };
     };
 export type StartRefusal =
   | "sandboxes_off"

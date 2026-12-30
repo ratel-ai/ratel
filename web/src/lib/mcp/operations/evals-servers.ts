@@ -10,7 +10,13 @@ import {
 } from "@/lib/mcp/operations/content-access";
 import { mcpEventContext } from "@/lib/mcp/operations/health";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
-import { type ConsoleLink, defaultConsoleLink } from "@/lib/mcp/operations/person-steps";
+import {
+  type ConsoleLink,
+  defaultConsoleLink,
+  type PersonStep,
+  personStepOf,
+  stepFields,
+} from "@/lib/mcp/operations/person-steps";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { getProjectById } from "@/lib/platform/projects/queries";
 import { type ServerEventName, trackServerEvent } from "@/lib/platform/telemetry";
@@ -174,8 +180,8 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       domain: "evals",
       title: "Set the eval profile of an MCP server",
       description:
-        "Sandbox evals of an MCP server, not the run_eval fix gate: use this tool to change how its image is built and its container starts: Dockerfile, stage, port, path, command, variables, open hosts, secret names. A field that you omit keeps its value. Changes data. Never give a secret value: a person sets it. Only a signed-in person can set disposableData to true.",
-      keywords: ["evals", "eval profile", "open hosts", "secret names"],
+        "Sandbox evals of an MCP server, not the run_eval fix gate: use this tool to change how its image is built and its container starts (Dockerfile, stage, port, path, command, variables, open hosts, secret names) and the date that the agent gets. A field that you omit keeps its value. Changes data. Never give a secret value: a person sets it. Only a signed-in person can set disposableData to true.",
+      keywords: ["evals", "eval profile", "open hosts", "secret names", "agent date"],
       scope: "project",
       mutates: true,
       apiKeyScope: "evals:write",
@@ -229,6 +235,13 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
           .boolean()
           .optional()
           .describe("True lets tools that can write run. A signed-in person decides it."),
+        agentDate: z
+          .string()
+          .nullable()
+          .optional()
+          .describe(
+            "The date that the reference agent gets as today, as YYYY-MM-DD. Set it when the test data of the server is from a fixed time. Null: the current UTC date. Direct calls do not use it.",
+          ),
       }),
       async execute(ctx, { projectId: _, serverId, ...input }) {
         await requireOn(deps, ctx.projectId);
@@ -336,7 +349,15 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
         await requireOn(deps, ctx.projectId);
         const subject = await subjectOf(deps, ctx);
         const started = await checkServer(subject, serverId, requester(ctx.auth), deps.service());
-        if (!started.ok) throw refusal(started);
+        if (!started.ok) {
+          const { personStep = null } = started;
+          const step = personStepOf(
+            { ...started, server: { id: serverId, personStep } },
+            ctx.projectId,
+            deps.consoleUrl,
+          );
+          throw refusal(started, step);
+        }
         await track(deps, ctx, "feature.mcp_evals.check_started", { server_id: serverId });
         return {
           data: { serverId, runId: started.runId },
@@ -488,14 +509,11 @@ function noContent(deps: EvalsServerOperationDeps, { projectId }: OperationConte
   );
 }
 
-function refusal({
-  reason,
-  message,
-}: {
-  reason: keyof typeof ERROR_CODES;
-  message: string;
-}): McpOperationError {
-  return new McpOperationError(ERROR_CODES[reason], message, { reason });
+function refusal(
+  { reason, message }: { reason: keyof typeof ERROR_CODES; message: string },
+  step: PersonStep | null = null,
+): McpOperationError {
+  return new McpOperationError(ERROR_CODES[reason], message, { reason, ...stepFields(step) });
 }
 
 function nextStep(server: ServerEvalView): string {
@@ -510,6 +528,10 @@ function nextStep(server: ServerEvalView): string {
       const refused = hosts.filter(({ state }) => state === "refused").map(({ host }) => host);
       if (image.readyVersionId && refused.length > 0) {
         return `No run starts while the profile has a refused host: ${refused.join(", ")}. A person permits it, or evals_server_set_profile takes it out.`;
+      }
+      const stopped = hosts.flatMap(({ message }) => message ?? []);
+      if (image.readyVersionId && stopped.length > 0) {
+        return `No run starts with the present hosts. ${stopped.join(" ")}`;
       }
       const unset = secrets.filter(({ set }) => !set).map(({ name }) => name);
       if (image.readyVersionId && unset.length > 0) {

@@ -1,4 +1,5 @@
 import { consoleUrl } from "@/lib/mcp/public-origin";
+import { mcpServerHref } from "@/lib/views/evals/paths";
 import { sandboxesHref, sandboxHref } from "@/lib/views/sandboxes";
 import { contentPersonStep } from "./content-access";
 
@@ -35,10 +36,18 @@ export function personStepOf(
     versionStatus?: string | undefined;
     /** On `not_ready`: only versions of pull requests or other branches are ready. */
     onlyById?: boolean | undefined;
+    /** The run of an MCP server: it brings its own step, or null for none. */
+    server?: { id: string; personStep: string | null } | undefined;
   },
   projectId: string,
   link: ConsoleLink,
 ): PersonStep | null {
+  if (refusal.server) {
+    const { id, personStep } = refusal.server;
+    return personStep === null
+      ? null
+      : { personStep, consoleUrl: link(mcpServerHref(projectId, id)) };
+  }
   switch (refusal.reason) {
     case "missing_secrets":
       return {
