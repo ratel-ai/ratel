@@ -1,4 +1,5 @@
-import { and, desc, eq, gt, inArray, isNull, max } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, isNull, max, sql } from "drizzle-orm";
+import { promptVersions } from "@/lib/catalog/agent-config/schema";
 import { candidateTexts, type HarnessDb } from "./queries";
 import { dropHardCases, saveHardCases } from "./rounds";
 import {
@@ -116,6 +117,38 @@ export async function nextPlaybook(projectId: string, db: HarnessDb): Promise<nu
     .from(harnessShipments)
     .where(and(eq(harnessShipments.projectId, projectId), eq(harnessShipments.kind, "playbook")));
   return Math.max(copied?.version ?? 0, shipped?.version ?? 0) + 1;
+}
+
+/**
+ * When the live prompt or playbook last changed: a text of Harness that went live or was taken back, or a
+ * new text of a Catalog prompt. A prompt that a person only adds to the Catalog changes no agent. Null:
+ * no change is known.
+ */
+export async function lastLiveChange(projectId: string, db: HarnessDb): Promise<Date | null> {
+  const { promptId, version, publishedAt, text } = promptVersions;
+  const versions = db
+    .select({
+      text,
+      publishedAt,
+      previous: sql<
+        string | null
+      >`lag(${text}) over (partition by ${promptId} order by ${version})`.as("previous"),
+    })
+    .from(promptVersions)
+    .where(and(eq(promptVersions.projectId, projectId), isNotNull(publishedAt)))
+    .as("versions");
+  const [[harness], [catalog]] = await Promise.all([
+    db
+      .select({ live: max(harnessLiveTexts.liveAt), ended: max(harnessLiveTexts.endedAt) })
+      .from(harnessLiveTexts)
+      .where(eq(harnessLiveTexts.projectId, projectId)),
+    db
+      .select({ at: max(versions.publishedAt) })
+      .from(versions)
+      .where(sql`${versions.previous} <> ${versions.text}`),
+  ]);
+  const times = [harness?.live, harness?.ended, catalog?.at].flatMap((at) => at?.getTime() ?? []);
+  return times.length > 0 ? new Date(Math.max(...times)) : null;
 }
 
 /** Every time that these candidates were live, the newest first. */

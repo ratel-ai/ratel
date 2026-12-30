@@ -310,10 +310,14 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
     for a rule under 80%, also on a healthy agent when the rule is too strict. Ratel cannot know which one
     it is, so a person must look.
     - The dialog that turns a part on names each rule under 80%, with its rate, its scored tasks and a link
-      to change it. The person can still turn the part on. The page keeps the warning while the part is on,
-      and the MCP answer has it too.
-    - A rate counts only the scores of the present reading of the judge (decision 21) in the last 35 days.
-      It needs 40 scored tasks, the least that Ratel acts on. With fewer, Ratel says that it is not known.
+      to change it. The person can still turn the part on. While the part is on, the page has one line that
+      opens the same details. It never moves the result. The MCP answer has the same rates.
+    - A rate counts only the scores of the present reading of the judge (decision 21) in the last 35 days,
+      since the last edit of the rule and since the live prompt or playbook last changed. It needs 40 scored
+      tasks, the least that Ratel acts on. With fewer, the dialog says that it is not known, and the page
+      says nothing.
+    - With such a rule, the status does not say that quality is normal, also when chance can explain the
+      rate and Ratel starts no round.
 
 23. **A result that the test could not judge is shown as "Not tested", and is not "no gain"**
     (`untested.ts`). The stand-in agent of Ratel cannot know a new fact: a model makes up each tool answer

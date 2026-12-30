@@ -1,4 +1,4 @@
-import { Page, PageBody } from "@ratel/design-system/page-header";
+import { PageBody } from "@ratel/design-system/page-header";
 import { Callout, Skeleton } from "@ratel/design-system/states";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -56,33 +56,34 @@ const readHealing = cache((projectId: string) => loadSelfHealing(projectId, live
 /** What an address opens. With no part and no run: the part that needs a person. */
 export type HarnessAddress = { projectId: string; part?: string; runId?: string };
 
-/**
- * A call, not a component, so each page itself returns the frame. Synchronous: it draws its header,
- * then the action and the body each in a Suspense.
- */
-export function harnessScreen(params: Promise<HarnessAddress>) {
+/** The header that each address draws first. Only its action waits, for the project. */
+export function HarnessHeader({ params }: { params: Promise<HarnessAddress> }) {
   return (
-    <Page>
-      <ConsoleHeader
-        title="Harness"
-        crumbs={fixesCrumbs()}
-        description={HARNESS_DESCRIPTION}
-        actions={
-          <Suspense fallback={<Skeleton className="h-8 w-24" />}>
-            {params.then(({ projectId }) => (
-              <HarnessActions projectId={projectId} />
-            ))}
-          </Suspense>
-        }
-      />
-      <PageBody wide>
-        <Suspense fallback={<HarnessSkeleton />}>
-          {params.then((address) => (
-            <HarnessBody {...address} />
+    <ConsoleHeader
+      title="Harness"
+      crumbs={fixesCrumbs()}
+      description={HARNESS_DESCRIPTION}
+      actions={
+        <Suspense fallback={<Skeleton className="h-8 w-24" />}>
+          {params.then(({ projectId }) => (
+            <HarnessActions projectId={projectId} />
           ))}
         </Suspense>
-      </PageBody>
-    </Page>
+      }
+    />
+  );
+}
+
+/** What is under the header, for each address. */
+export function HarnessContent({ params }: { params: Promise<HarnessAddress> }) {
+  return (
+    <PageBody wide>
+      <Suspense fallback={<HarnessSkeleton />}>
+        {params.then((address) => (
+          <HarnessBody {...address} />
+        ))}
+      </Suspense>
+    </PageBody>
   );
 }
 

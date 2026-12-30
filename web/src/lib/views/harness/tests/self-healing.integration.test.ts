@@ -231,6 +231,51 @@ for (const part of ["playbook", "prompt"] as const) {
   });
 }
 
+test("a project that healed has no warning from the scores before the new version, and the status agrees with a rule that is low now", async () => {
+  const t = await world({ prompt: true, playbook: true });
+  const { version } = t.prompt;
+  await t.traffic({ ...HEALTHY, promptVersion: version });
+  await t.traffic({ ...DROPS.prompt, tasks: 400, promptVersion: version });
+  await t.tick(0);
+  const before = await t.healing();
+  assert.equal(
+    before.settings.ruleWarning.low?.rules.length,
+    3,
+    "the bad week counts until a change",
+  );
+  const [run] = await t.runs();
+  assert.ok(run);
+  const [candidate] = await candidatesOf(run.id, t.db);
+  assert.ok(candidate);
+  await t.tick(1);
+  const input = { projectId: t.projectId, candidateId: candidate.id, actor: "user_1" };
+  assert.ok((await shipHarnessCandidate(input, t.person)).ok);
+  assert.equal(
+    (await t.healing()).settings.ruleWarning.low,
+    null,
+    "no score of the new version yet",
+  );
+
+  const live = { days: [-1.05, -9], promptVersion: version + 1 } as const;
+  await t.traffic({ ...live, tasks: 120, fails: (n) => n % 40 === 0 });
+  await t.tick(9);
+  const healed = await t.healing();
+  assert.equal(healed.settings.ruleWarning.low, null);
+  assert.equal(healed.settings.ruleWarning.unknown, null);
+  assert.equal((await t.decisions()).at(-1)?.code, "normal");
+  assert.equal(healed.status.prompt.text, "Quality is normal. Nothing to do.");
+
+  // The same day, with failures that are too few to be sure of: the rate is low, and no round starts.
+  await t.traffic({ ...live, days: [-2, -9], tasks: 120, fails: every(2) });
+  const low = await t.healing();
+  assert.equal(low.settings.ruleWarning.low?.rules.length, 3);
+  assert.match(
+    low.settings.ruleWarning.low?.why ?? "",
+    /Only the tasks since \d{4}-\d\d-\d\d count/,
+  );
+  assert.equal(low.status.prompt.text, "Quality did not fall, but 3 rules are low.");
+});
+
 test("with both parts off, no round starts and nothing is decided or told", async () => {
   const t = await world({ prompt: false, playbook: false });
   await t.traffic(HEALTHY);

@@ -163,6 +163,18 @@ test("a drop inside chance, and a healthy week, start nothing", async () => {
   assert.equal((await quiet.watch())?.code, "too_few_tasks");
 });
 
+test("a rule under 80% that chance can explain starts nothing, and the reason does not call it normal", async () => {
+  const t = await setup();
+  await t.traffic(lastWeek({ tasks: 60, fails: every(4) }));
+  const decision = await t.watch();
+  assert.equal(decision?.code, "normal", decision?.reason);
+  assert.match(
+    decision?.reason ?? "",
+    /passes 75%.*Ratel wants 80%, but so few tasks do not prove/,
+  );
+  assert.doesNotMatch(decision?.reason ?? "", /No rule is below|is normal/);
+});
+
 test("scores of two readings of a judge are never compared: Ratel sees no drop, and says why it waits", async () => {
   const t = await setup();
   const since = new Date(NOW.getTime() - 3 * DAY_MS).toISOString();

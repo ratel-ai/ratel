@@ -13,6 +13,7 @@ const decision = (day: string, over: Partial<HarnessDecisionRow>): HarnessDecisi
     part: null,
     runId: null,
     reason: "Quality is normal.",
+    numbers: { rules: [], place: null, toolErrors: null, confirms: null },
     ...over,
   }) as HarnessDecisionRow;
 
@@ -189,6 +190,8 @@ test("the status of a part puts what a person must act on first", () => {
       ...over,
     }).text;
   assert.equal(of({}), "Quality is normal. Nothing to do.");
+  assert.equal(of({ lowRules: 1 }), "Quality did not fall, but 1 rule is low.");
+  assert.equal(of({ lowRules: 3 }), "Quality did not fall, but 3 rules are low.");
   assert.match(of({ isWorse: true, waits: true }), /worse with the new prompt/);
   assert.match(of({ waits: true }), /waits for you/);
   assert.match(of({ isOn: false }), /does not train the prompt by itself/);

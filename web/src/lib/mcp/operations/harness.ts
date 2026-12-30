@@ -236,7 +236,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "List what Ratel decided for Harness",
       description:
-        "What Ratel saw in the live quality of the project each day while a part is on, newest first: normal, started (a round, with its run id), waited or blocked, the part that the cause points at, the reason in words, and the numbers (the pass rate of each eval rule now and in the 4 weeks before, the place of the failures, tool errors, corrections). history tells the same story in sentences, with what went live and how live quality changed after it.",
+        "What Ratel saw in live quality each day while a part is on, newest first: normal, started (with its run id), waited or blocked, the part to blame, the reason, and the numbers (each eval rule's pass rate now and in the 4 weeks before, where tasks fail, tool errors, corrections). history tells it in sentences, with what went live and how live quality changed after it.",
       keywords: ["self-healing", "why did harness", "quality drop", "harness history"],
       scope: "project",
       mutates: false,
@@ -270,7 +270,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "writes",
       title: "Change the harness settings",
       description:
-        "Turn a part (prompt, playbook) on or off, or set the monthly limit in USD. A part that is on lets Ratel score live tasks and start training by itself, which spends money: call it only after a person said yes. It publishes nothing. A part needs 3 approved eval rules, and the prompt needs a prompt that Ratel can read. The answer warns about each rule that passes less than 80% of the live tasks: tell the person. The project agent cannot change them.",
+        "Turn a part (prompt, playbook) on or off, or set the monthly limit in USD. A part that is on lets Ratel score live tasks and train by itself, which spends money: call it only after a person said yes. It publishes nothing. A part needs 3 approved eval rules, and the prompt one that Ratel can read. Tell the person each rule that the answer warns about. The project agent cannot change them.",
       keywords: ["turn on harness", "self-healing", "monthly limit", "harness budget"],
       scope: "project",
       mutates: true,
@@ -410,7 +410,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "writes",
       title: "Put the version before a harness text back",
       description:
-        "Take back a candidate that is live. Shipped: the text from before goes live again as a new version, a prompt in the Catalog and a playbook in GET /v1/agent-config. Copied: Ratel cannot change the agent's code, so this keeps that the person put the old text back; baseText or basePlaybook of get_harness_run has it. The cases that got worse guard the next run. It changes what the live agent reads: call it only after a person said yes.",
+        "Take back a candidate that is live. Shipped: the text from before goes live again as a new version, a prompt in the Catalog and a playbook in GET /v1/agent-config. Copied: this only keeps that the person put the old text back; baseText or basePlaybook of get_harness_run has it. The cases that got worse guard the next run. It changes the live agent: call it only after a person said yes.",
       keywords: ["roll back", "restore prompt", "worse on live traffic", "undo harness"],
       scope: "project",
       mutates: true,
@@ -494,7 +494,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "Get a harness run",
       description:
-        "One harness run: its candidate with the full new prompt or playbook; result, the pass rate before and after, if the test proves the gain, how it was trained, and the changed cases with question, both answers and verdicts; the arms (baseline, and prompt or playbook). Once a candidate is live (shipped, seen in new traces, or marked by a person), live compares the prediction with the live scorers: better, no_change, worse or not_enough_data. notTested: a model made up too many tool answers, so the test says nothing about the candidate.",
+        "One harness run: its candidate with the full new prompt or playbook; result, with the pass rate before and after, if the test proves the gain, and the changed cases with both answers and verdicts; the arms. live compares a live candidate with the prediction: better, no_change, worse or not_enough_data. notTested: made-up tool answers, so the test says nothing about the candidate.",
       keywords: ["harness results", "before and after", "proof", "live result", "prompt candidate"],
       scope: "project",
       mutates: false,

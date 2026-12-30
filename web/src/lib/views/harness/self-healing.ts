@@ -70,6 +70,7 @@ export async function loadSelfHealing(
       waits: waiting.has(part),
       round: latest?.runId ? history.rounds.get(latest.runId) : undefined,
       live,
+      lowRules: settings.ruleWarning.low?.rules.length ?? 0,
     });
   return {
     settings,

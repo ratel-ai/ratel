@@ -6,6 +6,7 @@ import {
   MODEL_SHARE,
   NEW_TOOL_SHARE,
   ONE_PLACE_SHARE,
+  RECENT_DAYS,
   SIMILAR_FAILURES,
   SURE_Z,
   TOOL_ERRORS_ROSE,
@@ -222,6 +223,20 @@ export function placeId({ kind, key }: Pick<Place, "kind" | "key">): string {
   return `${kind}:${key}`;
 }
 
+/** Whether the rule passes less than the floor now, also when chance can still explain it. */
+export function isUnderFloor({ recent }: Pick<RuleLevel, "recent">): boolean {
+  return recent.runs >= MIN_SCORED && recent.passRate !== null && recent.passRate < FLOOR;
+}
+
+/** Why Ratel does nothing about the rules that are under the floor. Empty: none is. */
+export function underFloorText(rules: readonly RuleLevel[]): string {
+  const said = rules
+    .filter(isUnderFloor)
+    .map(({ name, recent }) => `"${name}" passes ${fmtPercent(recent.passRate)}`);
+  if (said.length === 0) return "";
+  return `${said.join(", ")}. Ratel wants ${fmtPercent(FLOOR)}, but so few tasks do not prove that ${said.length === 1 ? "it is" : "they are"} lower.`;
+}
+
 /** What is lower, in words: first the rule that fell the most, then the ones only under the floor. */
 export function dropText(rules: readonly RuleLevel[]): string {
   const change = ({ normal, recent }: RuleLevel) => (recent.passRate ?? 1) - (normal.passRate ?? 1);
@@ -236,7 +251,7 @@ export function dropText(rules: readonly RuleLevel[]): string {
   const { name, recent, normal } = first;
   const said = drops.includes(first)
     ? `"${name}" fell from ${fmtPercent(normal.passRate)} to ${fmtPercent(recent.passRate)}`
-    : `"${name}" passes only ${fmtPercent(recent.passRate)}, and Ratel wants ${fmtPercent(FLOOR)}`;
+    : `"${name}" passes only ${fmtPercent(recent.passRate)} in the last ${RECENT_DAYS} days, and Ratel wants ${fmtPercent(FLOOR)}`;
   if (others.length === 0) return `${said}.`;
   const many = others.length === 1 ? "rule" : "rules";
   if (drops.length === rules.length) return `${said}, and ${others.length} more ${many} fell.`;
