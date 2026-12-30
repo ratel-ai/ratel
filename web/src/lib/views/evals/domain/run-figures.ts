@@ -122,7 +122,7 @@ export function compareFigures(
 
 /**
  * The figures of `compareFigures` for two runs of one eval. A variant reads the variant of the
- * baseline with the same params, else the baseline run when it has one set of params only. Null for
+ * baseline with the same params, else the baseline run when it has no matrix. Null for
  * two evals and for a suite run: they can run different agents.
  */
 export function figureDifferences(
@@ -142,7 +142,7 @@ export function figureDifferences(
         : compareFigures(baseline.trials, candidate.trials, cases),
     variants: after.map(({ index, params }) => {
       const same = before.find((one) => paramsKey(one.params) === paramsKey(params));
-      const trials = same ? of(baseline, same.index) : before.length <= 1 ? baseline.trials : null;
+      const trials = same ? of(baseline, same.index) : before.length === 0 ? baseline.trials : null;
       return { index, comparison: trials && compareFigures(trials, of(candidate, index), cases) };
     }),
   };

@@ -102,7 +102,11 @@ function figuresOf(
   const labelOf = (index: number) =>
     paramsText(variants.find((one) => one.index === index)?.params ?? {});
   if (found.run) {
-    return [{ label: variants[0] ? labelOf(variants[0].index) : null, ...text(found.run) }];
+    // At most one variant on each side. With other params before, the label has both.
+    const labels = [before.experiment.variants[0], variants[0]].flatMap((one) =>
+      one ? [paramsText(one.params)] : [],
+    );
+    return [{ label: [...new Set(labels)].join(" → ") || null, ...text(found.run) }];
   }
   if (found.variants.length === 0) return [{ label: null, missing: BEFORE_IS_MATRIX }];
   return found.variants.map(({ index, comparison }) => ({
