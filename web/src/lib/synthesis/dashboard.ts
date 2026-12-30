@@ -86,6 +86,8 @@ export type BreakdownView = {
   historyUncachedRate: number | null;
   /** Some history is of calls that did not report their cache use, so the rate is of the others. */
   historyPartial: boolean;
+  /** All the history seen, reported or not, is enough of the input to speak of its growth. */
+  historyMeasured: boolean;
 };
 
 export type DashboardModel = {
@@ -349,9 +351,12 @@ const sumAllCat = (v: CategoryValues) => CHART_CATEGORIES.reduce((s, k) => s + v
  */
 const MIN_MEASURED_SHARE = 0.05;
 
+const isMeasured = (measured: number, total: number) =>
+  measured > 0 && measured >= MIN_MEASURED_SHARE * total;
+
 /** `part / measured`, or null when `measured` is too little of `total` to speak for it. */
 function measuredRate(part: number, measured: number, total: number): number | null {
-  return measured > 0 && measured >= MIN_MEASURED_SHARE * total ? part / measured : null;
+  return isMeasured(measured, total) ? part / measured : null;
 }
 
 /** Roll a per-day breakdown timeline up into totals + the two waste rates. */
@@ -372,6 +377,7 @@ function buildBreakdownView(days: BreakdownDay[], inputTokens: number): Breakdow
     toolsUnusedRate: measuredRate(toolsUnusedTotal, toolsFull, inputTokens),
     historyUncachedRate: measuredRate(historyUncachedTotal, historyFull, inputTokens),
     historyPartial: days.some((d) => d.historyUnreported > 0),
+    historyMeasured: isMeasured(historyFull + sum((d) => d.historyUnreported), inputTokens),
   };
 }
 
@@ -872,7 +878,7 @@ export function buildSuggestions(model: DashboardModel): Suggestion[] {
   if (
     share("history") >= 0.2 ||
     mostlyUncached ||
-    (trend.history === "up" && share("history") >= MIN_MEASURED_SHARE)
+    (trend.history === "up" && breakdown.historyMeasured)
   ) {
     const growing = trend.history === "up";
     out.push({

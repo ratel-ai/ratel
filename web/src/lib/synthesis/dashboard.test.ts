@@ -378,6 +378,38 @@ test("an export that sends a call's text and its usage on two spans keeps its wa
   assert.equal(split(2_000), 1, "150 of 2,000 is 7.5%");
   assert.equal(split(3_001), null, "150 of 3,001 is not 5%");
   assert.equal(split(0), null, "with no usage at all, the sources are the total");
+
+  // 240 history tokens of 4,000 reported (6%) and of 6,000 in the sources (4%).
+  const days = ["2026-06-23", DAY];
+  const growing = (inputTokens: number) =>
+    buildSuggestions(
+      buildDashboardModel(
+        days.map((day, i) =>
+          historyRow({
+            day,
+            spend: {
+              skills: 0,
+              tools: 0,
+              history: 100 + 40 * i,
+              memory: 0,
+              user_input: 1_880,
+              unattributed: 1_000,
+            },
+            splits: {
+              tools_used: 0,
+              tools_unused: 0,
+              history_cached: 60 + 24 * i,
+              history_uncached: 40 + 16 * i,
+            },
+            historyUncachedReported: 40 + 16 * i,
+            inputTokens,
+          }),
+        ),
+        days,
+      ),
+    ).map((suggestion) => suggestion.title);
+  assert.deepEqual(growing(2_000), ["History keeps growing"]);
+  assert.deepEqual(growing(2_500), [], "240 of 5,000 is not 5%");
 });
 
 test("history that grows on a tiny sample raises no suggestion", () => {
