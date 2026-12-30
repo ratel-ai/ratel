@@ -41,7 +41,10 @@ test("the text of an error has no column: the fix says so, names get_span and ke
     for (const name of ["error_message", "status_message"]) {
       const { code, fix } = await refused(`select ${name} from ${table.name}`);
       assert.equal(code, "unknown_column");
-      assert.match(fix, /^RQL has no column for the text of an error\. .*get_span/);
+      assert.match(
+        fix,
+        /^RQL has no column for the text of an error\. .*attributes\['error\.type'\].*get_span/,
+      );
       assert.doesNotMatch(fix, /Did you mean/);
       assert.ok(fix.endsWith(`${table.columns.map((column) => column.name).join(", ")}.`), fix);
     }
@@ -128,7 +131,16 @@ test("a text that does not parse gives the RQL form of what it tried", async () 
       "Write time_bucket('6 hours', ",
     ],
     ["select quantile(0.95)(duration_ms) from traces", "Write percentile(duration_ms, 0.95)"],
-    ["select trace_id from traces where started_at > now() - interval 1 day", "since"],
+    ["select trace_id from traces where started_at > now() - interval 1 day", "not the query"],
+    [
+      "select trace_id from traces where tools not contains 'x'",
+      "Write not contains(tools, 'value')",
+    ],
+    ["select time_bucket(6 hours, known_at) from tool_calls", "time_bucket('6 hours', known_at)"],
+    [
+      "select time_bucket(1 hour, last_trace_at) from sessions",
+      "time_bucket('1 hour', last_trace_at)",
+    ],
   ];
   for (const [text, form] of cases) {
     const error = await refused(text);
@@ -136,6 +148,71 @@ test("a text that does not parse gives the RQL form of what it tried", async () 
     assert.ok(error.fix.includes(form), `${text}: ${error.fix}`);
     assert.ok(error.fix.includes("Write one SELECT statement: select <columns>"), error.fix);
   }
+});
+
+test("a text that RQL cannot correct for sure gets the grammar alone", async () => {
+  for (const text of [
+    "select trace_id from traces where has_error and contains  (tools, 'x') and and",
+    "select trace_id from traces where nope contains 'x'",
+    "select time_bucket(0 hour, started_at) from traces",
+    "select quantileExact(95)(duration_ms) from traces",
+    "select quantile(.)(duration_ms) from traces",
+    "select quantile(0.5)(nope) from traces",
+    "select trace_id -- tools contains y\nfrom traces where and",
+    "select time_bucket(1 day, d) from (select started_at as d from traces) as s",
+  ]) {
+    const error = await refused(text);
+    assert.equal(error.code, "syntax_error", text);
+    assert.match(error.fix, /^Write one SELECT statement/, text);
+  }
+});
+
+test("a bucket size that RQL does not have, or cannot read, is never replaced with another one", async () => {
+  for (const text of [
+    "select date_trunc('month', started_at) from traces",
+    "select time_bucket(started_at, '1 month') from traces",
+    "select toStartOfInterval(started_at, interval '6 hours') from traces",
+    "select toStartOfInterval(started_at, interval 1 month) from traces",
+  ]) {
+    const { fix } = await refused(text);
+    assert.ok(
+      fix.includes("time_bucket('<n> minute|hour|day|week', started_at)"),
+      `${text}: ${fix}`,
+    );
+  }
+});
+
+test("each time_bucket, contains and percentile call that a fix suggests compiles", async () => {
+  for (const table of RQL_TABLES) {
+    const time = TIME_COLUMN[table.name];
+    for (const call of [
+      "toStartOfHour(nope)",
+      `toStartOfHour(${time})`,
+      `date_trunc('week', ${time})`,
+      `time_bucket(${time}, '2 days')`,
+      "time_bucket('1 day')",
+      "time_bucket(5 minutes)",
+      `toStartOfInterval(${time}, interval 6 hour)`,
+      "quantile(0.9)(duration_ms)",
+      "quantile(0.9)(cost_usd)",
+      "tools contains 'x'",
+      "models not contains 'x'",
+    ]) {
+      const { fix } = await refused(`select ${call} from ${table.name}`);
+      const suggested =
+        /^(?:Use|Write) ((?:not )?(?:time_bucket|contains|percentile)\(.*?\))\./.exec(fix)?.[1];
+      if (!suggested) continue;
+      const result = await compileRql(`select ${suggested} as x from ${table.name}`, { now: NOW });
+      assert.ok(result.ok, `${call} on ${table.name}: ${suggested}`);
+    }
+  }
+});
+
+test("a subquery gives a near name of its own columns, also for the text of an error", async () => {
+  const { fix } = await refused(
+    "select error_message from (select attributes['error.message'] as error_msg from events) as s",
+  );
+  assert.equal(fix, "Did you mean error_msg? The columns of the subquery are error_msg.");
 });
 
 test("a syntax fix ignores what is inside a text literal, and reads a long text in linear time", () => {
