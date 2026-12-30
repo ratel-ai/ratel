@@ -8,11 +8,16 @@ import {
   runFigures,
   timeText,
 } from "../domain/run-figures";
+import { snapshotOf } from "../domain/score";
+import { scoreRun } from "../experiments";
+import { NO_REFUND } from "./support";
 
 const trial = (costUsd: number | null, durationMs: number | null, caseId = "a"): FigureTrial => ({
   caseVersionId: `${caseId}-v1`,
   costUsd,
   durationMs,
+  result: "pass",
+  reason: null,
 });
 
 /** A case with the same version id in both runs, unless one side has none. */
@@ -160,4 +165,40 @@ test("with a trial that has no time, the text says how many and gives no differe
   );
   assert.equal(slower.timeChange, null);
   assert.equal(timeText(slower), "4.2 s → 4.2 s (no time: 2 of 3 runs after)");
+});
+
+test("an agent that ends with an error is not a fast one, and a failed score keeps its time", async () => {
+  const run = (over: object) =>
+    scoreRun(
+      {
+        scorerSnapshots: { "a-v1": [snapshotOf(NO_REFUND)] },
+        target: { kind: "sandbox" },
+      } as never,
+      { caseVersionId: "a-v1" } as never,
+      {} as never,
+      { traceId: null, reason: null, ...over } as never,
+      {} as never,
+    );
+  // The start of a container in command mode takes some time, also when it fails.
+  const broke = await run({
+    status: "failed",
+    result: {
+      toolCalls: [],
+      usage: { durationMs: 151 },
+      error: { type: "exit", message: "exit code 125" },
+    },
+  });
+  const failedScore = await run({
+    status: "completed",
+    result: {
+      output: {},
+      toolCalls: [{ name: "refund_order", arguments: {}, source: "fake" }],
+      usage: { durationMs: 3_000 },
+    },
+  });
+  assert.deepEqual([broke.result, failedScore.result], ["fail", "fail"]);
+  const of = (outcome: Pick<FigureTrial, "costUsd" | "durationMs" | "result" | "reason">) =>
+    runFigures([{ caseVersionId: "a-v1", ...outcome }]);
+  assert.deepEqual([of(broke).medianMs, of(broke).noTime], [null, 1]);
+  assert.deepEqual([of(failedScore).medianMs, of(failedScore).noTime], [3_000, 0]);
 });

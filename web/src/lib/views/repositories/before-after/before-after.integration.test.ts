@@ -77,7 +77,7 @@ function summary(id: string): SandboxVersionSummary {
     sandboxId: SANDBOX,
     name: "support",
     git: null,
-    status: ready.has(id) ? "ready" : "building",
+    status: ready.has(id) ? "ready" : "preparing",
     createdAt: new Date(),
     tools: [{ name: "refund_order", sideEffect: true }],
     params: [],

@@ -8,6 +8,7 @@ import {
   noBuildReason,
   noImageReason,
   notPreparedReason,
+  preparingReason,
   short,
 } from "./check";
 
@@ -123,10 +124,9 @@ function body(check: Check, comparisons: Comparisons, links: CommentLinks): stri
           ...selected(check),
         ];
       }
-      // The selection names a sandbox once the commit has a version.
-      if (check.selection?.sandbox) {
+      if (check.reason === preparingReason(short(check.headSha))) {
         return [
-          `⏳ Ratel prepares the image of ${commit}. The evals start when it is ready.`,
+          `⏳ ${preparingReason(commit)}. The evals start when it is ready.`,
           ...selected(check),
         ];
       }

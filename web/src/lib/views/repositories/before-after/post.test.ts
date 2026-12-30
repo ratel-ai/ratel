@@ -38,6 +38,8 @@ function pullRequest(options: {
   evals?: EvalTarget[];
   /** The sandbox whose image each head commit has; none when absent. */
   image?: string;
+  /** Where that image stands. */
+  status?: string;
 }) {
   const app = githubApp();
   const deps = fakeDeps({
@@ -49,7 +51,17 @@ function pullRequest(options: {
     ),
     versions: new Map(
       options.image
-        ? [["v-head", { id: "v-head", sandbox: options.image, status: "preparing", tools: [] }]]
+        ? [
+            [
+              "v-head",
+              {
+                id: "v-head",
+                sandbox: options.image,
+                status: options.status ?? "preparing",
+                tools: [],
+              },
+            ],
+          ]
         : [],
     ),
     evals: options.evals ?? [REFUNDS],
@@ -164,6 +176,20 @@ test("an image with evals to run gets a comment in a repository where Ratel foun
     comment.body,
     /Ratel prepares the image of `aaaaaaa`\. The evals start when it is ready\./,
   );
+});
+
+test("the comment says that Ratel prepares an image only once the image arrived", async () => {
+  const diffs = { [HEAD]: diffOf("tools/refund_order.py") };
+  for (const [status, words] of [
+    ["uploading", /Ratel waits for the image/],
+    ["uploaded", /Ratel prepares the image/],
+    ["preparing", /Ratel prepares the image/],
+    ["retired", /Ratel waits for the image/],
+  ] as const) {
+    const pr = pullRequest({ diffs, image: "support", status });
+    await pr.push(HEAD);
+    assert.match(pr.comments()[0].body, words, status);
+  }
 });
 
 test("with no changed agent, no image or no eval to run gets no comment", async () => {

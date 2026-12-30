@@ -81,7 +81,13 @@ function compared(name: string, before: "pass" | "fail", after: "pass" | "fail")
 
 /** One trial of the compared case for each `[cost, milliseconds]`. */
 function trials(...all: Array<[number | null, number | null]>): FigureTrial[] {
-  return all.map(([costUsd, durationMs]) => ({ caseVersionId: "cv", costUsd, durationMs }));
+  return all.map(([costUsd, durationMs]) => ({
+    caseVersionId: "cv",
+    costUsd,
+    durationMs,
+    result: "pass",
+    reason: null,
+  }));
 }
 const COMPARED = [compared("refund once", "pass", "pass")];
 

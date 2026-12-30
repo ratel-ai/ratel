@@ -33,6 +33,7 @@ import {
   type CheckState,
   type CheckStore,
   IMAGE_WAIT_MS,
+  short,
   waitingReason,
 } from "./check";
 import { type PullRequestCheckRow, pullRequestChecks } from "./schema";
@@ -130,7 +131,7 @@ export function checkStore(db: Db = getDb()): CheckStore {
         .update(pullRequestChecks)
         .set({
           state: "waiting_image",
-          reason: waitingReason(sha),
+          reason: waitingReason(short(sha)),
           waitUntil,
           updatedAt: new Date(),
         })

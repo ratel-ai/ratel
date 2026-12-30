@@ -6,15 +6,18 @@ import type { Trial } from "./experiment";
  * difference between two eval runs. The one place that makes these figures. The cost is what the
  * agent reports: the cost of the judges is not in it. They never change the verdict.
  */
-export type FigureTrial = Pick<Trial, "caseVersionId" | "costUsd" | "durationMs">;
+export type FigureTrial = Pick<
+  Trial,
+  "caseVersionId" | "costUsd" | "durationMs" | "result" | "reason"
+>;
 
 export type RunFigures = {
   trials: number;
   /** The trials whose cost is not known: they are not in the mean, and never count as 0. */
   noCost: number;
   /**
-   * The trials that did not start or timed out: they are not in the median. An agent that did not
-   * start is stored with a time of 0.
+   * The trials with no time of a full run: the agent did not start, timed out or ended with an
+   * error. They are not in the median: an agent that breaks at once is not a fast one.
    */
   noTime: number;
   /** Null when no trial has a cost. */
@@ -35,7 +38,9 @@ export type FigureComparison = {
 
 export function runFigures(trials: readonly FigureTrial[]): RunFigures {
   const costs = trials.flatMap(({ costUsd }) => (costUsd === null ? [] : [costUsd]));
-  const times = trials.flatMap(({ durationMs }) => (durationMs ? [durationMs] : []));
+  const times = trials.flatMap((trial) =>
+    trial.durationMs && !agentBroke(trial) ? [trial.durationMs] : [],
+  );
   return {
     trials: trials.length,
     noCost: trials.length - costs.length,
@@ -105,6 +110,11 @@ function missingNote(
 }
 
 const NO_FIGURE = "—";
+
+/** `scoreRun` gives a `fail` a reason only when the agent ended with an error, and no scorer read it. */
+function agentBroke({ result, reason }: FigureTrial): boolean {
+  return result === "fail" && reason !== null;
+}
 
 function changeOf(before: number | null, after: number | null): number | null {
   return before === null || after === null || before <= 0 ? null : after / before - 1;

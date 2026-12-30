@@ -173,7 +173,7 @@ the comment too. The other pull requests get none.
 
 The cost is the mean of the runs, as the agent reports it (`usage.costUsd` of its answer). The cost
 of the judges is not in it. The time is the median of the runs. A run with no reported cost, or with
-no time because it did not start or timed out, is counted apart. Then the comment says how many, and
+no time because it did not start, timed out or ended with an error, is counted apart. Then the comment says how many, and
 gives no difference in percent. Both figures read only the cases that are in the two runs with the
 same scorers. They do not change the verdict.
 
