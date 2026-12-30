@@ -1,4 +1,4 @@
-import type { HillsLimit } from "../pictures/hills";
+import type { HillsLimit } from "../pictures/choose";
 import { type HillsPicture, type SeriesForm, seaForm } from "./forms";
 import { fadeOf, type PlateFrame, quietOf } from "./frame";
 import { Lines, rankOf } from "./lines";

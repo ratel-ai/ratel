@@ -6,14 +6,27 @@ import { drawnFromCard, hasPicture, liveTrend } from "../card-paper";
 import { countsWhole, limitFits, wholeOnly } from "../evidence-reading";
 import type { NeedsYouCard } from "../needs-you";
 import { type FixRing, fixRing, ringOf } from "./fix-ring";
-import type { HillsGaps, HillsLimit } from "./hills";
-import type { StemsRun } from "./stems";
-import type { TunnelStep } from "./tunnel";
 
 /**
  * What the picture of a card draws, from the card and what the project's data says of it. Pure. The
  * picture has only what is there: data that cannot be drawn, or a read that failed, is a calm plain.
  */
+
+export type HillsLimit = { value: number; side: "above" | "below" };
+
+/** What a time with no reading is: nothing happened, or nothing is known. */
+export type HillsGaps = "fall" | "stop";
+
+type TunnelStep = {
+  /** Shares of the run's time, from 0 to 1. */
+  from: number;
+  to: number;
+  /** The step that the picture is about. */
+  marked: boolean;
+};
+
+/** `startedAt` is an ISO time; without it, the order of the runs is all that is known. */
+type StemsRun = { durationMs: number; failed: boolean; startedAt?: string };
 
 export type CardPicture =
   | FixRing
@@ -57,9 +70,7 @@ export function cardPicture(card: PictureCard, data: CardEvidenceData | null): C
         ringOf({ passed: data.counts.pass, total: data.counts.pass + data.counts.fail }) ?? PLAIN
       );
     default:
-      return cardEvidence(card, { look: "deck" })?.body.kind === "alert"
-        ? ofAlert(card, null)
-        : PLAIN;
+      return cardEvidence(card)?.body.kind === "alert" ? ofAlert(card, null) : PLAIN;
   }
 }
 
