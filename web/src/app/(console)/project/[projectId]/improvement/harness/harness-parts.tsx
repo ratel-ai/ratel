@@ -1,22 +1,17 @@
-import { PageBody } from "@ratel/design-system/page-header";
 import { Callout, Skeleton } from "@ratel/design-system/states";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { cache, Suspense } from "react";
 import { z } from "zod";
-import { HARNESS_DESCRIPTION } from "@/components/console/harness/copy";
 import { HarnessChoices } from "@/components/console/harness/HarnessChoices";
 import { HarnessRuns } from "@/components/console/harness/HarnessRuns";
 import { HarnessRunView } from "@/components/console/harness/HarnessRunView";
-import { HarnessSkeleton } from "@/components/console/harness/HarnessSkeletons";
 import { HealingSwitch } from "@/components/console/harness/HealingSwitch";
 import { LiveQuality } from "@/components/console/harness/LiveQuality";
 import { MeasureSharesDialog } from "@/components/console/harness/MeasureSharesDialog";
 import { NoRun } from "@/components/console/harness/NoRun";
 import { PartShares } from "@/components/console/harness/PartShares";
 import { StartRunDialog } from "@/components/console/harness/StartRunDialog";
-import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
-import { fixesCrumbs } from "@/lib/console/crumbs";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { BASE_URL } from "@/lib/platform/app-config";
 import { dbConfigured } from "@/lib/platform/db/request";
@@ -56,45 +51,18 @@ const readHealing = cache((projectId: string) => loadSelfHealing(projectId, live
 /** What an address opens. With no part and no run: the part that needs a person. */
 export type HarnessAddress = { projectId: string; part?: string; runId?: string };
 
-/** The header that each address draws first. Only its action waits, for the project. */
-export function HarnessHeader({ params }: { params: Promise<HarnessAddress> }) {
-  return (
-    <ConsoleHeader
-      title="Harness"
-      crumbs={fixesCrumbs()}
-      description={HARNESS_DESCRIPTION}
-      actions={
-        <Suspense fallback={<Skeleton className="h-8 w-24" />}>
-          {params.then(({ projectId }) => (
-            <HarnessActions projectId={projectId} />
-          ))}
-        </Suspense>
-      }
-    />
-  );
-}
-
-/** What is under the header, for each address. */
-export function HarnessContent({ params }: { params: Promise<HarnessAddress> }) {
-  return (
-    <PageBody wide>
-      <Suspense fallback={<HarnessSkeleton />}>
-        {params.then((address) => (
-          <HarnessBody {...address} />
-        ))}
-      </Suspense>
-    </PageBody>
-  );
-}
-
-async function HarnessActions({ projectId }: { projectId: string }) {
+/** The action in the header. It waits for the project, so each page gives it its own Suspense. */
+export async function HarnessActions({ params }: { params: Promise<HarnessAddress> }) {
+  const { projectId } = await params;
   const { project, canChange, prompts, cost, hasTraces } = await readHome(projectId);
   return canChange && hasTraces ? (
     <StartRunDialog projectId={project.id} prompts={prompts} cost={cost.cost} />
   ) : null;
 }
 
-async function HarnessBody({ projectId, part: asked, runId: askedRun }: HarnessAddress) {
+/** What is under the header, for each address. */
+export async function HarnessBody({ params }: { params: Promise<HarnessAddress> }) {
+  const { projectId, part: asked, runId: askedRun } = await params;
   const home = await readHome(projectId);
   const { project, canChange, runs, choices, waiting, prompts, cost, promptBlocked } = home;
   // An address of a part that the page had before: skills, the model or the tools.
