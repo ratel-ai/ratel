@@ -295,6 +295,34 @@ test("the setup card waits behind an urgent card of the agent only", async () =>
   assert.deepEqual(await ids(EMPTY), [urgent, CONNECT_GITHUB_CARD_ID, calm]);
 });
 
+test("an offer that cannot be read leaves the other cards in the list", async () => {
+  const broken = {
+    id: "99999999-0000-4000-8000-000000000000",
+    read: () => Promise.reject(new Error("statement timeout")),
+    dismiss: async () => {},
+  };
+  const cards = setupCards(db, {
+    rights: async () => ADMIN,
+    restricted: async () => false,
+    appReady: async () => true,
+    offers: [broken],
+    steps: () => [],
+    skipSteps: async () => {},
+    setup: async () =>
+      ({ front: null, cards: [], extras: [], established: true, over: true }) as never,
+  });
+  const listed = await cards.list({
+    projectId: PROJECT,
+    organizationId: ORG,
+    actor: "ana",
+    name: "ana",
+  });
+  assert.deepEqual(
+    listed.map((card) => card.id),
+    [CONNECT_GITHUB_CARD_ID],
+  );
+});
+
 test("the cache usage offer comes last, once the setup is over, and its skip is the member's own", async () => {
   await client.exec(
     `insert into events (project_id, received_at, input_tokens, output_tokens)

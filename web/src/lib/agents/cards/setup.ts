@@ -8,6 +8,7 @@ import type { Setup, SetupStep } from "@/lib/console/onboarding/plan/setup";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
+import { loadOrFallback } from "@/lib/platform/resilient-read";
 import type { NeedsYouSetup } from "@/lib/views/home/needs-you";
 import { organizationGithubInstallations } from "@/lib/views/repositories/schema";
 import type { CardView } from "./list";
@@ -104,7 +105,17 @@ export function setupCards(db: ReturnType<typeof getDb>, deps: SetupCardsDeps): 
       if (!setup) return [];
       const offered = await Promise.all([
         ...(setup.established ? [github.read(subject)] : []),
-        ...(setup.over ? offers.map((offer) => offer.read(subject)) : []),
+        // An offer that cannot be read is never worth the cards that wait for an answer.
+        ...(setup.over
+          ? offers.map((offer) =>
+              loadOrFallback({
+                operation: "setup_offer",
+                distinctId: `project:${subject.projectId}`,
+                fallback: null,
+                load: () => offer.read(subject),
+              }),
+            )
+          : []),
       ]);
       return [
         // In front it asks for the person, also when they put it off before.

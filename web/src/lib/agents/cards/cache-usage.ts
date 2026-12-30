@@ -101,10 +101,8 @@ async function cacheUseUnreported(
     .select({
       input: events.inputTokens,
       cached: events.cachedTokens,
-      // An embeddings request is an event too, with no output and no prompt cache.
-      isCall: sql<boolean>`(${events.inputTokens} > 0 and ${events.outputTokens} > 0)`.as(
-        "is_call",
-      ),
+      // An embeddings request is an event too, and has no prompt cache. Only its model tells it.
+      isEmbedding: sql<boolean>`coalesce(${events.model} ~* 'embed', false)`.as("is_embedding"),
     })
     .from(events)
     .where(
@@ -120,11 +118,12 @@ async function cacheUseUnreported(
     .as("newest");
   const [row] = await db
     .select({
-      calls: sql<number>`(count(*) filter (where ${newest.isCall}))::int`,
-      averageInput: sql<number>`coalesce(avg(${newest.input}) filter (where ${newest.isCall}), 0)::float8`,
+      calls: sql<number>`(count(*) filter (where ${newest.input} > 0))::int`,
+      averageInput: sql<number>`coalesce(avg(${newest.input}) filter (where ${newest.input} > 0), 0)::float8`,
       reported: sql<number>`count(${newest.cached})::int`,
     })
-    .from(newest);
+    .from(newest)
+    .where(sql`not ${newest.isEmbedding}`);
   return (
     row !== undefined &&
     row.reported === 0 &&

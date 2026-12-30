@@ -45,17 +45,25 @@ type Calls = {
   input?: number | null;
   output?: number | null;
   cached?: number | null;
+  model?: string | null;
   at?: string;
 };
 
 async function calls(
-  { count = 20, input = 4000, output = 50, cached = null, at = "2026-12-18T09:00:00Z" }: Calls = {},
+  {
+    count = 20,
+    input = 4000,
+    output = 50,
+    cached = null,
+    model = null,
+    at = "2026-12-18T09:00:00Z",
+  }: Calls = {},
   projectId = PROJECT,
 ) {
   await client.query(
-    `insert into events (project_id, received_at, input_tokens, output_tokens, cached_tokens)
-     select $1, $2, $3, $4, $5 from generate_series(1, $6::int)`,
-    [projectId, at, input, output, cached, count],
+    `insert into events (project_id, received_at, input_tokens, output_tokens, cached_tokens, model)
+     select $1, $2, $3, $4, $5, $7 from generate_series(1, $6::int)`,
+    [projectId, at, input, output, cached, count, model],
   );
 }
 
@@ -111,12 +119,13 @@ test("no card without enough recent calls whose prompt a provider could cache", 
 });
 
 test("embeddings and calls dated ahead of now neither show the card nor hide it", async () => {
-  await calls({ output: null });
-  await calls({ output: 0 });
-  assert.equal(await shown(), false, "an embeddings request has no output and no prompt cache");
+  await calls({ output: 0, model: "text-embedding-3-small" });
+  await calls({ output: 1, model: "google/Gemini-Embedding-001" });
+  assert.equal(await shown(), false, "an embeddings request has no prompt cache");
   await calls({ at: "2026-12-18T11:00:00Z" });
   assert.equal(await shown(), false, "an hour ahead");
-  await calls();
+  await calls({ output: 0, model: "gpt-6" });
+  await calls({ count: 1, cached: 0, output: 0, model: "text-embedding-3-small" });
   await calls({ count: 1, cached: 0, at: "2026-12-18T11:00:00Z" });
   assert.equal(await shown(), true);
 });
