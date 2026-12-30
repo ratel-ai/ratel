@@ -107,6 +107,12 @@
   overflow: visible;
   margin-block: -8px 0;
 }
+/* On a phone the way through a pile needs the room of the arc: the words stay. */
+@media (max-width: 480px) {
+  .card-deck-line:has(.card-deck-side nav) .setup-arc svg {
+    display: none;
+  }
+}
 .setup-arc :is(.way, .done) {
   fill: none;
   stroke: var(--ds-fg);
@@ -231,6 +237,13 @@
   stroke-width: 1;
   opacity: 0.42;
   mask: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+/* In a short window the line under it stays over the agent's pill. */
+@media (max-height: 760px) {
+  .setup-ground {
+    height: 60px;
+    margin-top: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
