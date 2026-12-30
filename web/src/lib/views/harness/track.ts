@@ -22,9 +22,6 @@ import type { ArmName, CandidateKind } from "./types";
  * What a run shipped, on live traffic (ADR-0039): the pass rate of the project's own scorers before
  * and after the ship, beside the pass rates that the arms predicted. It is computed on each read
  * from the stored scores, so it calls no model and keeps nothing.
- *
- * With both candidates of a run live, they are one change: before the first, and after the second,
- * against the arm `both`. No later moment separates what each one did.
  */
 
 /** Enough runs after the ship, or this time, whichever comes first. */
@@ -38,7 +35,7 @@ export type TrackVerdict = "better" | "worse" | "not_enough_data";
 
 export type LiveTrack = {
   /** What went live, as the arm that predicted it. */
-  arm: Exclude<ArmName, "baseline">;
+  arm: CandidateKind;
   /** From when the runs count as after the ship. */
   shippedAt: Date;
   /** The pass rates of the eval. Null: the arm has no score. */
@@ -71,7 +68,7 @@ export type TrackPlan = {
   prompt: { name: string; before: number; after: number } | null;
 };
 
-/** `shipments`: each one of the candidates of the run. Null: the run shipped nothing. */
+/** `shipments`: each time that the candidate of the run went live. Null: it never did. */
 export function trackPlan(
   run: Pick<HarnessRunRow, "promptName" | "baseVersion">,
   shipments: readonly HarnessShipmentRow[],
@@ -80,34 +77,24 @@ export function trackPlan(
   const all = shipments.toSorted((a, b) => a.shippedAt.getTime() - b.shippedAt.getTime());
   const last = all.at(-1);
   if (!last) return null;
-  const sorted = all.filter(
-    (one, at) => !all.slice(at + 1).some(({ candidateId }) => candidateId === one.candidateId),
-  );
-  // A playbook that ended before the prompt went live is not a part of the change.
-  const live = sorted.filter((one) => one === last || !one.endedAt || one.endedAt > last.shippedAt);
-  const first = live[0] ?? last;
-  const kinds = new Set<CandidateKind>(live.map(({ kind }) => kind));
+  const { kind, shippedAt, endedAt } = last;
   // The time that the same playbook was live earlier is not "before".
-  const earlier = all.flatMap(({ candidateId, endedAt }) =>
-    endedAt && endedAt <= first.shippedAt && live.some((one) => one.candidateId === candidateId)
-      ? endedAt.getTime()
-      : [],
-  );
-  const ends = live.flatMap(({ endedAt }) => endedAt?.getTime() ?? []);
-  const prompt = live.find(({ kind }) => kind === "prompt");
+  const earlier = all.slice(0, -1).flatMap((one) => one.endedAt?.getTime() ?? []);
   return {
-    arm: kinds.size === 2 ? "both" : last.kind,
+    arm: kind,
     before: {
-      from: new Date(Math.max(first.shippedAt.getTime() - WINDOW_MS, ...earlier)),
-      to: first.shippedAt,
+      from: new Date(Math.max(shippedAt.getTime() - WINDOW_MS, ...earlier)),
+      to: shippedAt,
     },
     after: {
-      from: last.shippedAt,
-      to: new Date(Math.min(now.getTime(), last.shippedAt.getTime() + WINDOW_MS, ...ends)),
+      from: shippedAt,
+      to: new Date(
+        Math.min(now.getTime(), shippedAt.getTime() + WINDOW_MS, endedAt?.getTime() ?? Infinity),
+      ),
     },
     prompt:
-      prompt && run.promptName !== null && run.baseVersion !== null
-        ? { name: run.promptName, before: run.baseVersion, after: prompt.version }
+      kind === "prompt" && run.promptName !== null && run.baseVersion !== null
+        ? { name: run.promptName, before: run.baseVersion, after: last.version }
         : null,
   };
 }

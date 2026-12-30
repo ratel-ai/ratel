@@ -185,7 +185,7 @@ function withEarlier(
   };
 }
 
-function captured(call: ModelCall): boolean {
+export function captured(call: ModelCall): boolean {
   const messages = call.payload?.messages ?? [];
   return (
     messages.length >= 2 ||

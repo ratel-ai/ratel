@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@ratel/design-system/button";
-import { Checkbox } from "@ratel/design-system/checkbox";
 import { Dialog, DialogClose, DialogContent } from "@ratel/design-system/dialog";
 import { Field } from "@ratel/design-system/input";
 import { Select } from "@ratel/design-system/select";
@@ -14,34 +13,28 @@ import { harnessRunHref } from "@/lib/views/harness/paths";
 /** The choice of an agent whose prompt is not in the Catalog. */
 const IN_CODE = "in-code";
 
-/** "Start a run": the prompt to improve and the methods. The run itself says when it cannot go on. */
+/** "Start a run": the prompt to improve. The run picks its method, and says when it cannot go on. */
 export function StartRunDialog({
   projectId,
   prompts,
+  cost,
 }: {
   projectId: string;
   prompts: ReadonlyArray<{ id: string; name: string }>;
+  /** What a run costs at most, in words, or that it is not known. */
+  cost: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [prompt, setPrompt] = useState(prompts[0]?.id ?? IN_CODE);
-  const [gepa, setGepa] = useState(true);
-  const [ace, setAce] = useState(true);
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const inCode = prompt === IN_CODE;
-  const methods = [
-    ...(gepa && !inCode ? (["gepa"] as const) : []),
-    ...(ace ? (["ace"] as const) : []),
-  ];
-
   const start = () =>
     startTransition(async () => {
       setProblem(null);
       const answer = await startHarnessRunAction({
         projectId,
-        methods,
-        promptId: inCode ? null : prompt,
+        promptId: prompt === IN_CODE ? null : prompt,
       }).catch(() => ({ ok: false as const, message: "The run did not start. Try again." }));
       if (!answer.ok) return setProblem(answer.message);
       startTransition(() => {
@@ -63,12 +56,7 @@ export function StartRunDialog({
           footer={
             <>
               <DialogClose render={<Button variant="secondary" />}>Cancel</DialogClose>
-              <Button
-                variant="primary"
-                onClick={start}
-                loading={pending}
-                disabled={methods.length === 0}
-              >
+              <Button variant="primary" onClick={start} loading={pending}>
                 Start
               </Button>
             </>
@@ -92,28 +80,14 @@ export function StartRunDialog({
               />
             )}
           </Field>
-          <fieldset className="flex flex-col gap-3">
-            <legend className="mb-1.5 text-xs font-medium text-fg-muted">Methods</legend>
-            <div>
-              <Checkbox
-                label="GEPA"
-                checked={gepa && !inCode}
-                disabled={inCode}
-                onCheckedChange={setGepa}
-              />
-              <p className="mt-0.5 text-xs text-fg-subtle">
-                {inCode
-                  ? "Rewrites a prompt of the Catalog. Add your prompt there first."
-                  : "Rewrites the prompt."}
-              </p>
-            </div>
-            <div>
-              <Checkbox label="ACE" checked={ace} onCheckedChange={setAce} />
-              <p className="mt-0.5 text-xs text-fg-subtle">
-                Builds a playbook: lessons that go after the prompt.
-              </p>
-            </div>
-          </fieldset>
+          <p className="text-xs text-fg-subtle">
+            Ratel picks the method. With a prompt, in the Catalog or the same in most of your
+            traces, it writes a better prompt. Without one, it builds a playbook: lessons that go
+            after the prompt.
+          </p>
+          <p className="text-xs text-fg-muted" data-run-cost="">
+            {cost}
+          </p>
           <p className="text-xs text-fg-subtle">
             A run can take hours. It spends your daily model budget, and sandbox runs when your own
             agent does the test.

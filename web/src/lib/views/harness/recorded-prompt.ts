@@ -3,7 +3,7 @@ import { renderPrompt, VARIABLE } from "@/lib/catalog/agent-config/domain";
 /** A prompt candidate in the system prompt that a trace recorded. Pure. */
 
 /**
- * The recorded system prompt with the text of the Catalog prompt replaced by the candidate. The
+ * The recorded system prompt with the base prompt of the run replaced by the candidate. The
  * recorded one has the values of the `{{name}}` variables, and an agent can add its own text around
  * the prompt: both stay. `whole`: the text is not in the recorded prompt (another version, or a
  * prompt that the code builds), so the candidate takes the whole place.
@@ -23,7 +23,7 @@ export function withCandidate(
 type Found = { start: number; end: number; values: Record<string, string> };
 
 /** Where the filled-in template is in the text, and the values of its variables. */
-function locate(text: string, template: string): Found | null {
+export function locate(text: string, template: string): Found | null {
   // The names are the odd parts, because the pattern has one group.
   const parts = template.split(VARIABLE);
   const literals = parts.filter((_, index) => index % 2 === 0);

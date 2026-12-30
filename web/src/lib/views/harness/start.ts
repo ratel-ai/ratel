@@ -3,18 +3,18 @@ import { and, eq, inArray, isNull } from "drizzle-orm";
 import { getPrompt } from "@/lib/catalog/agent-config/queries";
 import { promptVersions } from "@/lib/catalog/agent-config/schema";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
-import type { HarnessMethod } from "./methods";
 import { getHarnessRun, type HarnessDb, insertHarnessRun, OPEN_RUN_STATUSES } from "./queries";
 import { type HarnessRunRow, harnessRuns } from "./schema";
-import type { HarnessMethodId } from "./types";
 
-/** Starts a harness run (ADR-0039): it keeps the row and queues its job, and pays for nothing yet. */
+/**
+ * Starts a harness run (ADR-0039): it keeps the row and queues its job, and pays for nothing yet. The
+ * run chooses its method itself, when it has read its cases (`choose-method.ts`).
+ */
 
 export type StartHarnessRun = {
   subject: UsageSubject;
   /** The Catalog prompt to improve. Absent: the prompt is only in the code of the agent. */
   promptId?: string;
-  methods: readonly HarnessMethodId[];
   /** The eval that scores, by name or id. Absent: the one that covers the prompt. */
   evalName?: string;
   seed?: string;
@@ -26,7 +26,6 @@ export type StartHarnessRun = {
 export type StartHarnessDeps = {
   db: HarnessDb;
   enabled: (projectId: string) => Promise<boolean>;
-  methods: Readonly<Record<HarnessMethodId, HarnessMethod>>;
   queue: (projectId: string, runId: string) => Promise<unknown>;
 };
 
@@ -34,7 +33,7 @@ export type StartHarnessResult =
   | { ok: true; run: HarnessRunRow }
   | {
       ok: false;
-      code: "off" | "no_method" | "no_prompt" | "not_found" | "no_split" | "already_running";
+      code: "off" | "not_found" | "no_split" | "already_running";
       message: string;
     };
 
@@ -45,20 +44,6 @@ export async function startHarnessRun(
   const { projectId, organizationId } = input.subject;
   if (!(await deps.enabled(projectId)))
     return refused("off", "Harness is not on for this project.");
-  const methods = [...new Set(input.methods)];
-  if (methods.length === 0) return refused("no_method", "Name a method.");
-  const missing = methods.find((id) => !deps.methods[id].trainer);
-  if (missing) {
-    return refused("no_method", `The method ${deps.methods[missing].name} is not available yet.`);
-  }
-  const rewriter = methods.find((id) => deps.methods[id].kind === "prompt");
-  if (!input.promptId && rewriter) {
-    const { name } = deps.methods[rewriter];
-    return refused(
-      "no_prompt",
-      `${name} rewrites a Catalog prompt, and this run names none. Add the prompt of the agent to the Catalog first, or run only a method that makes a playbook.`,
-    );
-  }
   const base = input.promptId ? await publishedPrompt(projectId, input.promptId, deps.db) : null;
   if (input.promptId && !base) return refused("not_found", "There is no such prompt.");
   if (input.splitFrom) {
@@ -85,7 +70,7 @@ export async function startHarnessRun(
       projectId,
       organizationId,
       ...(base ?? { baseText: "" }),
-      methods,
+      methods: [],
       seed: input.seed ?? randomUUID(),
       askedEval: input.evalName ?? null,
       splitFrom: input.splitFrom ?? null,

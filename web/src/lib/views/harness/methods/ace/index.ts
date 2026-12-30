@@ -1,5 +1,5 @@
 import type { HarnessMethod } from "../index";
-import { curateRequest, readAdditions, readReflection, reflectRequest } from "./prompts";
+import { curateRequest, readAdditions, readLessons, reflectRequest } from "./prompts";
 import { createAceTrainer } from "./trainer";
 
 /**
@@ -31,7 +31,7 @@ export const ace: HarnessMethod = {
           },
           playbook: { items: [] },
         }),
-        read: (text) => readReflection(text)?.lessons[0] ?? null,
+        read: (text) => readLessons(text)?.[0] ?? null,
       },
     },
     {

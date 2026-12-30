@@ -18,12 +18,19 @@ import {
 } from "@/lib/views/evals/tests/support";
 import type { RecordedRun } from "../evaluators/stand-in";
 import { createHarnessDeps } from "../pipeline";
-import { armResultsOf, candidatesOf, getHarnessRun, harnessSpendSince } from "../queries";
+import {
+  agentAnswersOf,
+  armResultsOf,
+  candidatesOf,
+  getHarnessRun,
+  harnessSpendSince,
+} from "../queries";
 import { advanceHarnessRun } from "../run";
-import { harnessEvaluations } from "../schema";
+import { type HarnessEvaluationRow, harnessEvaluations } from "../schema";
+import { shipHarnessCandidate, shipStatesOf } from "../ship";
 import { startHarnessRun } from "../start";
-import type { CandidateDraft } from "../trainer";
-import type { ArmName, HarnessMethodId } from "../types";
+import type { Proposal } from "../trainer";
+import type { ArmName } from "../types";
 import {
   BASE_TEXT,
   dummyTrainer,
@@ -31,18 +38,18 @@ import {
   methodsWith,
   seedPrompt,
   seedTurns,
+  unseen,
 } from "./test-support";
 
 const REWRITE = "You are a support agent. Look up the order first.";
 const LESSON = "Say the date of the delivery.";
 const DRAFTS = {
-  gepa: { kind: "prompt", text: REWRITE, summary: "" },
+  gepa: { kind: "prompt", text: REWRITE },
   ace: {
     kind: "playbook",
     playbook: { items: [{ id: "a", text: LESSON, helpful: 1, harmful: 0 }] },
-    summary: "",
   },
-} satisfies Record<string, CandidateDraft>;
+} satisfies Record<string, Proposal>;
 const TEST_CASES = 6;
 /** Passes when the answer has the word: a check, so no judge is needed. */
 const SAYS_DATE: EvalScorer = {
@@ -54,8 +61,11 @@ const SAYS_DATE: EvalScorer = {
 
 const LOOKUP = { name: "lookup_order", args: { order: "A1" } };
 
-/** A recorded run: it looks up the order, and then it answers. */
-function recorded(turnId: string, over: { system?: string; tools?: boolean }): RecordedRun {
+/** A recorded run: it looks up the order, one time or more, and then it answers. */
+function recorded(
+  turnId: string,
+  over: { system?: string; tools?: boolean; lookups?: number },
+): RecordedRun {
   const at = new Date(Date.UTC(2026, 10, 1));
   const payload = (messages: CloudMessage[], finish: CloudEvent["finish_reason"]): CloudEvent => ({
     provider: "anthropic",
@@ -78,11 +88,16 @@ function recorded(turnId: string, over: { system?: string; tools?: boolean }): R
     role: "user",
     content: [{ type: "text", text: "Where is my order A1?" }],
   };
-  const lookup: CloudMessage = {
-    role: "assistant",
-    content: [{ type: "tool_call", id: "call_1", name: LOOKUP.name, arguments: LOOKUP.args }],
-  };
-  const found: CloudMessage = { role: "tool", tool_call_id: "call_1", content: '{"day":"Mon"}' };
+  const lookups = Array.from({ length: over.lookups ?? 1 }, (_, index): CloudMessage[] => {
+    const id = `call_${index + 1}`;
+    return [
+      {
+        role: "assistant",
+        content: [{ type: "tool_call", id, name: LOOKUP.name, arguments: LOOKUP.args }],
+      },
+      { role: "tool", tool_call_id: id, content: '{"day":"Mon"}' },
+    ];
+  });
   const answer: CloudMessage = { role: "assistant", content: [{ type: "text", text: "Soon." }] };
   const call = (event: CloudEvent): ModelCall => ({
     turnId,
@@ -105,21 +120,26 @@ function recorded(turnId: string, over: { system?: string; tools?: boolean }): R
       steps: [{ kind: "invoke", ordinal: 1, targetId: LOOKUP.name, outcome: "ok" }],
     },
     calls: [
-      call(payload([ask, lookup], "tool_call")),
-      call(payload([ask, lookup, found, answer], "stop")),
+      ...lookups.map(([lookup], index) =>
+        call(
+          payload([ask, ...lookups.slice(0, index).flat(), lookup as CloudMessage], "tool_call"),
+        ),
+      ),
+      call(payload([ask, ...lookups.flat(), answer], "stop")),
     ],
   };
 }
 
 /**
  * An agent that looks up the order, as the recording did. With the rewrite it also asks for the
- * carrier, which no recording has. With the lesson it says the date.
+ * carrier, which no recording has. With the rewrite and with the lesson it says the date.
  */
-function agentOf(prompts: string[], drifts: () => boolean): () => AgentModel {
+function agentOf(prompts: string[], drifts: () => boolean, asked: number[]): () => AgentModel {
   return () => ({
     model: "claude-opus-5-5",
     standIn: false,
     async next({ system = "", messages }) {
+      asked.push(messages.length);
       const steps = [
         ...(drifts() ? [{ name: "find_carrier", args: {} }] : [LOOKUP]),
         ...(system.includes(REWRITE) ? [{ name: "find_carrier", args: {} }] : []),
@@ -127,7 +147,11 @@ function agentOf(prompts: string[], drifts: () => boolean): () => AgentModel {
       const step = steps[messages.filter(({ role }) => role === "tool").length];
       if (!step) prompts.push(system);
       return {
-        text: step ? "" : system.includes(LESSON) ? "On Monday." : "Soon.",
+        text: step
+          ? ""
+          : system.includes(LESSON) || system.includes(REWRITE)
+            ? "On Monday."
+            : "Soon.",
         calls: step ? [{ id: `c${messages.length}`, ...step }] : [],
         usage: { inputTokens: 100, outputTokens: 10 },
         latencyMs: 10,
@@ -140,8 +164,11 @@ function agentOf(prompts: string[], drifts: () => boolean): () => AgentModel {
 type Setup = {
   /** False: the prompt of the agent is only in its code. */
   inCatalog?: boolean;
-  system?: string | null;
+  /** The system prompt that the traces recorded, by turn. */
+  system?: (turnId: string) => string | null;
   tools?: boolean;
+  /** The lookups of each recorded run. It makes one model call more. */
+  lookups?: number;
   captured?: boolean;
   consent?: boolean;
   sandboxesOn?: boolean;
@@ -159,13 +186,14 @@ async function setup(over: Setup = {}) {
     Array.from({ length: 20 }, (_, minute) => ({ session: `s${Math.floor(minute / 2)}`, minute })),
   );
   await seedEval(db, { name: "Dates", content: { scorers: [SAYS_DATE] } });
-  const system =
-    over.system === undefined ? `${BASE_TEXT}\nToday is Sunday.` : (over.system ?? undefined);
+  const system = over.system ?? (() => `${BASE_TEXT}\nToday is Sunday.`);
   const prompts: string[] = [];
+  /** The size of the conversation at each call of the agent. */
+  const asked: number[] = [];
   const knobs = { dailyBudgetUsd: over.dailyBudgetUsd ?? 10, now: () => new Date() };
   const models: EvalModels = {
     ...standInModels(),
-    agent: over.model === false ? null : agentOf(prompts, () => over.drifts ?? false),
+    agent: over.model === false ? null : agentOf(prompts, () => over.drifts ?? false, asked),
   };
   const experiments: ExperimentDeps = {
     cases: createDrizzleCaseStore(db),
@@ -190,10 +218,18 @@ async function setup(over: Setup = {}) {
                 model: "judge",
                 payer: "customer",
                 usdPerInputToken: 0,
-                ask: async ({ options }: { options: ReadonlyArray<{ id: string }> }) => ({
-                  answer: { choice: options[0]?.id, confidence: 0.9 },
-                  inputTokens: 1,
-                }),
+                ask: async ({
+                  input,
+                  options,
+                }: {
+                  input: string;
+                  options: Array<{ id: string }>;
+                }) => {
+                  // The first option is a yes, or a reason.
+                  const isNo = options[1]?.id === "no" && !input.includes("On Monday.");
+                  const choice = options[isNo ? 1 : 0]?.id;
+                  return { answer: { choice, confidence: 0.9 }, inputTokens: 1 };
+                },
               }
             : null,
       },
@@ -204,10 +240,9 @@ async function setup(over: Setup = {}) {
     } as unknown as ExperimentDeps["judge"],
     now: () => new Date(),
   };
-  const watch = () => ({ train: [], validation: [], setups: 0 });
   const methods = methodsWith({
-    gepa: dummyTrainer("gepa", DRAFTS.gepa, watch()),
-    ace: dummyTrainer("ace", DRAFTS.ace, watch()),
+    gepa: dummyTrainer("gepa", DRAFTS.gepa, unseen()),
+    ace: dummyTrainer("ace", DRAFTS.ace, unseen()),
   });
   const deps = () =>
     createHarnessDeps({
@@ -223,7 +258,14 @@ async function setup(over: Setup = {}) {
           new Map(
             over.captured === false
               ? []
-              : ids.map((id) => [id, recorded(id, { system, tools: over.tools })]),
+              : ids.map((id) => [
+                  id,
+                  recorded(id, {
+                    system: system(id) ?? undefined,
+                    tools: over.tools,
+                    lookups: over.lookups,
+                  }),
+                ]),
           ),
         prices: async () => ({ overrides: {} }),
         dailyBudgetUsd: knobs.dailyBudgetUsd,
@@ -233,19 +275,18 @@ async function setup(over: Setup = {}) {
       runsToday: async () => 0,
       complete: async () => ({ ok: false, reason: "no_model", message: "No model.", costUsd: 0 }),
     });
-  const start = (ids: HarnessMethodId[], evalName: string | null = "Dates") =>
+  const start = (evalName: string | null = "Dates") =>
     startHarnessRun(
       {
         subject: { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID },
         ...(prompt ? { promptId: prompt.id } : {}),
-        methods: ids,
         ...(evalName ? { evalName } : {}),
         startedBy: "user_1",
       },
-      { db, enabled: async () => true, methods, queue: async () => {} },
+      { db, enabled: async () => true, queue: async () => {} },
     );
-  const run = async (ids: HarnessMethodId[] = ["gepa", "ace"], evalName?: string | null) => {
-    const started = await start(ids, evalName);
+  const run = async (evalName?: string | null) => {
+    const started = await start(evalName);
     assert.ok(started.ok, JSON.stringify(started));
     const { id } = started.run;
     const advance = async () => {
@@ -256,56 +297,56 @@ async function setup(over: Setup = {}) {
     };
     return { id, advance };
   };
-  return { db, start, run, prompts, knobs };
+  return { db, start, run, prompts, asked, knobs };
 }
 
-test("a project with traces and no sandbox gets one stand-in result for each arm, with its fidelity", async () => {
+/** A prompt for each turn, so that no text is the same in most of the traces. */
+const OWN_PROMPT = (turnId: string) => `You help the person of ${turnId}. Be kind.`;
+
+test("a Catalog prompt trains only GEPA, and each arm gets one stand-in result with its fidelity", async () => {
   const t = await setup();
   const { id, advance } = await t.run();
   const ended = await advance();
   assert.equal(ended.status, "completed", ended.outcomeMessage ?? "");
   assert.equal(ended.outcomeCode, null);
-  assert.equal(ended.evaluator, "stand-in");
-  assert.match(ended.notes[0] ?? "", /stand-in agent .* sandboxes are not on/);
+  assert.deepEqual([ended.evaluator, ended.methods], ["stand-in", ["gepa"]]);
+  assert.match(ended.notes[0] ?? "", /^GEPA ran/);
+  assert.match(ended.notes[1] ?? "", /stand-in agent .* sandboxes are not on/);
 
   const byArm = new Map((await armResultsOf(id, t.db)).map((row) => [row.arm, row]));
-  const expected: Record<ArmName, { passed: number; madeUp: number }> = {
-    baseline: { passed: 0, madeUp: 0 },
-    prompt: { passed: 0, madeUp: 0.5 },
-    playbook: { passed: TEST_CASES, madeUp: 0 },
-    both: { passed: TEST_CASES, madeUp: 0.5 },
-  };
-  assert.equal(byArm.size, 4);
-  for (const [arm, { passed, madeUp }] of Object.entries(expected)) {
+  const madeUp: Partial<Record<ArmName, number>> = { baseline: 0, prompt: 0.5 };
+  assert.deepEqual([...byArm.keys()].sort(), Object.keys(madeUp).sort());
+  for (const [arm, madeUpShare] of Object.entries(madeUp)) {
     const row = byArm.get(arm as ArmName);
     assert.deepEqual(
       [row?.status, row?.evaluator, row?.cases, row?.passed, row?.invalid],
-      ["completed", "stand-in", TEST_CASES, passed, 0],
+      ["completed", "stand-in", TEST_CASES, arm === "prompt" ? TEST_CASES : 0, 0],
       arm,
     );
     assert.deepEqual(row?.standIn, {
       models: ["claude-opus-5-5"],
       replacedModels: ["claude-sonnet-4-6"],
       fidelity: { matched: TEST_CASES, total: TEST_CASES },
-      madeUpShare: madeUp,
+      madeUpShare,
       promptRecorded: true,
+      oneStep: { cases: 0, of: TEST_CASES },
       notes: [],
     });
   }
-  const [batch] = await t.db.select().from(harnessEvaluations);
+  const batches = await t.db.select().from(harnessEvaluations);
+  const batch = batches.find(({ evaluator }: HarnessEvaluationRow) => evaluator === "stand-in");
   assert.match(
     batch?.score?.cases[0]?.toolCalls ?? "",
     /^lookup_order\(\{"order":"A1"\}\) -> \{"day":"Mon"\}/,
     "a method reads the tool calls, as from a sandbox",
   );
-  const both = t.prompts.find((text) => text.includes(REWRITE) && text.includes(LESSON));
-  assert.match(both ?? "", /^You are .* first\.\nToday is Sunday\.\n\n## Playbook\n/);
+  assert.ok(t.prompts.includes(`${REWRITE}\nToday is Sunday.`));
   assert.ok(t.prompts.includes(`${BASE_TEXT}\nToday is Sunday.`), "the baseline runs as recorded");
 });
 
 test("a baseline that leaves the recorded path makes the run unreliable, with no winner", async () => {
   const t = await setup({ drifts: true });
-  const { id, advance } = await t.run(["ace"]);
+  const { id, advance } = await t.run();
   const ended = await advance();
   assert.equal(ended.status, "completed");
   assert.equal(ended.outcomeCode, "unreliable");
@@ -315,13 +356,13 @@ test("a baseline that leaves the recorded path makes the run unreliable, with no
   }
 });
 
-test("with no recorded system prompt, only the baseline and the playbook run, and the run says why", async () => {
-  const t = await setup({ system: null });
+test("with no prompt in the Catalog or in the traces, only ACE trains, and the result says so", async () => {
+  const t = await setup({ inCatalog: false, system: () => null });
   const { id, advance } = await t.run();
   const ended = await advance();
   assert.equal(ended.status, "completed", ended.outcomeMessage ?? "");
   assert.deepEqual(ended.methods, ["ace"]);
-  assert.match(ended.notes.join(" "), /no system prompt.*did not run/);
+  assert.match(ended.notes[0] ?? "", /^ACE ran.*no system prompt/);
   const rows = await armResultsOf(id, t.db);
   assert.deepEqual(rows.map(({ arm }) => arm).sort(), ["baseline", "playbook"]);
   for (const { standIn } of rows) {
@@ -329,39 +370,56 @@ test("with no recorded system prompt, only the baseline and the playbook run, an
     assert.match(standIn?.notes[0] ?? "", /without its real system prompt/);
   }
   assert.ok(t.prompts.some((text) => text.startsWith("## Playbook")));
-
-  const alone = await (await t.run(["gepa"])).advance();
-  assert.equal(alone.outcomeCode, "no_system_prompt");
 });
 
-test("a project with no Catalog prompt trains a playbook, which the stand-in agent scores on the recorded prompt", async () => {
-  const t = await setup({ inCatalog: false, sandboxesOn: true });
-  const { id, advance } = await t.run(["ace"]);
-  const beside = await t.start(["ace"]);
+test("traces that share no prompt train a playbook, which goes after each recorded prompt", async () => {
+  const t = await setup({ inCatalog: false, sandboxesOn: true, system: OWN_PROMPT });
+  const { id, advance } = await t.run();
+  const beside = await t.start();
   assert.equal(beside.ok ? "ok" : beside.code, "already_running");
 
   const ended = await advance();
   assert.equal(ended.status, "completed", ended.outcomeMessage ?? "");
   assert.deepEqual([ended.promptId, ended.baseText, ended.evaluator], [null, "", "stand-in"]);
-  assert.match(ended.notes[0] ?? "", /no Catalog prompt/);
+  assert.match(ended.notes[1] ?? "", /no Catalog prompt/);
   const [candidate, ...others] = await candidatesOf(id, t.db);
   assert.equal(others.length, 0);
   assert.deepEqual(candidate?.playbook, DRAFTS.ace.playbook);
   const passed = new Map((await armResultsOf(id, t.db)).map((row) => [row.arm, row.passed]));
   assert.deepEqual(Object.fromEntries(passed), { baseline: 0, playbook: TEST_CASES });
-  const recordedPrompt = `${BASE_TEXT}\nToday is Sunday.`;
+  const recordedPrompt = OWN_PROMPT(ended.split?.test[0]?.id ?? "");
   assert.ok(t.prompts.includes(recordedPrompt), "the baseline is the recorded prompt");
   assert.ok(t.prompts.some((text) => text.startsWith(`${recordedPrompt}\n\n## Playbook`)));
 });
 
-test("a method that rewrites the prompt is refused without a Catalog prompt, and says what to do", async () => {
-  const t = await setup({ inCatalog: false });
-  for (const methods of [["gepa"], ["gepa", "ace"]] satisfies HarnessMethodId[][]) {
-    const refused = await t.start(methods);
-    assert.ok(!refused.ok);
-    assert.equal(refused.code, "no_prompt");
-    assert.match(refused.message, /Add the prompt of the agent to the Catalog first/);
-  }
+test("traces that share a prompt train GEPA without the Catalog, and the candidate keeps its text", async () => {
+  // The date is another one in each trace: the candidate must not lose it.
+  let first: string | null = null;
+  const system = (turnId: string) => {
+    first ??= turnId;
+    return turnId === first ? BASE_TEXT : `${BASE_TEXT}\nThe order is ${turnId}.`;
+  };
+  const t = await setup({ inCatalog: false, system });
+  const { id, advance } = await t.run();
+  const ended = await advance();
+  assert.equal(ended.status, "completed", ended.outcomeMessage ?? "");
+  assert.deepEqual([ended.methods, ended.promptId, ended.baseText], [["gepa"], null, BASE_TEXT]);
+  assert.match(ended.notes[0] ?? "", /20 of 20 cases have the same system prompt/);
+  const [candidate] = await candidatesOf(id, t.db);
+  assert.deepEqual([candidate?.promptText, candidate?.promptVersionId], [REWRITE, null]);
+  const arms = (await armResultsOf(id, t.db)).map(({ arm }) => arm).sort();
+  assert.deepEqual(arms, ["baseline", "prompt"]);
+  const turn = ended.split?.test[0]?.id;
+  assert.ok(t.prompts.includes(`${REWRITE}\nThe order is ${turn}.`));
+
+  const ship = await shipHarnessCandidate(
+    { projectId: PROJECT_ID, candidateId: candidate?.id ?? "", actor: "user_1" },
+    { db: t.db, enabled: async () => true, now: () => new Date() },
+  );
+  assert.equal(ship.ok ? "ok" : ship.code, "not_in_catalog");
+  const state = candidate && (await shipStatesOf(ended, [candidate], t.db)).get(candidate.id);
+  assert.deepEqual([state?.state, state?.canShip], ["closed", false]);
+  assert.match(state?.reason ?? "", /Copy the text/);
 });
 
 test("a project that a stand-in agent cannot run is refused with the reason", async () => {
@@ -375,7 +433,7 @@ test("a project that a stand-in agent cannot run is refused with the reason", as
   ];
   for (const [over, evalName, code, message] of cases) {
     const t = await setup(over);
-    const ended = await (await t.run(["ace"], evalName)).advance();
+    const ended = await (await t.run(evalName)).advance();
     assert.deepEqual([ended.status, ended.outcomeCode], ["refused", code]);
     assert.match(ended.outcomeMessage ?? "", message);
     assert.deepEqual(t.prompts, [], "no model runs");
@@ -384,19 +442,65 @@ test("a project that a stand-in agent cannot run is refused with the reason", as
 
 test("without an eval, a judge scores the answers, also when no sandbox eval covers the prompt", async () => {
   const t = await setup({ judge: true, sandboxesOn: true });
-  const { id, advance } = await t.run(["ace"], null);
+  const { id, advance } = await t.run(null);
   const ended = await advance();
   assert.equal(ended.status, "completed", ended.outcomeMessage ?? "");
-  assert.match(ended.notes[0] ?? "", /no sandbox eval is known to use the prompt support/);
+  assert.match(ended.notes[1] ?? "", /no sandbox eval is known to use the prompt support/);
   assert.deepEqual(
-    (await armResultsOf(id, t.db)).map(({ passed }) => passed),
-    [TEST_CASES, TEST_CASES],
+    Object.fromEntries((await armResultsOf(id, t.db)).map(({ arm, passed }) => [arm, passed])),
+    { baseline: 0, prompt: TEST_CASES },
   );
+});
+
+test("a long run costs one agent call for each variant, at the same step, and the result says so", async () => {
+  // Seven lookups and the answer: eight model calls.
+  const t = await setup({ judge: true, lookups: 7 });
+  const { id, advance } = await t.run(null);
+  const ended = await advance();
+  assert.equal(ended.status, "completed", ended.outcomeMessage ?? "");
+  const arms = await armResultsOf(id, t.db);
+  assert.deepEqual(Object.fromEntries(arms.map(({ arm, passed }) => [arm, passed])), {
+    baseline: 0,
+    prompt: TEST_CASES,
+  });
+  for (const { standIn } of arms) {
+    assert.deepEqual(standIn?.oneStep, { cases: TEST_CASES, of: TEST_CASES });
+    assert.deepEqual(standIn?.fidelity, { matched: TEST_CASES, total: TEST_CASES });
+    assert.deepEqual(standIn?.notes, []);
+  }
+  // One call for each answer of the run: the question and seven lookups with their answers.
+  const { training, test: tested } = await agentAnswersOf(id, t.db);
+  assert.equal(tested, 2 * TEST_CASES);
+  assert.deepEqual(t.asked, Array(training + tested).fill(15));
+});
+
+test("six model calls replay in full", async () => {
+  const t = await setup({ judge: true, lookups: 5 });
+  const { id, advance } = await t.run(null);
+  await advance();
+  for (const { standIn } of await armResultsOf(id, t.db)) {
+    assert.deepEqual(standIn?.oneStep, { cases: 0, of: TEST_CASES });
+  }
+  assert.ok(t.asked.includes(1), "it starts at the question");
+});
+
+test("a scorer that needs the final answer runs the long case in full, and the notes say so", async () => {
+  const t = await setup({ lookups: 7 });
+  const { id, advance } = await t.run();
+  await advance();
+  for (const { standIn } of await armResultsOf(id, t.db)) {
+    assert.deepEqual(standIn?.oneStep, { cases: 0, of: TEST_CASES });
+    assert.match(
+      standIn?.notes[0] ?? "",
+      /^6 of 6 cases have more than 6 model calls and ran in full/,
+    );
+  }
+  assert.ok(t.asked.includes(1));
 });
 
 test("with the daily budget used, the run waits, pays nothing, and goes on later", async () => {
   const t = await setup({ dailyBudgetUsd: 0.5 });
-  const { advance } = await t.run(["ace"]);
+  const { advance } = await t.run();
   assert.equal((await advance()).status, "training");
   assert.deepEqual(t.prompts, []);
   t.knobs.dailyBudgetUsd = 10;

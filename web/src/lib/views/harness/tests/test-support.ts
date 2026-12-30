@@ -1,11 +1,12 @@
 import { createPrompt, listPromptVersions } from "@/lib/catalog/agent-config/queries";
+import type { TraceMessageView } from "@/lib/ingest/otlp/content-view";
 import { traceTurns } from "@/lib/ledger/schema";
 import type { TraceSource } from "@/lib/views/evals/ports/trace-source";
 import { fakeTraceSource, PROJECT_ID } from "@/lib/views/evals/tests/support";
 import { HARNESS_METHODS, type HarnessMethod } from "../methods";
 import type { HarnessDb } from "../queries";
-import type { CandidateDraft, HarnessTrainer } from "../trainer";
-import type { HarnessCase, HarnessMethodId } from "../types";
+import type { HarnessTrainer, Proposal } from "../trainer";
+import type { HarnessMethodId } from "../types";
 
 /** A project's prompt and a dummy method, for the tests of the Harness optimizer. */
 
@@ -24,48 +25,46 @@ export async function seedPrompt(
   return { id: live.row.id, version: live.row.version, versionId: version.id };
 }
 
-export type DummyState = { proposed: boolean; scores: Array<number | null> };
+/** What a dummy method got. */
+export type Seen = { train: string[]; hard: string[]; setups: number };
+export const unseen = (): Seen => ({ train: [], hard: [], setups: 0 });
 
-/** One step that scores its draft on the validation cases, then the draft. It keeps what it saw. */
+/** A method with one candidate. It keeps what it saw. */
 export function dummyTrainer(
   method: HarnessMethodId,
-  draft: CandidateDraft,
-  seen: { train: HarnessCase[]; validation: HarnessCase[]; setups: number },
-): HarnessTrainer<DummyState> {
+  proposal: Proposal,
+  seen: Seen,
+): HarnessTrainer<null> {
   return {
     method,
-    kind: draft.kind,
-    async setup({ train, validation }) {
+    kind: proposal.kind,
+    setup() {
       seen.setups += 1;
-      seen.train = [...train];
-      seen.validation = [...validation];
-      return { proposed: false, scores: [] };
+      return null;
     },
-    async step(state, context) {
-      if (state.scores.length > 0) return { state, next: "finalize" };
-      const evaluation = await context.evaluate(context.validation, {
-        prompt: draft.kind === "prompt" ? { text: draft.text } : null,
-        playbook: draft.kind === "playbook" ? draft.playbook : null,
-      });
-      if (evaluation.status === "pending") {
-        return { state: { ...state, proposed: true }, next: "wait" };
-      }
-      const rate = evaluation.status === "scored" ? evaluation.score.passRate : null;
-      return { state: { proposed: true, scores: [rate] }, next: "continue" };
-    },
-    async finalize() {
-      return draft;
+    async propose(state, { train, hard, attempts }) {
+      seen.train = train.map((one) => one.case.id);
+      seen.hard = hard.map((one) => one.case.id);
+      return attempts.length === 0
+        ? { next: "candidate", state, proposal }
+        : { next: "end", state, reason: "The dummy has one candidate." };
     },
   };
 }
 
-/** The registry with these trainers in place of the ones that are not built. */
+/** The registry with these trainers. A method without one must not run in the test. */
 export function methodsWith(
   trainers: Partial<Record<HarnessMethodId, HarnessTrainer>>,
 ): Record<HarnessMethodId, HarnessMethod> {
   const method = (id: HarnessMethodId): HarnessMethod => {
     const trainer = trainers[id];
-    return { ...HARNESS_METHODS[id], trainer: trainer ? () => trainer : null };
+    return {
+      ...HARNESS_METHODS[id],
+      trainer: () => {
+        if (!trainer) throw new Error(`the test has no ${id}`);
+        return trainer;
+      },
+    };
   };
   return { gepa: method("gepa"), ace: method("ace") };
 }
@@ -97,12 +96,12 @@ export async function seedTurns(db: HarnessDb, turns: readonly SeedTurn[]): Prom
   return rows.map(({ id }) => id);
 }
 
-/** What the traces of the project hold: each turn asks for its own order. */
+/** What the traces of the project hold: each turn asks for its own order, and gets a vague answer. */
 export function harnessTraces(over: Partial<TraceSource> = {}): TraceSource {
   return fakeTraceSource({
     loadTurn: async (_projectId, turnId) => ({
       ask: `Where is the order of ${turnId}?`,
-      messages: [],
+      messages: [{ id: "m1", role: "assistant", text: "Soon." } as TraceMessageView],
       toolCalls: [],
     }),
     ...over,

@@ -5,14 +5,15 @@ import type { CaseContent } from "@/lib/views/evals/domain/case";
 /** `gepa` rewrites the prompt. `ace` builds a playbook of lessons. */
 export type HarnessMethodId = "gepa" | "ace";
 export type CandidateKind = "prompt" | "playbook";
-export type ArmName = "baseline" | "prompt" | "playbook" | "both";
+/** The agent as it is, and the candidate of the run, named by its kind. */
+export type ArmName = "baseline" | CandidateKind;
 /**
  * What scores a variant. `sandbox`: the project's own agent. `stand-in`: Ratel's agent, with the
  * prompt, the tools and the model of the traces.
  */
 export type EvaluatorKind = "sandbox" | "stand-in";
 
-/** One lesson, and how often it helped or harmed a run that had it. */
+/** One lesson. The counters say how often it helped or harmed a run that had it: ACE does not count yet, so they are 0. */
 export type PlaybookItem = { id: string; text: string; helpful: number; harmful: number };
 export type Playbook = { items: PlaybookItem[] };
 
@@ -95,6 +96,11 @@ export type StandInFacts = {
   madeUpShare: number | null;
   /** False: the traces have no system prompt, so the agent ran without its real one. */
   promptRecorded: boolean;
+  /**
+   * The cases that were scored on one step of a long task. Such a score says that the next action is
+   * better, not that the whole task succeeds. Absent on older results.
+   */
+  oneStep?: { cases: number; of: number };
   notes: string[];
 };
 
@@ -110,8 +116,10 @@ export type StandInCase = {
     tookRecordedPath: boolean;
     toolAnswers: number;
     madeUpAnswers: number;
-    /** The recorded prompt does not have the text of the Catalog prompt: the candidate took its whole place. */
+    /** The recorded prompt does not have the base prompt of the run: the candidate took its whole place. */
     replacedWholePrompt: boolean;
+    /** `long-in-full`: one step of it was enough to run, but not enough to score. */
+    extent: "full" | "one-step" | "long-in-full";
   } | null;
 };
 

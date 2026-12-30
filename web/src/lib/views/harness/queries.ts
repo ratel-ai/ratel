@@ -132,6 +132,7 @@ type RunChange = Partial<
     | "datasetId"
     | "split"
     | "methods"
+    | "baseText"
     | "notes"
     | "promptRecorded"
     | "progress"
@@ -156,8 +157,8 @@ export async function updateHarnessRun(
 
 /**
  * Keeps the candidate of a method, one time for each method of a run: a second call returns the
- * first one. The text of a prompt candidate becomes an unpublished version of the prompt. Null: the
- * draft changes nothing.
+ * first one. The text of a prompt candidate becomes an unpublished version of the Catalog prompt, or
+ * stays with the candidate when there is no such prompt. Null: the draft changes nothing.
  */
 export async function storeCandidate(
   run: HarnessRunRow,
@@ -187,9 +188,16 @@ export async function storeCandidate(
         .returning();
       return row ?? null;
     }
-    const prompt = promptOf(run);
-    if (!prompt) throw new Error("a run without a Catalog prompt keeps no prompt candidate");
     if (!draft.text.trim() || draft.text === run.baseText) return null;
+    const keep = async (text: { promptVersionId: string } | { promptText: string }) => {
+      const [row] = await tx
+        .insert(harnessCandidates)
+        .values({ ...base, kind: "prompt", ...text })
+        .returning();
+      return row ?? null;
+    };
+    const prompt = promptOf(run);
+    if (!prompt) return keep({ promptText: draft.text });
     const version = await createPromptCandidate(
       run.projectId,
       prompt.id,
@@ -197,11 +205,7 @@ export async function storeCandidate(
       tx as unknown as HarnessDb,
     );
     if (!version.ok) throw new Error(`the prompt candidate is refused: ${version.reason}`);
-    const [row] = await tx
-      .insert(harnessCandidates)
-      .values({ ...base, kind: "prompt", promptVersionId: version.row.id })
-      .returning();
-    return row ?? null;
+    return keep({ promptVersionId: version.row.id });
   });
 }
 
@@ -216,18 +220,26 @@ export async function candidatesOf(
     .orderBy(asc(harnessCandidates.createdAt));
 }
 
-/** The text of each prompt candidate, by the id of its version. */
+/** The text of each prompt candidate, by its id. */
 export async function candidateTexts(
   candidates: readonly HarnessCandidateRow[],
   db: HarnessDb = getDb(),
 ): Promise<Map<string, string>> {
   const ids = candidates.flatMap(({ promptVersionId }) => promptVersionId ?? []);
-  if (ids.length === 0) return new Map();
-  const rows = await db
-    .select({ id: promptVersions.id, text: promptVersions.text })
-    .from(promptVersions)
-    .where(inArray(promptVersions.id, ids));
-  return new Map(rows.map(({ id, text }) => [id, text]));
+  const rows =
+    ids.length === 0
+      ? []
+      : await db
+          .select({ id: promptVersions.id, text: promptVersions.text })
+          .from(promptVersions)
+          .where(inArray(promptVersions.id, ids));
+  const versions = new Map(rows.map(({ id, text }) => [id, text]));
+  return new Map(
+    candidates.flatMap(({ id, promptText, promptVersionId }) => {
+      const text = promptText ?? versions.get(promptVersionId ?? "");
+      return text === undefined ? [] : [[id, text] as const];
+    }),
+  );
 }
 
 /**
@@ -309,6 +321,32 @@ export async function armResultsOf(
     .from(harnessArmResults)
     .where(eq(harnessArmResults.runId, runId))
     .orderBy(asc(harnessArmResults.createdAt), desc(harnessArmResults.arm));
+}
+
+/** The agent answers that a run asked for until now: to train, and to test both arms. */
+export type AgentAnswers = { training: number; test: number };
+
+/**
+ * A scoring that ended counts all its cases. An open one of the stand-in agent counts what it has
+ * done, and an open one of a sandbox counts all, because its runs started together. The recorded
+ * answers of the traces cost no agent run, so they do not count.
+ */
+export async function agentAnswersOf(
+  runId: string,
+  db: HarnessDb = getDb(),
+): Promise<AgentAnswers> {
+  const [training, test] = await Promise.all(
+    [harnessEvaluations, harnessArmResults].map(async (table) => {
+      const done = sql`coalesce(jsonb_array_length(${table.ref} -> 'standIn'), 0)`;
+      const answers = sql`case when ${table.status} = 'pending' and ${table.evaluator} = 'stand-in' then ${done} when ${table.status} in ('pending', 'completed') then ${table.cases} else 0 end`;
+      const [row] = await db
+        .select({ count: sql<string | number>`coalesce(sum(${answers}), 0)` })
+        .from(table)
+        .where(and(eq(table.runId, runId), sql`${table.evaluator} <> 'recorded'`));
+      return Number(row?.count ?? 0);
+    }),
+  );
+  return { training: training ?? 0, test: test ?? 0 };
 }
 
 /**

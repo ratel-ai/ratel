@@ -5,10 +5,10 @@ import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { harnessOperations } from "@/lib/mcp/operations/harness";
 import { buildRegistry } from "@/lib/mcp/registry";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
-import { HARNESS_METHODS } from "@/lib/views/harness/methods";
+import { type AdviceDeps, loadRunAdvice } from "@/lib/views/harness/advice";
 import { storeCandidate, updateHarnessRun } from "@/lib/views/harness/queries";
 import { harnessArmResults, harnessRuns } from "@/lib/views/harness/schema";
-import { BASE_TEXT, seedPrompt } from "@/lib/views/harness/tests/test-support";
+import { BASE_TEXT, seedPrompt, seedTurns } from "@/lib/views/harness/tests/test-support";
 import type { LiveScores } from "@/lib/views/harness/track";
 import type { ArmName, CaseResult } from "@/lib/views/harness/types";
 
@@ -25,6 +25,11 @@ async function setup({ enabled = true, optIn = true } = {}) {
   const { db } = await createEvalsDb();
   const prompt = await seedPrompt(db);
   const queued: string[] = [];
+  const adviceDeps: AdviceDeps = {
+    db,
+    costs: async (_projectId, ids) =>
+      new Map(ids.map((id) => [id, { costUsd: 0.02, tokens: 10, priced: true, source: "events" }])),
+  };
   const registry = buildRegistry(
     harnessOperations({
       db: () => db,
@@ -32,10 +37,10 @@ async function setup({ enabled = true, optIn = true } = {}) {
       start: () => ({
         db,
         enabled: async () => enabled,
-        methods: HARNESS_METHODS,
         queue: async (_projectId, runId) => queued.push(runId),
       }),
       track: () => ({ db, now: () => new Date(), scores: async () => LIVE }),
+      advice: () => adviceDeps,
       ship: () => ({ db, enabled: async () => enabled, now: () => new Date() }),
       organizationIdOf: async () => ORGANIZATION_ID,
       contentOptIn: async () => optIn,
@@ -56,26 +61,35 @@ async function setup({ enabled = true, optIn = true } = {}) {
     // biome-ignore lint/suspicious/noExplicitAny: the JSON that a client reads
     return answer.data as any;
   };
-  return { db, prompt, queued, call, read };
+  return { db, prompt, queued, adviceDeps, call, read };
 }
 
 type T = Awaited<ReturnType<typeof setup>>;
 
-/** Gives the run its candidates and these arms, one letter for each case: p(ass) or f(ail). */
+/** Gives the run a candidate and these arms, one letter for each case: p(ass) or f(ail). */
 async function finish({ db }: T, runId: string, arms: Partial<Record<ArmName, string>>) {
-  const run = await updateHarnessRun(runId, { status: "scoring" }, db);
-  const prompt = await storeCandidate(
-    run,
-    "gepa",
-    { kind: "prompt", text: REWRITE, summary: "Looks up the order." },
+  const method = arms.playbook ? "ace" : "gepa";
+  const run = await updateHarnessRun(
+    runId,
+    { status: "scoring", methods: [method], notes: [`${method} ran because of the test.`] },
     db,
   );
-  const playbook = await storeCandidate(
-    run,
-    "ace",
-    { kind: "playbook", playbook: { items: [LESSON] }, summary: "One lesson." },
-    db,
-  );
+  const prompt =
+    arms.prompt &&
+    (await storeCandidate(
+      run,
+      "gepa",
+      { kind: "prompt", text: REWRITE, summary: "Looks up the order." },
+      db,
+    ));
+  const playbook =
+    arms.playbook &&
+    (await storeCandidate(
+      run,
+      "ace",
+      { kind: "playbook", playbook: { items: [LESSON] }, summary: "One lesson." },
+      db,
+    ));
   for (const [arm, results] of Object.entries(arms) as Array<[ArmName, string]>) {
     const caseResults = [...results].map(
       (letter, at): CaseResult => ({ caseId: `c${at}`, result: letter === "p" ? "pass" : "fail" }),
@@ -85,8 +99,8 @@ async function finish({ db }: T, runId: string, arms: Partial<Record<ArmName, st
       projectId: PROJECT_ID,
       runId,
       arm,
-      promptCandidateId: arm === "prompt" || arm === "both" ? prompt?.id : null,
-      playbookCandidateId: arm === "playbook" || arm === "both" ? playbook?.id : null,
+      promptCandidateId: prompt && arm === "prompt" ? prompt.id : null,
+      playbookCandidateId: playbook && arm === "playbook" ? playbook.id : null,
       status: "completed",
       evaluator: "sandbox",
       cases: results.length,
@@ -100,18 +114,15 @@ async function finish({ db }: T, runId: string, arms: Partial<Record<ArmName, st
   await updateHarnessRun(runId, { status: "completed", finishedAt: new Date() }, db);
 }
 
-test("a run starts over MCP, is in the list, and is read with its arms, candidates and shares", async () => {
+test("a run starts over MCP, is in the list, and is read with its method, its arms and its candidate", async () => {
   const t = await setup();
-  const { run } = await t.read("start_harness_run", {
-    methods: ["gepa", "ace"],
-    promptId: t.prompt.id,
-  });
+  const { run } = await t.read("start_harness_run", { promptId: t.prompt.id });
   assert.deepEqual(t.queued, [run.id]);
   assert.deepEqual([run.status, run.startedBy], ["queued", "mcp:key:key-1"]);
   const open = await t.read("get_harness_run", { runId: run.id });
-  assert.deepEqual([open.arms, open.candidates, open.contribution], [[], [], null]);
+  assert.deepEqual([open.arms, open.candidates, open.run.method], [[], [], null]);
 
-  await finish(t, run.id, { both: "pppf", playbook: "pfpf", prompt: "fppf", baseline: "pfff" });
+  await finish(t, run.id, { prompt: "fppf", baseline: "pfff" });
   const { runs } = await t.read("list_harness_runs");
   assert.deepEqual(
     runs.map((one: { id: string; status: string }) => [one.id, one.status]),
@@ -124,48 +135,31 @@ test("a run starts over MCP, is in the list, and is read with its arms, candidat
     [
       ["baseline", 0.25],
       ["prompt", 0.5],
-      ["playbook", 0.5],
-      ["both", 0.75],
     ],
   );
   const [baseline, prompt] = ended.arms;
   assert.ok(baseline.interval.low < 0.25 && baseline.interval.high > 0.25);
   assert.equal(baseline.changed, null);
   assert.deepEqual(prompt.changed, { better: ["c1", "c2"], worse: ["c0"] });
-  assert.deepEqual(
-    [ended.contribution.cases, ended.contribution.prompt.share, ended.contribution.playbook.share],
-    [4, 0.25, 0.25],
-  );
+  assert.equal(ended.run.method, "gepa");
+  assert.match(ended.run.notes[0], /^gepa ran because/);
   assert.equal(ended.baseText, BASE_TEXT);
   assert.deepEqual(
     ended.candidates.map((one: { text: string; playbook: unknown }) => [one.text, one.playbook]),
-    [
-      [REWRITE, null],
-      [null, [LESSON]],
-    ],
+    [[REWRITE, null]],
   );
-});
-
-test("a run with an arm missing has no shares", async () => {
-  const t = await setup();
-  const { run } = await t.read("start_harness_run", { methods: ["ace"], promptId: t.prompt.id });
-  await finish(t, run.id, { baseline: "ff", playbook: "pp" });
-  assert.equal((await t.read("get_harness_run", { runId: run.id })).contribution, null);
 });
 
 test("without the project's consent a key reads the numbers and none of the learned text", async () => {
   const t = await setup({ optIn: false });
-  const { run } = await t.read("start_harness_run", {
-    methods: ["gepa", "ace"],
-    promptId: t.prompt.id,
-  });
-  await finish(t, run.id, { baseline: "f", prompt: "p", playbook: "p", both: "p" });
+  const { run } = await t.read("start_harness_run", { promptId: t.prompt.id });
+  await finish(t, run.id, { baseline: "f", playbook: "p" });
   const ended = await t.read("get_harness_run", { runId: run.id });
   assert.equal(ended.contentWithheld, true);
-  assert.equal(ended.arms.length, 4);
+  assert.equal(ended.arms.length, 2);
   assert.deepEqual(
     ended.candidates.map((one: { lessons: number | null }) => one.lessons),
-    [null, 1],
+    [1],
   );
   const text = JSON.stringify(ended);
   for (const hidden of [REWRITE, LESSON.text, BASE_TEXT, "One lesson."]) {
@@ -180,15 +174,11 @@ test("a start that cannot run says why, and with the switch off nothing answers"
     assert.ok(!result.ok);
     return result;
   };
-  const noPrompt = await errorOf(t.call("start_harness_run", { methods: ["gepa"] }));
-  assert.equal(noPrompt.error, "invalid_params");
-  assert.match(noPrompt.message, /Add the prompt of the agent to the Catalog first/);
-  const { run } = await t.read("start_harness_run", { methods: ["ace"] });
+  const unknown = await errorOf(t.call("start_harness_run", { promptId: ORGANIZATION_ID }));
+  assert.equal(unknown.error, "not_found");
+  const { run } = await t.read("start_harness_run", {});
   assert.equal(run.prompt, null);
-  assert.equal(
-    (await errorOf(t.call("start_harness_run", { methods: ["ace"] }))).error,
-    "conflict",
-  );
+  assert.equal((await errorOf(t.call("start_harness_run", {}))).error, "conflict");
   assert.equal(
     (await errorOf(t.call("get_harness_run", { runId: t.prompt.id }))).error,
     "not_found",
@@ -196,7 +186,7 @@ test("a start that cannot run says why, and with the switch off nothing answers"
 
   const off = await setup({ enabled: false });
   for (const [id, params] of [
-    ["start_harness_run", { methods: ["ace"] }],
+    ["start_harness_run", {}],
     ["list_harness_runs", {}],
     ["get_harness_run", { runId: run.id }],
     ["approve_harness_candidate", { candidateId: run.id }],
@@ -207,15 +197,32 @@ test("a start that cannot run says why, and with the switch off nothing answers"
   assert.equal((await off.db.select().from(harnessRuns)).length, 0);
 });
 
+test("the list says if a new run is worth its cost, as the page does", async () => {
+  const t = await setup();
+  const advice = async () => {
+    const { newRun } = await t.read("list_harness_runs");
+    assert.deepEqual(newRun, await loadRunAdvice(PROJECT_ID, t.adviceDeps));
+    return newRun;
+  };
+  const before = await advice();
+  assert.deepEqual([before.state, before.maxCostUsd], ["no_run", null]);
+  await t.read("start_harness_run", { promptId: t.prompt.id });
+  await seedTurns(t.db, [{ session: "s", minute: 1 }]);
+  const open = await advice();
+  assert.equal(open.state, "wait");
+  assert.equal(open.maxCostUsd?.toFixed(2), "4.80");
+  assert.equal(t.queued.length, 1, "to read the advice starts nothing");
+});
+
 test("a candidate is approved and shipped over MCP, but not by the project agent", async () => {
   const t = await setup();
-  const { run } = await t.read("start_harness_run", {
-    methods: ["gepa", "ace"],
-    promptId: t.prompt.id,
-  });
-  await finish(t, run.id, { baseline: "f", prompt: "p", playbook: "p", both: "p" });
-  const before = await t.read("get_harness_run", { runId: run.id });
-  const [prompt, playbook] = before.candidates;
+  const { run } = await t.read("start_harness_run", { promptId: t.prompt.id });
+  await finish(t, run.id, { baseline: "f", prompt: "p" });
+  const { run: second } = await t.read("start_harness_run");
+  await finish(t, second.id, { baseline: "f", playbook: "p" });
+  const candidateOf = async (runId: string) =>
+    (await t.read("get_harness_run", { runId })).candidates[0];
+  const [prompt, playbook] = [await candidateOf(run.id), await candidateOf(second.id)];
   assert.deepEqual([prompt.ship.state, playbook.ship.state], ["ready", "ready"]);
   assert.match(playbook.playbookMarkdown, /^## Playbook[\s\S]*- Say the date\./);
 
@@ -232,15 +239,12 @@ test("a candidate is approved and shipped over MCP, but not by the project agent
     assert.deepEqual([shipped.kind, shipped.version, shipped.already], [kind, version, false]);
     assert.equal((await t.read("approve_harness_candidate", { candidateId: id })).already, true);
   }
-  const after = await t.read("get_harness_run", { runId: run.id });
-  assert.deepEqual(
-    after.candidates.map((one: { ship: { state: string } }) => one.ship.state),
-    ["live", "live"],
-  );
-  assert.equal(before.live, null);
+  assert.equal((await candidateOf(run.id)).ship.state, "live");
+  const after = await t.read("get_harness_run", { runId: second.id });
+  assert.equal(after.candidates[0].ship.state, "live");
   assert.deepEqual(
     [after.live.arm, after.live.verdict, after.live.predicted, after.live.runsAfterShip],
-    ["both", "better", { before: 0, after: 1 }, 30],
+    ["playbook", "better", { before: 0, after: 1 }, 30],
   );
   assert.deepEqual(
     [after.live.measured.before.passRate, after.live.measured.after.passRate],
@@ -254,11 +258,8 @@ test("a candidate is approved and shipped over MCP, but not by the project agent
   const again = await t.call("withdraw_harness_playbook", { candidateId: playbook.id });
   assert.ok(!again.ok);
   assert.equal(again.error, "conflict");
-  const ended = await t.read("get_harness_run", { runId: run.id });
-  assert.deepEqual(
-    [ended.candidates[1].ship.state, ended.candidates[1].ship.endedAt],
-    ["ended", withdrawn.endedAt],
-  );
+  const { ship } = await candidateOf(second.id);
+  assert.deepEqual([ship.state, ship.endedAt], ["ended", withdrawn.endedAt]);
   const missing = await t.call("approve_harness_candidate", { candidateId: run.id });
   assert.ok(!missing.ok);
   assert.equal(missing.error, "not_found");

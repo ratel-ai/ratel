@@ -15,10 +15,12 @@ import { getDb } from "@/lib/platform/db/client";
 import type { FeatureFlagDeps } from "@/lib/platform/experimental-features";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { wilsonInterval } from "@/lib/readings/stats";
-import { changedCases, contributionOf, type Share } from "@/lib/views/harness/contribution";
+import { type AdviceDeps, liveAdviceDeps, loadRunAdvice } from "@/lib/views/harness/advice";
+import { changedCases } from "@/lib/views/harness/changed-cases";
 import { harnessEnabledForProject } from "@/lib/views/harness/gate";
 import { playbookSection } from "@/lib/views/harness/playbook";
 import {
+  agentAnswersOf,
   armResultsOf,
   candidatesOf,
   candidateTexts,
@@ -47,14 +49,12 @@ import {
   type Sides,
   type TrackDeps,
 } from "@/lib/views/harness/track";
-import type { ArmName, HarnessMethodId } from "@/lib/views/harness/types";
 import { liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
 
 /**
  * The Harness optimizer as tools (ADR-0039, `harness`): start a run, list the runs, read one
- * with its candidates, its arms and what each candidate adds, approve and ship a
- * candidate, and take the live playbook back. A candidate is learned from captured
- * text, so its text follows `content-access.ts`.
+ * with its candidate and its two arms, approve and ship a candidate, and take the live playbook
+ * back. A candidate is learned from captured text, so its text follows `content-access.ts`.
  */
 
 export type HarnessOperationDeps = {
@@ -63,6 +63,7 @@ export type HarnessOperationDeps = {
   start: () => StartHarnessDeps;
   ship: () => ShipDeps;
   track: () => TrackDeps;
+  advice: () => AdviceDeps;
   organizationIdOf: (projectId: string) => Promise<string | null>;
   contentOptIn: (projectId: string) => Promise<boolean>;
 };
@@ -73,12 +74,10 @@ const liveDeps: HarnessOperationDeps = {
   start: liveStartDeps,
   ship: liveShipDeps,
   track: () => liveTrackDeps(),
+  advice: () => liveAdviceDeps(),
   organizationIdOf: async (projectId) => (await getOrganizationByProjectId(projectId))?.id ?? null,
   ...defaultContentAccessDeps,
 };
-
-const METHOD_IDS = ["gepa", "ace"] as const satisfies readonly HarnessMethodId[];
-const ARM_ORDER: readonly ArmName[] = ["baseline", "prompt", "playbook", "both"];
 
 /** Whether the harness tools exist for this caller: `harness` of its organization. */
 export function harnessForCaller(
@@ -95,18 +94,17 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "writes",
       title: "Start a harness run",
       description:
-        "Learn from the project's traces and score the result on cases that no method saw: gepa rewrites a Catalog prompt, ace builds a playbook of lessons. Returns at once; the run takes hours and spends the daily model budget, and sandbox runs when the project's own agent scores it. Publishes nothing. Read it with get_harness_run.",
+        "Learn from the project's traces and score the result on cases that the method did not see. Ratel picks the method: gepa rewrites the prompt when there is one (Catalog, or shared by most traces), else ace builds a playbook. Returns at once; the run takes hours and spends the daily model budget, and sandbox runs when the project's own agent scores it. Publishes nothing. Read it with get_harness_run.",
       keywords: ["optimize prompt", "gepa", "ace", "playbook", "learn from traces"],
       scope: "project",
       mutates: true,
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
-        methods: z.array(z.enum(METHOD_IDS)).min(1).max(METHOD_IDS.length),
         promptId: uuidParam()
           .optional()
           .describe(
-            "The Catalog prompt to improve, from list_prompts. gepa needs it. Leave out when the prompt is only in the agent's code: then only ace can run.",
+            "The Catalog prompt to improve, from list_prompts. Leave out when the prompt is only in the agent's code.",
           ),
         eval: z
           .string()
@@ -127,7 +125,6 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         const started = await startHarnessRun(
           {
             subject: { projectId: ctx.projectId, organizationId },
-            methods: params.methods,
             ...(params.promptId ? { promptId: params.promptId } : {}),
             ...(params.eval ? { evalName: params.eval } : {}),
             ...(params.splitFrom ? { splitFrom: params.splitFrom } : {}),
@@ -147,7 +144,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "writes",
       title: "Approve and ship a harness candidate",
       description:
-        "Put a candidate of a finished harness run live. A prompt becomes the next live version of its Catalog prompt, if the version that the run improved is still live. A playbook replaces the live playbook of the project (playbook in GET /v1/agent-config). It changes what the live agent reads: call it only after a person read the text and the worse cases and said yes. The project agent cannot approve.",
+        "Put a candidate of a finished harness run live. A prompt becomes the next live version of its Catalog prompt, if the version that the run improved is still live; a prompt outside the Catalog cannot ship. A playbook replaces the live playbook of the project (GET /v1/agent-config). It changes what the live agent reads: call it only after a person read the text and the worse cases and said yes.",
       keywords: ["ship prompt", "ship playbook", "approve candidate", "publish harness candidate"],
       scope: "project",
       mutates: true,
@@ -217,7 +214,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "List harness runs",
       description:
-        "The project's harness runs, newest first: the prompt each one improves, its methods, its status, why it ended, its number of cases and what its models cost. get_harness_run reads one with its results.",
+        "The project's harness runs, newest first: the prompt each one improves, its method, its status, why it ended, its number of cases and what its models cost. newRun says if a new run is worth it (no_run, worth_it or wait), why, and what its agent answers cost at most (null: not known). get_harness_run reads one with its results.",
       keywords: ["harness", "optimizer", "gepa", "ace"],
       scope: "project",
       mutates: false,
@@ -226,10 +223,13 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       async execute(ctx, { limit }) {
         await requireEnabled(deps, ctx);
         const tracker = new TruncationTracker();
-        const rows = await listHarnessRuns(ctx.projectId, limit + 1, deps.db());
+        const [rows, newRun] = await Promise.all([
+          listHarnessRuns(ctx.projectId, limit + 1, deps.db()),
+          loadRunAdvice(ctx.projectId, deps.advice()),
+        ]);
         const runs = tracker.take(capRows(rows, limit)).map(runView);
         return {
-          data: { count: runs.length, runs },
+          data: { count: runs.length, newRun, runs },
           truncated: tracker.value,
           hint: runs.length === 0 ? "start_harness_run starts one." : "get_harness_run reads one.",
         };
@@ -240,15 +240,8 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "Get a harness run",
       description:
-        "One harness run: the candidates (the new prompt beside the old one, the lessons of the playbook), each arm (baseline, prompt, playbook, both) with pass rate, interval, cost, latency and the changed cases, and the share of the gain of the prompt and of the playbook (it needs all four arms). After a ship, live compares the predicted pass rate with the live scorers: better, worse or not_enough_data.",
-      keywords: [
-        "harness results",
-        "live result",
-        "arms",
-        "contribution",
-        "playbook",
-        "prompt candidate",
-      ],
+        "One harness run: its candidate (the new prompt beside the old one, or the lessons of the playbook), and both arms (baseline, and prompt or playbook) with pass rate, interval, cost, latency and the changed cases. After a ship, live compares the predicted pass rate with the live scorers: better, worse or not_enough_data.",
+      keywords: ["harness results", "live result", "arms", "playbook", "prompt candidate"],
       scope: "project",
       mutates: false,
       apiKeyScope: "evals:read",
@@ -262,37 +255,38 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         const run = await getHarnessRun(ctx.projectId, runId, db);
         if (!run) throw notFound("harness run");
         const candidates = await candidatesOf(run.id, db);
-        const [ships, rows, readable] = await Promise.all([
+        const [ships, rows, readable, agentAnswers] = await Promise.all([
           shipStatesOf(run, candidates, db),
           armResultsOf(run.id, db),
           mayReadContent(ctx, deps),
+          agentAnswersOf(run.id, db),
         ]);
         const texts = readable ? await candidateTexts(candidates, db) : new Map<string, string>();
-        const arms = rows.toSorted((a, b) => ARM_ORDER.indexOf(a.arm) - ARM_ORDER.indexOf(b.arm));
+        const arms = rows.toSorted(
+          (a, b) => Number(b.arm === "baseline") - Number(a.arm === "baseline"),
+        );
+        const [method] = run.methods;
         const shipments = [...ships.values()].flatMap(({ history }) => history);
         const live = await loadLiveTrack(run, shipments, rows, deps.track());
-        const contribution = contributionOf(arms, run.seed);
         return {
           data: {
             run: {
               ...runView(run),
-              progress: run.methods.map((method) => ({
-                method,
-                phase: run.progress[method]?.phase ?? "waiting",
-                steps: run.progress[method]?.steps ?? 0,
-                message: run.progress[method]?.message ?? null,
-              })),
+              // What the run asked the agent for: at most 120 to train and 120 to test.
+              agentAnswers,
+              progress: method
+                ? {
+                    phase: run.progress[method]?.phase ?? "waiting",
+                    steps: run.progress[method]?.steps ?? 0,
+                    message: run.progress[method]?.message ?? null,
+                  }
+                : null,
             },
             ...(readable ? { baseText: run.baseText || null } : { contentWithheld: true }),
             candidates: candidates.map((one) =>
               candidateView(one, texts, readable, ships.get(one.id)),
             ),
             arms: arms.map((row) => armView(row, arms)),
-            contribution: contribution && {
-              cases: contribution.cases,
-              prompt: shareView(contribution.prompt),
-              playbook: shareView(contribution.playbook),
-            },
             live: live === "unavailable" ? { unavailable: true } : live && liveTrackView(live),
           },
           hint: hintOf(run, readable),
@@ -341,7 +335,8 @@ function runView(run: HarnessRunRow) {
     prompt: run.promptId
       ? { id: run.promptId, name: run.promptName, baseVersion: run.baseVersion }
       : null,
-    methods: run.methods,
+    // Null: the run did not read its cases yet.
+    method: run.methods[0] ?? null,
     evaluator: run.evaluator,
     evalId: run.evalId,
     notes: run.notes,
@@ -381,7 +376,7 @@ function candidateView(
     ...(readable
       ? {
           summary,
-          text: promptVersionId ? (texts.get(promptVersionId) ?? null) : null,
+          text: texts.get(id) ?? null,
           playbook: playbook?.items ?? null,
           playbookMarkdown: playbookSection(playbook),
         }
@@ -406,6 +401,7 @@ function armView(row: HarnessArmResultRow, arms: readonly HarnessArmResultRow[])
     interval: interval && { low: round(interval.low), high: round(interval.high) },
     costUsd: round(row.costUsd, 6),
     latencyMs: round(row.latencyMs, 0),
+    // `oneStep`: the cases that were scored on the next action of a long task, not on all of it.
     standIn: row.standIn,
     // The turns that changed against the baseline.
     changed: row.arm === "baseline" ? null : changedCases(arms, row.arm),
@@ -430,15 +426,11 @@ function liveTrackView(track: LiveTrack) {
   };
 }
 
-function shareView({ share, low, high }: Share) {
-  return { share: round(share), low: round(low), high: round(high) };
-}
-
 function hintOf(run: HarnessRunRow, readable: boolean): string {
   const withheld = readable ? "" : ` ${CONTENT_WITHHELD_HINT}`;
   if (!run.finishedAt) return `The run goes on. Read it again later.${withheld}`;
   if (run.outcomeCode === "unreliable") {
     return `The scores of this run are not reliable: name no winner from them.${withheld}`;
   }
-  return `An interval or a share that includes no change proves nothing. get_turn reads a case that got worse.${withheld}`;
+  return `A few changed cases prove nothing. get_turn reads a case that got worse.${withheld}`;
 }

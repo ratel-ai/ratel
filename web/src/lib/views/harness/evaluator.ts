@@ -33,11 +33,11 @@ export interface HarnessEvaluator {
   sandboxRuns(cases: number): number;
   /**
    * Reads the cases before the training, when the evaluator depends on what the traces have.
-   * `promptRecorded` false: no arm with a prompt candidate can run.
+   * `systems`: the recorded system prompt of each case that can run, null for a case with none.
    */
   inspect?(
     split: StoredSplit,
-  ): Promise<{ ok: true; promptRecorded: boolean; notes: string[] } | HarnessRefusal>;
+  ): Promise<{ ok: true; systems: Array<string | null>; notes: string[] } | HarnessRefusal>;
   /**
    * Starts the scoring, or reads it when `ref` names one that started. `name` is unique in the run:
    * a start that repeats after a process stopped finds the first one.
@@ -47,6 +47,8 @@ export interface HarnessEvaluator {
     cases: readonly HarnessCase[];
     variant: HarnessVariant;
     ref: EvaluationRef | null;
+    /** Keeps what is done until now, so a process that stops loses no answer that was paid. */
+    save?(ref: EvaluationRef): Promise<void>;
   }): Promise<Evaluation>;
 }
 
@@ -112,7 +114,7 @@ export async function chooseEvaluator(
       "The project has no agent that Ratel can run, and no model is configured for a stand-in agent.";
     return { ok: false, code: "no_model", message };
   }
-  const scorers = await standInScorers(projectId, asked, deps);
+  const scorers = await scorersOf(projectId, asked, deps);
   if (!scorers.ok) return scorers;
   const judged = scorers.scorers.some((one) => one.gating && one.definition.kind === "judge");
   if (judged && !(await deps.experiments.judge.judge.judgeFor(run))) {
@@ -123,7 +125,7 @@ export async function chooseEvaluator(
   const why = !sandboxesOn
     ? "sandboxes are not on for this project"
     : promptName === null
-      ? "the run has no Catalog prompt, and your own agent can read a playbook only through one"
+      ? "the run has no Catalog prompt, and your own agent can read a new text only through one"
       : `no sandbox eval is known to use the prompt ${promptName}. To score with your own agent, run an eval whose agent reads it with the Ratel SDK, or name the eval`;
   const note = `A stand-in agent of Ratel ran the cases, because ${why}.`;
   return { ok: true, evaluator: "stand-in", evalId: asked?.id ?? null, notes: [note] };
@@ -144,14 +146,28 @@ export async function evaluatorOf(
   if (run.evaluator === "sandbox" && definition) {
     return { ok: true, evaluator: createSandboxEvaluator(run, definition, deps) };
   }
-  const scorers = await standInScorers(run.projectId, definition, deps);
+  const scorers = await scorersOf(run.projectId, definition, deps);
   if (!scorers.ok) return scorers;
   const { db, now, standIn, experiments } = deps;
   const ports = { ...standIn, db, now, judge: experiments.judge };
   return { ok: true, evaluator: createStandInEvaluator(run, scorers.scorers, ports) };
 }
 
-async function standInScorers(
+/** The scorers of the run: of its eval, else the default judge. */
+export async function runScorers(
+  run: Pick<HarnessRunRow, "projectId" | "evalId">,
+  deps: Pick<EvaluatorDeps, "experiments">,
+): ReturnType<typeof scorersOf> {
+  const definition = run.evalId
+    ? (await deps.experiments.evals.list(run.projectId)).find(({ id }) => id === run.evalId)
+    : null;
+  if (definition === undefined) {
+    return { ok: false, code: "no_eval", message: "The eval of the run is gone." };
+  }
+  return scorersOf(run.projectId, definition, deps);
+}
+
+async function scorersOf(
   projectId: string,
   definition: EvalDefinition | null,
   { experiments }: Pick<EvaluatorDeps, "experiments">,

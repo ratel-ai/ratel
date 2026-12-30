@@ -1,9 +1,14 @@
 import { eq } from "drizzle-orm";
-import { getPromptVersion } from "@/lib/catalog/agent-config/queries";
 import { isFaithful } from "@/lib/views/eval-gate/score";
 import { checkSandboxBudget, type SandboxBudget } from "./budget";
 import type { HarnessEvaluator } from "./evaluator";
-import { armResultsOf, dropScoringVersions, type HarnessDb, nameOf } from "./queries";
+import {
+  armResultsOf,
+  candidateTexts,
+  dropScoringVersions,
+  type HarnessDb,
+  nameOf,
+} from "./queries";
 import type { HarnessRefusal } from "./run";
 import {
   type HarnessArmResultRow,
@@ -11,46 +16,40 @@ import {
   type HarnessRunRow,
   harnessArmResults,
 } from "./schema";
-import type { ArmName, CandidateKind, HarnessCase, HarnessVariant } from "./types";
+import { BASELINE } from "./trainer";
+import type { ArmName, HarnessCase, HarnessVariant } from "./types";
 
 /**
- * The arms of a run: the baseline and each candidate, on the same test cases with the same scorers.
- * The first call checks the budget for all arms together and starts them. A later call reads the
+ * The two arms of a run: the baseline and the candidate, on the same test cases with the same
+ * scorers. The first call checks the budget for both together and starts them. A later call reads the
  * ones that ended.
  */
 
 export type ArmsDeps = SandboxBudget & { db: HarnessDb; evaluator: HarnessEvaluator };
 
-/** The arms that these kinds of candidate make. An arm with no candidate is left out. */
-export function armsOf(kinds: readonly CandidateKind[]): ArmName[] {
-  const [prompt, playbook] = [kinds.includes("prompt"), kinds.includes("playbook")];
-  return [
-    "baseline",
-    ...(prompt ? (["prompt"] as const) : []),
-    ...(playbook ? (["playbook"] as const) : []),
-    ...(prompt && playbook ? (["both"] as const) : []),
-  ];
+/** The sandbox runs that both arms start on this many cases. */
+export function armRuns(evaluator: HarnessEvaluator, cases: number): number {
+  return 2 * evaluator.sandboxRuns(cases);
 }
 
 export async function scoreArms(
   run: HarnessRunRow,
-  candidates: readonly HarnessCandidateRow[],
+  candidate: HarnessCandidateRow,
   cases: readonly HarnessCase[],
   deps: ArmsDeps,
 ): Promise<{ ok: true; done: boolean; unreliable?: string } | HarnessRefusal> {
   const { db, evaluator } = deps;
   let rows = await armResultsOf(run.id, db);
   if (rows.length === 0) {
-    const arms = armsOf(candidates.map(({ kind }) => kind));
-    const needed = arms.length * evaluator.sandboxRuns(cases.length);
+    const needed = armRuns(evaluator, cases.length);
     const budget = await checkSandboxBudget(run, "The arms of the run need", needed, deps);
     if (!budget.ok) return budget;
-    rows = await insertArms(run, arms, candidates, cases.length, deps);
+    rows = await insertArms(run, candidate, cases.length, deps);
   }
   const results: HarnessArmResultRow[] = [];
   for (const row of rows) {
     results.push(
-      row.status === "pending" ? await advanceArm(run, row, candidates, cases, deps) : row,
+      row.status === "pending" ? await advanceArm(run, row, candidate, cases, deps) : row,
     );
   }
   if (results.some(({ status }) => status === "pending")) return { ok: true, done: false };
@@ -89,12 +88,11 @@ async function shareFidelity(
 /** All rows in one statement, so a job that repeats finds each arm or none. */
 async function insertArms(
   run: HarnessRunRow,
-  arms: readonly ArmName[],
-  candidates: readonly HarnessCandidateRow[],
+  candidate: HarnessCandidateRow,
   cases: number,
   { db, evaluator }: ArmsDeps,
 ): Promise<HarnessArmResultRow[]> {
-  const idOf = (kind: CandidateKind) => candidates.find((one) => one.kind === kind)?.id ?? null;
+  const arms: ArmName[] = ["baseline", candidate.kind];
   return db
     .insert(harnessArmResults)
     .values(
@@ -102,8 +100,8 @@ async function insertArms(
         projectId: run.projectId,
         runId: run.id,
         arm,
-        promptCandidateId: arm === "prompt" || arm === "both" ? idOf("prompt") : null,
-        playbookCandidateId: arm === "playbook" || arm === "both" ? idOf("playbook") : null,
+        promptCandidateId: arm === "prompt" ? candidate.id : null,
+        playbookCandidateId: arm === "playbook" ? candidate.id : null,
         evaluator: evaluator.kind,
         cases,
       })),
@@ -114,15 +112,18 @@ async function insertArms(
 async function advanceArm(
   run: HarnessRunRow,
   row: HarnessArmResultRow,
-  candidates: readonly HarnessCandidateRow[],
+  candidate: HarnessCandidateRow,
   cases: readonly HarnessCase[],
   { db, evaluator }: ArmsDeps,
 ): Promise<HarnessArmResultRow> {
   const result = await evaluator.evaluate({
     name: `Harness arm ${row.arm}: ${nameOf(run)}`,
     cases,
-    variant: await variantOf(run, row, candidates, db),
+    variant: row.arm === "baseline" ? BASELINE : await variantOf(candidate, db),
     ref: row.ref,
+    save: async (ref) => {
+      await db.update(harnessArmResults).set({ ref }).where(eq(harnessArmResults.id, row.id));
+    },
   });
   let change: Partial<HarnessArmResultRow>;
   if (result.status === "pending") change = { ref: result.ref };
@@ -146,18 +147,9 @@ async function advanceArm(
   return saved;
 }
 
-async function variantOf(
-  run: HarnessRunRow,
-  { promptCandidateId, playbookCandidateId }: HarnessArmResultRow,
-  candidates: readonly HarnessCandidateRow[],
-  db: HarnessDb,
-): Promise<HarnessVariant> {
-  const of = (id: string | null) => candidates.find((one) => id !== null && one.id === id);
-  const versionId = of(promptCandidateId)?.promptVersionId;
-  const version = versionId ? await getPromptVersion(run.projectId, versionId, db) : null;
-  if (promptCandidateId && !version) throw new Error("the version of the candidate is missing");
-  return {
-    prompt: version ? { text: version.text } : null,
-    playbook: of(playbookCandidateId)?.playbook ?? null,
-  };
+async function variantOf(candidate: HarnessCandidateRow, db: HarnessDb): Promise<HarnessVariant> {
+  if (candidate.kind === "playbook") return { prompt: null, playbook: candidate.playbook };
+  const text = (await candidateTexts([candidate], db)).get(candidate.id);
+  if (text === undefined) throw new Error("the version of the candidate is missing");
+  return { prompt: { text }, playbook: null };
 }

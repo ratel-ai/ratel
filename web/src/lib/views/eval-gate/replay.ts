@@ -661,6 +661,45 @@ async function personAnswers(
   }
 }
 
+/** One reply of the agent, held in the budget first, with its price on the customer's model. */
+export async function nextReply(
+  agent: AgentModel,
+  recording: Pick<Recording, "model" | "inputTokens">,
+  input: Pick<ReplayInput, "system" | "tools">,
+  messages: ReplayMessage[],
+  deps: Pick<ReplayDeps, "spend" | "prices">,
+): Promise<{ reply: AgentReply; costUsd: number | null }> {
+  // Room for the worst case first (the recorded prompt size or this one, whichever is larger, and a full answer): other runs are calling at the same time.
+  const hold = await deps.spend.reserve(agent.model, {
+    inputTokens: Math.max(
+      recording.inputTokens,
+      estimateTokens(input.system, input.tools, messages),
+    ),
+    outputTokens: agent.maxTokens ?? AGENT_MAX_TOKENS,
+  });
+  if (!hold) {
+    recordBudgetRefusal(agent, "eval_gate_replay");
+    throw new BudgetSpent();
+  }
+  let reply: AgentReply;
+  try {
+    reply = await agent.next({ system: input.system, tools: input.tools, messages });
+  } catch (err) {
+    deps.spend.release(hold);
+    throw err;
+  }
+  deps.spend.settle(hold, reply.model, reply.usage);
+  const priced =
+    recording.model && priceFor(recording.model, deps.prices) ? recording.model : agent.model;
+  const { inputTokens, outputTokens, cachedTokens } = reply.usage;
+  const tokens = {
+    input_tokens: inputTokens,
+    output_tokens: outputTokens,
+    cached_tokens: cachedTokens,
+  };
+  return { reply, costUsd: costFor(priced, tokens, deps.prices) };
+}
+
 async function replaySide(
   agent: AgentModel,
   recording: Recording,
@@ -694,8 +733,6 @@ async function replaySide(
     };
   // The caller sees the side even when a later step throws or a check rejects it.
   onSide?.(side);
-  const priced =
-    recording.model && priceFor(recording.model, deps.prices) ? recording.model : agent.model;
   const answerInSide = async (call: ReplayCall) => {
     const answer = await answerCall(call, pool, input, recording, deps);
     const content =
@@ -736,39 +773,10 @@ async function replaySide(
   }
   let replied = 0;
   for (let step = 0; step < deps.maxSteps; step += 1) {
-    // Room for the worst case first (the recorded prompt size or this one, whichever is larger, and a full answer): other runs are calling at the same time.
-    const estimate = {
-      inputTokens: Math.max(
-        recording.inputTokens,
-        estimateTokens(input.system, input.tools, messages),
-      ),
-      outputTokens: agent.maxTokens ?? AGENT_MAX_TOKENS,
-    };
-    const hold = await deps.spend.reserve(agent.model, estimate);
-    if (!hold) {
-      recordBudgetRefusal(agent, "eval_gate_replay");
-      throw new BudgetSpent();
-    }
-    let reply: AgentReply;
-    try {
-      reply = await agent.next({ system: input.system, tools: input.tools, messages });
-    } catch (err) {
-      deps.spend.release(hold);
-      throw err;
-    }
-    deps.spend.settle(hold, reply.model, reply.usage);
+    const { reply, costUsd } = await nextReply(agent, recording, input, messages, deps);
     side.steps += 1;
     side.model = reply.model;
-    const cost = costFor(
-      priced,
-      {
-        input_tokens: reply.usage.inputTokens,
-        output_tokens: reply.usage.outputTokens,
-        cached_tokens: reply.usage.cachedTokens,
-      },
-      deps.prices,
-    );
-    side.costUsd = side.costUsd === null || cost === null ? null : side.costUsd + cost;
+    side.costUsd = side.costUsd === null || costUsd === null ? null : side.costUsd + costUsd;
     side.latencyMs += reply.latencyMs;
     messages.push({
       role: "assistant",
@@ -1139,18 +1147,25 @@ export async function replayAsRecorded(
       ...(extras.facts ? { facts } : {}),
     });
   } catch (err) {
-    if (err instanceof BudgetSpent)
-      return traced({ ok: false, reason: deps.budgetNote ?? CANT_SIMULATE.budget });
-    if (err instanceof ModelNotEnabled)
-      return traced({ ok: false, reason: notEnabledStop(err, run.turnId, deps) });
-    if (err instanceof ModelRefused) {
-      logger.error({ err, turn_id: run.turnId }, "eval replay model key refused");
-      if (deps.halt) deps.halt.reason = CANT_SIMULATE.refused;
-      return traced({ ok: false, reason: CANT_SIMULATE.refused });
-    }
-    logger.error({ err, turn_id: run.turnId }, "eval replay failed");
-    return traced({ ok: false, reason: CANT_SIMULATE.failed });
+    return traced({ ok: false, reason: stopReason(err, run.turnId, deps) });
   }
+}
+
+/** Why a one-side replay stopped. A refused key stops the runs after it too. */
+export function stopReason(
+  err: unknown,
+  turnId: string,
+  deps: Pick<ReplayDeps, "budgetNote" | "halt">,
+): string {
+  if (err instanceof BudgetSpent) return deps.budgetNote ?? CANT_SIMULATE.budget;
+  if (err instanceof ModelNotEnabled) return notEnabledStop(err, turnId, deps);
+  if (err instanceof ModelRefused) {
+    logger.error({ err, turn_id: turnId }, "eval replay model key refused");
+    if (deps.halt) deps.halt.reason = CANT_SIMULATE.refused;
+    return CANT_SIMULATE.refused;
+  }
+  logger.error({ err, turn_id: turnId }, "eval replay failed");
+  return CANT_SIMULATE.failed;
 }
 
 /** RC-607: the one place a replay's scenario is built. */
@@ -1159,7 +1174,11 @@ function buildScenario(deps: ReplayDeps, request: ScenarioRequest): Recording | 
 }
 
 /** A model not enabled on Bedrock: log it, stop later runs on that model only, and say which model. */
-function notEnabledStop(err: ModelNotEnabled, turnId: string, deps: ReplayDeps): string {
+function notEnabledStop(
+  err: ModelNotEnabled,
+  turnId: string,
+  deps: Pick<ReplayDeps, "halt">,
+): string {
   logger.error(
     { model: err.model, bedrock_profile: err.bedrockProfile, turn_id: turnId },
     "bedrock model not enabled",

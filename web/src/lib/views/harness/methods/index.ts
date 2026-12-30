@@ -13,8 +13,7 @@ export type HarnessMethod = {
   /** The method's name, as a person reads it. */
   name: string;
   kind: CandidateKind;
-  /** Null: the method is not built yet, and a run that names it is refused. */
-  trainer: (() => HarnessTrainer) | null;
+  trainer: () => HarnessTrainer;
   /** Its model calls, each with the example of the live feature check. */
   calls: readonly MethodCall[];
 };
@@ -34,7 +33,3 @@ export type MethodCall = {
 };
 
 export const HARNESS_METHODS: Readonly<Record<HarnessMethodId, HarnessMethod>> = { gepa, ace };
-
-export function isHarnessMethod(id: string): id is HarnessMethodId {
-  return Object.hasOwn(HARNESS_METHODS, id);
-}

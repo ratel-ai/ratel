@@ -1,244 +1,96 @@
-import { featureRow } from "@/lib/readings/models/features";
-import {
-  BASELINE,
-  type HarnessTrainer,
-  type TrainerContext,
-  type TrainerReply,
-  type TrainerStep,
-} from "../../trainer";
-import type { HarnessCase, HarnessVariant, VariantScore } from "../../types";
-import {
-  bestPrompt,
-  nextParent,
-  type PoolPrompt,
-  passedCases,
-  scoredCases,
-  trainBatch,
-} from "./pool";
-import { REFLECT_FEATURE, readPrompt, reflect } from "./reflect";
+import type { Attempt, HarnessTrainer, TrainerContext, TrainerStep } from "../../trainer";
+import type { CaseScore } from "../../types";
+import { type Failure, type LastTry, readPrompt, reflect } from "./reflect";
 
 /**
- * The loop of GEPA (Agrawal et al., github.com/gepa-ai/gepa), as Hermit's evolver runs it. The live
- * prompt is scored on the validation cases and starts the pool. Then each iteration
- *
- * 1. takes a parent from the pool and scores it on a small batch of training cases,
- * 2. gives a model the parent and the cases that failed, and gets a child,
- * 3. scores the child on the same batch, and drops it when it does not pass more cases,
- * 4. scores the child that is left on the validation cases, and adds it to the pool.
- *
- * Each step asks for one scoring or one model call, so a run that stops loses little.
+ * GEPA (Agrawal et al., github.com/gepa-ai/gepa), cut to its cheapest part: a model reads the best
+ * prompt until now and the hard cases that it fails, and writes the next prompt. When the last try
+ * did not do better, the model also reads that try and the cases that it broke, so it does not make
+ * the same change again. The pipeline scores each prompt (`train.ts`).
  */
 
-export type GepaLimits = {
-  /** The cases that a run may score: one case with one prompt is one. */
-  evalBudget: number;
-  /** The most that the model calls of a run may cost. */
-  modelCapUsd: number;
-  /** The training cases of one iteration. */
-  batchSize: number;
-};
+/** The answers in a row with no new prompt in them. */
+export const MAX_UNUSABLE = 3;
 
-export const GEPA_LIMITS: GepaLimits = { evalBudget: 200, modelCapUsd: 5, batchSize: 3 };
+export type GepaState = { unusable: number };
 
-/** The model calls in a row that gave no prompt. */
-export const MAX_MODEL_FAILURES = 3;
+export function createGepaTrainer(): HarnessTrainer<GepaState> {
+  return { method: "gepa", kind: "prompt", setup: () => ({ unusable: 0 }), propose };
+}
 
-export type GepaState = {
-  phase: "baseline" | "parent" | "reflect" | "child" | "validate";
-  iteration: number;
-  parent: number;
-  child: string | null;
-  pool: PoolPrompt[];
-  /** The validation cases that count: the ones that have a result with the live prompt. */
-  counted: string[];
-  evals: number;
-  /** What the calls cost. A call that failed counts as its cap: it may be charged. */
-  modelUsd: number;
-  modelFailures: number;
-};
-
-type Step = TrainerStep<GepaState>;
-
-export function createGepaTrainer(limits: GepaLimits = GEPA_LIMITS): HarnessTrainer<GepaState> {
-  // A call costs at most the cap of its feature, so it is made only when the cap still fits.
-  const callCap = featureRow(REFLECT_FEATURE).maxCallUsd ?? Number.POSITIVE_INFINITY;
-  const modelBudgetUsed = (state: GepaState) => state.modelUsd + callCap > limits.modelCapUsd;
-
-  /** Scores inside the eval budget, and goes on with the score. */
-  async function scored(
-    state: GepaState,
-    cases: readonly HarnessCase[],
-    variant: HarnessVariant,
-    context: TrainerContext,
-    goOn: (state: GepaState, score: VariantScore) => Step,
-  ): Promise<Step> {
-    const evals = state.evals + cases.length;
-    if (evals > limits.evalBudget) return budgetUsed(state);
-    const answer = await context.evaluate(cases, variant);
-    if (answer.status === "pending") return { state, next: "wait" };
-    if (answer.status === "refused") return ends(state, answer.message);
-    return goOn({ ...state, evals }, answer.score);
+async function propose(state: GepaState, context: TrainerContext): Promise<TrainerStep<GepaState>> {
+  const { baseline, attempts } = context;
+  const ends = (reason: string) => ({ next: "end" as const, state, reason });
+  if (!baseline.text.trim()) {
+    return ends("The prompt has no stored text, so there is nothing to rewrite.");
   }
+  const best = bestAttempt(context);
+  const text = best ? textOf(best) : baseline.text;
+  const bestScores = scoresOf(best, context);
+  const failures = failuresOf(context, bestScores);
+  if (failures.length === 0) return ends("The best prompt fails no hard case.");
 
-  function budgetUsed(state: GepaState): Step {
-    return ends(state, `The budget of ${limits.evalBudget} scored cases is used.`);
+  const last = attempts.at(-1);
+  const lastScores = scoresOf(last, context);
+  const lastTry: LastTry | null =
+    last && last !== best
+      ? {
+          text: textOf(last),
+          broke: failuresOf(context, lastScores).filter(
+            ({ score }) => bestScores.get(score.caseId)?.result === "pass",
+          ),
+        }
+      : null;
+  const reply = await reflect({ prompt: text, failures, lastTry }, context.complete);
+  if (!reply.ok) {
+    return ["no_model", "over_cap", "budget"].includes(reply.reason)
+      ? ends(reply.message)
+      : { next: "wait", state };
   }
-
-  /** Starts an iteration only when the budget has room for all of it. */
-  function iterate(state: GepaState, context: TrainerContext): Step {
-    if (state.pool[bestPrompt(state.pool)]?.passed.length === state.counted.length) {
-      return ends(state, "A prompt passes every validation case, so no rewrite can do better.");
-    }
-    if (modelBudgetUsed(state)) {
-      return ends(state, `The model budget of ${limits.modelCapUsd} USD is used.`);
-    }
-    const batch = Math.min(limits.batchSize, context.train.length);
-    if (state.evals + 2 * batch + context.validation.length > limits.evalBudget) {
-      return budgetUsed(state);
-    }
-    const iteration = state.iteration + 1;
-    const parent = nextParent(state.pool, context.seed, iteration);
+  const prompt = readPrompt(reply.text);
+  const known = [baseline.text, ...attempts.map(textOf)].map((one) => one.trim());
+  if (prompt && !known.includes(prompt)) {
     return {
-      state: { ...state, phase: "parent", iteration, parent, child: null },
-      next: "continue",
+      next: "candidate",
+      state: { unusable: 0 },
+      proposal: { kind: "prompt", text: prompt },
     };
   }
+  const unusable = state.unusable + 1;
+  return unusable >= MAX_UNUSABLE
+    ? ends(prompt ? "The model wrote no new prompt." : "The answer had no prompt.")
+    : { next: "continue", state: { unusable } };
+}
 
-  async function rewrite(state: GepaState, context: TrainerContext): Promise<Step> {
-    const parent = parentOf(state);
-    const batch = batchOf(state, context);
-    // The first score of the same cases and prompt: nothing runs again.
-    const before = await context.evaluate(batch, variantOf(state));
-    if (before.status === "pending") return { state, next: "wait" };
-    if (before.status === "refused") return ends(state, before.message);
-    const failures = before.score.cases.flatMap((score) => {
-      const one = batch.find(({ id }) => id === score.caseId);
-      return one && score.result === "fail" ? [{ case: one, score }] : [];
-    });
-    const modelFailures = state.modelFailures + 1;
-    const gaveUp = modelFailures >= MAX_MODEL_FAILURES;
-    let reply: TrainerReply;
-    try {
-      reply = await reflect(parent.text, failures, context.complete);
-    } catch (err) {
-      // A call that throws may be charged, so its cap counts. Only the kind: an error can quote a trace.
-      const kind = err instanceof Error ? err.constructor.name : typeof err;
-      const failed = { ...state, modelUsd: state.modelUsd + callCap, modelFailures };
-      return gaveUp || modelBudgetUsed(failed)
-        ? ends(failed, `The model call failed (${kind}).`)
-        : { state: failed, next: "wait" };
-    }
-    if (!reply.ok && ["no_model", "over_cap", "budget"].includes(reply.reason)) {
-      return ends(state, reply.message);
-    }
-    const asked = { ...state, modelUsd: state.modelUsd + reply.costUsd };
-    const child = reply.ok ? readPrompt(reply.text) : null;
-    if (!child) {
-      const failed = { ...asked, modelFailures };
-      const why = reply.ok ? "The answer had no prompt." : reply.message;
-      return gaveUp ? ends(failed, why) : iterate(failed, context);
-    }
-    const answered = { ...asked, modelFailures: 0 };
-    if (state.pool.some(({ text }) => text.trim() === child)) return iterate(answered, context);
-    return { state: { ...answered, phase: "child", child }, next: "continue" };
+/** The prompt that passes the most hard cases: of equal ones, the oldest. Null: the live prompt. */
+function bestAttempt({ hard, attempts }: TrainerContext): Attempt | null {
+  let best: Attempt | null = null;
+  let passed = hard.filter(({ score }) => score.result === "pass").length;
+  for (const attempt of attempts) {
+    if (attempt.score.passed <= passed) continue;
+    best = attempt;
+    passed = attempt.score.passed;
   }
-
-  return {
-    method: "gepa",
-    kind: "prompt",
-    async setup({ baseline }) {
-      return {
-        phase: "baseline",
-        iteration: -1,
-        parent: 0,
-        child: null,
-        pool: [{ text: baseline.text, parent: null, passed: [] }],
-        counted: [],
-        evals: 0,
-        modelUsd: 0,
-        modelFailures: 0,
-      };
-    },
-
-    async step(state, context) {
-      switch (state.phase) {
-        case "baseline":
-          if (!context.baseline.text.trim()) {
-            return ends(state, "The prompt has no stored text, so there is nothing to rewrite.");
-          }
-          return scored(state, context.validation, BASELINE, context, (next, score) => {
-            const counted = scoredCases(score);
-            if (counted.length === 0) {
-              return ends(next, "No validation case could be scored with the live prompt.");
-            }
-            const passed = passedCases(score, counted);
-            const pool = [{ ...parentOf(next), passed }];
-            return iterate({ ...next, counted, pool }, context);
-          });
-        case "parent":
-          return scored(state, batchOf(state, context), variantOf(state), context, (next, score) =>
-            score.failed > 0
-              ? { state: { ...next, phase: "reflect" }, next: "continue" }
-              : iterate(next, context),
-          );
-        case "reflect":
-          return rewrite(state, context);
-        case "child": {
-          const batch = batchOf(state, context);
-          const before = await context.evaluate(batch, variantOf(state));
-          if (before.status === "pending") return { state, next: "wait" };
-          if (before.status === "refused") return ends(state, before.message);
-          return scored(state, batch, childOf(state), context, (next, score) => {
-            const counted = scoredCases(before.score);
-            const better =
-              passedCases(score, counted).length > passedCases(before.score, counted).length;
-            return better
-              ? { state: { ...next, phase: "validate" }, next: "continue" }
-              : iterate(next, context);
-          });
-        }
-        case "validate":
-          return scored(state, context.validation, childOf(state), context, (next, score) => {
-            const { text } = childOf(state).prompt;
-            const passed = passedCases(score, next.counted);
-            const pool = [...next.pool, { text, parent: next.parent, passed }];
-            return iterate({ ...next, pool }, context);
-          });
-      }
-    },
-
-    async finalize({ pool, counted }) {
-      const at = bestPrompt(pool);
-      const [best, live] = [pool[at], pool[0]];
-      if (at === 0 || !best || !live) return null;
-      return {
-        kind: "prompt",
-        text: best.text,
-        summary: `Passed ${best.passed.length} of ${counted.length} validation cases. The live prompt passed ${live.passed.length}.`,
-      };
-    },
-  };
-
-  function batchOf({ iteration }: GepaState, { train, seed }: TrainerContext): HarnessCase[] {
-    return trainBatch(train, limits.batchSize, seed, iteration);
-  }
+  return best;
 }
 
-function ends(state: GepaState, reason: string): Step {
-  return { state, next: "finalize", reason };
+/** The score of each hard case with this prompt. The live prompt has the ones of its recorded answers. */
+function scoresOf(
+  attempt: Attempt | null | undefined,
+  { hard }: TrainerContext,
+): ReadonlyMap<string, CaseScore> {
+  const scores = attempt ? attempt.score.cases : hard.map(({ score }) => score);
+  return new Map(scores.map((score) => [score.caseId, score]));
 }
 
-function parentOf({ pool, parent }: GepaState): PoolPrompt {
-  const prompt = pool[parent];
-  if (!prompt) throw new Error("the parent is not in the pool");
-  return prompt;
+function failuresOf({ hard }: TrainerContext, scores: ReadonlyMap<string, CaseScore>): Failure[] {
+  return hard.flatMap((one) => {
+    const score = scores.get(one.case.id);
+    return score?.result === "fail" ? [{ case: one.case, score }] : [];
+  });
 }
 
-function variantOf(state: GepaState): HarnessVariant {
-  return state.parent === 0 ? BASELINE : { prompt: { text: parentOf(state).text }, playbook: null };
-}
-
-function childOf({ child }: GepaState) {
-  if (child === null) throw new Error("the iteration has no child");
-  return { prompt: { text: child }, playbook: null };
+function textOf({ proposal }: Attempt): string {
+  if (proposal.kind !== "prompt") throw new Error("GEPA makes prompts only");
+  return proposal.text;
 }

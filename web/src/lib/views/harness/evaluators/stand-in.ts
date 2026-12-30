@@ -3,7 +3,13 @@ import { getLogger } from "@/lib/platform/logger";
 import type { ModelCall } from "@/lib/views/eval-gate/calls";
 import { CANT_SIMULATE } from "@/lib/views/eval-gate/method";
 import { type EvalModels, SpendMeter } from "@/lib/views/eval-gate/models";
-import { type Recording, readRecording, replayAsRecorded } from "@/lib/views/eval-gate/replay";
+import { MAX_FULL_CALLS, replayStep, stepOf } from "@/lib/views/eval-gate/one-step";
+import {
+  type Recording,
+  type ReplayDeps,
+  readRecording,
+  replayAsRecorded,
+} from "@/lib/views/eval-gate/replay";
 import type { ReplayFacts, RunRecord, SideTrace } from "@/lib/views/eval-gate/types";
 import type { EvalScorer } from "@/lib/views/evals/domain/eval";
 import type { TrialRecord } from "@/lib/views/evals/domain/score";
@@ -22,6 +28,7 @@ import type {
   VariantScore,
 } from "../types";
 import { caseScoreOf, variantScoreOf } from "../variant-score";
+import { needsWholeTask, scoreStep } from "./one-step";
 
 /**
  * Scores a variant when the project has no agent that Ratel can run: Ratel's own agent runs each
@@ -30,7 +37,10 @@ import { caseScoreOf, variantScoreOf } from "../variant-score";
  * call that it has, and a model makes up the other answers. Nothing calls the project's agent or
  * its tools.
  *
- * The cases run in slices: a job runs some, and the ref keeps them for the next job.
+ * A long run (more than `MAX_FULL_CALLS` model calls) replays one step in place of all of them, when
+ * the scorers can judge one.
+ *
+ * The cases run in slices: a job runs some, and the ref keeps each one for the next job.
  */
 
 /** A recorded run with its model calls. */
@@ -71,7 +81,8 @@ export function createStandInEvaluator(
     sandboxRuns: () => 0,
 
     async inspect(split) {
-      const seen = { usable: 0, tests: 0, noTools: 0, prompts: 0 };
+      const seen = { tests: 0, noTools: 0 };
+      const systems: Array<string | null> = [];
       const tests = new Set(split.test.map(({ id }) => id));
       const ids = [...split.train, ...split.validation, ...split.test].map(({ id }) => id);
       for (let at = 0; at < ids.length; at += READ_AT_ONCE) {
@@ -83,9 +94,8 @@ export function createStandInEvaluator(
             seen.noTools += 1;
             continue;
           }
-          seen.usable += 1;
           if (tests.has(id)) seen.tests += 1;
-          if (recording.system?.trim()) seen.prompts += 1;
+          systems.push(recording.system ?? null);
         }
       }
       if (seen.tests === 0) {
@@ -104,13 +114,15 @@ export function createStandInEvaluator(
             };
       }
       const notes =
-        seen.usable < ids.length
-          ? [`${ids.length - seen.usable} of ${ids.length} cases cannot run on the stand-in agent.`]
+        systems.length < ids.length
+          ? [
+              `${ids.length - systems.length} of ${ids.length} cases cannot run on the stand-in agent.`,
+            ]
           : [];
-      return { ok: true, promptRecorded: seen.prompts > 0, notes };
+      return { ok: true, systems, notes };
     },
 
-    async evaluate({ cases, variant, ref }) {
+    async evaluate({ cases, variant, ref, save }) {
       const { projectId } = run;
       const models = await deps.models(projectId);
       if (!models.agent) return { status: "refused", message: `${CANT_SIMULATE.noModel}.` };
@@ -120,6 +132,12 @@ export function createStandInEvaluator(
       const open = cases.filter(({ id }) => !done.has(id));
       const prices = open.length > 0 ? await deps.prices(projectId) : undefined;
       const halt = { reason: null as string | null, notEnabled: new Set<string>() };
+      let saved = Promise.resolve();
+      // One at a time, so an older list never replaces a newer one.
+      const keep = () => {
+        saved = saved.then(() => save?.({ standIn: [...done.values()] }));
+        return saved;
+      };
       let hasMoney = true;
       const lane = async () => {
         while (hasMoney && !halt.reason && deps.now().getTime() < deadline) {
@@ -133,7 +151,10 @@ export function createStandInEvaluator(
           try {
             const result = await runCase(next, variant, { models, meter, halt, prices });
             // The key is refused: the case says nothing.
-            if (!halt.reason) done.set(next.id, result);
+            if (!halt.reason) {
+              done.set(next.id, result);
+              await keep();
+            }
           } finally {
             await addModelSpend(run.id, meter.usd - CASE_CAP_USD, deps);
           }
@@ -168,27 +189,49 @@ export function createStandInEvaluator(
     if (!one.content) return invalid(one, "The case has no captured text.");
     // In each arm, so the arms keep the same cases.
     if (run.promptRecorded && !recording.system?.trim()) return invalid(one, NO_PROMPT);
+    const long = stepOf(recorded.run, recorded.calls);
+    const step = long && !needsWholeTask(scorers, one.content) ? long : null;
     const candidate = variant.prompt
-      ? withCandidate(recording.system ?? "", run.baseText, variant.prompt.text)
+      ? withCandidate(
+          (step?.recording ?? recording).system ?? "",
+          run.baseText,
+          variant.prompt.text,
+        )
       : null;
-    const outcome = await replayAsRecorded(
-      recorded.run,
-      recorded.calls,
-      {
-        models: call.models,
-        spend: call.meter,
-        maxSteps: deps.maxSteps,
-        toolDefs: new Map(),
-        halt: call.halt,
-        budgetNote: OVER_CAP,
-        trace: { keepText: true },
-        ...(call.prices ? { prices: call.prices } : {}),
-      },
-      {
-        prompt: { text: candidate?.text ?? null, append: playbookSection(variant.playbook) },
-        facts: true,
-      },
-    );
+    const prompt = { text: candidate?.text ?? null, append: playbookSection(variant.playbook) };
+    const replayDeps: ReplayDeps = {
+      models: call.models,
+      spend: call.meter,
+      maxSteps: deps.maxSteps,
+      toolDefs: new Map(),
+      halt: call.halt,
+      budgetNote: OVER_CAP,
+      trace: { keepText: true },
+      ...(call.prices ? { prices: call.prices } : {}),
+    };
+    if (step) {
+      const next = await replayStep(recorded.run, step, replayDeps, prompt);
+      if (!next.ok) return invalid(one, next.reason);
+      const { model, replacedModel, tookRecordedPath, costUsd, latencyMs } = next;
+      return {
+        score: await scoreStep(run, one.id, one.content, step, next, scorers, deps.judge),
+        costUsd,
+        latencyMs,
+        replay: {
+          model,
+          replacedModel,
+          tookRecordedPath,
+          toolAnswers: 0,
+          madeUpAnswers: 0,
+          replacedWholePrompt: candidate?.whole ?? false,
+          extent: "one-step",
+        },
+      };
+    }
+    const outcome = await replayAsRecorded(recorded.run, recorded.calls, replayDeps, {
+      prompt,
+      facts: true,
+    });
     if (!outcome.ok) return invalid(one, outcome.reason);
     const { view, trace, facts } = outcome;
     if (!trace || !facts) throw new Error("the replay has no trace");
@@ -220,7 +263,10 @@ export function createStandInEvaluator(
       }),
       costUsd,
       latencyMs,
-      replay: replayOf(facts, trace, candidate?.whole ?? false),
+      replay: {
+        ...replayOf(facts, trace, candidate?.whole ?? false),
+        extent: long ? "long-in-full" : "full",
+      },
     };
   }
 }
@@ -246,7 +292,7 @@ function recordOf(
   };
 }
 
-function jsonOr(text: string | undefined): unknown {
+export function jsonOr(text: string | undefined): unknown {
   try {
     return JSON.parse(text ?? "null");
   } catch {
@@ -258,7 +304,7 @@ function replayOf(
   facts: ReplayFacts,
   { answers }: SideTrace,
   replacedWholePrompt: boolean,
-): StandInCase["replay"] {
+): Omit<NonNullable<StandInCase["replay"]>, "extent"> {
   return {
     model: facts.model,
     replacedModel: facts.recordedModel,
@@ -296,6 +342,8 @@ function scoreOf(
     replays.reduce((total, replay) => total + of(replay), 0);
   const answers = sum(({ toolAnswers }) => toolAnswers);
   const whole = replays.filter(({ replacedWholePrompt }) => replacedWholePrompt).length;
+  const extents = (extent: string) => replays.filter((replay) => replay.extent === extent).length;
+  const longInFull = extents("long-in-full");
   const isBaseline = !variant.prompt && !playbookSection(variant.playbook);
   const promptRecorded = run.promptRecorded ?? false;
   const standIn: StandInFacts = {
@@ -309,13 +357,19 @@ function scoreOf(
       : null,
     madeUpShare: answers > 0 ? sum(({ madeUpAnswers }) => madeUpAnswers) / answers : null,
     promptRecorded,
+    oneStep: { cases: extents("one-step"), of: replays.length },
     notes: [
       ...(promptRecorded
         ? []
         : ["The agent ran without its real system prompt: the traces do not have it."]),
       ...(whole > 0
         ? [
-            `In ${whole} of ${replays.length} cases the recorded system prompt does not have the text of the Catalog prompt, so the candidate took the place of all of it.`,
+            `In ${whole} of ${replays.length} cases the recorded system prompt does not have the prompt that the run improves, so the candidate took the place of all of it.`,
+          ]
+        : []),
+      ...(longInFull > 0
+        ? [
+            `${longInFull} of ${replays.length} cases have more than ${MAX_FULL_CALLS} model calls and ran in full, because a scorer needs the final answer of the task.`,
           ]
         : []),
     ],

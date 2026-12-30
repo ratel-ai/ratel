@@ -10,7 +10,7 @@ export const metadata = { title: "Harness run" };
 
 type HarnessRunPageProps = { params: Promise<{ projectId: string; runId: string }> };
 
-/** One harness run: the four arms side by side, the text that was learned and the changed cases. */
+/** One harness run: the two arms side by side, the text that was learned and the changed cases. */
 export default function HarnessRunPage({ params }: HarnessRunPageProps) {
   return (
     <Page>

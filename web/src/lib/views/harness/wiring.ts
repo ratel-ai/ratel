@@ -58,7 +58,6 @@ export function liveStartDeps(): StartHarnessDeps {
   return {
     db,
     enabled: (projectId) => harnessEnabledForProject(projectId),
-    methods: HARNESS_METHODS,
     queue: (projectId, runId) => queueHarnessRun(projectId, runId, db),
   };
 }

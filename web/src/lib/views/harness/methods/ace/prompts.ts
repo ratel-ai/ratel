@@ -27,7 +27,6 @@ ${DATA_RULE}
 
 1. Find why the run passed or failed. Look for the root cause, not only for the symptom.
 2. Write at most ${MAX_LESSONS} lessons that the playbook does not have. Write none when there is nothing new to learn.
-3. Judge the items of the playbook that mattered in this run. Put the id of an item in "helpful" when it led the agent to a right action, and in "harmful" when it led the agent to a wrong one. Leave out each item that had no effect.
 
 ${LESSON_RULE}`;
 
@@ -40,11 +39,11 @@ ${LESSON_RULE}`;
 
 const strings = { type: "array", items: { type: "string" } };
 
-function schemaOf(...keys: string[]): Record<string, unknown> {
+function schemaOf(key: string): Record<string, unknown> {
   return {
     type: "object",
-    properties: Object.fromEntries(keys.map((key) => [key, strings])),
-    required: keys,
+    properties: { [key]: strings },
+    required: [key],
     additionalProperties: false,
   };
 }
@@ -73,7 +72,7 @@ export function reflectRequest({ prompt, input, expected, result, playbook }: Re
   return {
     system: REFLECT_SYSTEM,
     user: user.filter(Boolean).join("\n"),
-    schema: schemaOf("lessons", "helpful", "harmful"),
+    schema: schemaOf("lessons"),
     maxTokens: MAX_TOKENS,
   };
 }
@@ -88,21 +87,11 @@ export function curateRequest(playbook: Playbook, lessons: readonly string[]) {
   };
 }
 
-export type Reflection = { lessons: string[]; helpful: string[]; harmful: string[] };
-
 /** Null: the answer has not the shape that was asked. */
-export function readReflection(text: string): Reflection | null {
-  const reply = jsonReply(text);
-  const lessons = textsOf(reply?.lessons);
+export function readLessons(text: string): string[] | null {
+  const lessons = textsOf(jsonReply(text)?.lessons);
   if (!lessons) return null;
-  const helpful = new Set(textsOf(reply?.helpful) ?? []);
-  const harmful = new Set(textsOf(reply?.harmful) ?? []);
-  return {
-    lessons: lessons.filter((lesson) => lesson.length <= MAX_LESSON_CHARS).slice(0, MAX_LESSONS),
-    // An item in both lists says nothing.
-    helpful: [...helpful.difference(harmful)],
-    harmful: [...harmful.difference(helpful)],
-  };
+  return lessons.filter((lesson) => lesson.length <= MAX_LESSON_CHARS).slice(0, MAX_LESSONS);
 }
 
 export function readAdditions(text: string): string[] | null {
@@ -115,9 +104,7 @@ function textsOf(value: unknown): string[] | null {
 }
 
 function playbookSection({ items }: Playbook): string {
-  const lines = items.map(
-    ({ id, helpful, harmful, text }) => `[${id}] helpful=${helpful} harmful=${harmful} ${text}`,
-  );
+  const lines = items.map(({ id, text }) => `[${id}] ${text}`);
   return section("playbook", lines.join("\n") || "(empty)");
 }
 

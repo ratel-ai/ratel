@@ -30,14 +30,15 @@ import type {
 
 /**
  * The Harness optimizer's tables (ADR-0039, the `harness` switch). A run learns from a project's
- * traces with one or more methods, keeps at most one candidate for each method, and scores the
- * candidates in arms on the same test cases.
+ * traces with one method, keeps at most one candidate, and scores it beside the baseline on the same
+ * test cases.
  */
 
 /**
  * One run, on one Catalog prompt when it has one. `base_version_id` and `base_text` are the version it improves:
  * they do not change when the live prompt does. A project whose prompt lives only in its code has a
- * run without one: the four prompt columns are null, and only a playbook can be learned.
+ * run without one: the four prompt columns are null, and `base_text` is the system prompt that its
+ * traces share, when they share one.
  *
  * `status`: `queued` → `training` → `scoring` → `completed`; `refused` (it could not start: no
  * evaluator, too few cases, no budget) and `failed` are ends too. `outcome_code` and
@@ -57,8 +58,9 @@ export const harnessRuns = pgTable(
       onDelete: "cascade",
     }),
     baseVersion: integer("base_version"),
-    /** Empty for a run without a prompt: the traces have the text. */
+    /** Empty until a run without a Catalog prompt read its traces, and when they share no prompt. */
     baseText: text("base_text").notNull(),
+    /** The one method that the run trains. Empty until the run read its cases: then it chooses. */
     methods: text("methods").array().$type<HarnessMethodId[]>().notNull(),
     /** Decides the split and each random choice of a method. */
     seed: text("seed").notNull(),
@@ -74,7 +76,7 @@ export const harnessRuns = pgTable(
     datasetId: uuid("dataset_id"),
     /** False: the traces have no system prompt, so no prompt was trained or scored. Null: not read. */
     promptRecorded: boolean("prompt_recorded"),
-    /** What a reader of the results must know: why a stand-in agent ran, or a method did not. */
+    /** What a reader of the results must know: why this method and this evaluator ran. */
     notes: text("notes").array().notNull().default([]),
     /** An earlier run whose split this one uses. */
     splitFrom: uuid("split_from"),
@@ -110,8 +112,8 @@ export const harnessRuns = pgTable(
 );
 
 /**
- * What a method learned, one for each method of a run. `prompt`: an unpublished `prompt_versions`
- * row (`source = 'proposal'`). `playbook`: items with an id, a text and how often each one helped
+ * What the method of a run learned. `prompt`: an unpublished `prompt_versions` row (`source =
+ * 'proposal'`), or only the text (`prompt_text`) when the Catalog has no such prompt. `playbook`: items with an id, a text and how often each one helped
  * or harmed.
  */
 export const harnessCandidates = pgTable(
@@ -129,6 +131,7 @@ export const harnessCandidates = pgTable(
     promptVersionId: uuid("prompt_version_id").references(() => promptVersions.id, {
       onDelete: "cascade",
     }),
+    promptText: text("prompt_text"),
     playbook: jsonb("playbook").$type<Playbook>(),
     summary: text("summary").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -138,7 +141,7 @@ export const harnessCandidates = pgTable(
     index("harness_candidates_project_idx").on(t.projectId, t.createdAt),
     check(
       "harness_candidates_kind_check",
-      sql`case ${t.kind} when 'prompt' then ${t.promptVersionId} is not null and ${t.playbook} is null when 'playbook' then ${t.playbook} is not null and ${t.promptVersionId} is null else false end`,
+      sql`case ${t.kind} when 'prompt' then num_nonnulls(${t.promptVersionId}, ${t.promptText}) = 1 and ${t.playbook} is null when 'playbook' then ${t.playbook} is not null and num_nonnulls(${t.promptVersionId}, ${t.promptText}) = 0 else false end`,
     ),
   ],
 );
@@ -172,6 +175,8 @@ export const harnessEvaluations = pgTable(
       .references(() => harnessRuns.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
     ...scoring(),
+    /** `recorded`: the answer of the trace was scored, and no agent ran. */
+    evaluator: text("evaluator").$type<EvaluatorKind | "recorded">().notNull(),
     score: jsonb("score").$type<VariantScore>(),
   },
   (t) => [
@@ -184,9 +189,8 @@ export const harnessEvaluations = pgTable(
 );
 
 /**
- * One result for each arm of a run, all on the same test cases: `baseline`, `prompt` (the prompt
- * candidate), `playbook` (the baseline with the playbook) and `both`. An arm with no candidate has
- * no row. A rate, a cost or a latency that nothing measured is null, never 0.
+ * One result for each arm of a run, on the same test cases: `baseline`, and `prompt` (the prompt
+ * candidate) or `playbook` (the baseline with the playbook). A rate, a cost or a latency that nothing measured is null, never 0.
  */
 export const harnessArmResults = pgTable(
   "harness_arm_results",
@@ -223,7 +227,7 @@ export const harnessArmResults = pgTable(
     uniqueIndex("harness_arm_results_run_arm_idx").on(t.runId, t.arm),
     check(
       "harness_arm_results_arm_check",
-      sql`case ${t.arm} when 'baseline' then ${t.promptCandidateId} is null and ${t.playbookCandidateId} is null when 'prompt' then ${t.promptCandidateId} is not null and ${t.playbookCandidateId} is null when 'playbook' then ${t.promptCandidateId} is null and ${t.playbookCandidateId} is not null when 'both' then ${t.promptCandidateId} is not null and ${t.playbookCandidateId} is not null else false end`,
+      sql`case ${t.arm} when 'baseline' then ${t.promptCandidateId} is null and ${t.playbookCandidateId} is null when 'prompt' then ${t.promptCandidateId} is not null and ${t.playbookCandidateId} is null when 'playbook' then ${t.promptCandidateId} is null and ${t.playbookCandidateId} is not null else false end`,
     ),
     check(
       "harness_arm_results_status_check",
