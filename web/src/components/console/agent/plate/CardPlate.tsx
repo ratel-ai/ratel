@@ -92,7 +92,8 @@ export function CardPlate({
       node.width = Math.round(size.width * DENSITY);
       node.height = Math.round(size.height * DENSITY);
     }
-    shown.current = { plate, paper, pointed: now.current };
+    // The moon under the pointer is drawn below when it is another one.
+    shown.current = { plate, paper, pointed: isThere ? was.pointed : now.current };
     const moves =
       !still && !moved.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (moves) moved.current = true;

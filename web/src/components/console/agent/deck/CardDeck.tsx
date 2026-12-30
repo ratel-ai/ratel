@@ -94,6 +94,8 @@ export function CardDeck({
   const own = open ? ownCard?.(open) : null;
   const wide = spread && !own;
   const shown = order.slice(0, wide || near ? SPREAD_MOST : PILE_SHOWN);
+  const waits = useRef<readonly string[]>([]);
+  waits.current = kept.map(({ id }) => id);
   const listed = useRef(order);
   listed.current = order;
 
@@ -106,12 +108,16 @@ export function CardDeck({
       card?.focus({ preventScroll: true });
     });
   };
+  /** The person goes on while a decision is on its way: that card is one of the pile again. */
+  const goOn = () => {
+    setTurned(null);
+    setDeciding(null);
+    setKept((now) => now.filter(({ id }) => id !== deciding));
+  };
   const send = (side?: Point) => {
     if (count < 2 || !openId) return;
     takeFocus();
-    setTurned(null);
-    // The person goes on while a decision is on its way: the page is the next card's.
-    setDeciding(null);
+    goOn();
     setAloft((now) => [...now.filter((id) => id !== openId), openId]);
     move.current = { kind: "next", side };
     go(at + 1);
@@ -122,7 +128,7 @@ export function CardDeck({
     setTurned(null);
     setSpread(false);
     if ((position + count) % count === at) return;
-    setDeciding(null);
+    goOn();
     move.current = { kind: spread ? "still" : "back" };
     go(position);
   };
@@ -195,7 +201,7 @@ export function CardDeck({
   const leaves = (id: string) => setDeciding((now) => (now === id ? null : now));
   const makeBack = (id: string) => setBacked((now) => (now.includes(id) ? now : [...now, id]));
   const toggleSpread = () => {
-    setTurned(null);
+    goOn();
     setSpread((now) => !now);
   };
   const letGo = (id: string) => {
@@ -232,6 +238,8 @@ export function CardDeck({
     try {
       // The list is drawn again a moment after the answer.
       await table.current?.wait(50);
+      // The person went on: the line over the deck says what it came to.
+      if (!waits.current.includes(id)) return;
       if (note) {
         const seal = drawSeal(sealWord(note), cardPaper(card), new Date());
         await table.current?.seal(id, seal);

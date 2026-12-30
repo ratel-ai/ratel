@@ -71,7 +71,7 @@ type Listeners = {
 };
 
 /** A way of its own. `kept`: the card only waits over the pile. `done`: the flight is over. */
-type Flight = { kept?: boolean; done?: () => void };
+type Flight = { kept: boolean; done?: () => void };
 /** What a flight can do: land, and look if it still goes on. A new flight ends the one before it. */
 type Way = { land: () => void; isOn: () => boolean };
 
@@ -98,7 +98,9 @@ export class DeckTable {
   private held: Held | null = null;
   private dragged = false;
   private near: Seat | null = null;
-  private timers: { at: number; run: () => void }[] = [];
+  /** `ends`: somebody waits for it, so it also runs when the page goes away. */
+  private timers: { at: number; run: () => void; ends?: boolean }[] = [];
+  private isGone = false;
   private time = 0;
   private frame = 0;
   private stamp: number | null = null;
@@ -121,11 +123,16 @@ export class DeckTable {
     this.sizes.observe(root);
   }
 
+  /** The page goes away, or Next hides it and shows it again later: all is at rest, and nobody waits. */
   dispose(): void {
+    this.isGone = true;
     this.stop.abort();
     this.sizes.disconnect();
     cancelAnimationFrame(this.frame);
     this.endHold();
+    for (const seat of [...this.flights.keys()]) this.cancel(seat);
+    for (const seat of this.seats.values()) seat.clear();
+    for (const { ends, run } of this.timers.splice(0)) if (ends) run();
   }
 
   /**
@@ -169,13 +176,13 @@ export class DeckTable {
   /** The seal falls on the card, and the card gives way under it. */
   async seal(id: string, seal: HTMLElement): Promise<void> {
     const seat = this.seats.get(id);
-    if (!seat) return;
+    if (!seat || this.isGone) return;
     this.cancel(seat);
     seat.ignore();
     seat.stack(IN_AIR);
     const { w, h } = this.slot;
     await dropSeal(seal, { on: seat.body, slot: this.slot, still: calm() });
-    if (calm()) return;
+    if (calm() || this.isGone) return;
     seat.hit({ x: w * SEAL_AT.x, y: h * SEAL_AT.y }, this.slot);
     this.jolt(seat, 1.3);
     this.wake();
@@ -192,10 +199,12 @@ export class DeckTable {
   /** A kept card that stays after all: it is a card of the pile again. */
   giveBack(id: string): void {
     const seat = this.seats.get(id);
-    if (!seat || !this.flights.get(seat)?.kept) return;
+    if (!seat || this.flights.get(seat)?.kept === false) return;
     this.cancel(seat);
+    if (!this.order.includes(id)) return;
+    seat.show();
     if (this.fan) this.layAll();
-    else if (this.order.includes(id)) this.arrange();
+    else this.arrange();
   }
 
   /** The card gets small and flies to a place of the page, such as the count of the done cards. */
@@ -247,6 +256,8 @@ export class DeckTable {
 
   /** The card goes out and under the pile, as the next one does, and is not there any more. */
   async putOff(id: string): Promise<void> {
+    // Under no pile: it goes over the edge.
+    if (this.order.length === 0) return this.throwOut(id);
     const seat = this.seats.get(id);
     if (!seat || calm()) return;
     await this.fly(seat, (way) => {
@@ -258,7 +269,7 @@ export class DeckTable {
   /** Turns a card over, or back. The side that nobody sees takes no focus. */
   turn(id: string, over: boolean): void {
     const seat = this.seats.get(id);
-    if (!seat || seat.over === over) return;
+    if (!seat || seat.over === over || this.isGone) return;
     seat.over = over;
     seat.ignore();
     if (calm()) {
@@ -481,10 +492,11 @@ export class DeckTable {
 
   /** Runs one flight. It ends when `start` lands the card, or when something else takes the card. */
   private fly(seat: Seat, start: (way: Way) => void): Promise<void> {
+    if (this.isGone) return Promise.resolve();
     this.cancel(seat);
     seat.show();
     return new Promise((done) => {
-      const flight: Flight = { done };
+      const flight: Flight = { kept: false, done };
       this.flights.set(seat, flight);
       seat.element.dataset.aloft = "";
       this.lifted();
@@ -527,11 +539,12 @@ export class DeckTable {
 
   /** The mouse goes over a card: the front one turns toward it, and one behind comes out a little. */
   private point(event: PointerEvent): void {
-    if (this.held?.dragging || event.pointerType !== "mouse" || calm()) return;
+    if (this.held?.dragging || event.pointerType !== "mouse") return;
     if (this.fan) {
       this.browse(event);
       return;
     }
+    if (calm()) return;
     const seat = this.seatOf(event.target);
     if (this.near !== seat) {
       this.near?.ignore();
@@ -551,7 +564,7 @@ export class DeckTable {
     const at = { x: event.clientX - home.x, y: event.clientY - home.y };
     this.hold(nearestOf(this.fan.places, at, this.fan.up));
     const seat = this.fan.up === null ? null : this.seats.get(this.order[this.fan.up] as string);
-    seat?.attend(this.local(seat, { x: event.clientX, y: event.clientY }), this.slot);
+    if (!calm()) seat?.attend(this.local(seat, { x: event.clientX, y: event.clientY }), this.slot);
     this.wake();
   }
 
@@ -578,7 +591,14 @@ export class DeckTable {
   private press(event: PointerEvent): void {
     this.dragged = false;
     const target = event.target;
-    if (event.button !== 0 || this.fan || this.held || !(target instanceof Element)) return;
+    if (
+      event.button !== 0 ||
+      event.ctrlKey ||
+      this.fan ||
+      this.held ||
+      !(target instanceof Element)
+    )
+      return;
     // A menu of the card is drawn elsewhere, and its events do not come here.
     if (target.closest(CONTROLS)) return;
     const seat = this.seatOf(target);
@@ -600,6 +620,11 @@ export class DeckTable {
   private drag(event: PointerEvent): void {
     const { held } = this;
     if (!held || event.pointerId !== held.pointer) return;
+    // Something else took the release, such as a menu of the browser.
+    if (event.buttons === 0) {
+      this.release(event);
+      return;
+    }
     held.hand = { x: event.clientX, y: event.clientY };
     if (held.dragging) return;
     if (Math.hypot(held.hand.x - held.from.x, held.hand.y - held.from.y) < DRAG_START) return;
@@ -700,7 +725,11 @@ export class DeckTable {
   /* The clock -------------------------------------------------------------------------------- */
 
   wait(ms: number): Promise<void> {
-    return new Promise((resolve) => this.after(ms, resolve));
+    if (this.isGone) return Promise.resolve();
+    return new Promise((run) => {
+      this.timers.push({ at: this.time + ms / 1000, run, ends: true });
+      this.wake();
+    });
   }
 
   private after(ms: number, run: () => void): void {
@@ -709,7 +738,7 @@ export class DeckTable {
   }
 
   private wake(): void {
-    if (this.frame === 0) this.frame = requestAnimationFrame(this.step);
+    if (this.frame === 0 && !this.isGone) this.frame = requestAnimationFrame(this.step);
   }
 
   private readonly step = (stamp: number): void => {
@@ -781,6 +810,7 @@ export class DeckTable {
       if (!seat) return;
       this.cancel(seat);
       seat.stand(this.place(depth));
+      seat.lie();
       seat.clear();
       this.on.onSettled(id);
     });
@@ -845,6 +875,11 @@ class Seat {
     this.springs.turn.set(turn);
     this.springs.size.set(size);
     this.springs.shade.set(shade);
+  }
+
+  /** Flat, with no light. */
+  lie(): void {
+    for (const part of ["lift", "lean", "nod", "light"] as const) this.springs[part].set(0);
   }
 
   raise(lift: number, feel: Feel = FEEL.card): void {
@@ -919,6 +954,7 @@ class Seat {
     if (this.isClear) return;
     this.isClear = true;
     delete this.element.dataset.moving;
+    delete this.body.dataset.over;
     for (const part of [this.element, this.body, ...Object.values(this.parts)]) {
       part.removeAttribute("style");
     }
