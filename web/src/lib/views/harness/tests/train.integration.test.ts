@@ -14,6 +14,7 @@ import {
   insertHarnessRun,
 } from "../queries";
 import { advanceHarnessRun, type HarnessCases, type HarnessDeps } from "../run";
+import { harnessReadPoints } from "../schema";
 import { splitCases, withinLimits } from "../split";
 import type { HarnessTrainer, TrainerContext } from "../trainer";
 import type { CaseScore, HarnessCase, HarnessMethodId, HarnessVariant } from "../types";
@@ -38,6 +39,8 @@ type World = {
   saved?: number;
   /** A candidate that fails a case can pass it in the second try. */
   passesAgain?: (one: HarnessCase) => boolean;
+  /** The share of the tool answers that a model made up. */
+  madeUp?: number;
   /** Throws after this many scorings: the process stops before it can save. */
   stopAfter?: number;
 };
@@ -116,7 +119,7 @@ async function setup(world: World) {
         models: ["m"],
         replacedModels: [],
         fidelity: { matched: some.length, total: some.length },
-        madeUpShare: null,
+        madeUpShare: world.madeUp ?? null,
         promptRecorded: true,
         notes: [],
       };
@@ -471,4 +474,43 @@ test("a long session does not push a set over its limit", () => {
     sessions.reduce((n, s) => n + s.size, 0),
   );
   assert.deepEqual(withinLimits(split.sets), split.sets);
+});
+
+/** ACE lessons that pass nothing on the hard cases, or that fail in a later step. */
+const FAILS: Record<string, Omit<World, "method">> = {
+  "the hard cases": { passes: () => false },
+  "the saved cases": {
+    saved: 10,
+    passes: (candidate, _one, set) => candidate > 0 && set !== "saved",
+  },
+  "the validation": { passes: (candidate, _one, set) => candidate > 0 && set !== "validation" },
+  "the test": { passes: (candidate, _one, set) => candidate > 0 && set !== "test" },
+};
+
+for (const [step, world] of Object.entries(FAILS)) {
+  test(`a lesson that fails ${step} on many made-up tool answers stays, as not tested`, async () => {
+    const t = await setup({ method: "ace", ...world, madeUp: 0.63 });
+    const run = await t.advance();
+    assert.deepEqual([run.status, run.outcomeCode], ["completed", "untested"]);
+    assert.match(run.outcomeMessage ?? "", /^A model made up 63% of the tool answers/);
+    const kept = await t.candidate();
+    assert.match(kept?.playbook?.items[0]?.text ?? "", /^Lesson \d\.$/);
+    const points = await t.db.select().from(harnessReadPoints);
+    assert.deepEqual(points, [], "the next run can learn from the same tasks");
+  });
+}
+
+test("with real tool answers a lesson that fails is no candidate, and the run says that a fact can be missing", async () => {
+  for (const madeUp of [0, 0.29]) {
+    const t = await setup({ method: "ace", ...FAILS["the hard cases"], madeUp });
+    const run = await t.advance();
+    assert.deepEqual([run.outcomeCode, await t.candidate()], ["no_candidate", null]);
+    assert.match(run.outcomeMessage ?? "", /can also miss a fact\. No text can give it/);
+  }
+});
+
+test("a gain that the test proves counts, also with many made-up answers", async () => {
+  const t = await setup({ method: "ace", passes: (candidate) => candidate > 0, madeUp: 0.63 });
+  const run = await t.advance();
+  assert.deepEqual([run.status, run.outcomeCode], ["completed", null]);
 });

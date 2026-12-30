@@ -26,6 +26,7 @@ import type {
   PlaybookItem,
   StandInFacts,
 } from "./types";
+import { isUntested, nextTest, type OwnAgent, UNTESTED, untestedTitle } from "./untested";
 import { lessonChanges, promptChanges, type TextChanges } from "./what-changed";
 
 /** What the Harness pages show, in plain data and words. Pure. */
@@ -110,6 +111,8 @@ export type RunPageModel = {
   cases: { train: number; validation: number; test: number } | null;
   /** Why the run ended as it did, and what a reader must know. */
   outcome: { tone: "info" | "warning" | "danger"; title: string; text: string } | null;
+  /** What a person can do when Ratel could not test the text. Null: it could, or the run goes on. */
+  nextTest: { ready: boolean; text: string } | null;
   notes: string[];
   /** Null: the run did not choose its method yet. */
   progress: { method: string; phase: string; steps: number; message: string | null } | null;
@@ -295,8 +298,10 @@ export function runPageModel(input: {
   /** Where each candidate is on its way to the agent, by its id. */
   ships: ReadonlyMap<string, ShipState>;
   track: LiveTrack | "unavailable" | null;
+  /** Whether the project's own agent can test it. Null: nothing asks for it. */
+  ownAgent?: OwnAgent | null;
 }): RunPageModel {
-  const { run, candidates, texts, arms, agentAnswers, result, ships, track } = input;
+  const { run, candidates, texts, arms, agentAnswers, result, ships, track, ownAgent } = input;
   const gepa = candidates.find(({ kind }) => kind === "prompt");
   const text = gepa && texts.get(gepa.id);
   const ace = candidates.find(({ kind }) => kind === "playbook");
@@ -317,7 +322,8 @@ export function runPageModel(input: {
       validation: run.split.validation.length,
       test: run.split.test.length,
     },
-    outcome: outcomeOf(run),
+    outcome: outcomeOf(run, newLessonsOf(run, ace)),
+    nextTest: isUntested(run) && ownAgent ? nextTest(ownAgent) : null,
     // The result says it already.
     notes: run.notes.filter((note) => !warnings.includes(note)),
     progress: method
@@ -472,16 +478,28 @@ export function runState({ status, outcomeCode }: HarnessRunRow): RunState {
   if (status === "failed") return ended("Failed", "danger");
   if (outcomeCode === "no_candidate") return ended("Nothing better found", "neutral");
   if (outcomeCode === "unreliable") return ended("Not reliable", "warning");
+  if (outcomeCode === UNTESTED) return ended("Not tested", "warning");
   return ended("Done", "success");
 }
 
-function outcomeOf({ status, outcomeCode, outcomeMessage }: HarnessRunRow) {
+/** The lessons that the live playbook of the start did not have. */
+function newLessonsOf(run: HarnessRunRow, ace: HarnessCandidateRow | undefined): number {
+  const old = new Set(run.basePlaybook?.items.map(({ text }) => text));
+  return ace?.playbook?.items.filter(({ text }) => !old.has(text)).length ?? 0;
+}
+
+function outcomeOf(run: HarnessRunRow, newLessons: number) {
+  const { status, outcomeCode, outcomeMessage } = run;
   if (!outcomeMessage) return null;
   if (status === "failed") {
     return { tone: "danger" as const, title: "The run failed", text: outcomeMessage };
   }
   if (status === "refused") {
     return { tone: "warning" as const, title: "The run stopped", text: outcomeMessage };
+  }
+  if (isUntested(run)) {
+    const title = untestedTitle(partOfRun(run), newLessons);
+    return { tone: "warning" as const, title, text: outcomeMessage };
   }
   return outcomeCode === "unreliable"
     ? { tone: "warning" as const, title: "The scores are not reliable", text: outcomeMessage }

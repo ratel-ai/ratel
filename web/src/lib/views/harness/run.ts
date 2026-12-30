@@ -15,6 +15,7 @@ import type { HarnessCandidateRow, HarnessRunRow, NewHarnessRunRow } from "./sch
 import { trainMethod } from "./train";
 import type { TrainerEvaluation, TrainerReply } from "./trainer";
 import type { HarnessCase, HarnessMethodId, HarnessVariant, MethodProgress } from "./types";
+import { UNTESTED } from "./untested";
 
 /**
  * The pipeline of a harness run (ADR-0039), the same for each method: prepare the cases, train the
@@ -79,13 +80,21 @@ export type HarnessDeps = {
   scoreVersions(
     run: HarnessRunRow,
     cases: readonly HarnessCase[],
-  ): Promise<{ ok: true; done: boolean; unreliable?: string } | HarnessRefusal>;
+  ): Promise<ArmsResult | HarnessRefusal>;
   /** Starts both arms, and reads the ones that ended. `unreliable`: why no arm can be the winner. */
   scoreArms(
     run: HarnessRunRow,
     candidate: HarnessCandidateRow,
     cases: readonly HarnessCase[],
-  ): Promise<{ ok: true; done: boolean; unreliable?: string } | HarnessRefusal>;
+  ): Promise<ArmsResult | HarnessRefusal>;
+};
+
+export type ArmsResult = {
+  ok: true;
+  done: boolean;
+  unreliable?: string;
+  /** Why the test could not tell if the candidate helps. */
+  untested?: string;
 };
 
 /** A job takes no more steps after this: the jobs of every project wait for it. */
@@ -149,9 +158,11 @@ async function train(
   };
   await trainMethod(run, method, cases, deadline, save, deps);
 
-  const { phase, message = "", unread } = run.progress[method] ?? {};
+  const { phase, message = "", unread, untested } = run.progress[method] ?? {};
   if (phase === "failed") return end(run, "failed", "training_failed", message, deps);
   if (phase !== "done") return run;
+  // Its cases stay unread: a run with the project's own agent can learn from them.
+  if (untested) return end(run, "completed", UNTESTED, message, deps, false);
   if ((await candidatesOf(run.id, deps.db)).length === 0) {
     return end(run, "completed", "no_candidate", message, deps, !unread);
   }
@@ -165,7 +176,8 @@ async function score(run: HarnessRunRow, deps: HarnessDeps): Promise<HarnessRunR
     : scoreCandidate(run, test, deps));
   if (!arms.ok) return end(run, "refused", arms.code, arms.message, deps);
   if (!arms.done) return run;
-  const { unreliable } = arms;
+  const { unreliable, untested } = arms;
+  if (!unreliable && untested) return end(run, "completed", UNTESTED, untested, deps, false);
   return end(run, "completed", unreliable ? "unreliable" : null, unreliable ?? null, deps);
 }
 

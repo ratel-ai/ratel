@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { eq } from "drizzle-orm";
 import { handleAgentConfigPull } from "@/lib/catalog/agent-config/pull-route-handler";
 import {
   getPrompt,
@@ -17,7 +18,7 @@ import {
   PROJECT_ID,
 } from "@/lib/views/evals/tests/support";
 import { insertHarnessRun, livePlaybookOf, storeCandidate, updateHarnessRun } from "../queries";
-import { harnessShipments } from "../schema";
+import { harnessRuns, harnessShipments } from "../schema";
 import { livePlaybook, shipHarnessCandidate, shipStatesOf, withdrawPlaybook } from "../ship";
 import { BASE_TEXT, seedPrompt } from "./test-support";
 
@@ -256,4 +257,19 @@ test("an open run, another project and a project without the switch ship nothing
     assert.equal(result.code, code);
   }
   assert.equal((await t.db.select().from(harnessShipments)).length, 0);
+});
+
+test("a candidate that Ratel could not test cannot be approved, and a person can copy it and say that it is live", async () => {
+  const t = await setup();
+  const one = await t.run("Search again.");
+  await t.db
+    .update(harnessRuns)
+    .set({ outcomeCode: "untested" })
+    .where(eq(harnessRuns.id, one.row.id));
+  const row = { ...one.row, outcomeCode: "untested" };
+  const refused = await t.ship(one.playbook.id);
+  assert.ok(!refused.ok && refused.code === "not_tested", JSON.stringify(refused));
+  const state = (await shipStatesOf(row, [one.playbook], t.db)).get(one.playbook.id);
+  assert.deepEqual([state?.state, state?.canShip, state?.canMark], ["closed", false, true]);
+  assert.match(state?.reason ?? "", /could not test this text/);
 });

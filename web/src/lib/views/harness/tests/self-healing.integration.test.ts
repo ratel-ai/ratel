@@ -68,6 +68,7 @@ async function world(parts: Record<CandidateKind, boolean>) {
     start: { ...person, funds: freeFunds, queue },
     organizationIdOf: async () => ORGANIZATION_ID,
     tracesSharePrompt: async () => false,
+    ownAgent: async () => ({ ok: false, missing: "sandbox", why: "sandboxes are not on" }),
     tell,
   };
   const next = { breaks: false, hasModel: true, text: `${BASE_TEXT} Read the rules first.` };

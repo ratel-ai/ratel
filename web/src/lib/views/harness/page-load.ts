@@ -29,6 +29,8 @@ import type { HarnessArmResultRow, HarnessRunRow } from "./schema";
 import { shipStatesOf } from "./ship";
 import { liveTrackDeps, loadLiveTrack, type TrackDeps } from "./track";
 import type { CandidateKind } from "./types";
+import { countedArms, isUntested, type OwnAgent } from "./untested";
+import { liveOwnAgent } from "./wiring";
 
 /** The reads of the Harness pages. The callers check the project and the switch first. */
 
@@ -87,6 +89,7 @@ export async function loadHarnessRunPage(
   db: HarnessDb = getDb(),
   tracks: TrackDeps = liveTrackDeps(db),
   proof: AnswersDeps = liveAnswersDeps(db),
+  ownAgent: (run: HarnessRunRow) => Promise<OwnAgent> = liveOwnAgent(db),
 ): Promise<RunPageModel | null> {
   const run = await getHarnessRun(projectId, runId, db);
   if (run?.kind !== "training") return null;
@@ -102,8 +105,21 @@ export async function loadHarnessRunPage(
     shipStatesOf(run, candidates, db),
   ]);
   const times = [...ships.values()].flatMap(({ history }) => history);
-  const track = await loadLiveTrack(run, times, arms, tracks);
-  return runPageModel({ run, candidates, texts, arms, agentAnswers, result, ships, track });
+  const [track, own] = await Promise.all([
+    loadLiveTrack(run, times, countedArms(run, arms), tracks),
+    isUntested(run) ? ownAgent(run) : null,
+  ]);
+  return runPageModel({
+    run,
+    candidates,
+    texts,
+    arms,
+    agentAnswers,
+    result,
+    ships,
+    track,
+    ownAgent: own,
+  });
 }
 
 /** The before and after, each test case and how the part was trained. */
@@ -118,7 +134,7 @@ export async function loadRunResult(
   answersFrom: Pick<AnswersDeps, "experiments"> = liveAnswersDeps(db),
 ): Promise<RunResult> {
   // Between two looks of the test both arms have numbers, but they are no result: the test goes on.
-  const shown = run.status === "scoring" ? arms.map(stillTested) : arms;
+  const shown = run.status === "scoring" ? arms.map(stillTested) : countedArms(run, arms);
   const [questions, answers] = await Promise.all([
     readable && shown.length > 0 ? questionsOf(run, db) : new Map<string, string>(),
     loadArmAnswers(run, shown, readable, answersFrom),

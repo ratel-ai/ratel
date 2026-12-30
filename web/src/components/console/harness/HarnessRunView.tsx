@@ -50,9 +50,14 @@ export function HarnessRunView({
           tone={outcome.tone}
           title={outcome.title}
           // A run with a text has its next step at the text.
-          action={trained ? undefined : newRun}
+          action={trained && !model.nextTest?.ready ? undefined : newRun}
         >
-          {outcome.text}
+          <p>{outcome.text}</p>
+          {model.nextTest ? (
+            <p className="mt-2" data-next-test={model.nextTest.ready ? "ready" : "missing"}>
+              {model.nextTest.text}
+            </p>
+          ) : null}
         </Callout>
       ) : null}
       {now ? <Now now={now} message={model.progress?.message ?? null} /> : null}

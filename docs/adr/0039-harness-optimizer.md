@@ -313,6 +313,24 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
     - A rate counts only the scores of the present reading of the judge (decision 21) in the last 35 days.
       It needs 40 scored tasks, the least that Ratel acts on. With fewer, Ratel says that it is not known.
 
+23. **A result that the test could not judge is shown as "Not tested", and is not "no gain"**
+    (`untested.ts`). The stand-in agent of Ratel cannot know a new fact: a model makes up each tool answer
+    that the traces do not have. So a lesson that sends the agent to a new fact looks useless.
+    - When a round of the stand-in agent finds nothing better, and a model made up 30% or more of the tool
+      answers, the run ends as `untested`. 30% is a first guess in `thresholds.ts`.
+    - **A person sees the best version of that round, marked "Not tested".** To hide it loses a text that can
+      help. To advise it breaks the rule that each advised text passed a test. So there is no score and no
+      advice, and a person cannot approve it. They can copy it. The MCP answer says the same.
+    - The page offers the test that can judge it: the project's own agent in a sandbox. When that agent
+      cannot run yet, the page says what is missing.
+    - Its cases are not read, so a later round can learn from them. It does not count as a round without a
+      gain. Ratel starts no new round for the same failures until a person starts one, the prompt, the
+      playbook or the rules change, or the own agent can run.
+    - When the tool answers were real and nothing was better, the result stays "Nothing better found". It
+      then also says that the agent can miss a fact that no text can give.
+    - Limit: a stand-in round that does find a better version is offered as before, also with many made-up
+      answers. The page shows how many.
+
 ## Consequences
 
 - A new method is one folder, its model rows and an entry in `methodOf`.

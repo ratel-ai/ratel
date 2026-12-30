@@ -12,6 +12,7 @@ import {
   type DecisionOutcome,
   dropText,
   fell,
+  placeId,
   weakPlace,
 } from "./decide";
 import { verdictOf, waitingRuns } from "./home-model";
@@ -41,6 +42,7 @@ import {
   ROUNDS_WITHOUT_GAIN,
 } from "./thresholds";
 import { type CandidateKind, HARNESS_ACTOR } from "./types";
+import { isUntested, type OwnAgent } from "./untested";
 import {
   changesIn,
   confirmsIn,
@@ -65,6 +67,8 @@ export type WatchDeps = FactsDeps & {
   organizationIdOf: (projectId: string) => Promise<string | null>;
   /** Whether the traces of a project with no Catalog prompt share a prompt that a run can rewrite. */
   tracesSharePrompt: (projectId: string) => Promise<boolean>;
+  /** Whether a new run like this one would use the project's own agent in a sandbox. */
+  ownAgent: (run: HarnessRunRow) => Promise<OwnAgent>;
   /** Tells the people of the project, through the alerts. */
   tell: (notice: ProjectNotice) => Promise<void>;
 };
@@ -238,7 +242,7 @@ async function decide(
   if (!parts[part]) {
     return wait("part_off", `The ${part} is off. Turn it on, and Ratel can train it.`);
   }
-  const brake = await brakeOf(projectId, part, approved, now, db);
+  const brake = await brakeOf(projectId, cause, approved, now, deps);
   if (brake) return wait(brake.code, brake.message);
   const organizationId = await deps.organizationIdOf(projectId);
   if (!organizationId) return wait("not_started", "The project has no organization.");
@@ -337,11 +341,12 @@ async function promptToTrain(projectId: string, deps: WatchDeps): Promise<Prompt
 /** What makes a round of the part wait. Null: nothing. */
 async function brakeOf(
   projectId: string,
-  part: CandidateKind,
+  { part, place }: Cause,
   approved: readonly ApprovedRule[],
   now: Date,
-  db: HarnessDb,
+  deps: WatchDeps,
 ): Promise<{ code: DecisionCode; message: string } | null> {
+  const { db } = deps;
   const [open] = await listOpenRunsOf(projectId, db);
   if (open) return { code: "open_round", message: `${openRunText(open)} Ratel waits for its end.` };
   const results = await loadResults(projectId, NEWEST_RESULTS, db);
@@ -374,6 +379,12 @@ async function brakeOf(
       .orderBy(desc(harnessRuns.createdAt), desc(harnessRuns.id))
       .limit(NEWEST_RESULTS)
   ).filter((run) => partOfRun(run) === part);
+  if (await isUntestedStill(rounds, place, approved, deps)) {
+    return {
+      code: "untested",
+      message: `The last round for these failures wrote a new ${part}, and Ratel could not test it. Look at it first. Ratel starts no other round for them before you start one, put a text live or let your own agent run in a sandbox.`,
+    };
+  }
   const [last] = rounds;
   if (last && now.getTime() - last.createdAt.getTime() < ROUND_EVERY_DAYS * DAY_MS) {
     const next = new Date(last.createdAt.getTime() + ROUND_EVERY_DAYS * DAY_MS);
@@ -382,7 +393,9 @@ async function brakeOf(
       message: `The last round of the ${part} is less than ${ROUND_EVERY_DAYS} days old. The next one can start on ${next.toISOString().slice(0, 10)}.`,
     };
   }
-  const ended = rounds.filter(({ status }) => status === "completed").slice(0, ROUNDS_WITHOUT_GAIN);
+  const ended = rounds
+    .filter((run) => run.status === "completed" && !isUntested(run))
+    .slice(0, ROUNDS_WITHOUT_GAIN);
   const isStuck =
     ended.length === ROUNDS_WITHOUT_GAIN &&
     ended.every(({ id, outcomeCode }) => {
@@ -402,6 +415,32 @@ async function brakeOf(
 }
 
 const NEWEST_RESULTS = 50;
+
+/** A round for the same place could not test what it learned, and no person acted since. */
+async function isUntestedStill(
+  /** The rounds of the part, the newest first. */
+  rounds: readonly HarnessRunRow[],
+  place: Cause["place"],
+  approved: readonly ApprovedRule[],
+  { db, ownAgent }: WatchDeps,
+): Promise<boolean> {
+  const idOf = (one: Cause["place"]) => one && placeId(one);
+  for (const run of rounds) {
+    if (isUntested(run)) {
+      const [decision] = await db
+        .select({ numbers: harnessDecisions.numbers })
+        .from(harnessDecisions)
+        .where(eq(harnessDecisions.runId, run.id));
+      // A round that a person started names no place, so it counts for each one.
+      if (!decision || idOf(decision.numbers.place) === idOf(place)) {
+        return !(await changedSinceRound(run, approved, db)) && !(await ownAgent(run)).ok;
+      }
+    }
+    // A person started a newer round, so they saw the one before.
+    if (run.startedBy !== HARNESS_ACTOR) return false;
+  }
+  return false;
+}
 
 /** Whether the live prompt, the live playbook or the rules are not the ones of this round. */
 async function changedSinceRound(
@@ -469,10 +508,15 @@ export async function tellRoundEnd(
   if (!part || run.startedBy !== HARNESS_ACTOR || !run.finishedAt) return;
   const waits = [...waitingRuns(await loadResults(projectId, NEWEST_RESULTS, db)).values()];
   const isReady = waits.includes(run.id);
+  const title = isReady
+    ? `A better ${part} waits for you`
+    : isUntested(run)
+      ? `Ratel could not test a new ${part}`
+      : `The round of the ${part} found no gain`;
   await tell({
     projectId,
     key: `harness-round:${run.id}`,
-    title: isReady ? `A better ${part} waits for you` : `The round of the ${part} found no gain`,
+    title,
     text: isReady
       ? "Ratel trained and tested it. Look at the result, and put it live when you agree."
       : (run.outcomeMessage ?? "The live version stays as it is."),

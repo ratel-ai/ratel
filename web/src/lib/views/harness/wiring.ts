@@ -21,6 +21,7 @@ import { configReadsOf, sandboxRunsToday } from "@/lib/views/sandboxes";
 import { resolveJudgeEngine } from "@/lib/views/scorers/judge";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { recentTurns } from "./cases";
+import { ownAgentNow } from "./evaluator";
 import { loadRecordings } from "./evaluators/recordings";
 import { harnessEnabledForProject } from "./gate";
 import type { LiveScoringDeps } from "./live-scoring";
@@ -125,6 +126,15 @@ export function liveHealingDeps(): SelfHealingDeps {
   };
 }
 
+/** Whether a new run like this one would use the project's own agent in a sandbox. */
+export function liveOwnAgent(db: HarnessDb = getDb()): WatchDeps["ownAgent"] {
+  return (run) =>
+    ownAgentNow(run, {
+      experiments: experimentDeps(),
+      configReads: (runs) => configReadsOf(runs, db),
+    });
+}
+
 export function liveWatchDeps(): WatchDeps {
   const db = getDb();
   return {
@@ -136,6 +146,7 @@ export function liveWatchDeps(): WatchDeps {
     organizationIdOf: async (projectId) =>
       (await getOrganizationByProjectId(projectId))?.id ?? null,
     tracesSharePrompt: liveSettingsDeps().tracesSharePrompt,
+    ownAgent: liveOwnAgent(db),
     tell: (notice) => addNotice(notice, db),
   };
 }

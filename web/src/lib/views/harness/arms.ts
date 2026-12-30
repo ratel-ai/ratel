@@ -12,7 +12,7 @@ import {
   nameOf,
   updateHarnessRun,
 } from "./queries";
-import type { HarnessRefusal } from "./run";
+import type { ArmsResult, HarnessRefusal } from "./run";
 import {
   type HarnessArmResultRow,
   type HarnessCandidateRow,
@@ -21,6 +21,7 @@ import {
 } from "./schema";
 import { BASELINE } from "./trainer";
 import type { ArmName, HarnessCase, HarnessVariant, StandInFacts } from "./types";
+import { whyArmsUntested } from "./untested";
 
 /**
  * The two arms of a run: the baseline, which is the live prompt with the live playbook, and the
@@ -41,7 +42,7 @@ export async function scoreArms(
   candidate: HarnessCandidateRow,
   cases: readonly HarnessCase[],
   deps: ArmsDeps,
-): Promise<{ ok: true; done: boolean; unreliable?: string } | HarnessRefusal> {
+): Promise<ArmsResult | HarnessRefusal> {
   const { db, evaluator } = deps;
   const inOrder = testOrder(cases, run.seed);
   let rows = await armResultsOf(run.id, db);
@@ -71,7 +72,9 @@ export async function scoreArms(
     await keepCostChange(run, results, db);
     if (evaluator.kind !== "stand-in") return { ok: true, done: true };
     const unreliable = await shareFidelity(results, db);
-    return { ok: true, done: true, ...(unreliable ? { unreliable } : {}) };
+    if (unreliable) return { ok: true, done: true, unreliable };
+    const untested = whyArmsUntested(results);
+    return { ok: true, done: true, ...(untested ? { untested } : {}) };
   }
   const message = results.find((row) => row.message)?.message ?? "No arm could be scored.";
   return { ok: false, code: "no_result", message };

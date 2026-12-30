@@ -26,6 +26,7 @@ import type {
   StoredSplit,
   VariantScore,
 } from "./types";
+import type { OwnAgent } from "./untested";
 
 /**
  * What scores a variant on cases. The arms and the training use the same one, so a score of the
@@ -124,17 +125,14 @@ export async function chooseEvaluator(
     }
   | HarnessRefusal
 > {
-  const { projectId, promptName, askedEval } = run;
-  const { evals, sandboxes, traces } = deps.experiments;
+  const { projectId, askedEval } = run;
+  const { traces } = deps.experiments;
   if (!(await traces.readContent(projectId))) {
     const message =
       "The cases are captured text. Turn on content reading in the settings of the project.";
     return { ok: false, code: "no_content_access", message };
   }
-  // The agent of a sandbox reads the prompt: an eval of an MCP server runs no agent.
-  const definitions = (await evals.list(projectId)).filter(
-    (one) => !isMcpTarget(currentVersion(one).target),
-  );
+  const definitions = await agentEvals(projectId, deps);
   const asked = askedEval
     ? definitions.find(({ id, name }) => name === askedEval || id === askedEval)
     : null;
@@ -142,13 +140,8 @@ export async function chooseEvaluator(
     const message = `There is no sandbox eval named "${askedEval}".`;
     return { ok: false, code: "no_eval", message };
   }
-  const sandboxesOn = await sandboxes.enabled(projectId);
-  // A sandbox gets the text of a variant as a version of the prompt, so it needs one.
-  if (sandboxesOn && promptName !== null) {
-    const chosen = asked ?? (await coveringEval(projectId, promptName, definitions, deps));
-    if (chosen)
-      return { ok: true, evaluator: "sandbox", evalId: chosen.id, rules: null, notes: [] };
-  }
+  const own = await ownAgentOf(run, asked ?? null, definitions, deps);
+  if (own.ok) return { ok: true, evaluator: "sandbox", evalId: own.evalId, rules: null, notes: [] };
   if (!(await deps.standIn.models(projectId)).agent) {
     const message =
       "The project has no agent that Ratel can run, and no model is configured for a stand-in agent.";
@@ -164,13 +157,47 @@ export async function chooseEvaluator(
       "No judge is configured, so nothing can score the answers of the stand-in agent. Configure a decision engine, or name an eval that has only checks.";
     return { ok: false, code: "no_judge", message };
   }
-  const why = !sandboxesOn
-    ? "sandboxes are not on for this project"
-    : promptName === null
-      ? "the run has no Catalog prompt, and your own agent can read a new text only through one"
-      : `no sandbox eval is known to use the prompt ${promptName}. To score with your own agent, run an eval whose agent reads it with the Ratel SDK, or name the eval`;
-  const note = `A stand-in agent of Ratel ran the cases, because ${why}.`;
+  const note = `A stand-in agent of Ratel ran the cases, because ${own.why}.`;
   return { ok: true, evaluator: "stand-in", evalId: asked?.id ?? null, rules, notes: [note] };
+}
+
+type OwnAgentDeps = Pick<EvaluatorDeps, "experiments" | "configReads">;
+
+/** The agent of a sandbox reads the prompt: an eval of an MCP server runs no agent. */
+async function agentEvals(projectId: string, { experiments }: OwnAgentDeps) {
+  return (await experiments.evals.list(projectId)).filter(
+    (one) => !isMcpTarget(currentVersion(one).target),
+  );
+}
+
+/** The eval that runs the project's own agent in a sandbox with the prompt of the run. */
+async function ownAgentOf(
+  { projectId, promptName }: Pick<HarnessRunRow, "projectId" | "promptName">,
+  asked: EvalDefinition | null,
+  definitions: readonly EvalDefinition[],
+  deps: OwnAgentDeps,
+): Promise<OwnAgent> {
+  if (!(await deps.experiments.sandboxes.enabled(projectId))) {
+    return { ok: false, missing: "sandbox", why: "sandboxes are not on for this project" };
+  }
+  // A sandbox gets the text of a variant as a version of the prompt, so it needs one.
+  if (promptName === null) {
+    const why =
+      "the run has no Catalog prompt, and your own agent can read a new text only through one";
+    return { ok: false, missing: "prompt", why };
+  }
+  const chosen = asked ?? (await coveringEval(projectId, promptName, definitions, deps));
+  if (chosen) return { ok: true, evalId: chosen.id };
+  const why = `no sandbox eval is known to use the prompt ${promptName}. To score with your own agent, run an eval whose agent reads it with the Ratel SDK, or name the eval`;
+  return { ok: false, missing: "eval", why };
+}
+
+/** Whether a new run like this one would use the project's own agent. */
+export async function ownAgentNow(
+  run: Pick<HarnessRunRow, "projectId" | "promptName">,
+  deps: OwnAgentDeps,
+): Promise<OwnAgent> {
+  return ownAgentOf(run, null, await agentEvals(run.projectId, deps), deps);
 }
 
 /** The evaluator that the run chose at its start. */

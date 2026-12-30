@@ -1,5 +1,5 @@
 /**
- * Every number that decides when Harness acts by itself (ADR-0039, decisions 18 to 20). Each one is a
+ * Every number that decides when Harness acts by itself (ADR-0039, decisions 18 to 23). Each one is a
  * first guess: no data of a real project chose it. Change it here, and nowhere else.
  */
 
@@ -37,6 +37,11 @@ export const MODEL_SHARE = 0.2;
 /** A tool first called in the last `NEW_TOOL_DAYS`, by this share of the tasks since then, is new. */
 export const NEW_TOOL_SHARE = 0.1;
 export const NEW_TOOL_DAYS = 14;
+/**
+ * A round of the stand-in agent that found no gain says nothing when a model made up this share of its
+ * tool answers.
+ */
+export const MADE_UP_SHARE = 0.3;
 /** The days between two rounds of a part. */
 export const ROUND_EVERY_DAYS = 7;
 /** After this many rounds of a part with no gain, Ratel waits until something changes. */

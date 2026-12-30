@@ -54,7 +54,8 @@ A person turns a part on. From then on, without a person:
 1. `live-scoring.ts` scores up to 200 live tasks a day with the approved eval rules.
 2. `watch.ts` looks one time a day. `decide.ts` says if quality really fell, what stops a round, and which
    part the cause points at. It writes one decision, and starts at most one round.
-3. The round trains and tests. A person approves the result, or copies it.
+3. The round trains and tests. A person approves the result, or copies it. When a model made up too many
+   tool answers to judge a text, the round ends as "Not tested" (`untested.ts`), and only a copy is possible.
 4. `sight.ts` sees when the new text is live and compares the live quality. When it is worse, it warns,
    and `way-back.ts` puts the version before back when a person asks.
 
@@ -107,6 +108,7 @@ Every limit of this is in `thresholds.ts`. All of them are first guesses.
 | `variant-score.ts` | The score of a variant from its cases, the same for each evaluator |
 | `batches.ts` | The scorings of the candidates while a run trains: each one is kept, and leaves enough sandbox runs for the arms |
 | `arms.ts` | The two arms, `baseline` and the candidate: their budget, their start, their looks at 20, 40 and 60 cases, their results and the change in cost |
+| `untested.ts` | A round that found nothing while a model made up many tool answers: when that is so, its words, and the next test to offer |
 | `improved.ts` | The improved version of each part (the live one, else the one that waits), and the prompt from before Harness |
 | `measure.ts` | What each part adds: `startMeasurement`, and `scoreVersions` for the four versions, which uses the scores of earlier runs again when the cases, texts, scorers and agent are the same |
 | `shapley.ts` | Pure: the exact Shapley value of each part with its interval, for any number of parts |

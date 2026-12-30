@@ -61,6 +61,7 @@ async function setup({ enabled = true, optIn = true, funds = freeFunds } = {}) {
       }),
       track: () => track,
       costs: () => costDeps,
+      ownAgent: async () => ({ ok: true, evalId: "e" }),
       ship: () => ({ db, enabled: async () => enabled, now: () => new Date() }),
       settings: () => ({
         db,
@@ -569,4 +570,25 @@ test("the measurement of both parts starts over MCP and gives the numbers of the
   const page = sharesView(PROJECT_ID, await loadShares(PROJECT_ID, t.db));
   assert.equal(result.summary, page.result?.summary);
   assert.equal(result.summary, "Overall score 25% to 100%: prompt +50 points, playbook +25 points");
+});
+
+test("a candidate that Ratel could not test comes with the reason and the next step, and with no score", async () => {
+  const t = await setup();
+  const { run } = await t.read("start_harness_run", { part: "playbook" });
+  await finish(t, run.id, { baseline: "ffff", playbook: "ffff" });
+  const why = "A model made up 63% of the tool answers in the test.";
+  await t.db
+    .update(harnessRuns)
+    .set({ outcomeCode: "untested", outcomeMessage: why })
+    .where(eq(harnessRuns.id, run.id));
+  const read = await t.read("get_harness_run", { runId: run.id });
+  assert.deepEqual([read.result, read.arms, read.run.outcome], [null, [], "untested"]);
+  assert.equal(read.notTested.why, why);
+  assert.equal(read.notTested.nextStep.ready, true);
+  assert.equal(read.candidates[0].playbook[0].text, LESSON.text);
+  assert.equal(read.candidates[0].ship.canShip, false);
+  const approved = await t.call("approve_harness_candidate", {
+    candidateId: read.candidates[0].id,
+  });
+  assert.ok(!approved.ok);
 });

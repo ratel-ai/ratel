@@ -8,6 +8,7 @@ import { partOfRun } from "./run-part";
 import type { HarnessRunRow } from "./schema";
 import { separation } from "./separation";
 import type { CandidateKind } from "./types";
+import { isUntested } from "./untested";
 
 /** The two choices at the top of the Harness page, and which one is open first. Pure. */
 
@@ -115,6 +116,10 @@ function choiceOf(
 ): Pick<PartChoice, "score" | "state"> {
   const { label, tone } = runState(run);
   const verdict = result && verdictOf(result.arms, result.candidate.kind);
+  // A person can put a text live that Ratel could not test.
+  if (result && isUntested(run) && result.ship.history.length > 0) {
+    return { score: null, state: resultState(result.ship, "better") };
+  }
   if (!result || !verdict || run.outcomeCode === "unreliable") {
     return { score: null, state: { label, tone } };
   }

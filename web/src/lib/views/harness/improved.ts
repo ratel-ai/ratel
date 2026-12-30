@@ -10,6 +10,7 @@ import {
 } from "./schema";
 import { type ShipState, shipStatesOf } from "./ship";
 import type { CandidateKind } from "./types";
+import { countedArms } from "./untested";
 
 /** The improved version of each part, and the prompt from before Harness (ADR-0039, decision 12). */
 
@@ -72,7 +73,17 @@ export async function loadResults(
       return learned.flatMap((candidate) => {
         const ship = ships.get(candidate.id);
         return ship
-          ? [{ run, candidate, ship, arms: arms.filter(({ runId }) => runId === run.id) }]
+          ? [
+              {
+                run,
+                candidate,
+                ship,
+                arms: countedArms(
+                  run,
+                  arms.filter(({ runId }) => runId === run.id),
+                ),
+              },
+            ]
           : [];
       });
     }),

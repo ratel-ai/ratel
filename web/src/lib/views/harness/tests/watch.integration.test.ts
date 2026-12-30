@@ -8,8 +8,9 @@ import { createEvalsDb, ORGANIZATION_ID } from "@/lib/views/evals/tests/support"
 import { traceScorers } from "@/lib/views/scorers/schema";
 import type { RoundFunds } from "../month-budget";
 import { updateHarnessRun } from "../queries";
-import { type HarnessRunRow, harnessRuns, harnessSettings } from "../schema";
+import { type HarnessRunRow, harnessDecisions, harnessRuns, harnessSettings } from "../schema";
 import { HARNESS_ACTOR } from "../types";
+import type { OwnAgent } from "../untested";
 import { listDecisions, type WatchDeps, watchProject } from "../watch";
 import { every, seedTraffic, type Traffic } from "./live-world";
 import { freeFunds, seedPrompt, seedRules } from "./test-support";
@@ -47,6 +48,9 @@ async function setup({
   const live = prompt ? await seedPrompt(db, projectId) : null;
   let now = NOW;
   const told: ProjectNotice[] = [];
+  const ownAgent: { now: OwnAgent } = {
+    now: { ok: false, missing: "sandbox", why: "sandboxes are not on" },
+  };
   const deps: WatchDeps = {
     db,
     client: telemetryReadClient,
@@ -55,6 +59,7 @@ async function setup({
     start: { db, enabled: async () => true, funds, queue: async () => {} },
     organizationIdOf: async () => ORGANIZATION_ID,
     tracesSharePrompt: async () => false,
+    ownAgent: async () => ownAgent.now,
     tell: async (notice) => {
       told.push(notice);
     },
@@ -65,6 +70,7 @@ async function setup({
     projectId,
     rules,
     told,
+    ownAgent,
     live,
     traffic: (...all: Traffic[]) => Promise.all(all.map((one) => seedTraffic(world, one))),
     watch: async (daysLater = 0) => {
@@ -79,7 +85,7 @@ async function setup({
         .where(eq(harnessRuns.projectId, projectId))
         .orderBy(desc(harnessRuns.createdAt)),
     /** Ends the newest round as one that proved nothing, and dates it this many days before now. */
-    end: async (daysAgo: number) => {
+    end: async (daysAgo: number, outcomeCode: string | null = null) => {
       const [run] = await db
         .select()
         .from(harnessRuns)
@@ -87,7 +93,7 @@ async function setup({
         .orderBy(desc(harnessRuns.createdAt))
         .limit(1);
       if (!run.finishedAt) {
-        await updateHarnessRun(run.id, { status: "completed", finishedAt: NOW }, db);
+        await updateHarnessRun(run.id, { status: "completed", finishedAt: NOW, outcomeCode }, db);
       }
       await db
         .update(harnessRuns)
@@ -241,6 +247,60 @@ test("one open round, one round a week for a part, and a stop after two rounds w
   await updatePrompt(t.projectId, t.live?.id ?? "", undefined, { text: "New text." }, t.db);
   assert.equal(await t.watch(4.3), null, "the same day");
   assert.equal((await t.watch(5))?.outcome, "started", "the prompt changed");
+});
+
+test("a round that could not test starts no other one for the same failures until a person acts", async () => {
+  const world = async () => {
+    const t = await setup();
+    await t.traffic(HEALTHY, IN_REFUNDS);
+    await t.watch(-0.5);
+    await t.end(9, "untested");
+    const waits = await t.watch(1);
+    assert.equal(waits?.code, "untested", waits?.reason);
+    assert.match(waits?.reason ?? "", /could not test it\. Look at it first/);
+    return t;
+  };
+  const sandbox = await world();
+  sandbox.ownAgent.now = { ok: true, evalId: "e" };
+  assert.equal((await sandbox.watch(2))?.outcome, "started", "the own agent can test now");
+
+  const rewritten = await world();
+  await updatePrompt(
+    rewritten.projectId,
+    rewritten.live?.id ?? "",
+    undefined,
+    { text: "New." },
+    rewritten.db,
+  );
+  assert.equal((await rewritten.watch(2))?.outcome, "started", "the prompt changed");
+
+  // Two of them are not two rounds with no gain: a person started a round, and it found nothing.
+  const byHand = await world();
+  const [first] = await byHand.runs();
+  assert.ok(first);
+  const { id: _, createdAt: __, ...copy } = first;
+  await byHand.db.insert(harnessRuns).values({
+    ...copy,
+    startedBy: "user_1",
+    outcomeCode: "no_candidate",
+    createdAt: new Date(NOW.getTime() - 8 * DAY_MS),
+  });
+  assert.equal((await byHand.watch(2))?.outcome, "started");
+});
+
+test("a round that could not test does not stop a round for another topic", async () => {
+  const t = await setup();
+  await t.traffic(HEALTHY, IN_REFUNDS);
+  await t.watch(-0.5);
+  await t.end(9, "untested");
+  const [decision] = await t.decisions();
+  assert.ok(decision?.numbers.place);
+  const place = { ...decision.numbers.place, key: "orders" };
+  await t.db
+    .update(harnessDecisions)
+    .set({ numbers: { ...decision.numbers, place } })
+    .where(eq(harnessDecisions.id, decision.id));
+  assert.equal((await t.watch(1))?.outcome, "started");
 });
 
 test("a round that does not fit in the month, or whose cost is not known, does not start", async () => {

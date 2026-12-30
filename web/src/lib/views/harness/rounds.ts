@@ -14,6 +14,7 @@ import {
 } from "./schema";
 import { MAX_SAVED_CASES } from "./split";
 import type { CandidateKind, SplitCase, StoredSplit } from "./types";
+import { countedArms } from "./untested";
 
 /**
  * What a part keeps from one round to the next (ADR-0039, decision 17): the point up to which its
@@ -193,7 +194,8 @@ export async function saveHardCases(
   const { split, datasetId } = run;
   if (!split || !datasetId) return;
   // An evaluator that does not act as the agent says nothing about what was repaired.
-  const arms = run.outcomeCode === "unreliable" ? [] : await armResultsOf(run.id, db);
+  const arms =
+    run.outcomeCode === "unreliable" ? [] : countedArms(run, await armResultsOf(run.id, db));
   const repaired = new Set(changedCases(arms, kind)?.[why === "live" ? "better" : "worse"]);
   const rows = hardCasesOf(split, repaired, partOfRun(run) === kind).flatMap(
     ({ id, sessionId, failed, endedAt, evalCaseId }) =>

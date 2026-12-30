@@ -10,6 +10,7 @@ import type { HarnessLiveTextRow } from "./schema";
 import { loadSettings, type SettingsDeps, type SettingsView } from "./settings";
 import { CHART_DAYS, CHART_MIN_TASKS } from "./thresholds";
 import type { CandidateKind } from "./types";
+import { isUntested } from "./untested";
 import { listDecisions } from "./watch";
 import { type FactsDeps, qualityByDay } from "./watch-facts";
 
@@ -141,6 +142,7 @@ export async function loadHistory(
           status,
           better: isBetter ? { before: rateOf("baseline"), after: rateOf(part) } : null,
           waits: waiting.has(run.id),
+          isUntested: isUntested(run),
           message: run.outcomeMessage,
         },
       ];

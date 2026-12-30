@@ -30,6 +30,7 @@ import {
   harnessShipments,
 } from "./schema";
 import type { CandidateKind } from "./types";
+import { isUntested, NOT_TESTED } from "./untested";
 
 /**
  * "Approve and ship" of a candidate (ADR-0039): one act of a person, the same from the page and over
@@ -44,6 +45,7 @@ export type ShipRefusal =
   | "not_found"
   | "not_in_catalog"
   | "not_finished"
+  | "not_tested"
   | "stale"
   | "conflict"
   | "not_live";
@@ -94,6 +96,7 @@ export async function shipHarnessCandidate(
     if (run.status !== "completed") {
       return refuse("not_finished", "The run did not finish, so the candidate has no full score.");
     }
+    if (isUntested(run)) return refuse("not_tested", NOT_TESTED);
     const [last] = await shipmentsOf([candidate.id], tx);
     const isLive = last && (candidate.kind === "prompt" || !last.endedAt);
     if (isLive) return { ok: true, shipment: last, already: true };
@@ -295,6 +298,7 @@ export async function shipStatesOf(
         return state("closed", { reason: "You can approve it when the run is done." });
       }
       if (outdated) return state("closed", outdated);
+      if (isUntested(run)) return state("closed", { reason: NOT_TESTED });
       if (kind === "prompt" && !run.promptId) return state("closed", { reason: NOT_IN_CATALOG });
       return state("ready", { canShip: true });
     }),

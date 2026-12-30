@@ -37,6 +37,7 @@ export type DecisionCode =
   | "comparing"
   | "round_this_week"
   | "no_gain_twice"
+  | "untested"
   | "unknown_cost"
   | "over_month"
   | "not_allowed"

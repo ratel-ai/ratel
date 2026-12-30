@@ -35,6 +35,7 @@ const better: RoundEnd = {
   status: "completed",
   better: { before: 0.79, after: 0.9 },
   waits: true,
+  isUntested: false,
   message: null,
 };
 
@@ -87,16 +88,21 @@ test("a round that found nothing and one that stopped say so", () => {
     })[0]?.text;
   assert.match(textOf({ ...better, better: null, waits: false }) ?? "", /found no better version/);
   assert.match(
+    textOf({ ...better, better: null, waits: false, isUntested: true }) ?? "",
+    /Ratel could not test it\. Look at it\./,
+  );
+  assert.match(
     textOf({
       status: "stopped",
       better: null,
       waits: false,
+      isUntested: false,
       message: "The model did not answer.",
     }) ?? "",
     /The round stopped. The model did not answer\./,
   );
   assert.match(
-    textOf({ status: "open", better: null, waits: false, message: null }) ?? "",
+    textOf({ status: "open", better: null, waits: false, isUntested: false, message: null }) ?? "",
     /goes on/,
   );
 });

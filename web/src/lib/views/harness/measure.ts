@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, notInArray, or } from "drizzle-orm";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import { isFaithful } from "@/lib/views/eval-gate/score";
 import { whyUnreliable } from "./arms";
@@ -35,6 +35,7 @@ import type {
   StandInFacts,
   StoredVersion,
 } from "./types";
+import { UNTESTED } from "./untested";
 
 /**
  * What each part adds to the overall score (ADR-0039, decision 12). A person starts it when both parts
@@ -265,7 +266,10 @@ async function earlierScores(
   const reliable = and(
     eq(harnessRuns.projectId, projectId),
     eq(harnessRuns.status, "completed"),
-    or(isNull(harnessRuns.outcomeCode), ne(harnessRuns.outcomeCode, "unreliable")),
+    or(
+      isNull(harnessRuns.outcomeCode),
+      notInArray(harnessRuns.outcomeCode, ["unreliable", UNTESTED]),
+    ),
   );
   const [arms, measured] = await Promise.all([
     db

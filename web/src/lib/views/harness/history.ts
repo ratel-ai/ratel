@@ -15,6 +15,8 @@ export type RoundEnd = {
   /** The pass rates of the test, when the new version is proven better. */
   better: { before: number | null; after: number | null } | null;
   waits: boolean;
+  /** Its test could not tell if the new version helps. */
+  isUntested: boolean;
   message: string | null;
 };
 
@@ -69,9 +71,10 @@ function decisionItems(
   return items;
 }
 
-function roundText({ status, better, waits, message }: RoundEnd): string {
+function roundText({ status, better, waits, isUntested, message }: RoundEnd): string {
   if (status === "open") return "The round goes on.";
   if (status === "stopped") return `The round stopped. ${message ?? ""}`.trim();
+  if (isUntested) return "The round wrote a new version, and Ratel could not test it. Look at it.";
   if (!better) return "The round found no better version, so nothing changes.";
   const passes = `The new version passes ${fmtPercent(better.after)} of the test, and the live one ${fmtPercent(better.before)}.`;
   return waits ? `${passes} It waits for you.` : passes;
@@ -172,6 +175,10 @@ const SHORT: Partial<Record<DecisionCode, { tone: Tone; text: string }>> = {
   no_gain_twice: {
     tone: "warning",
     text: "Quality is low, and two rounds found no gain. Ratel stopped.",
+  },
+  untested: {
+    tone: "warning",
+    text: "Quality is low, and Ratel could not test its last version. Look at it.",
   },
   over_month: {
     tone: "warning",

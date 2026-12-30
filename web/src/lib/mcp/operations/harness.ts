@@ -75,9 +75,15 @@ import {
   type Sides,
   type TrackDeps,
 } from "@/lib/views/harness/track";
+import { countedArms, isUntested, nextTest, type OwnAgent } from "@/lib/views/harness/untested";
 import { listDecisions } from "@/lib/views/harness/watch";
 import { markLive, takeBack } from "@/lib/views/harness/way-back";
-import { liveSettingsDeps, liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
+import {
+  liveOwnAgent,
+  liveSettingsDeps,
+  liveShipDeps,
+  liveStartDeps,
+} from "@/lib/views/harness/wiring";
 
 /**
  * The Harness optimizer as tools (ADR-0039, `harness`): start a run, list the runs, read one
@@ -93,6 +99,7 @@ export type HarnessOperationDeps = {
   settings: () => SettingsDeps;
   track: () => TrackDeps;
   costs: () => CostDeps;
+  ownAgent: (run: HarnessRunRow) => Promise<OwnAgent>;
   organizationIdOf: (projectId: string) => Promise<string | null>;
   contentOptIn: (projectId: string) => Promise<boolean>;
 };
@@ -105,6 +112,7 @@ const liveDeps: HarnessOperationDeps = {
   settings: liveSettingsDeps,
   track: () => liveTrackDeps(),
   costs: () => liveCostDeps(),
+  ownAgent: (run) => liveOwnAgent()(run),
   organizationIdOf: async (projectId) => (await getOrganizationByProjectId(projectId))?.id ?? null,
   ...defaultContentAccessDeps,
 };
@@ -486,7 +494,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "Get a harness run",
       description:
-        "One harness run: its candidate with the full new prompt or playbook; result, the pass rate before and after, if the test proves the gain, how it was trained, and the changed cases with question, both answers and verdicts; the arms (baseline, and prompt or playbook). Once a candidate is live (shipped, seen in new traces, or marked by a person), live compares the prediction with the live scorers: better, no_change, worse or not_enough_data.",
+        "One harness run: its candidate with the full new prompt or playbook; result, the pass rate before and after, if the test proves the gain, how it was trained, and the changed cases with question, both answers and verdicts; the arms (baseline, and prompt or playbook). Once a candidate is live (shipped, seen in new traces, or marked by a person), live compares the prediction with the live scorers: better, no_change, worse or not_enough_data. notTested: a model made up too many tool answers, so the test says nothing about the candidate.",
       keywords: ["harness results", "before and after", "proof", "live result", "prompt candidate"],
       scope: "project",
       mutates: false,
@@ -501,12 +509,14 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         const run = await getHarnessRun(ctx.projectId, runId, db);
         if (run?.kind !== "training") throw notFound("harness run");
         const candidates = await candidatesOf(run.id, db);
-        const [ships, rows, readable, agentAnswers] = await Promise.all([
+        const [ships, allRows, readable, agentAnswers] = await Promise.all([
           shipStatesOf(run, candidates, db),
           armResultsOf(run.id, db),
           mayReadContent(ctx, deps),
           agentAnswersOf(run.id, db),
         ]);
+        // A run that could not test has no score to show.
+        const rows = countedArms(run, allRows);
         // The answers and questions of the test cases also need the project's own consent.
         const mayReadCases = await mayCopyContent(ctx, deps);
         const [texts, result] = await Promise.all([
@@ -543,6 +553,13 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
               candidateView(one, texts, readable, ships.get(one.id)),
             ),
             result: resultView(result, readable),
+            // The text is there to read and to copy, but nothing says that it helps.
+            notTested: isUntested(run)
+              ? {
+                  why: run.outcomeMessage,
+                  nextStep: nextTest(await deps.ownAgent(run)),
+                }
+              : null,
             arms: arms.map((row) => armView(row, arms)),
             live: live === "unavailable" ? { unavailable: true } : live && liveTrackView(live),
           },
@@ -843,6 +860,9 @@ function hintOf(run: HarnessRunRow, readable: boolean): string {
   if (!run.finishedAt) return `The run goes on. Read it again later.${withheld}`;
   if (run.outcomeCode === "unreliable") {
     return `The scores of this run are not reliable: name no winner from them.${withheld}`;
+  }
+  if (isUntested(run)) {
+    return `Ratel could not test this candidate: say so, give no score and do not advise it. nextStep of notTested says how to test it.${withheld}`;
   }
   return `A few changed cases prove nothing. get_turn reads a case that got worse.${withheld}`;
 }

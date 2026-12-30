@@ -193,4 +193,6 @@ export type MethodProgress = {
   message?: string;
   /** It ended before it could learn from its cases, so the next round reads them again. */
   unread?: true;
+  /** Its candidate is there to read, but the test could not tell if it helps: `message` says why. */
+  untested?: true;
 };
