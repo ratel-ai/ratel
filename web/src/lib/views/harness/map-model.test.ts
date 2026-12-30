@@ -194,6 +194,8 @@ test("a proven prompt that is not in the Catalog is a suggestion, because a pers
   const { map } = mapOf({ results: [result("new", traces), result("old", traces)] });
   assert.equal(map.ready?.title, "New prompt is ready");
   assert.equal(map.parts[0]?.suggestions.length, 1, "only the newest one counts");
+  const old = { ...traces, ship: { state: "closed", changed: "playbook" } };
+  assert.equal(mapOf({ results: [result("stale", old)] }).map.ready, null);
 });
 
 test("an open run shows on the part that it trains, with how far it is", () => {
@@ -203,7 +205,7 @@ test("an open run shows on the part that it trains, with how far it is", () => {
       openRun: {
         id: "r",
         projectId: "p1",
-        promptId: "prompt-1",
+        part: "prompt",
         status: "training",
         methods: ["gepa"],
         split,
@@ -217,7 +219,7 @@ test("an open run shows on the part that it trains, with how far it is", () => {
     [scoring.part("prompt").work?.text, scoring.part("prompt").work?.share],
     ["30 of 120 test answers", 0.25],
   );
-  assert.equal(open({ methods: ["ace"] }).part("playbook").work?.label, "Learning");
-  const undecided = open({ status: "queued", methods: [], promptId: null });
+  assert.equal(open({ part: null, methods: ["ace"] }).part("playbook").work?.label, "Learning");
+  const undecided = open({ status: "queued", part: null, methods: [] });
   assert.ok(undecided.map.parts.every(({ work }) => work === null));
 });

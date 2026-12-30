@@ -33,11 +33,14 @@ export interface HarnessEvaluator {
   sandboxRuns(cases: number): number;
   /**
    * Reads the cases before the training, when the evaluator depends on what the traces have.
-   * `systems`: the recorded system prompt of each case that can run, null for a case with none.
+   * `systems`: the recorded system prompt of each case that can run, by its id, null for a case with
+   * none.
    */
   inspect?(
     split: StoredSplit,
-  ): Promise<{ ok: true; systems: Array<string | null>; notes: string[] } | HarnessRefusal>;
+  ): Promise<
+    { ok: true; systems: ReadonlyMap<string, string | null>; notes: string[] } | HarnessRefusal
+  >;
   /**
    * Starts the scoring, or reads it when `ref` names one that started. `name` is unique in the run:
    * a start that repeats after a process stopped finds the first one.

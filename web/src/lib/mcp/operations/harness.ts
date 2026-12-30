@@ -29,6 +29,7 @@ import {
   type HarnessDb,
   listHarnessRuns,
 } from "@/lib/views/harness/queries";
+import { partOfRun } from "@/lib/views/harness/run-part";
 import type {
   HarnessArmResultRow,
   HarnessCandidateRow,
@@ -97,17 +98,18 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "writes",
       title: "Start a harness run",
       description:
-        "Learn from the project's traces and score the result on cases that the method did not see. Ratel picks the method: gepa rewrites the prompt when there is one (Catalog, or shared by most traces), else ace builds a playbook. Returns at once; the run takes hours and spends the daily model budget, and sandbox runs when the project's own agent scores it. Publishes nothing. Read it with get_harness_run.",
+        "Learn from the project's traces and score the result on unseen cases. Ask the person which part to improve: prompt rewrites the system prompt, playbook builds lessons that go after it. The other part stays as it is live. One run at a time. Takes hours, spends the daily model budget, and sandbox runs when the project's own agent scores it. Publishes nothing. Read it with get_harness_run.",
       keywords: ["optimize prompt", "gepa", "ace", "playbook", "learn from traces"],
       scope: "project",
       mutates: true,
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
+        part: z.enum(["prompt", "playbook"]).describe("What to improve."),
         promptId: uuidParam()
           .optional()
           .describe(
-            "The Catalog prompt to improve, from list_prompts. Leave out when the prompt is only in the agent's code.",
+            "The agent's Catalog prompt, from list_prompts: a prompt run improves it, a playbook run adds lessons to it. Leave out when the prompt is only in the agent's code.",
           ),
         eval: z
           .string()
@@ -128,6 +130,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         const started = await startHarnessRun(
           {
             subject: { projectId: ctx.projectId, organizationId },
+            part: params.part,
             ...(params.promptId ? { promptId: params.promptId } : {}),
             ...(params.eval ? { evalName: params.eval } : {}),
             ...(params.splitFrom ? { splitFrom: params.splitFrom } : {}),
@@ -147,7 +150,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "writes",
       title: "Approve and ship a harness candidate",
       description:
-        "Put a candidate of a finished harness run live. A prompt becomes the next live version of its Catalog prompt, if the version that the run improved is still live; a prompt outside the Catalog cannot ship. A playbook replaces the live playbook of the project (GET /v1/agent-config). It changes what the live agent reads: call it only after a person read the text and the worse cases and said yes.",
+        "Put a candidate of a finished harness run live: a prompt as the next version of its Catalog prompt (one outside the Catalog cannot ship), a playbook in place of the live one (GET /v1/agent-config). Refused when the other part changed after the run started: start a new run. It changes the live agent: call it only after a person read the text and the worse cases and said yes.",
       keywords: ["ship prompt", "ship playbook", "approve candidate", "publish harness candidate"],
       scope: "project",
       mutates: true,
@@ -240,7 +243,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "List harness runs",
       description:
-        "The project's harness runs, newest first: the prompt each one improves, its method, its status, why it ended, its number of cases and what its models cost. newRun says if a new run is worth it (no_run, worth_it or wait), why, and what its agent answers cost at most (null: not known). get_harness_run reads one with its results.",
+        "The project's harness runs, newest first: the part each one improves (prompt or playbook), its status, why it ended, its number of cases and what its models cost. newRun says if a new run is worth it (no_run, worth_it or wait), why, and what its agent answers cost at most (null: not known). get_harness_run reads one with its results.",
       keywords: ["harness", "optimizer", "gepa", "ace"],
       scope: "project",
       mutates: false,
@@ -266,7 +269,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "Get a harness run",
       description:
-        "One harness run: its candidate (the new prompt beside the old one, or the lessons of the playbook), and both arms (baseline, and prompt or playbook) with pass rate, interval, cost, latency and the changed cases. After a ship, live compares the predicted pass rate with the live scorers: better, worse or not_enough_data.",
+        "One harness run: the part that it improves, the live prompt and playbook that both arms have, its candidate (new prompt or lessons), and the arms (baseline, and prompt or playbook) with pass rate, interval, cost, latency and changed cases. After a ship, live compares the prediction with the live scorers: better, worse or not_enough_data.",
       keywords: ["harness results", "live result", "arms", "playbook", "prompt candidate"],
       scope: "project",
       mutates: false,
@@ -361,7 +364,9 @@ function runView(run: HarnessRunRow) {
     prompt: run.promptId
       ? { id: run.promptId, name: run.promptName, baseVersion: run.baseVersion }
       : null,
-    // Null: the run did not read its cases yet.
+    // The live playbook when the run started. Null: there was none.
+    basePlaybookVersion: run.basePlaybookVersion,
+    part: partOfRun(run),
     method: run.methods[0] ?? null,
     evaluator: run.evaluator,
     evalId: run.evalId,
@@ -397,6 +402,8 @@ function candidateView(
       shippedAt: ship.shipment?.shippedAt.toISOString() ?? null,
       endedAt: ship.shipment?.endedAt?.toISOString() ?? null,
       canShip: ship.canShip,
+      // The part that changed since, so the scores are about an older agent.
+      changed: ship.changed,
       reason: ship.reason,
     },
     ...(readable

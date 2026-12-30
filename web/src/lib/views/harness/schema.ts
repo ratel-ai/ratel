@@ -30,13 +30,15 @@ import type {
 
 /**
  * The Harness optimizer's tables (ADR-0039, the `harness` switch). A run learns from a project's
- * traces with one method, keeps at most one candidate, and scores it beside the baseline on the same
+ * traces for one part of the agent, keeps at most one candidate, and scores it beside the baseline on the same
  * test cases.
  */
 
 /**
- * One run, on one Catalog prompt when it has one. `base_version_id` and `base_text` are the version it improves:
- * they do not change when the live prompt does. A project whose prompt lives only in its code has a
+ * One run, which trains the part that a person chose: the prompt or the playbook. The other part stays
+ * as it was when the run started, and both arms have it. `base_version_id` and `base_text` are the
+ * version of the Catalog prompt that was live then, and `base_playbook` the live playbook: they do
+ * not change when the live ones do. A project whose prompt lives only in its code has a
  * run without one: the four prompt columns are null, and `base_text` is the system prompt that its
  * traces share, when they share one.
  *
@@ -60,7 +62,12 @@ export const harnessRuns = pgTable(
     baseVersion: integer("base_version"),
     /** Empty until a run without a Catalog prompt read its traces, and when they share no prompt. */
     baseText: text("base_text").notNull(),
-    /** The one method that the run trains. Empty until the run read its cases: then it chooses. */
+    /** The live playbook when the run started, and its version. Null: there was none. */
+    basePlaybook: jsonb("base_playbook").$type<Playbook>(),
+    basePlaybookVersion: integer("base_playbook_version"),
+    /** What a person chose to improve. Null on an older run: `partOfRun` reads it from the method. */
+    part: text("part").$type<CandidateKind>(),
+    /** The one method of the part. An older run can have two, or none when it did not start. */
     methods: text("methods").array().$type<HarnessMethodId[]>().notNull(),
     /** Decides the split and each random choice of a method. */
     seed: text("seed").notNull(),
@@ -76,7 +83,7 @@ export const harnessRuns = pgTable(
     datasetId: uuid("dataset_id"),
     /** False: the traces have no system prompt, so no prompt was trained or scored. Null: not read. */
     promptRecorded: boolean("prompt_recorded"),
-    /** What a reader of the results must know: why this method and this evaluator ran. */
+    /** What a reader of the results must know: why this evaluator ran, for example. */
     notes: text("notes").array().notNull().default([]),
     /** An earlier run whose split this one uses. */
     splitFrom: uuid("split_from"),
@@ -103,6 +110,11 @@ export const harnessRuns = pgTable(
     check(
       "harness_runs_status_check",
       sql`${t.status} in ('queued', 'training', 'scoring', 'completed', 'refused', 'failed')`,
+    ),
+    check("harness_runs_part_check", sql`${t.part} in ('prompt', 'playbook')`),
+    check(
+      "harness_runs_base_playbook_check",
+      sql`(${t.basePlaybook} is null) = (${t.basePlaybookVersion} is null)`,
     ),
     check(
       "harness_runs_prompt_check",

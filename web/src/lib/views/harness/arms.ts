@@ -20,7 +20,8 @@ import { BASELINE } from "./trainer";
 import type { ArmName, HarnessCase, HarnessVariant } from "./types";
 
 /**
- * The two arms of a run: the baseline and the candidate, on the same test cases with the same
+ * The two arms of a run: the baseline, which is the live prompt with the live playbook, and the
+ * candidate in its part of it, on the same test cases with the same
  * scorers. The first call checks the budget for both together and starts them. A later call reads the
  * ones that ended.
  */
@@ -70,7 +71,8 @@ async function shareFidelity(
   results: readonly HarnessArmResultRow[],
   db: HarnessDb,
 ): Promise<string | null> {
-  const fidelity = results.find(({ arm }) => arm === "baseline")?.standIn?.fidelity ?? null;
+  const baseline = results.find(({ arm }) => arm === "baseline")?.standIn;
+  const fidelity = baseline?.fidelity ?? null;
   for (const { id, standIn } of results) {
     if (!standIn) continue;
     await db
@@ -79,10 +81,13 @@ async function shareFidelity(
       .where(eq(harnessArmResults.id, id));
   }
   if (fidelity && isFaithful(fidelity)) return null;
+  const older = baseline?.olderTraces
+    ? ` ${baseline.olderTraces} of these traces are older than the live prompt or playbook, and the agent can act in another way since: try again when there are newer traces.`
+    : "";
   const why = fidelity?.total
     ? `With the prompt as it is, the stand-in agent did what the traces show in only ${fidelity.matched} of ${fidelity.total} cases`
     : "The stand-in agent could not run the cases with the prompt as it is";
-  return `${why}, so the scores are not reliable and the run names no winner.`;
+  return `${why}, so the scores are not reliable and the run names no winner.${older}`;
 }
 
 /** All rows in one statement, so a job that repeats finds each arm or none. */

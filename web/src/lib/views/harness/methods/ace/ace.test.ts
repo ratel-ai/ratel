@@ -63,12 +63,14 @@ const failed = (count: number) => Array.from({ length: count }, (_, n) => scored
 type World = {
   train: ScoredCase[];
   text?: string;
+  /** The live playbook. */
+  live?: Playbook;
   /** The fake model. Default: one lesson for each case, and a new one for each batch. */
   reply?: (feature: HarnessFeatureId, request: TextRequest, call: number) => unknown;
 };
 
 /** Asks for candidates until the method ends. The state goes through JSON, as between two jobs. */
-async function run({ train, text = "You are a support agent.", reply }: World) {
+async function run({ train, text = "You are a support agent.", reply, live }: World) {
   const calls: Array<{ feature: HarnessFeatureId; user: string }> = [];
   const answer =
     reply ??
@@ -89,7 +91,7 @@ async function run({ train, text = "You are a support agent.", reply }: World) {
   };
   const trainer = createAceTrainer();
   const playbooks: Playbook[] = [];
-  let state = trainer.setup();
+  let state = trainer.setup({ playbook: live ?? null });
   let waits = 0;
   for (let steps = 0; steps < 500; steps += 1) {
     const step = await trainer.propose(JSON.parse(JSON.stringify(state)), context);
@@ -132,6 +134,28 @@ test("the Reflector reads the recorded run, the failed ones first, and a case wi
   assert.ok(first?.user.includes("why f"), "the result of the recorded answer");
   assert.match(first.user, /<tool_calls>\nlookup\(\{"id":"f\d"\}\) -> \{"found":true\}\n/);
   assert.ok(!first.user.includes("<prompt>"), "the project has no prompt text");
+});
+
+test("a run goes on from the live playbook: its lessons stay, and the model does not add them again", async () => {
+  const live = { items: [{ id: "ace-2", text: "Look it up.", helpful: 0, harmful: 0 }] };
+  const { playbooks, calls } = await run({
+    train: failed(BATCH),
+    live,
+    reply: (feature) =>
+      feature === "harness_ace_reflect"
+        ? { lessons: ["Say the date."] }
+        : { add: ["Look it up", "Say the date."] },
+  });
+  assert.deepEqual(
+    playbooks.map(({ items }) => items.map(({ id, text }) => [id, text])),
+    [
+      [
+        ["ace-2", "Look it up."],
+        ["ace-3", "Say the date."],
+      ],
+    ],
+  );
+  assert.ok(calls.every(({ user }) => user.includes("[ace-2] Look it up.")));
 });
 
 test("a batch with no new lesson is no candidate", async () => {

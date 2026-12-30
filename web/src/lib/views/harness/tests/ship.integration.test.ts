@@ -4,6 +4,7 @@ import { handleAgentConfigPull } from "@/lib/catalog/agent-config/pull-route-han
 import {
   getPrompt,
   getPromptVersion,
+  listPromptVersions,
   publishedConfig,
   publishedRevisions,
   updatePrompt,
@@ -15,7 +16,7 @@ import {
   OTHER_PROJECT_ID,
   PROJECT_ID,
 } from "@/lib/views/evals/tests/support";
-import { insertHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
+import { insertHarnessRun, livePlaybookOf, storeCandidate, updateHarnessRun } from "../queries";
 import { harnessShipments } from "../schema";
 import { livePlaybook, shipHarnessCandidate, shipStatesOf, withdrawPlaybook } from "../ship";
 import { BASE_TEXT, seedPrompt } from "./test-support";
@@ -27,15 +28,22 @@ async function setup() {
   const prompt = await seedPrompt(db);
   /** A run with one candidate of each kind. */
   const run = async (lesson: string, status = "completed") => {
+    const live = await getPrompt(PROJECT_ID, prompt.id, db);
+    const playbookLive = await livePlaybookOf(PROJECT_ID, db);
+    const versions = await listPromptVersions(PROJECT_ID, prompt.id, db);
+    const version = versions.find((one) => one.version === live?.version);
+    assert.ok(live && version);
     const open = await insertHarnessRun(
       {
         projectId: PROJECT_ID,
         organizationId: ORGANIZATION_ID,
         promptId: prompt.id,
         promptName: "support",
-        baseVersionId: prompt.versionId,
-        baseVersion: prompt.version,
-        baseText: BASE_TEXT,
+        baseVersionId: version.id,
+        baseVersion: live.version,
+        baseText: live.text,
+        basePlaybook: playbookLive?.playbook ?? null,
+        basePlaybookVersion: playbookLive?.version ?? null,
         methods: ["gepa", "ace"],
         seed: "s",
         startedBy: "user-1",
@@ -109,7 +117,7 @@ test("an approved prompt candidate becomes the live version through its own prom
     [t.prompt.version + 1, "published", "proposal"],
   );
   assert.equal((await t.pull()).prompts[0].text, REWRITE);
-  assert.deepEqual(await t.statesOf(run), ["live", "ready"]);
+  assert.deepEqual(await t.statesOf(run), ["live", "closed"], "its playbook had the old prompt");
 
   const again = await t.ship(run.rewrite.id);
   assert.ok(again.ok && again.already);
@@ -131,7 +139,31 @@ test("a prompt candidate is refused when the live prompt moved, and nothing is w
   assert.ok(!refused.ok);
   assert.equal(refused.code, "stale");
   assert.equal((await t.db.select().from(harnessShipments)).length, 0);
-  assert.deepEqual(await t.statesOf(run), ["closed", "ready"]);
+  assert.deepEqual(await t.statesOf(run), ["closed", "closed"]);
+});
+
+test("a candidate does not ship after the other part changed, and the message says why", async () => {
+  const t = await setup();
+  const [first, second] = [await t.run("Say the date."), await t.run("Say the price.")];
+  const refusal = async (candidateId: string) => {
+    const refused = await t.ship(candidateId);
+    assert.ok(!refused.ok);
+    assert.equal(refused.code, "stale");
+    return refused.message;
+  };
+  assert.ok((await t.ship(first.playbook.id)).ok);
+  assert.match(await refusal(second.rewrite.id), /live playbook changed.*Start a new run/);
+  const state = (await shipStatesOf(second.row, [second.rewrite], t.db)).get(second.rewrite.id);
+  assert.deepEqual([state?.state, state?.canShip, state?.changed], ["closed", false, "playbook"]);
+  assert.match(state?.reason ?? "", /live playbook changed/);
+
+  const third = await t.run("Say the time.");
+  assert.ok((await t.ship(third.rewrite.id)).ok, "a run on what is live now");
+  for (const { playbook } of [second, third]) {
+    assert.match(await refusal(playbook.id), /live prompt changed.*Start a new run/);
+  }
+  assert.ok((await t.withdraw(first.playbook.id)).ok);
+  assert.match(await refusal(first.playbook.id), /live prompt changed/);
 });
 
 test("agent-config has a playbook only after its approval, and only for its project", async () => {
@@ -156,8 +188,8 @@ test("a second approval replaces the live playbook, and the first can come back"
   const now = await t.pull();
   assert.deepEqual([now.playbook.version, /price/.test(now.playbook.text)], [2, true]);
   assert.notEqual(now.configVersion, old.configVersion);
-  assert.deepEqual(await t.statesOf(first), ["ready", "ended"]);
-  assert.deepEqual(await t.statesOf(second), ["ready", "live"]);
+  assert.deepEqual(await t.statesOf(first), ["closed", "ended"]);
+  assert.deepEqual(await t.statesOf(second), ["closed", "live"]);
 
   assert.ok((await t.ship(first.playbook.id)).ok);
   const back = await t.pull();
@@ -199,9 +231,10 @@ test("a withdrawal names the live playbook, or it changes nothing", async () => 
   assert.equal(await code(t.withdraw(first.playbook.id)), "not_live");
   assert.ok((await t.ship(first.playbook.id)).ok);
   assert.ok((await t.ship(second.playbook.id)).ok);
-  assert.ok((await t.ship(second.rewrite.id)).ok);
+  const third = await t.run("Say the time.");
+  assert.ok((await t.ship(third.rewrite.id)).ok);
   assert.equal(await code(t.withdraw(first.playbook.id)), "not_live");
-  assert.equal(await code(t.withdraw(second.rewrite.id)), "not_live");
+  assert.equal(await code(t.withdraw(third.rewrite.id)), "not_live");
   assert.equal(
     await code(t.withdraw(second.playbook.id, { projectId: OTHER_PROJECT_ID })),
     "not_live",

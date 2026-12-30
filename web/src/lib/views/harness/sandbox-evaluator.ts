@@ -54,11 +54,7 @@ export function createSandboxEvaluator(
         };
       }
       if (!datasetId) return { status: "refused", message: "The run froze no cases." };
-      const promptVersionId = await versionWithText(
-        run,
-        variantText(run.baseText, variant),
-        deps.db,
-      );
+      const promptVersionId = await versionWithText(run, variantText(run, variant), deps.db);
       const started = await startEvalRun(
         { projectId, organizationId },
         {

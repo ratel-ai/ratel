@@ -73,7 +73,7 @@ async function propose(
     },
   };
   const trainer = createGepaTrainer();
-  let state = trainer.setup();
+  let state = trainer.setup({ playbook: null });
   for (let steps = 0; steps < 50; steps += 1) {
     const step = await trainer.propose(JSON.parse(JSON.stringify(state)), context);
     state = step.state;

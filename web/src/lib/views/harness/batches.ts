@@ -25,7 +25,7 @@ export async function scoreBatch(
   deps: BatchDeps,
 ): Promise<TrainerEvaluation> {
   const { db, evaluator } = deps;
-  const key = keyOf(cases, variantText(run.baseText, variant));
+  const key = keyOf(cases, variantText(run, variant));
   let row = await find(run.id, key, db);
   if (!row) {
     const budget = await checkSandboxBudget(

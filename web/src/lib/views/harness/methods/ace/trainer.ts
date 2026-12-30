@@ -11,7 +11,8 @@ import { curateRequest, readAdditions, readLessons, reflectRequest } from "./pro
  * of them the playbook does not have yet (curate). The playbook after a batch is a candidate, so a
  * later one is longer than the one before it. The pipeline scores them (`train.ts`).
  *
- * The recorded runs had no playbook, so they cannot say which lesson helped. The counters of the
+ * It goes on from the live playbook, so a candidate has the live lessons and the new ones, and takes
+ * the place of the live one. The recorded runs do not say which lesson helped. The counters of the
  * lessons stay at 0, and the scores of the candidates decide.
  */
 
@@ -30,7 +31,12 @@ export type AceState = {
 type Step = TrainerStep<AceState>;
 
 export function createAceTrainer(): HarnessTrainer<AceState> {
-  const setup = () => ({ playbook: { items: [] }, read: 0, inBatch: 0, lessons: [] });
+  const setup: HarnessTrainer<AceState>["setup"] = ({ playbook }) => ({
+    playbook: playbook ?? { items: [] },
+    read: 0,
+    inBatch: 0,
+    lessons: [],
+  });
   return { method: "ace", kind: "playbook", setup, propose };
 }
 

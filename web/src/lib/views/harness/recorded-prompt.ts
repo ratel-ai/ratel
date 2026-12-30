@@ -1,23 +1,48 @@
 import { renderPrompt, VARIABLE } from "@/lib/catalog/agent-config/domain";
 
-/** A prompt candidate in the system prompt that a trace recorded. Pure. */
+/** The live prompt, or a candidate, in the system prompt that a trace recorded. Pure. */
+
+export type PromptOfRun = {
+  /** The text that is live when the run starts. */
+  live: string;
+  /** Each text that the prompt had while it was live, with the live one: a trace can be older. */
+  served: readonly string[];
+};
 
 /**
- * The recorded system prompt with the base prompt of the run replaced by the candidate. The
- * recorded one has the values of the `{{name}}` variables, and an agent can add its own text around
- * the prompt: both stay. `whole`: the text is not in the recorded prompt (another version, or a
- * prompt that the code builds), so the candidate takes the whole place.
+ * The recorded system prompt with this text in place of the prompt that it has. The recorded one has
+ * the values of the `{{name}}` variables, and an agent can add its own text around the prompt: both
+ * stay. `found` false: no text of the prompt is in it (the code builds it, or the trace is of
+ * another agent). A candidate then takes the whole place, and with no candidate it stays as it is.
  */
-export function withCandidate(
+export function systemOf(
   recorded: string,
-  baseText: string,
-  candidate: string,
-): { text: string; whole: boolean } {
-  const found = locate(recorded, baseText.trim());
-  if (!found) return { text: candidate, whole: true };
-  const { start, end, values } = found;
-  const text = renderPrompt(candidate, values).text;
-  return { text: recorded.slice(0, start) + text + recorded.slice(end), whole: false };
+  { live, served }: PromptOfRun,
+  candidate: string | null,
+): { text: string; found: boolean } {
+  const known = servedIn(recorded, served);
+  if (!known) return { text: candidate ?? recorded, found: false };
+  const next = candidate ?? live;
+  // The same text again would only lose the spaces around it.
+  if (next === known.template) return { text: recorded, found: true };
+  const { start, end, values } = known.found;
+  const text = renderPrompt(next, values).text;
+  return { text: recorded.slice(0, start) + text + recorded.slice(end), found: true };
+}
+
+/**
+ * The text of the prompt that a recorded system prompt has. The longest one first: a version often
+ * starts with the whole text of the one before it.
+ */
+export function servedIn(
+  recorded: string,
+  served: readonly string[],
+): { template: string; found: Found } | null {
+  for (const template of served.toSorted((a, b) => b.length - a.length)) {
+    const found = locate(recorded, template.trim());
+    if (found) return { template, found };
+  }
+  return null;
 }
 
 type Found = { start: number; end: number; values: Record<string, string> };

@@ -7,6 +7,7 @@ import { changedCases } from "./changed-cases";
 import { harnessPartHref, harnessRunHref } from "./paths";
 import { MAX_TRAINING_ANSWERS } from "./plan";
 import type { AgentAnswers } from "./queries";
+import { partOfRun } from "./run-part";
 import type { HarnessArmResultRow, HarnessCandidateRow, HarnessRunRow } from "./schema";
 import { separation } from "./separation";
 import type { ShipState } from "./ship";
@@ -101,13 +102,13 @@ export type RunResult = {
   >;
   candidate: Pick<HarnessCandidateRow, "id" | "kind">;
   arms: readonly Pick<HarnessArmResultRow, "arm" | "passRate" | "caseResults">[];
-  ship: Pick<ShipState, "state" | "shipment">;
+  ship: Pick<ShipState, "state" | "shipment" | "changed">;
 };
 
 /** The run that goes on now. */
 export type OpenRun = Pick<
   HarnessRunRow,
-  "id" | "projectId" | "promptId" | "status" | "methods" | "split"
+  "id" | "projectId" | "part" | "status" | "methods" | "split"
 > & { agentAnswers: AgentAnswers };
 
 type OpenFix = Pick<Fix, "id" | "kind" | "kindLabel" | "title" | "why">;
@@ -220,7 +221,7 @@ export function harnessSuggestions(
       return [];
     }
     // A person copies a prompt that is not in the Catalog: Ratel cannot publish it.
-    const toCopy = candidate.kind === "prompt" && run.promptId === null;
+    const toCopy = candidate.kind === "prompt" && run.promptId === null && !ship.changed;
     if (ship.state !== "ready" && !toCopy) return [];
     const changed = changedCases(arms, candidate.kind);
     if (run.outcomeCode === "unreliable" || !changed) return [];
@@ -256,15 +257,6 @@ function ofFix(projectId: string) {
     runId: null,
     candidateId: null,
   });
-}
-
-/** The part that a run improves. Before it chose its method, a run without a Catalog prompt has none. */
-export function partOfRun({
-  methods: [method],
-  promptId,
-}: Pick<HarnessRunRow, "methods" | "promptId">): "prompt" | "playbook" | null {
-  if (method) return method === "ace" ? "playbook" : "prompt";
-  return promptId ? "prompt" : null;
 }
 
 /** Where the open run is at work. */

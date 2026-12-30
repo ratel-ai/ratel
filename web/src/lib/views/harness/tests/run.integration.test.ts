@@ -65,7 +65,7 @@ async function setup(method: HarnessMethodId, trainer: HarnessTrainer) {
     db,
     now: () => new Date(),
     methods: methodsWith({ [method]: trainer }),
-    prepare: async () => ({ ok: true, change: { evaluator: "sandbox", methods: [method] } }),
+    prepare: async () => ({ ok: true, change: { evaluator: "sandbox" } }),
     loadCases: async () => cases,
     scoreRecorded: async (_run, some) => ({ status: "scored", score: scoreOf(some, false) }),
     evaluate: async (_run, some) =>
@@ -78,7 +78,12 @@ async function setup(method: HarnessMethodId, trainer: HarnessTrainer) {
   };
   const start = (enabled = true) =>
     startHarnessRun(
-      { subject: SUBJECT, promptId: prompt.id, startedBy: "user_1" },
+      {
+        subject: SUBJECT,
+        part: trainer.kind,
+        promptId: prompt.id,
+        startedBy: "user_1",
+      },
       { db, enabled: async () => enabled, queue: async () => {} },
     );
   const begun = async () => {

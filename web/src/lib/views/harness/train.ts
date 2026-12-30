@@ -78,7 +78,7 @@ export async function trainMethod(
   try {
     const trainer = deps.methods[id].trainer();
     let plan = (progress.state as Plan | undefined) ?? {
-      method: trainer.setup(),
+      method: trainer.setup({ playbook: run.basePlaybook }),
       proposals: [],
       ended: null,
       modelUsd: 0,

@@ -130,7 +130,7 @@ async function setup(world: World) {
     },
     prepare: async () => ({
       ok: true,
-      change: { evaluator: "stand-in", methods: [world.method] },
+      change: { evaluator: "stand-in" },
     }),
     loadCases: async () => cases,
     scoreRecorded: async (_run, some) => {
@@ -161,7 +161,7 @@ async function setup(world: World) {
     {
       projectId: PROJECT_ID,
       organizationId: ORGANIZATION_ID,
-      methods: [],
+      methods: [world.method],
       seed: "seed",
       baseText: BASE_TEXT,
       startedBy: "user_1",

@@ -1,19 +1,33 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNull } from "drizzle-orm";
-import { getPrompt } from "@/lib/catalog/agent-config/queries";
+import { and, eq } from "drizzle-orm";
+import { getPrompt, listPrompts } from "@/lib/catalog/agent-config/queries";
 import { promptVersions } from "@/lib/catalog/agent-config/schema";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
-import { getHarnessRun, type HarnessDb, insertHarnessRun, OPEN_RUN_STATUSES } from "./queries";
-import { type HarnessRunRow, harnessRuns } from "./schema";
+import {
+  getHarnessRun,
+  type HarnessDb,
+  insertHarnessRun,
+  listOpenRunsOf,
+  livePlaybookOf,
+} from "./queries";
+import { methodOf, partOfRun } from "./run-part";
+import type { HarnessRunRow } from "./schema";
+import type { CandidateKind } from "./types";
 
 /**
- * Starts a harness run (ADR-0039): it keeps the row and queues its job, and pays for nothing yet. The
- * run chooses its method itself, when it has read its cases (`choose-method.ts`).
+ * Starts a harness run (ADR-0039): it keeps the row and queues its job, and pays for nothing yet. A
+ * person chooses the part, and the run keeps what is live now: the other part stays like that.
  */
 
 export type StartHarnessRun = {
   subject: UsageSubject;
-  /** The Catalog prompt to improve. Absent: the prompt is only in the code of the agent. */
+  /** What the run improves. A person chooses it: nothing here picks one for them. */
+  part: CandidateKind;
+  /**
+   * The Catalog prompt of the agent: a prompt run improves it, and a playbook run tests the lessons
+   * on top of it. Absent: the prompt is only in the code of the agent. A playbook run then takes the
+   * one live prompt of the project, when it has exactly one.
+   */
   promptId?: string;
   /** The eval that scores, by name or id. Absent: the one that covers the prompt. */
   evalName?: string;
@@ -44,33 +58,39 @@ export async function startHarnessRun(
   const { projectId, organizationId } = input.subject;
   if (!(await deps.enabled(projectId)))
     return refused("off", "Harness is not on for this project.");
-  const base = input.promptId ? await publishedPrompt(projectId, input.promptId, deps.db) : null;
+  const { part } = input;
+  const promptId =
+    input.promptId ?? (part === "playbook" ? await onlyPrompt(input, deps.db) : null);
+  const base = promptId ? await publishedPrompt(projectId, promptId, deps.db) : null;
   if (input.promptId && !base) return refused("not_found", "There is no such prompt.");
   if (input.splitFrom) {
     const earlier = await getHarnessRun(projectId, input.splitFrom, deps.db);
     if (!earlier?.split) return refused("no_split", "The earlier run has no split to use.");
   }
-  const [open] = await deps.db
-    .select({ id: harnessRuns.id })
-    .from(harnessRuns)
-    .where(
-      and(
-        eq(harnessRuns.projectId, projectId),
-        base ? eq(harnessRuns.promptId, base.promptId) : isNull(harnessRuns.promptId),
-        inArray(harnessRuns.status, [...OPEN_RUN_STATUSES]),
-      ),
-    )
-    .limit(1);
+  const open = (await listOpenRunsOf(projectId, deps.db)).find(
+    (one) =>
+      // The playbook goes with each prompt of the project, so its run stands alone.
+      part === "playbook" ||
+      partOfRun(one) !== "prompt" ||
+      one.promptId === (base?.promptId ?? null),
+  );
   if (open) {
-    const what = base ? "of this prompt" : "without a prompt";
-    return refused("already_running", `A run ${what} goes on. Wait for its end.`);
+    const what = partOfRun(open) ?? "agent";
+    return refused(
+      "already_running",
+      `A run of the ${what} goes on. Wait for its end: two runs at the same time would hide which one helped.`,
+    );
   }
+  const playbook = await livePlaybookOf(projectId, deps.db);
   const run = await insertHarnessRun(
     {
       projectId,
       organizationId,
       ...(base ?? { baseText: "" }),
-      methods: [],
+      part,
+      methods: [methodOf(part)],
+      basePlaybook: playbook?.playbook ?? null,
+      basePlaybookVersion: playbook?.version ?? null,
       seed: input.seed ?? randomUUID(),
       askedEval: input.evalName ?? null,
       splitFrom: input.splitFrom ?? null,
@@ -81,6 +101,12 @@ export async function startHarnessRun(
   // The drain step queues it too, so a failure here only delays the run.
   await deps.queue(projectId, run.id);
   return { ok: true, run };
+}
+
+/** The live prompt of a project that has one and no more. */
+async function onlyPrompt({ subject }: StartHarnessRun, db: HarnessDb): Promise<string | null> {
+  const live = await listPrompts(subject.projectId, { status: "published" }, db);
+  return live.length === 1 ? (live[0]?.id ?? null) : null;
 }
 
 /** The live version of a prompt, as the columns of a run. */

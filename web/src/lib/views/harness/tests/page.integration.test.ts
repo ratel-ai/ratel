@@ -61,7 +61,10 @@ async function setup(over: Partial<StartAsMemberDeps> = {}, enabled = true) {
     ...over,
   };
   const start = (input: object = {}) =>
-    startHarnessRunAsMember({ projectId: PROJECT_ID, promptId: prompt.id, ...input }, deps);
+    startHarnessRunAsMember(
+      { projectId: PROJECT_ID, part: "prompt", promptId: prompt.id, ...input },
+      deps,
+    );
   const started = async (input?: object) => {
     const answer = await start(input);
     assert.ok(answer.ok, JSON.stringify(answer));
@@ -235,7 +238,7 @@ test("a finished run shows the gain first, then what to ship, and closed the int
   assert.equal(prompt?.better.length, 8);
   assert.match(html, new RegExp(`/project/${PROJECT_ID}/traces/turns/${prompt?.worse[0]?.id}`));
 
-  const other = await t.started({ promptId: null });
+  const other = await t.started({ part: "playbook" });
   await finish(t, other, PLAYBOOK);
   const close = await t.view(other);
   assert.equal(close.model.arms?.[1]?.verdict?.kind, "close");
@@ -273,7 +276,7 @@ test("the learned text is with the score, under a note that a person must read i
   const { html, text } = await t.view(runId);
   assert.match(html, /data-diff-row="add"[^>]*>.*?Look up the order first\./);
   assert.match(html, /data-diff-row="same"[^>]*>.*?You are a support agent\./);
-  const other = await t.started({ promptId: null });
+  const other = await t.started({ part: "playbook" });
   await finish(t, other, PLAYBOOK);
   assert.match((await t.view(other)).text, /Say the delivery date\./);
   assert.match(text, /A person must read this text before it goes live/);
@@ -283,7 +286,7 @@ test("the learned text is with the score, under a note that a person must read i
 
 test("a candidate has Approve and ship until it is live, and a support session has no button", async () => {
   const t = await setup();
-  const runId = await t.started();
+  const runId = await t.started({ part: "playbook" });
   await finish(t, runId, PLAYBOOK);
   const before = await t.view(runId);
   assert.equal(before.text.match(/Approve and ship/g)?.length, 1);
@@ -394,9 +397,10 @@ test("a run with no candidate says so, with what it tried, and has nothing to sh
 
 test("a part opens with the result that waits, else with its newest run, else with the reason", async () => {
   const t = await setup();
-  const [prompt, playbook] = [await t.started(), await t.started({ promptId: null })];
-  await updateHarnessRun(prompt, { status: "completed", methods: ["gepa"] }, t.db);
-  await updateHarnessRun(playbook, { status: "completed", methods: ["ace"] }, t.db);
+  const prompt = await t.started();
+  await updateHarnessRun(prompt, { status: "completed" }, t.db);
+  const playbook = await t.started({ part: "playbook" });
+  await updateHarnessRun(playbook, { status: "completed" }, t.db);
   const newer = await t.started();
   const { runs } = await loadHarnessList(PROJECT_ID, t.db, {
     db: t.db,
@@ -431,12 +435,11 @@ test("the list has each run with its state, methods and date, and an open run it
     ["support"],
   );
   const text = visibleText(render(createElement(HarnessRuns, { runs, canStart: true })));
-  assert.match(text, /support Waiting Not chosen/);
+  assert.match(text, /support Waiting GEPA/);
   assert.match(advice.label, /Nothing new, wait/);
   assert.match(advice.reason, /A run goes on now/);
   assert.match(text, /UTC/);
-  assert.equal((await t.view(runId)).model.progress, null);
-  await updateHarnessRun(runId, { status: "training", methods: ["gepa"] }, t.db);
+  await updateHarnessRun(runId, { status: "training" }, t.db);
   assert.match((await t.view(runId)).text, /GEPA Waiting, 0 steps/);
   assert.equal(await loadHarnessRunPage(ORGANIZATION_ID, runId, t.db), null);
 });
@@ -444,7 +447,8 @@ test("the list has each run with its state, methods and date, and an open run it
 test("a member starts a run; a stranger, a support session and a project without the switch do not", async () => {
   const t = await setup();
   const run = await getHarnessRun(PROJECT_ID, await t.started(), t.db);
-  assert.deepEqual([run?.startedBy, run?.methods], ["user-1", []]);
+  assert.deepEqual([run?.startedBy, run?.part, run?.methods], ["user-1", "prompt", ["gepa"]]);
+  assert.equal((await t.start({ part: undefined })).ok, false, "nothing picks a part");
   for (const [refused, why] of [
     [await t.start(), /goes on/],
     [await t.start({ projectId: ORGANIZATION_ID }), /no such project/],

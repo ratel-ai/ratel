@@ -19,10 +19,16 @@ export function addLessons(playbook: Playbook, lessons: readonly string[]): Play
     if (!text || text.length > MAX_LESSON_CHARS) continue;
     if (items.some((item) => sameLesson(item.text, text))) continue;
     if (items.length >= MAX_ITEMS || bytesOf(items) + bytes(text) > MAX_PLAYBOOK_BYTES) continue;
-    // No item is ever removed, so the place is a new id.
-    items.push({ id: `ace-${items.length + 1}`, text, helpful: 0, harmful: 0 });
+    items.push({ id: newId(items), text, helpful: 0, harmful: 0 });
   }
   return { items };
+}
+
+/** No item is ever removed, so its place is a new id, unless a live playbook numbered them in another way. */
+function newId(items: readonly PlaybookItem[]): string {
+  let place = items.length + 1;
+  while (items.some(({ id }) => id === `ace-${place}`)) place += 1;
+  return `ace-${place}`;
 }
 
 function sameLesson(left: string, right: string): boolean {

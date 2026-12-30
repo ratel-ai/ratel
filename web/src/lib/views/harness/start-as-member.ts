@@ -1,10 +1,12 @@
 import { z } from "zod";
 import { type StartHarnessDeps, startHarnessRun } from "./start";
 
-/** "Start a run" of the Harness page, as `start_harness_run` over MCP. */
+/** "Improve the prompt" and "Improve the playbook" of the Harness page, as `start_harness_run` over MCP. */
 
 const startSchema = z.object({
   projectId: z.uuid(),
+  /** What the person improves. */
+  part: z.enum(["prompt", "playbook"]),
   /** Null: the prompt is only in the code of the agent. */
   promptId: z.uuid().nullable(),
 });
@@ -30,7 +32,7 @@ export async function startHarnessRunAsMember(
   if (!input.success) {
     return { ok: false, message: input.error.issues[0]?.message ?? "Check the form." };
   }
-  const { projectId, promptId } = input.data;
+  const { projectId, part, promptId } = input.data;
   const scope = await deps.findScope(projectId);
   if (!scope) return { ok: false, message: "There is no such project." };
   if (await deps.isRestricted()) {
@@ -39,6 +41,7 @@ export async function startHarnessRunAsMember(
   const started = await startHarnessRun(
     {
       subject: { projectId: scope.projectId, organizationId: scope.organizationId },
+      part,
       ...(promptId ? { promptId } : {}),
       startedBy: scope.userId,
     },
