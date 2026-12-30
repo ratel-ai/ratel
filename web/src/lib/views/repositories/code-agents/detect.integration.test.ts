@@ -348,6 +348,28 @@ describe("repository_detect", () => {
     );
   });
 
+  test("a failed call for a changed file drops the facts of the call before it", async () => {
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID, sha: FIRST }, deps());
+    const failing: FactsModel = {
+      ...fakeModel(),
+      async extract() {
+        throw new Error("overloaded");
+      },
+    };
+    await runDetectJob(
+      PROJECT,
+      { repositoryId: REPOSITORY_ID, sha: FOURTH },
+      deps({ model: failing }),
+    );
+    const support = async () => (await rows()).find((row) => row.folder === "agents/support");
+    assert.equal((await support())?.status, "static");
+    assert.equal((await support())?.modelFacts, null);
+    calls = [];
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID, sha: FOURTH }, deps());
+    assert.deepEqual(calls, ["agents/support"]);
+    assert.equal((await support())?.status, "detected");
+  });
+
   test("links the agents once they are stored, and a failed linking keeps the detection", async () => {
     const linked: string[] = [];
     const result = await runDetectJob(
