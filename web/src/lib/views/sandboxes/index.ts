@@ -53,6 +53,12 @@ export type SandboxVersionDetail = Pick<
   | "createdAt"
 >;
 
+/** The runs that the VM of a version takes at the same time now. */
+export function sandboxPlaces(projectId: string, versionId: string): Promise<number> {
+  const { vms, runsPerVm } = runDeps();
+  return vms.places(projectId, versionId, runsPerVm);
+}
+
 /** Starts one run of a ready version in a new container of a warm VM. It answers before the run ends. */
 export function startRun(
   versionId: string,

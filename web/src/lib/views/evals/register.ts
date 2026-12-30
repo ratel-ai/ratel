@@ -1,11 +1,10 @@
-import { getConfig } from "@/config";
 import type { Registration } from "@/lib/contracts/registry";
 import { getLogger } from "@/lib/platform/logger";
 import type { Experiment } from "./domain/experiment";
 import { advance, experimentDeps } from "./experiment-deps";
 import type { ExperimentDeps } from "./experiments";
 import { evalsEnabledForProject, evalsOffForAll } from "./gate";
-import { evalRunsLane } from "./run-lane";
+import { evalRunsLane, RUNS_PER_PROJECT } from "./run-lane";
 
 /** The experiments that one tick moves. */
 const LIMIT = 50;
@@ -21,8 +20,8 @@ export type EvalsRegistrationDeps = {
   offForAll: () => boolean;
   advance: typeof advance;
   now: () => number;
-  /** Read once, when a process starts its lanes. */
-  runsPerProject: () => number;
+  /** The runs of one project that a process steps at the same time. */
+  runsPerProject: number;
 };
 
 /**
@@ -48,7 +47,7 @@ export function createEvalsRegistration(deps: EvalsRegistrationDeps): Registrati
         },
         onError: logStepFailed,
         now: deps.now,
-        runsPerProject: deps.runsPerProject(),
+        runsPerProject: deps.runsPerProject,
       }),
     ],
     drainSteps: [
@@ -90,7 +89,7 @@ export const evalsRegistration: Registration = createEvalsRegistration({
   offForAll: () => evalsOffForAll(),
   advance,
   now: Date.now,
-  runsPerProject: () => getConfig().sandboxes.evalRunsPerProject,
+  runsPerProject: RUNS_PER_PROJECT,
 });
 
 function logStepFailed(experiment: Pick<Experiment, "id" | "projectId">, error: unknown): void {

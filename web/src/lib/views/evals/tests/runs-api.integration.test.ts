@@ -74,6 +74,7 @@ async function setup(traces: TraceSource = fakeTraceSource()) {
     library: fakeLibrary(),
     experiments,
     sandboxes: {
+      places: async () => 4,
       enabled: async () => true,
       listVersions: async () => [SUPPORT, BILLING],
       getVersion: async (_, id) => [SUPPORT, BILLING].find((one) => one.id === id) ?? null,

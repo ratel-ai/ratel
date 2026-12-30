@@ -93,6 +93,7 @@ function experiments(): ExperimentDeps {
     library: fakeLibrary(),
     experiments: createDrizzleExperimentStore(db),
     sandboxes: {
+      places: async () => 4,
       enabled: async () => true,
       listVersions: async () => [summary(V_HEAD), summary(V_BASE)],
       getVersion: async (_, id) => ([V_BASE, V_HEAD].includes(id) ? summary(id) : null),

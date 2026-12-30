@@ -24,6 +24,8 @@ export type AgentScript = {
   /** The end of the command (command mode). */
   command?: { exitCode: number; stdout?: string; stderr?: string };
   logs?: string;
+  /** What the container used, for a VM of 4 GB and 2 CPUs. Absent: the VM cannot tell. */
+  usage?: { memoryMb: number; cpuMs: number };
   /** True: `docker rm -f` leaves the container. */
   keepsContainer?: boolean;
   /** True: the image declares a `VOLUME`, so each container gets an anonymous volume. */
@@ -113,6 +115,10 @@ export function scriptAgent(provider: FakeProvider, script: AgentScript = {}) {
       return ok(`${answer.body}\n${answer.status}`);
     }
     if (command.startsWith("docker logs")) return ok(script.logs ?? "");
+    if (script.usage && command.includes("memory.peak")) {
+      const { memoryMb, cpuMs } = script.usage;
+      return ok(`${memoryMb * 1024 * 1024} ${cpuMs * 1000} ${4 * 1024 * 1024} 2\n`);
+    }
     return command.includes("rm -f") ? ok() : undefined;
   };
   return { containers, volumes, made, requests };

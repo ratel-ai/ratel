@@ -11,6 +11,7 @@ import { createDrizzleSecretStore } from "../adapters/drizzle-secret-store";
 import { createDrizzleVersionStore } from "../adapters/drizzle-version-store";
 import { createDrizzleVmStore } from "../adapters/drizzle-vm-store";
 import type { VersionOrigin } from "../domain/origin";
+import { MAX_PLACES } from "../domain/places";
 import { EVAL_TRIAL_PREFIX, sandboxRunSchema } from "../domain/run";
 import { sandboxesEnabledForProject, sandboxesOffForAll } from "../gate";
 import { ProviderRefused } from "../ports/sandbox-provider";
@@ -107,6 +108,7 @@ async function setup() {
       secrets,
       provider,
       limits: createInMemoryUsageLimits(limits),
+      runsPerVm: MAX_PLACES,
       sealingKey: () => ({ ok: true, key: SEALING }),
       callbackUrl: () => "https://ratel.example",
       now: () => new Date(),

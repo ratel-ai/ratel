@@ -1,9 +1,10 @@
 import { and, asc, desc, eq, gt, inArray, lt, ne, or, sql } from "drizzle-orm";
-import type { UsageRefusal } from "@/lib/contracts/usage-limits";
+import type { UsageCheck, UsageRefusal } from "@/lib/contracts/usage-limits";
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
+import { FIRST_PLACES } from "../domain/places";
 import { VM_START_TIMEOUT_MS } from "../ports/sandbox-provider";
-import type { RunVm, VmClaim, VmStartCheck, VmStore } from "../ports/vm-store";
+import type { RunVm, VmClaim, VmStartCounts, VmStore } from "../ports/vm-store";
 import { sandboxRuns, sandboxVms } from "../schema";
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "update" | "transaction">;
@@ -33,7 +34,7 @@ export function createDrizzleVmStore(db: Db): VmStore {
         const [warm] = await tx
           .select()
           .from(sandboxVms)
-          .where(and(live, lt(active, claim.maxRuns)))
+          .where(and(live, lt(active, placesOf(claim.maxRuns))))
           // A ready VM first, then the VM used last: the warmest.
           .orderBy(sql`${sandboxVms.state} = 'ready' desc`, desc(sandboxVms.lastUsedAt))
           .limit(1);
@@ -41,12 +42,16 @@ export function createDrizzleVmStore(db: Db): VmStore {
           await assign(tx, claim.runId, warm.id);
           return { ok: true as const, vm: toVm(warm), isNew: false };
         }
-        const full = claim.whenFull === "queue" ? await tx.$count(sandboxVms, live) : 0;
-        const busy = { ok: false as const, busy: true as const };
-        if (full >= (claim.maxVms ?? 1)) return busy;
-        const started = await countedStart(tx, claim, (starts) => check(starts, full > 0));
-        // The run can wait for a place in a live VM, so a used budget does not refuse it.
-        if (!started.ok) return full > 0 ? busy : started;
+        if (claim.whenFull === "queue") {
+          const [full] = await tx
+            .select({ id: sandboxVms.id })
+            .from(sandboxVms)
+            .where(live)
+            .limit(1);
+          if (full) return { ok: false as const, busy: true as const };
+        }
+        const started = await countedStart(tx, claim, check);
+        if (!started.ok) return started;
         await assign(tx, claim.runId, started.vm.id);
         return { ...started, isNew: true };
       });
@@ -57,6 +62,22 @@ export function createDrizzleVmStore(db: Db): VmStore {
         await lockProject(tx, start.projectId);
         return countedStart(tx, start, check);
       });
+    },
+
+    async places(projectId, versionId, maxRuns) {
+      const [vm] = await db
+        .select({ places: placesOf(maxRuns).mapWith(Number) })
+        .from(sandboxVms)
+        .where(
+          and(
+            eq(sandboxVms.projectId, projectId),
+            eq(sandboxVms.versionId, versionId),
+            ne(sandboxVms.state, "deleted"),
+          ),
+        )
+        .orderBy(desc(sandboxVms.lastUsedAt))
+        .limit(1);
+      return vm?.places ?? Math.min(FIRST_PLACES, maxRuns);
     },
 
     async markReady(vmId, vmRef, now) {
@@ -71,6 +92,13 @@ export function createDrizzleVmStore(db: Db): VmStore {
         .update(sandboxVms)
         .set({ lastUsedAt: now })
         .where(and(eq(sandboxVms.id, vmId), lt(sandboxVms.lastUsedAt, now)));
+    },
+
+    async recordPlaces(vmId, places) {
+      await db
+        .update(sandboxVms)
+        .set({ places: sql`least(${sandboxVms.places}, ${places}::int)` })
+        .where(eq(sandboxVms.id, vmId));
     },
 
     async markDeleted(vmId, now) {
@@ -126,6 +154,15 @@ export function createDrizzleVmStore(db: Db): VmStore {
   };
 }
 
+/**
+ * The runs that a VM takes at the same time: the first places, and one more for each run that ended,
+ * as its reading shows that the next one fits.
+ */
+function placesOf(maxRuns: number) {
+  const ended = sql`(select count(*) from ${sandboxRuns} where ${sandboxRuns.vmId} = ${sandboxVms.id} and ${sandboxRuns.status} not in ('queued', 'running'))`;
+  return sql<number>`least(${maxRuns}::int, coalesce(${sandboxVms.places}, ${FIRST_PLACES}), greatest(${FIRST_PLACES}, ${ended}))`;
+}
+
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /** The lock of the VMs of one project, to the end of the transaction. */
@@ -143,7 +180,7 @@ async function lockProject(tx: Tx, projectId: string) {
 async function countedStart(
   tx: Tx,
   start: Pick<VmClaim, "projectId" | "versionId" | "now">,
-  check: VmStartCheck,
+  check: (starts: VmStartCounts) => Promise<UsageCheck>,
 ): Promise<{ ok: true; vm: RunVm } | UsageRefusal> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('sandbox_vms:account', 0))`);
   const today = sql`${sandboxVms.startedAt} >= date_trunc('day', now(), 'UTC')`;

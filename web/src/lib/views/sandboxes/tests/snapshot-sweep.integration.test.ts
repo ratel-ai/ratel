@@ -8,6 +8,7 @@ import { createDrizzleRunStore } from "../adapters/drizzle-run-store";
 import { createDrizzleSecretStore } from "../adapters/drizzle-secret-store";
 import { createDrizzleVersionStore } from "../adapters/drizzle-version-store";
 import { createDrizzleVmStore } from "../adapters/drizzle-vm-store";
+import { MAX_PLACES } from "../domain/places";
 import { snapshotName } from "../domain/snapshot-name";
 import { startRun } from "../runs";
 import { type SnapshotSweepDeps, sweepSnapshots } from "../snapshot-sweep";
@@ -92,6 +93,7 @@ async function setup() {
     secrets: createDrizzleSecretStore(db),
     provider,
     limits: createInMemoryUsageLimits(),
+    runsPerVm: MAX_PLACES,
     sealingKey: () => ({ ok: true as const, key: Buffer.alloc(32, 3) }),
     callbackUrl: () => "https://ratel.example",
     now: () => new Date(),

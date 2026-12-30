@@ -1,0 +1,1 @@
+ALTER TABLE "sandbox_vms" ADD COLUMN "places" integer;

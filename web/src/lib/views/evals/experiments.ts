@@ -8,10 +8,10 @@ import type {
   StartRunResult,
 } from "@/lib/views/sandboxes";
 import { newestByName, onlyByIdRefusal } from "@/lib/views/sandboxes/domain/by-name";
+import { FIRST_PLACES } from "@/lib/views/sandboxes/domain/places";
 import { EVAL_TRIAL_PREFIX } from "@/lib/views/sandboxes/domain/run";
 import type { VersionStatus } from "@/lib/views/sandboxes/domain/version";
 import { refusedParam } from "@/lib/views/sandboxes/run-form";
-import { MAX_RUNS_PER_VM } from "@/lib/views/sandboxes/runs";
 import { resolveDataset } from "./datasets";
 import { type CaseVersion, type EvalCase, runInputOf } from "./domain/case";
 import { isQueryKind } from "./domain/dataset";
@@ -55,6 +55,8 @@ export type SandboxPort = {
     options: StartRunOptions,
   ) => Promise<StartRunResult>;
   getRun: (projectId: string, runId: string) => Promise<SandboxRun | null>;
+  /** The runs that the VM of the version takes at the same time now. */
+  places: (projectId: string, versionId: string) => Promise<number>;
   /**
    * The secrets this version declares that neither the sandbox nor the project has. Names only.
    * Absent: not checked at the start, and each trial fails on its own.
@@ -95,8 +97,6 @@ export type ExperimentDeps = {
   mcpServers?: McpServerPort;
   judge: JudgeDeps;
   now: () => Date;
-  /** The runs of one project that go on at the same time (`EVAL_RUNS_PER_PROJECT`). Absent: 1. */
-  runsPerProject?: number;
 };
 
 export type StartExperiment = {
@@ -186,11 +186,6 @@ const WAITING_LIMITS: readonly string[] = [
   "sandbox_account_vm_starts_per_minute",
   "sandbox_account_vm_starts_per_hour",
 ];
-/**
- * The open trials of a run while another run of its project waits: the places of one VM. So a run
- * whose trials are slow leaves the other VMs to the other runs.
- */
-const TRIALS_OF_RUN = MAX_RUNS_PER_VM;
 const PARALLEL = 5;
 const LATEST_OF = 100;
 
@@ -444,16 +439,10 @@ async function startTrials(
   const vmIsUp = outage && vm.upSince && vm.upSince > outage.failedAt;
   const oneTry = outage !== null && !vmIsUp;
   if (oneTry && (vm.starts || deps.now() < nextTryAt(outage))) return 0;
-  const { runsPerProject = 1 } = deps;
-  const together = runsPerProject > 1;
-  const share = together ? TRIALS_OF_RUN : undefined;
-  // A version gets one VM for each of its open runs, so a run alone keeps to one.
-  const maxVms = together
-    ? Math.min(runsPerProject, Math.max(1, await experiments.runningOnVersion(experiment)))
-    : 1;
-  // A start holds a database connection while it waits for the lock of its project, so the runs that
-  // step at the same time share the starts of one run. Else they could use the whole pool.
-  const width = Math.max(1, Math.floor(PARALLEL / runsPerProject));
+  // The VM of an MCP server has another key than its version, and it keeps the first places.
+  const places = isMcpTarget(experiment.target)
+    ? FIRST_PLACES
+    : await deps.sandboxes.places(experiment.projectId, experiment.sandboxVersionId);
   const tried = new Set<string>();
   let full = false;
   for (const limit of [1, OPEN_TRIALS]) {
@@ -461,25 +450,21 @@ async function startTrials(
     const claimed = await experiments.claimStarts(
       experiment,
       OPEN_TRIALS,
+      places,
       deps.now(),
       limit,
-      share,
     );
-    await inParallel(
-      claimed,
-      async (trial) => {
-        tried.add(trial.id);
-        if (full) return experiments.releaseStart(trial.id);
-        const refused = await startTrial(experiment, trial, maxVms, deps);
-        if (refused === "ended" || (refused === "started" && !oneTry)) return;
-        full = true;
-        // The trials that would start now wait from the same time, so they also end at the same time.
-        if (refused === "waiting") {
-          await experiments.holdStarts(experiment.id, OPEN_TRIALS, deps.now());
-        }
-      },
-      width,
-    );
+    await inParallel(claimed, async (trial) => {
+      tried.add(trial.id);
+      if (full) return experiments.releaseStart(trial.id);
+      const refused = await startTrial(experiment, trial, deps);
+      if (refused === "ended" || (refused === "started" && !oneTry)) return;
+      full = true;
+      // The trials that would start now wait from the same time, so they also end at the same time.
+      if (refused === "waiting") {
+        await experiments.holdStarts(experiment.id, OPEN_TRIALS, deps.now());
+      }
+    });
   }
   return tried.size;
 }
@@ -491,7 +476,6 @@ async function startTrials(
 async function startTrial(
   experiment: Experiment,
   trial: Trial,
-  maxVms: number,
   deps: ExperimentDeps,
 ): Promise<"started" | "ended" | "full" | "waiting"> {
   const { projectId, organizationId } = experiment;
@@ -510,9 +494,8 @@ async function startTrial(
         params: paramsOfTrial(experiment, trial),
         fixtures: version.toolFixtures,
         ...(experiment.changes.prompts ? { promptPins: experiment.changes.prompts } : {}),
-        // The trials of the version share its VMs: a trial that finds them full starts later.
+        // All trials of the version go to one VM: a trial that finds it full starts later.
         whenVmFull: "queue",
-        maxVms,
       },
     );
     if (started.ok) {
@@ -840,16 +823,12 @@ function sandboxOfEvals(
   );
 }
 
-async function inParallel<T>(
-  items: T[],
-  work: (item: T) => Promise<unknown>,
-  width = PARALLEL,
-): Promise<void> {
+async function inParallel<T>(items: T[], work: (item: T) => Promise<unknown>): Promise<void> {
   const queue = [...items];
   const lane = async () => {
     for (let item = queue.shift(); item; item = queue.shift()) await work(item);
   };
-  await Promise.all(Array.from({ length: width }, lane));
+  await Promise.all(Array.from({ length: PARALLEL }, lane));
 }
 
 function refused(reason: StartRefusal, message: string) {

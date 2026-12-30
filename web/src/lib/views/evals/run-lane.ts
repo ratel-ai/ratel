@@ -15,7 +15,7 @@ export type EvalRunsLaneDeps = {
   step: (run: OpenRun, deadline: Date) => Promise<boolean>;
   onError: (run: OpenRun, error: unknown) => void;
   now: () => number;
-  /** The runs of one project that a process steps at the same time (`EVAL_RUNS_PER_PROJECT`). */
+  /** The runs of one project that a process steps at the same time. */
   runsPerProject: number;
 };
 
@@ -26,6 +26,8 @@ export type EvalRunsLaneDeps = {
  * project only, and these loops go on with the other projects.
  */
 export const EVAL_RUN_LOOPS = 4;
+/** The runs of one project that a process steps at the same time. */
+export const RUNS_PER_PROJECT = 2;
 /** The open runs that one pass of a loop reads. */
 const LIMIT = 50;
 /** A pass takes no more runs and no more trials after this: a stop of the process waits for it. */

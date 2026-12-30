@@ -12,6 +12,7 @@ import {
   runContainer,
 } from "./container-run";
 import { secretNamesOf } from "./domain/config";
+import { placesFor } from "./domain/places";
 import {
   buildRunRequest,
   MAX_REQUEST_BYTES,
@@ -60,6 +61,8 @@ export type RunDeps = {
   /** The address at which a container reaches this deployment. */
   callbackUrl: () => string;
   now: () => Date;
+  /** The most runs that a VM takes at the same time (`SANDBOX_RUNS_PER_VM`). */
+  runsPerVm: number;
   /** Runs the long part of a run after the start returns. It must not throw. */
   background: (work: () => Promise<void>) => void;
   /** Waits between two reads of a VM that starts. Default: a timer. */
@@ -87,14 +90,10 @@ export type StartRunOptions = {
   strict?: boolean;
   /**
    * When each live VM of the version is full: `start` (the default) starts one more VM, `queue`
-   * starts none and refuses with `vm_busy`, so the caller starts the run later. Eval trials queue.
+   * starts none and refuses with `vm_busy`, so the caller starts the run later. Eval trials queue:
+   * all trials of a version go to one VM.
    */
   whenVmFull?: "start" | "queue";
-  /**
-   * With `queue`: a full version still gets one more VM while it has fewer live VMs than this
-   * number, and only from the first half of each VM start budget. Absent: 1.
-   */
-  maxVms?: number;
   /** What the run does in its VM. Absent: one container of the agent of the version. */
   program?: RunProgram;
 };
@@ -130,8 +129,6 @@ type RefusalReason =
   | "invalid"
   | "vm_busy";
 
-/** A VM takes at most this many runs at the same time. */
-export const MAX_RUNS_PER_VM = 4;
 /** The provider deletes a run VM after this time, if the sweep does not. */
 export const VM_TTL_S = 2 * 60 * 60;
 /** A VM takes no new run in the last part of its life: the longest run must end before its TTL. */
@@ -225,11 +222,10 @@ export async function startRun(
     projectId,
     versionId: program?.vmKey ?? versionId,
     runId,
-    maxRuns: MAX_RUNS_PER_VM,
+    maxRuns: deps.runsPerVm,
     startedAfter: new Date(now.getTime() - VM_CLAIM_MAX_AGE_S * 1000),
     now,
     whenFull: options.whenVmFull ?? "start",
-    maxVms: options.maxVms ?? 1,
   };
   const check = vmStartCheck(deps.limits, subject);
   const claimed = await deps.vms.claim(claim, check);
@@ -369,6 +365,7 @@ async function executeRun(launch: Launch, provider: SandboxProvider, deps: RunDe
       { attributes },
     );
     const finishedAt = deps.now();
+    await deps.vms.recordPlaces(held.vm.id, placesFor(ran.usage));
     if (await deps.runs.finish(run.id, outcomeOf(ran), finishedAt)) {
       const time = { id: run.id, durationMs: ran.durationMs, startedAt, finishedAt };
       await recordUsage(time, subject, deps);

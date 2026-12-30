@@ -15,6 +15,7 @@ import { createDrizzleVmStore } from "../adapters/drizzle-vm-store";
 import { createLocalBundleStore } from "../adapters/local-bundle-store";
 import { createLocalDockerProvider } from "../adapters/local-docker-provider";
 import type { RatelYaml } from "../domain/config";
+import { MAX_PLACES } from "../domain/places";
 import { bundleKey } from "../domain/version";
 import { type ImageBuildDeps, runImageBuild } from "../image-build-job";
 import type { SandboxProvider } from "../ports/sandbox-provider";
@@ -173,6 +174,7 @@ export async function setup({ provider, work }: LocalDocker) {
     every: () => () => {},
   };
   const runDeps: RunDeps = {
+    runsPerVm: MAX_PLACES,
     runs,
     vms,
     versions,

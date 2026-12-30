@@ -90,6 +90,7 @@ async function setup() {
     library: fakeLibrary({ projectScorers: async () => [LIBRARY_SCORER] }),
     experiments: createDrizzleExperimentStore(db),
     sandboxes: {
+      places: async () => 4,
       enabled: async () => true,
       listVersions: async () => [NEWEST, OLDER, OTHER],
       getVersion: async (_, id) => [NEWEST, OLDER, OTHER].find((one) => one.id === id) ?? null,

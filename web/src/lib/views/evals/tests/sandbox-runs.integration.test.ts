@@ -10,13 +10,14 @@ import { createDrizzleRunStore } from "@/lib/views/sandboxes/adapters/drizzle-ru
 import { createDrizzleSecretStore } from "@/lib/views/sandboxes/adapters/drizzle-secret-store";
 import { createDrizzleVersionStore } from "@/lib/views/sandboxes/adapters/drizzle-version-store";
 import { createDrizzleVmStore } from "@/lib/views/sandboxes/adapters/drizzle-vm-store";
+import { MAX_PLACES } from "@/lib/views/sandboxes/domain/places";
 import {
   ProviderRefused,
   ProviderUnavailable,
   type SandboxProvider,
 } from "@/lib/views/sandboxes/ports/sandbox-provider";
 import { getRun, type RunDeps, startRun } from "@/lib/views/sandboxes/runs";
-import { sandboxRuns } from "@/lib/views/sandboxes/schema";
+import { sandboxRuns, sandboxVms } from "@/lib/views/sandboxes/schema";
 import { type AgentScript, scriptAgent } from "@/lib/views/sandboxes/tests/fake-agent";
 import { createFakeProvider } from "@/lib/views/sandboxes/tests/fake-provider";
 import { bundleInfo, COMMIT, IMAGE, tarGz } from "@/lib/views/sandboxes/tests/support";
@@ -35,6 +36,7 @@ import {
 } from "../experiments";
 import { handleStartByKey } from "../experiments-api";
 import { createEvalsRegistration } from "../register";
+import { RUNS_PER_PROJECT } from "../run-lane";
 import {
   content,
   createEvalsDb,
@@ -104,6 +106,7 @@ async function setup(agent: AgentScript = {}, judge: EvalJudge | null = null) {
     secrets: createDrizzleSecretStore(db),
     provider,
     limits: createInMemoryUsageLimits(),
+    runsPerVm: MAX_PLACES,
     sealingKey: () => ({ ok: true, key: Buffer.alloc(32, 1) }),
     callbackUrl: () => "https://ratel.example",
     now: () => new Date(),
@@ -151,6 +154,8 @@ async function setup(agent: AgentScript = {}, judge: EvalJudge | null = null) {
       getVersion: async () => summary,
       startRun: (versionId, input, options) => startRun(versionId, input, options, runDeps(more)),
       getRun: (projectId, runId) => getRun(projectId, runId, runDeps(more)),
+      places: (projectId, versionId) =>
+        createDrizzleVmStore(db).places(projectId, versionId, MAX_PLACES),
     },
     judge: {
       judge: { judgeFor: async () => judge },
@@ -259,7 +264,7 @@ function workerProcesses(
   count: number,
   t: Awaited<ReturnType<typeof setup>>,
   outage: Outage | null = null,
-  { runsPerProject = 1, runs = 1 }: { runsPerProject?: number; runs?: number } = {},
+  runs = 1,
 ) {
   // Not before the clock of the evals: a deadline of a step is a time of this one.
   const start = Date.now();
@@ -285,14 +290,10 @@ function workerProcesses(
   };
   const processes = Array.from({ length: count }, () =>
     createEvalsRegistration({
-      experiments: () => ({
-        ...t.deps({ background, provider, now: at }),
-        now: at,
-        runsPerProject,
-      }),
+      experiments: () => ({ ...t.deps({ background, provider, now: at }), now: at }),
       enabled: async () => true,
       offForAll: () => false,
-      runsPerProject: () => runsPerProject,
+      runsPerProject: RUNS_PER_PROJECT,
       advance: async (experiment, deps, deadline) => {
         const step = await advanceExperiment(experiment, deps ?? t.deps(), deadline);
         if (step.closed) open -= 1;
@@ -414,47 +415,27 @@ test("three worker processes start each trial one time and score it one time", a
   assert.equal(asked.count, 24, "one judge call for each trial");
 });
 
-test("the runs of a check with several evals go on at once: each trial one time, on no more VMs than the limit", async () => {
-  const check = async (runsPerProject: number) => {
-    const { asked, judge } = countingJudge();
-    const t = await setup({}, judge);
-    const runs: Experiment[] = [];
-    await t.addCases(8);
-    for (let index = 0; index < 5; index += 1) runs.push(await t.startEval(0));
-    const workers = workerProcesses(2, t, null, { runsPerProject, runs: runs.length });
-    assert.ok((await workers.ended) !== null, "the runs closed");
-    await workers.stop();
-    const trials = (await Promise.all(runs.map(({ id }) => t.experiments.trials(id)))).flat();
-    assert.deepEqual(countTrials(trials), { pass: 40, fail: 0, invalid: 0, open: 0 });
-    const started = await t.db.select({ by: sandboxRuns.requestedBy }).from(sandboxRuns);
-    assert.equal(started.length, 40, "one sandbox run for each trial");
-    assert.equal(new Set(started.map(({ by }: { by: string }) => by)).size, 40);
-    assert.equal(asked.count, 40, "one scoring of each trial");
-    return t.provider.starts.length;
-  };
-  assert.equal(await check(1), 1);
-  assert.ok((await check(3)) <= 3);
+test("two worker processes run a check with several evals on one VM: each trial one time, and more than 4 at a time", async () => {
+  const { asked, judge } = countingJudge();
+  const t = await setup({ usage: { memoryMb: 60, cpuMs: 0.001 } }, judge);
+  const runs: Experiment[] = [];
+  await t.addCases(8);
+  for (let index = 0; index < 5; index += 1) runs.push(await t.startEval(0));
+  const workers = workerProcesses(2, t, null, runs.length);
+  assert.ok((await workers.ended) !== null, "the runs closed");
+  await workers.stop();
+  const trials = (await Promise.all(runs.map(({ id }) => t.experiments.trials(id)))).flat();
+  assert.deepEqual(countTrials(trials), { pass: 40, fail: 0, invalid: 0, open: 0 });
+  const started = await t.db.select({ by: sandboxRuns.requestedBy }).from(sandboxRuns);
+  assert.equal(started.length, 40, "one sandbox run for each trial");
+  assert.equal(new Set(started.map(({ by }: { by: string }) => by)).size, 40);
+  assert.equal(asked.count, 40, "one scoring of each trial");
+  assert.equal(t.provider.starts.length, 1);
+  const [vm] = await t.db.select({ places: sandboxVms.places }).from(sandboxVms);
+  assert.equal(vm?.places, MAX_PLACES);
 });
 
-test("a version gets one VM for each of its open runs, up to the limit", async () => {
-  for (const [runs, vms] of [
-    [1, 1],
-    [2, 2],
-    [5, 3],
-  ] as const) {
-    const t = await setup({ answer: "hang" });
-    await t.addCases(6);
-    const deps = { ...t.deps(), runsPerProject: 3 };
-    const open: Experiment[] = [];
-    for (let index = 0; index < runs; index += 1) open.push(await t.startEval(0));
-    for (let round = 0; round < 2; round += 1) {
-      for (const experiment of open) await advanceExperiment(experiment, deps);
-    }
-    assert.equal(t.provider.starts.length, vms, `${runs} runs`);
-  }
-});
-
-test("a run whose trials do not end leaves places to the other runs of its project", async () => {
+test("a run whose trials do not end leaves places of the VM to the other runs", async () => {
   const t = await setup({
     answer: (request) =>
       JSON.stringify(request).includes("never ends")
@@ -464,21 +445,17 @@ test("a run whose trials do not end leaves places to the other runs of its proje
   await t.addCases(8, { input: { message: "never ends" } });
   const held = await t.startEval(0, {}, ["Refunds"]);
   const { id } = await seedEval(t.db, { name: "Quick" });
-  await t.addCases(4, {}, id);
+  await t.addCases(6, {}, id);
   const quick = await t.startEval(0, {}, ["Quick"]);
-  const deps = { ...t.deps(), runsPerProject: 2 };
-  assert.equal((await advanceExperiment(held, deps)).started, 4, "the places of one VM");
-  for (let step = 0; step < 5; step += 1) {
+  const deps = t.deps();
+  for (let step = 0; step < 6; step += 1) {
+    await advanceExperiment(held, deps);
     await advanceExperiment(quick, deps);
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   const ended = await t.experiments.trials(quick.id);
   assert.deepEqual(new Set(ended.map(({ result }) => result)), new Set(["pass"]));
-  assert.equal(t.provider.starts.length, 2);
-  assert.ok(
-    (await advanceExperiment(held, deps)).started > 0,
-    "no run waits: it takes the free VM",
-  );
+  assert.equal(t.provider.starts.length, 1);
 });
 
 test("an outage of the VM provider of one minute in the middle of a run delays the run and ends no trial", async () => {

@@ -22,6 +22,7 @@ import { createDrizzleRunStore } from "@/lib/views/sandboxes/adapters/drizzle-ru
 import { createDrizzleSecretStore } from "@/lib/views/sandboxes/adapters/drizzle-secret-store";
 import { createDrizzleVersionStore } from "@/lib/views/sandboxes/adapters/drizzle-version-store";
 import { createDrizzleVmStore } from "@/lib/views/sandboxes/adapters/drizzle-vm-store";
+import { MAX_PLACES } from "@/lib/views/sandboxes/domain/places";
 import { getRun, type RunDeps, startRun } from "@/lib/views/sandboxes/runs";
 import { scriptAgent } from "@/lib/views/sandboxes/tests/fake-agent";
 import { createFakeProvider } from "@/lib/views/sandboxes/tests/fake-provider";
@@ -84,6 +85,7 @@ async function setup() {
     secrets: createDrizzleSecretStore(db),
     provider,
     limits: createInMemoryUsageLimits(),
+    runsPerVm: MAX_PLACES,
     sealingKey: () => ({ ok: true, key: Buffer.alloc(32, 1) }),
     callbackUrl: () => "https://ratel.example",
     now: () => new Date(),
@@ -114,6 +116,7 @@ async function setup() {
     traces: fakeTraceSource(),
     library: fakeLibrary(),
     sandboxes: {
+      places: async () => 4,
       enabled: async () => true,
       listVersions: async () => [...known].reverse(),
       getVersion: async (_, id) => known.find((one) => one.id === id) ?? null,

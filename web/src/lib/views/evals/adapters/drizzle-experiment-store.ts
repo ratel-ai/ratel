@@ -29,7 +29,7 @@ import type { ExperimentStore } from "../ports/experiment-store";
 import { evalCaseVersions, evalExperiments, evalTrials } from "../schema";
 import { toVersion } from "./drizzle-case-store";
 
-type Db = Pick<ReturnType<typeof getDb>, "select" | "update" | "transaction" | "$count">;
+type Db = Pick<ReturnType<typeof getDb>, "select" | "update" | "transaction">;
 
 /** Rows of one insert: Postgres has a limit of 65,535 values. */
 const CHUNK = 1_000;
@@ -204,19 +204,20 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
       return row ? toVersion(row) : null;
     },
 
-    claimStarts({ id: experimentId, projectId }, open, now, limit = open, share) {
+    claimStarts(
+      { id: experimentId, projectId, sandboxVersionId },
+      open,
+      places,
+      now,
+      limit = open,
+    ) {
       return db.transaction(async (tx) => {
         // One claim of a project at a time, so the count below is right.
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`eval_starts:${projectId}`}, 0))`,
         );
         const [row] = await tx
-          .select({
-            open: count(),
-            own: sql<number>`count(*) filter (where ${evalTrials.experimentId} = ${experimentId})`.mapWith(
-              Number,
-            ),
-          })
+          .select({ open: count() })
           .from(evalTrials)
           .innerJoin(evalExperiments, eq(evalExperiments.id, evalTrials.experimentId))
           .where(
@@ -226,23 +227,23 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
               inArray(evalTrials.state, ["starting", "running"]),
             ),
           );
-        let room = Math.min(open - (row?.open ?? 0), limit);
-        if (share !== undefined && room > share - (row?.own ?? 0)) {
-          const [waits] = await tx
-            .select({ id: evalTrials.id })
-            .from(evalTrials)
-            .innerJoin(evalExperiments, eq(evalExperiments.id, evalTrials.experimentId))
-            .where(
-              and(
-                eq(evalExperiments.projectId, projectId),
-                eq(evalExperiments.state, "running"),
-                ne(evalExperiments.id, experimentId),
-                eq(evalTrials.state, "pending"),
-              ),
-            )
-            .limit(1);
-          if (waits) room = share - (row?.own ?? 0);
-        }
+        const own = sql<number>`(select count(*)::int from ${evalTrials} where ${evalTrials.experimentId} = ${experimentId} and ${evalTrials.state} in ('starting', 'running'))`;
+        const [others] = await tx
+          .select({ waiting: count(), own })
+          .from(evalExperiments)
+          .where(
+            and(
+              eq(evalExperiments.projectId, projectId),
+              eq(evalExperiments.sandboxVersionId, sandboxVersionId),
+              eq(evalExperiments.state, "running"),
+              ne(evalExperiments.id, experimentId),
+              sql`exists (select 1 from ${evalTrials} where ${evalTrials.experimentId} = ${evalExperiments.id} and ${evalTrials.state} = 'pending')`,
+            ),
+          );
+        const share = others?.waiting
+          ? Math.ceil(places / (others.waiting + 1)) - others.own
+          : Number.POSITIVE_INFINITY;
+        const room = Math.min(open - (row?.open ?? 0), limit, share);
         if (room <= 0) return [];
         const next = await tx
           .select({ id: evalTrials.id })
@@ -266,17 +267,6 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
           .returning(TRIAL);
         return claimed.sort((left, right) => left.position - right.position).map(toTrial);
       });
-    },
-
-    runningOnVersion({ projectId, sandboxVersionId }) {
-      return db.$count(
-        evalExperiments,
-        and(
-          eq(evalExperiments.projectId, projectId),
-          eq(evalExperiments.state, "running"),
-          eq(evalExperiments.sandboxVersionId, sandboxVersionId),
-        ),
-      );
     },
 
     async markRunning(trialId, sandboxRunId) {

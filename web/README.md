@@ -67,8 +67,7 @@ pnpm --filter @ratel/platform test         # node:test; integration tests run on
 TEST_CONCURRENCY=8 pnpm --filter @ratel/platform test  # test files run in parallel; default 4 so parallel runs don't overload a laptop
 pnpm --filter @ratel/platform seed         # Site Copilot OTLP + catalog into the local database
 pnpm --filter @ratel/platform seed:quality # Quality: its searches, answer key, runs and rewrites (needs the seed above)
-pnpm --filter @ratel/platform load-test:ingest -- --mode queued  # ADR-0009's load test, local database only
-pnpm --filter @ratel/platform load-test:eval-runs -- --limit 1  # a check with several evals on fake VMs: its time and its VM starts, local database only
+pnpm --filter @ratel/platform load-test:ingest --mode queued  # ADR-0009's load test, local database only
 pnpm --filter @ratel/platform load-test:turn-build  # concurrent ingest and turn builds: the runs without a turn, local database only
 pnpm check:boundary && pnpm check:layers   # from the repository root: the structural rules
 ```

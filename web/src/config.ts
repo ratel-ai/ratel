@@ -21,6 +21,7 @@ import { CONFIG_DEFAULTS as D } from "@/config-defaults";
 import type { CoreFlag } from "@/lib/contracts/feature-flags";
 import { SANDBOX_HARD_LIMITS as HARD } from "@/lib/contracts/usage-limits";
 import { featureVariable, MODEL_FEATURES } from "@/lib/readings/models/features";
+import { MAX_PLACES } from "@/lib/views/sandboxes/domain/places";
 
 type Env = Readonly<Record<string, string | undefined>>;
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -1099,15 +1100,15 @@ export const CONFIG_SCHEMA = schema({
      */
     keepVersions: setting("SANDBOX_KEEP_VERSIONS", positiveCount, D.sandboxes.keepVersions),
     /**
-     * The eval runs of one project that go on at the same time. A process steps this many runs of a
-     * project at once, and a sandbox version gets one VM (4 trials) for each of its open runs, up to
-     * this number. An extra VM starts only while less than half of each VM start budget is used.
-     * 1: one run after the other, on one VM. At most 5: a project has at most 20 open trials.
+     * The most runs that one VM takes at the same time. A VM starts with 4 places. It gets one more
+     * for each run that ended, while twice as many runs like the largest one so far fit in its memory
+     * and in its CPUs. So up to this many trials of a sandbox version call its model and its tools at
+     * the same time. 4: the places do not grow. At most 16.
      */
-    evalRunsPerProject: setting(
-      "EVAL_RUNS_PER_PROJECT",
-      positiveCount.transform((value) => Math.min(value, 5)),
-      D.sandboxes.evalRunsPerProject,
+    runsPerVm: setting(
+      "SANDBOX_RUNS_PER_VM",
+      positiveCount.transform((value) => Math.min(value, MAX_PLACES)),
+      D.sandboxes.runsPerVm,
     ),
     /**
      * Lets evals of MCP servers run on `local-docker`, which applies no network policy to a VM:

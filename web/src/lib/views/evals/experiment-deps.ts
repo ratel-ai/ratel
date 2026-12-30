@@ -1,5 +1,4 @@
 import { after } from "next/server";
-import { getConfig } from "@/config";
 import { getDb } from "@/lib/platform/db/client";
 import { withProjectLogContext } from "@/lib/platform/project-log-context";
 import { publicUrl } from "@/lib/platform/public-url";
@@ -10,6 +9,7 @@ import {
   getSandboxVersionDetail,
   listSandboxVersions,
   sandboxesEnabledForProject,
+  sandboxPlaces,
   sandboxSecretSources,
   startRun,
 } from "@/lib/views/sandboxes";
@@ -50,6 +50,7 @@ export function experimentDeps(): ExperimentDeps {
       getVersion: getSandboxVersion,
       startRun,
       getRun,
+      places: sandboxPlaces,
       missingSecrets: async (projectId, version) => {
         const detail = await getSandboxVersionDetail(projectId, version.id);
         const names = detail?.config.secrets ?? [];
@@ -60,7 +61,6 @@ export function experimentDeps(): ExperimentDeps {
     mcpServers: mcpServerPort(mcpEvalDeps),
     judge: judgeDeps(),
     now: () => new Date(),
-    runsPerProject: getConfig().sandboxes.evalRunsPerProject,
   };
 }
 
