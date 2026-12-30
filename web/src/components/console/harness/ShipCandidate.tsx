@@ -37,7 +37,7 @@ export function ShipCandidate({
   ship: ShipView;
   /** False in a support session, which changes nothing. */
   allowed: boolean;
-  /** Whether the test proves a gain. Without it, the button is not the main act of the page. */
+  /** Whether the test proves a gain. Without it, the question says so. */
   proven: boolean;
   /** Starts a run of the same part, for a candidate that is out of date. */
   newRun: ReactNode;
@@ -58,7 +58,7 @@ export function ShipCandidate({
         <Confirm
           open={ship.shippedAt ? "Ship again" : "Approve and ship"}
           confirm="Approve and ship"
-          variant={proven ? "primary" : "secondary"}
+          variant="secondary"
           {...ABOUT[ship.kind]}
           question={`${proven ? "" : "The test does not prove that this is better. "}Did you read the full text and the cases that got worse?`}
           failed={{ title: "Not shipped", message: "Nothing was shipped. Try again." }}

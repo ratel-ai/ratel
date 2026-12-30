@@ -8,7 +8,7 @@ export function harnessRunHref(projectId: string, runId: string): string {
   return `${harnessHref(projectId)}/${runId}`;
 }
 
-/** One part of the agent: `part` is a `PartId`. */
+/** The page open on one part: `prompt` or `playbook`. */
 export function harnessPartHref(projectId: string, part: string): string {
   return `${harnessHref(projectId)}/parts/${part}`;
 }

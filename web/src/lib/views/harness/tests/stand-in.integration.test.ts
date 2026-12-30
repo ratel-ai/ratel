@@ -16,8 +16,11 @@ import {
   PROJECT_ID,
   seedEval,
 } from "@/lib/views/evals/tests/support";
+import { sessionReplaySettings } from "@/lib/views/session-replay/schema";
+import { NO_CONSENT } from "../arm-answers";
 import type { RecordedRun } from "../evaluators/stand-in";
 import { startMeasurement } from "../measure";
+import { loadHarnessRunPage } from "../page-load";
 import { createHarnessDeps } from "../pipeline";
 import { playbookSection } from "../playbook";
 import {
@@ -382,6 +385,51 @@ test("a Catalog prompt trains only GEPA, and each arm gets one stand-in result w
   );
   assert.ok(t.prompts.includes(`${REWRITE}\nToday is Sunday.`));
   assert.ok(t.prompts.includes(`${BASE_TEXT}\nToday is Sunday.`), "the baseline runs as recorded");
+});
+
+test("the page has both answers of each test case with the verdict of the rule, and how the part was trained", async () => {
+  const t = await setup();
+  const { id, advance } = await t.run();
+  await advance();
+  const model = await loadHarnessRunPage(PROJECT_ID, id, t.db);
+  assert.deepEqual(model?.proof?.counts, { better: TEST_CASES, worse: 0, same: 0, unscored: 0 });
+  const [first] = model?.proof?.cases ?? [];
+  assert.equal(first?.change, "better");
+  assert.match(first?.question.text ?? "", /^Where is the order of /);
+  assert.deepEqual(
+    [first?.before.answer.text, first?.before.verdict],
+    ["Soon.", "Failed"],
+    "the answer before",
+  );
+  assert.match(first?.before.reasons.join() ?? "", /^Broke "Says the date"\. ./);
+  assert.deepEqual([first?.after.answer.text, first?.after.verdict], ["On Monday.", "Passed"]);
+  assert.match(first?.after.reasons.join() ?? "", /^Passed "Says the date"\./);
+  const facts = new Map(model?.training.map((fact) => [fact.id, fact.text]));
+  const run = await getHarnessRun(PROJECT_ID, id, t.db);
+  assert.ok(facts.get("tasks")?.startsWith(`${run?.split?.train.length} tasks from your traces`));
+  assert.equal(facts.get("versions"), "1 prompt");
+  assert.match(facts.get("test") ?? "", new RegExp(`^${TEST_CASES}, from sessions`));
+  assert.match(facts.get("cost") ?? "", /^\$\d.* of model calls$/);
+  assert.equal(facts.get("rules"), "Says the date");
+});
+
+test("a project that turns content reading off shows each verdict, and why the text is missing", async () => {
+  const t = await setup();
+  const { id, advance } = await t.run();
+  await advance();
+  await t.db.insert(sessionReplaySettings).values({ projectId: PROJECT_ID, readContent: false });
+  const model = await loadHarnessRunPage(PROJECT_ID, id, t.db);
+  assert.equal(model?.proof?.cases.length, TEST_CASES);
+  for (const { question, before, after } of model?.proof?.cases ?? []) {
+    for (const one of [question, before.answer, after.answer]) {
+      assert.deepEqual(one, { text: null, missing: NO_CONSENT });
+    }
+    assert.deepEqual(
+      [before.verdict, before.reasons, after.verdict, after.reasons],
+      ["Failed", ['Broke "Says the date".'], "Passed", ['Passed "Says the date".']],
+    );
+  }
+  assert.doesNotMatch(JSON.stringify(model?.proof), /Monday|Soon|Where is the order/);
 });
 
 /** How many times a text is in another one. */

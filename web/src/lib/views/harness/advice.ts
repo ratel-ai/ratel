@@ -6,6 +6,7 @@ import { fmtCost } from "@/lib/platform/format";
 import { getLogger } from "@/lib/platform/logger";
 import { loadTurnCosts, type TurnCost } from "@/lib/readings/trace-signals/outcomes/turn-cost";
 import { failedTurnsSince, recentTurns } from "./cases";
+import { MAX_MEASURE_ANSWERS } from "./measure";
 import { MAX_AGENT_ANSWERS } from "./plan";
 import { candidatesOf, candidateTexts, type HarnessDb, OPEN_RUN_STATUSES } from "./queries";
 import { partOfRun } from "./run-part";
@@ -36,6 +37,8 @@ export type RunAdvice = {
   maxCostUsd: number | null;
   /** The same in words, also when it is not known. */
   cost: string;
+  /** What a measurement of both parts costs at most, in words: it asks for more answers than a run. */
+  measureCost: string;
 };
 
 export type AdviceDeps = {
@@ -144,7 +147,7 @@ async function changedPrompt(
 async function costOf(
   projectId: string,
   { db, costs }: AdviceDeps,
-): Promise<Pick<RunAdvice, "maxCostUsd" | "cost">> {
+): Promise<Omit<RunAdvice, "parts">> {
   const turns = await recentTurns(projectId, db, COST_TURNS);
   let read: ReadonlyMap<string, TurnCost>;
   try {
@@ -154,19 +157,25 @@ async function costOf(
     );
   } catch (err) {
     getLogger("harness").warn({ err, project_id: projectId }, "the cost of a run is not known");
-    return { maxCostUsd: null, cost: "The cost is not known: the trace costs could not be read." };
+    return notKnown("The cost is not known: the trace costs could not be read.");
   }
   // A turn with a call that has no price would make the mean too low, and a cost of 0 has no price.
   const known = [...read.values()].flatMap(({ costUsd, priced }) =>
     priced && costUsd ? [costUsd] : [],
   );
   if (known.length === 0) {
-    return { maxCostUsd: null, cost: "The cost is not known: the newest traces have no cost." };
+    return notKnown("The cost is not known: the newest traces have no cost.");
   }
   const mean = known.reduce((total, usd) => total + usd, 0) / known.length;
-  const maxCostUsd = mean * MAX_AGENT_ANSWERS;
+  const costText = (answers: number, who: string) =>
+    `The agent answers cost about ${fmtCost(mean * answers)} at most: ${answers} answers at ${fmtCost(mean)}, the mean of your newest traces. ${who} cost extra.`;
   return {
-    maxCostUsd,
-    cost: `The agent answers cost about ${fmtCost(maxCostUsd)} at most: ${MAX_AGENT_ANSWERS} answers at ${fmtCost(mean)}, the mean of your newest traces. The models that write and judge cost extra.`,
+    maxCostUsd: mean * MAX_AGENT_ANSWERS,
+    cost: costText(MAX_AGENT_ANSWERS, "The models that write and judge"),
+    measureCost: costText(MAX_MEASURE_ANSWERS, "The models that judge"),
   };
+}
+
+function notKnown(why: string): Omit<RunAdvice, "parts"> {
+  return { maxCostUsd: null, cost: why, measureCost: why };
 }

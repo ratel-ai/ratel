@@ -94,7 +94,7 @@ export async function judgeOf(
 }
 
 /** Scores the stand-in agent when no eval names the scorers: the traces have no expected answer. */
-const DEFAULT_SCORERS: readonly EvalScorer[] = [
+export const DEFAULT_SCORERS: readonly EvalScorer[] = [
   {
     id: "follows_instructions",
     name: "Answer follows the instructions",

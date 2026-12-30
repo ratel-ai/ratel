@@ -8,6 +8,7 @@ import { createDrizzleEvalStore } from "@/lib/views/evals/adapters/drizzle-eval-
 import { createDrizzleExperimentStore } from "@/lib/views/evals/adapters/drizzle-experiment-store";
 import { type Experiment, unscored } from "@/lib/views/evals/domain/experiment";
 import type { ExperimentDeps } from "@/lib/views/evals/experiments";
+import { evalExperiments } from "@/lib/views/evals/schema";
 import {
   createEvalsDb,
   fakeLibrary,
@@ -16,6 +17,7 @@ import {
   seedEval,
 } from "@/lib/views/evals/tests/support";
 import type { RecordedRun } from "../evaluators/stand-in";
+import { loadHarnessRunPage } from "../page-load";
 import { createHarnessDeps } from "../pipeline";
 import { armResultsOf, candidatesOf, getHarnessRun } from "../queries";
 import { advanceHarnessRun } from "../run";
@@ -185,6 +187,17 @@ async function setup({
           trial.id,
           unscored(index < passes ? "pass" : "fail", "scored", {
             sandboxRunId,
+            output: `Answer ${index}`,
+            scorers: [
+              {
+                scorerId: "s1",
+                name: "No refund",
+                kind: "check",
+                gating: true,
+                status: index < passes ? "pass" : "fail",
+                reason: index < passes ? "It gave no refund." : "It gave a refund.",
+              },
+            ],
             toolCalls: [{ name: "lookup", arguments: { id: 1 }, result: "found", source: "real" }],
             costUsd: index === 0 ? costOf(text) : null,
             durationMs: 1_000 + index * 1_000,
@@ -267,6 +280,49 @@ test("a run with a Catalog prompt trains only GEPA, and stores one result for ea
   assert.deepEqual(history.map(({ text }) => text).sort(), [BASE_TEXT, REWRITE].sort());
 });
 
+test("the page reads both answers of a sandbox run from its eval runs, the changed cases first", async () => {
+  const t = await setup();
+  const runId = await t.start();
+  let status = "";
+  for (let job = 0; job < 6 && status !== "completed"; job += 1) {
+    status = await t.advance(runId);
+    await t.finish();
+  }
+  assert.equal(status, "completed");
+  const model = await loadHarnessRunPage(PROJECT_ID, runId, t.db);
+  assert.deepEqual(model?.proof?.counts, {
+    better: 1,
+    worse: 0,
+    same: TEST_CASES - 2,
+    unscored: 1,
+  });
+  const cases = model?.proof?.cases ?? [];
+  assert.deepEqual(
+    cases.map(({ change }) => change),
+    ["better", ...Array(TEST_CASES - 2).fill("same"), "unscored"],
+  );
+  const [better] = cases;
+  assert.match(better?.question.text ?? "", /^Where is the order of /);
+  assert.deepEqual(
+    [better?.before.answer.text, better?.before.verdict, better?.before.reasons],
+    ["Answer 1", "Failed", ['Broke "No refund". It gave a refund.']],
+  );
+  assert.deepEqual(
+    [better?.after.answer.text, better?.after.verdict, better?.after.reasons],
+    ["Answer 1", "Passed", ['Passed "No refund". It gave no refund.']],
+  );
+  const skipped = cases.at(-1)?.after;
+  assert.equal(skipped?.verdict, "Not scored");
+  assert.match(skipped?.reasons.join() ?? "", /did not use the text of this test/);
+  assert.equal(model?.training.find(({ id }) => id === "rules")?.text, "No refund");
+
+  // The verdicts are on the run itself, so they stay when its eval runs are gone.
+  await t.db.delete(evalExperiments);
+  const [gone] = (await loadHarnessRunPage(PROJECT_ID, runId, t.db))?.proof?.cases ?? [];
+  assert.deepEqual([gone?.change, gone?.after.verdict], ["better", "Passed"]);
+  assert.match(gone?.after.answer.missing ?? "", /was deleted/);
+});
+
 test("a test that is not clear goes on with new cases only, in an eval run of its own, and warns of a higher cost", async () => {
   // The test set has 60 cases. In each look the candidate passes one case more.
   const t = await setup({ turns: 120, costOf: (text) => (text === REWRITE ? 0.03 : 0.02) });
@@ -300,6 +356,14 @@ test("a test that is not clear goes on with new cases only, in an eval run of it
       (await armResultsOf(runId, t.db)).map(({ status, cases, passed }) => [status, cases, passed]),
       Array(2).fill(["pending", look + 20, null]),
     );
+    const between = await loadHarnessRunPage(PROJECT_ID, runId, t.db);
+    assert.deepEqual(
+      [between?.gain, between?.proof, between?.arms?.map(({ state }) => state)],
+      [null, null, ["running", "running"]],
+      "a test that goes on is no result",
+    );
+    assert.equal(between?.state.open, true);
+    assert.match(between?.now?.text ?? "", /at most 60\. After 20 and 40 cases the test stops/);
   }
   await t.finish();
   assert.equal(await t.advance(runId), "completed");
@@ -316,6 +380,26 @@ test("a test that is not clear goes on with new cases only, in an eval run of it
   const ended = await getHarnessRun(PROJECT_ID, runId, t.db);
   assert.equal(ended?.outcomeCode, null, "a higher cost refuses nothing");
   assert.match(ended?.notes.at(-1) ?? "", /costs about 50% more/);
+
+  const page = await loadHarnessRunPage(PROJECT_ID, runId, t.db);
+  assert.deepEqual(page?.gain?.cost, {
+    text: "Each answer costs about 50% more.",
+    isMuchMore: true,
+  });
+  assert.doesNotMatch(page?.notes.join() ?? "", /costs about/, "the result says it one time");
+  assert.equal(page?.proof?.cases.length, 60);
+  for (const { before, after } of page?.proof?.cases ?? []) {
+    assert.match(
+      before.answer.text ?? "",
+      /^Answer \d+$/,
+      "the answers of all three looks are there",
+    );
+    assert.match(after.answer.text ?? "", /^Answer \d+$/);
+  }
+  assert.deepEqual(
+    page?.arms?.map(({ evalRunHrefs }) => evalRunHrefs.length),
+    [3, 3],
+  );
 });
 
 test("a start that repeats pays one time", async () => {

@@ -26,19 +26,20 @@ const TITLES: Record<CandidateKind, string> = {
 
 const WHAT: Record<CandidateKind, string> = {
   prompt:
-    "It writes a better prompt. The live playbook stays as it is, so the result shows what the new prompt adds on top of it.",
+    "It changes a few lines of the prompt. The live playbook stays as it is, so the result shows what the new prompt adds on top of it.",
   playbook:
     "It adds lessons that go after the prompt. The live prompt stays as it is, so the result shows what the lessons add on top of it.",
 };
 
 /**
- * Starts a run for one part. On the page of a part, the part is known. On the home page `part` is
+ * Starts a run for one part. At the result of a part, the part is known. In the header `part` is
  * absent and the dialog asks: nothing is chosen for the person.
  */
 export function StartRunDialog({
   projectId,
   part: fixedPart,
   label,
+  primary = false,
   prompts,
   cost,
 }: {
@@ -46,6 +47,8 @@ export function StartRunDialog({
   part?: CandidateKind;
   /** The text of the button. Default: the title. */
   label?: string;
+  /** It is the one act of the page: no run trained the part yet. */
+  primary?: boolean;
   prompts: ReadonlyArray<{ id: string; name: string }>;
   /** What a run costs at most, in words, or that it is not known. */
   cost: string;
@@ -75,13 +78,13 @@ export function StartRunDialog({
   const title = fixedPart ? TITLES[fixedPart] : "Start a run";
   return (
     <>
-      <Button variant={label ? "secondary" : "primary"} onClick={() => setOpen(true)}>
+      <Button variant={primary ? "primary" : "secondary"} onClick={() => setOpen(true)}>
         {label ?? title}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           title={title}
-          description="It learns from your newest traces, then scores the result on cases that it did not learn from. It publishes nothing."
+          description="It learns from the traces that no earlier run read, then scores the result on cases that it did not learn from. It publishes nothing."
           className="w-[min(34rem,calc(100vw-2rem))]"
           footer={
             <>

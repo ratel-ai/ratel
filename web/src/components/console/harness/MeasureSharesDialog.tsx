@@ -14,6 +14,20 @@ export function RefreshWhileMeasuring() {
   return null;
 }
 
+/** What a measurement asks for at most, and what that costs. */
+export function MeasureCost({ limit, cost }: { limit: string; cost: string }) {
+  return (
+    <>
+      <p className="text-ui text-fg" data-measure-limit="">
+        {limit}
+      </p>
+      <p className="text-xs text-fg-muted" data-measure-cost="">
+        {cost}
+      </p>
+    </>
+  );
+}
+
 /** Starts the measurement of what each part adds. It says first what it can cost. */
 export function MeasureSharesDialog({
   projectId,
@@ -26,7 +40,7 @@ export function MeasureSharesDialog({
   again: boolean;
   /** The agent answers that it needs at most, in words. */
   limit: string;
-  /** What they cost at most, in words, or that it is not known. */
+  /** What these answers cost at most, in words, or that it is not known. */
   cost: string;
 }) {
   const router = useRouter();
@@ -70,10 +84,7 @@ export function MeasureSharesDialog({
               {problem}
             </Callout>
           ) : null}
-          <p className="text-ui text-fg" data-measure-limit="">
-            {limit}
-          </p>
-          <p className="text-xs text-fg-muted">{cost}</p>
+          <MeasureCost limit={limit} cost={cost} />
           <p className="text-xs text-fg-subtle">
             It spends your daily model budget, and sandbox runs when your own agent does the test.
           </p>

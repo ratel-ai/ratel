@@ -12,7 +12,7 @@ const LINK =
 const CANNOT_TELL = "The test cannot tell this from 0.";
 
 /**
- * What each part adds to the overall score, on the home of Harness. `start` measures it. It is absent
+ * What each part adds to the overall score. `start` measures it. It is absent
  * until a part has an improved version.
  */
 export function PartShares({ shares, start }: { shares: SharesView; start: ReactNode }) {
@@ -177,22 +177,5 @@ function Line({
         {proven ? null : <span className="text-xs text-fg-subtle">{CANNOT_TELL}</span>}
       </span>
     </div>
-  );
-}
-
-/** The share of one part, on its own page. */
-export function PartShare({ shares, part }: { shares: SharesView; part: string }) {
-  const found = shares.result?.parts.find((one) => one.part === part);
-  if (!found || !shares.result) return null;
-  const { share, onTop } = found;
-  const { before, after, stale } = shares.result;
-  return (
-    <p className="max-w-4xl text-ui text-fg-muted" data-part-share="">
-      Its share of the overall score ({before} to {after}):{" "}
-      <span className="font-medium text-fg">{share.text}</span> ({share.interval}).{" "}
-      {share.proven ? "" : `${CANNOT_TELL} `}
-      {onTop.label}: {onTop.text} ({onTop.interval}). {onTop.proven ? "" : `${CANNOT_TELL} `}
-      {stale}
-    </p>
   );
 }

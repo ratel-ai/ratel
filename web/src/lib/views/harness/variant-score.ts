@@ -55,6 +55,9 @@ export function caseScoreOf({ caseId, result, trials, scorers, shown }: RanCase)
     reasons: reasonsOf(trials, scorers),
     output: shown?.output?.slice(0, OUTPUT_CHARS) ?? null,
     toolCalls: known ? toolCallsText(shown.toolCalls) : null,
+    rules: trials.flatMap((trial) =>
+      trial.scorers.map(({ name, status, reason }) => ({ name, status, reason })),
+    ),
   };
 }
 

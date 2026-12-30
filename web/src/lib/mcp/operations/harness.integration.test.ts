@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { eq } from "drizzle-orm";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { dispatchOperation } from "@/lib/mcp/dispatch";
 import { harnessOperations } from "@/lib/mcp/operations/harness";
 import { buildRegistry } from "@/lib/mcp/registry";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
 import { type AdviceDeps, loadRunAdvice } from "@/lib/views/harness/advice";
-import { loadAgentMap, type MapDeps } from "@/lib/views/harness/map-load";
 import { VERSIONS } from "@/lib/views/harness/measure";
-import { storeCandidate, updateHarnessRun } from "@/lib/views/harness/queries";
+import { loadHarnessRunPage } from "@/lib/views/harness/page-load";
+import { armResultsOf, storeCandidate, updateHarnessRun } from "@/lib/views/harness/queries";
 import { harnessArmResults, harnessMeasurements, harnessRuns } from "@/lib/views/harness/schema";
 import { loadShares } from "@/lib/views/harness/shares";
 import { sharesView } from "@/lib/views/harness/shares-view";
@@ -29,21 +30,12 @@ async function setup({ enabled = true, optIn = true } = {}) {
   const { db } = await createEvalsDb();
   const prompt = await seedPrompt(db);
   const queued: string[] = [];
-  const mayReads: boolean[] = [];
   const adviceDeps: AdviceDeps = {
     db,
     costs: async (_projectId, ids) =>
       new Map(ids.map((id) => [id, { costUsd: 0.02, tokens: 10, priced: true, source: "events" }])),
   };
-  const mapDeps: MapDeps = {
-    db,
-    now: () => new Date(),
-    telemetry: async () => ({ traces: [], scored: null }),
-    fixes: async (_projectId, mayRead) => {
-      mayReads.push(mayRead);
-      return null;
-    },
-  };
+  const track = { db, now: () => new Date(), scores: async () => LIVE };
   const registry = buildRegistry(
     harnessOperations({
       db: () => db,
@@ -53,9 +45,8 @@ async function setup({ enabled = true, optIn = true } = {}) {
         enabled: async () => enabled,
         queue: async (_projectId, runId) => queued.push(runId),
       }),
-      track: () => ({ db, now: () => new Date(), scores: async () => LIVE }),
+      track: () => track,
       advice: () => adviceDeps,
-      map: () => mapDeps,
       ship: () => ({ db, enabled: async () => enabled, now: () => new Date() }),
       organizationIdOf: async () => ORGANIZATION_ID,
       contentOptIn: async () => optIn,
@@ -69,14 +60,19 @@ async function setup({ enabled = true, optIn = true } = {}) {
     organization: { id: ORGANIZATION_ID, slug: "acme", effectivePlan: "pro" },
   };
   const call = (id: string, params: Record<string, unknown> = {}, as: McpAuthContext = auth) =>
-    dispatchOperation(id, params, { registry, auth: as });
+    dispatchOperation(id, params, {
+      registry,
+      auth: as,
+      projectOwner: async () => ({ organizationId: ORGANIZATION_ID }),
+      onHold: async () => false,
+    });
   const read = async (id: string, params: Record<string, unknown> = {}) => {
     const answer = await call(id, params);
     assert.ok(answer.ok, JSON.stringify(answer));
     // biome-ignore lint/suspicious/noExplicitAny: the JSON that a client reads
     return answer.data as any;
   };
-  return { db, prompt, queued, adviceDeps, mapDeps, mayReads, call, read };
+  return { db, prompt, queued, adviceDeps, track, call, read };
 }
 
 type T = Awaited<ReturnType<typeof setup>>;
@@ -124,6 +120,7 @@ async function finish({ db }: T, runId: string, arms: Partial<Record<ArmName, st
       invalid: 0,
       passRate: passed / results.length,
       caseResults,
+      costChange: arm === "baseline" ? null : 0.24,
     });
   }
   await updateHarnessRun(runId, { status: "completed", finishedAt: new Date() }, db);
@@ -163,6 +160,88 @@ test("a run starts over MCP, is in the list, and is read with its method, its ar
     ended.candidates.map((one: { text: string; playbook: unknown }) => [one.text, one.playbook]),
     [[REWRITE, null]],
   );
+});
+
+/** Gives each case an answer and the verdict of a rule, as the stand-in agent keeps them. */
+async function answer({ db }: T, runId: string) {
+  for (const row of await armResultsOf(runId, db)) {
+    const standIn = (row.caseResults ?? []).map(({ caseId, result }) => ({
+      score: {
+        caseId,
+        result: result === "pass" ? ("pass" as const) : ("fail" as const),
+        reasons: [],
+        output: `${row.arm} answers ${caseId}`,
+        toolCalls: null,
+        rules: [
+          {
+            name: "Resolved",
+            status: result === "pass" ? ("pass" as const) : ("fail" as const),
+            reason: `Why ${row.arm} ${caseId}`,
+          },
+        ],
+      },
+      costUsd: null,
+      latencyMs: null,
+      replay: null,
+    }));
+    await db
+      .update(harnessArmResults)
+      .set({ ref: { standIn } })
+      .where(eq(harnessArmResults.id, row.id));
+  }
+}
+
+test("a run has the before and after of the page, both answers of each changed case and the full text", async () => {
+  const t = await setup();
+  const { run } = await t.read("start_harness_run", { part: "prompt", promptId: t.prompt.id });
+  assert.equal((await t.read("get_harness_run", { runId: run.id })).result, null);
+  await finish(t, run.id, { baseline: "fffffffffffffp", prompt: "pppppppppppppf" });
+  await answer(t, run.id);
+  const { result, candidates } = await t.read("get_harness_run", { runId: run.id });
+  const page = await loadHarnessRunPage(PROJECT_ID, run.id, t.db, t.track);
+  assert.equal(result.title, page?.gain?.title);
+  assert.deepEqual(result.counts, page?.proof?.counts);
+  assert.deepEqual(result.costPerAnswer, {
+    change: 0.24,
+    text: "Each answer costs about 24% more.",
+    warning: true,
+  });
+  assert.deepEqual(
+    result.training,
+    page?.training.map(({ label, text }) => ({ label, text })),
+  );
+  assert.deepEqual([result.proven, result.before.passed, result.after.passed], [true, 1, 13]);
+  assert.equal(candidates[0].text, page?.prompt?.text);
+  // The case that got worse is first and is never cut.
+  const [worse, better] = result.changedCases;
+  assert.deepEqual([worse.change, worse.turnId], ["worse", "c13"]);
+  assert.deepEqual(
+    [better.before.answer, better.before.verdict, better.after.answer, better.after.verdict],
+    ["baseline answers c0", "Failed", "prompt answers c0", "Passed"],
+  );
+  assert.deepEqual(better.after.reasons, ['Passed "Resolved". Why prompt c0']);
+  assert.deepEqual([result.changedCases.length, result.betterCasesNotShown], [11, 3]);
+});
+
+test("without the consent of the project a member reads the verdicts of the cases, not their text", async () => {
+  const t = await setup({ optIn: false });
+  const { run } = await t.read("start_harness_run", { part: "playbook" });
+  await finish(t, run.id, { baseline: "f", playbook: "p" });
+  await answer(t, run.id);
+  const organization = { id: ORGANIZATION_ID, slug: "acme", effectivePlan: "pro" as const };
+  const member: McpAuthContext = {
+    kind: "oauth",
+    externalUserId: "user-1",
+    userId: "user-1",
+    memberships: [{ organizationId: ORGANIZATION_ID, role: "member", organization }],
+  };
+  for (const as of [undefined, member]) {
+    const read = await t.call("get_harness_run", { projectId: PROJECT_ID, runId: run.id }, as);
+    assert.ok(read.ok, JSON.stringify(read));
+    const text = JSON.stringify(read.data);
+    assert.doesNotMatch(text, /answers c0|Why (baseline|playbook)/);
+    assert.match(text, /"verdict":"Passed"/);
+  }
 });
 
 test("without the project's consent a key reads the numbers and none of the learned text", async () => {
@@ -210,7 +289,6 @@ test("a start that cannot run says why, and with the switch off nothing answers"
   for (const [id, params] of [
     ["start_harness_run", { part: "prompt" }],
     ["list_harness_runs", {}],
-    ["get_harness_map", {}],
     ["get_harness_run", { runId: run.id }],
     ["approve_harness_candidate", { candidateId: run.id }],
     ["withdraw_harness_playbook", { candidateId: run.id }],
@@ -238,37 +316,6 @@ test("the list says if a new run is worth its cost, as the page does", async () 
   assert.equal(open.parts.prompt.state, "wait");
   assert.equal(open.maxCostUsd?.toFixed(2), "3.60");
   assert.equal(t.queued.length, 1, "to read the advice starts nothing");
-});
-
-test("the map has the parts and suggestions of the page, until the candidate ships", async () => {
-  const t = await setup();
-  const { run } = await t.read("start_harness_run", { part: "prompt", promptId: t.prompt.id });
-  await finish(t, run.id, { baseline: "fffffffpp", prompt: "ppppppppp" });
-  const map = await t.read("get_harness_map");
-  assert.deepEqual(map, await loadAgentMap(PROJECT_ID, { mayRead: true }, t.mapDeps));
-  const { ready } = map;
-  assert.ok(ready);
-  assert.equal(ready.runId, run.id);
-  assert.deepEqual(
-    map.parts.map((one: { id: string; suggestions: unknown[] }) => [
-      one.id,
-      one.suggestions.length,
-    ]),
-    [
-      ["prompt", 1],
-      ["playbook", 0],
-      ["skills", 0],
-      ["llm", 0],
-      ["tools", 0],
-      ["calls", 0],
-    ],
-  );
-  await t.read("approve_harness_candidate", { candidateId: ready.candidateId });
-  assert.equal((await t.read("get_harness_map")).ready, null);
-
-  const closed = await setup({ optIn: false });
-  await closed.read("get_harness_map");
-  assert.deepEqual(closed.mayReads, [false], "names from captured text follow the consent");
 });
 
 test("a candidate is approved and shipped over MCP, but not by the project agent", async () => {

@@ -4,6 +4,7 @@ import { McpOperationError, notFound } from "@/lib/mcp/errors";
 import {
   CONTENT_WITHHELD_HINT,
   defaultContentAccessDeps,
+  mayCopyContent,
   mayReadContent,
 } from "@/lib/mcp/operations/content-access";
 import { requester } from "@/lib/mcp/operations/evals";
@@ -18,13 +19,15 @@ import { wilsonInterval } from "@/lib/readings/stats";
 import { type AdviceDeps, liveAdviceDeps, loadRunAdvice } from "@/lib/views/harness/advice";
 import { changedCases } from "@/lib/views/harness/changed-cases";
 import { harnessEnabledForProject } from "@/lib/views/harness/gate";
-import { liveMapDeps, loadAgentMap, type MapDeps } from "@/lib/views/harness/map-load";
 import {
   MAX_MEASURE_ANSWERS,
   type StartMeasurementResult,
   startMeasurement,
 } from "@/lib/views/harness/measure";
+import { loadRunResult } from "@/lib/views/harness/page-load";
+import type { RunResult } from "@/lib/views/harness/page-model";
 import { playbookSection } from "@/lib/views/harness/playbook";
+import type { AnswerProof, CaseProof } from "@/lib/views/harness/proof";
 import {
   agentAnswersOf,
   armResultsOf,
@@ -66,8 +69,8 @@ import {
 import { liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
 
 /**
- * The Harness optimizer as tools (ADR-0039, `harness`): read the parts of the agent, start a run, list the runs, read one
- * with its candidate and its two arms, measure what each part adds, approve and ship a candidate, and take the live playbook
+ * The Harness optimizer as tools (ADR-0039, `harness`): start a run, list the runs, read one
+ * with its candidate, its two arms and the changed test cases, measure what each part adds, approve and ship a candidate, and take the live playbook
  * back. A candidate is learned from captured text, so its text follows `content-access.ts`.
  */
 
@@ -78,7 +81,6 @@ export type HarnessOperationDeps = {
   ship: () => ShipDeps;
   track: () => TrackDeps;
   advice: () => AdviceDeps;
-  map: () => MapDeps;
   organizationIdOf: (projectId: string) => Promise<string | null>;
   contentOptIn: (projectId: string) => Promise<boolean>;
 };
@@ -90,7 +92,6 @@ const liveDeps: HarnessOperationDeps = {
   ship: liveShipDeps,
   track: () => liveTrackDeps(),
   advice: () => liveAdviceDeps(),
-  map: () => liveMapDeps(),
   organizationIdOf: async (projectId) => (await getOrganizationByProjectId(projectId))?.id ?? null,
   ...defaultContentAccessDeps,
 };
@@ -110,7 +111,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "writes",
       title: "Start a harness run",
       description:
-        "Learn from the project's traces and score the result on unseen cases. Ask the person which part to improve: prompt rewrites the system prompt, playbook builds lessons that go after it. The other part stays as it is live. One run at a time. Takes hours, spends the daily model budget, and sandbox runs when the project's own agent scores it. Publishes nothing. Read it with get_harness_run.",
+        "Learn from the project's traces and score the result on unseen cases. Ask the person which part to improve: prompt edits lines of the system prompt, playbook builds lessons that go after it. The other part stays as it is live. One run at a time. Takes hours, spends the daily model budget, and sandbox runs when the project's own agent scores it. Publishes nothing. Read it with get_harness_run.",
       keywords: ["optimize prompt", "gepa", "ace", "playbook", "learn from traces"],
       scope: "project",
       mutates: true,
@@ -261,29 +262,6 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       },
     }),
     defineOperation({
-      id: "get_harness_map",
-      domain: "improvement",
-      title: "Get the parts of the agent",
-      description:
-        "The agent as its traces show it: system prompt, playbook, skills, LLM, tool catalog and tool calls, each with one fact and the suggestions that wait there. A suggestion is a harness candidate that beat the baseline and is not shipped, or an open fix (source fix: read it with get_fix). work says that a run trains the part now. known false means that the traces do not show the part.",
-      keywords: ["agent map", "agent parts", "what to improve", "harness suggestions"],
-      scope: "project",
-      mutates: false,
-      apiKeyScope: "evals:read",
-      params: z.object({ ...projectScoped }),
-      async execute(ctx) {
-        await requireEnabled(deps, ctx);
-        const mayRead = await mayReadContent(ctx, deps);
-        const map = await loadAgentMap(ctx.projectId, { mayRead }, deps.map());
-        return {
-          data: map,
-          hint: map.ready
-            ? "get_harness_run reads the result with its text. A person approves it."
-            : "get_fix reads a fix. start_harness_run learns a new prompt or playbook.",
-        };
-      },
-    }),
-    defineOperation({
       id: "get_harness_shares",
       domain: "improvement",
       title: "Get what each harness part adds",
@@ -312,7 +290,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "List harness runs",
       description:
-        "The project's harness runs, newest first: the part each one improves (prompt or playbook), its status, why it ended, its number of cases and what its models cost. newRun says for each part if a new run is worth it (no_run, worth_it or wait), why, and what its agent answers cost at most. get_harness_run reads one with its results.",
+        "The project's harness runs, newest first: the part each one improves (prompt or playbook), its status, why it ended, its number of cases and what its models cost. newRun says for each part if a new run is worth it (no_run, worth_it or wait), why, and what its agent answers cost at most (measureCost: those of a measurement). get_harness_run reads one with its results.",
       keywords: ["harness", "optimizer", "gepa", "ace"],
       scope: "project",
       mutates: false,
@@ -338,8 +316,8 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "Get a harness run",
       description:
-        "One harness run: the part that it improves, the live prompt and playbook that both arms have, its candidate (new prompt or lessons), and the arms (baseline, and prompt or playbook) with pass rate, interval, cost, latency and changed cases. After a ship, live compares the prediction with the live scorers: better, worse or not_enough_data.",
-      keywords: ["harness results", "live result", "arms", "playbook", "prompt candidate"],
+        "One harness run: its candidate with the full new prompt or playbook; result, the pass rate before and after, if the test proves the gain, how it was trained, and the changed cases with question, both answers and verdicts; the arms (baseline, and prompt or playbook). After a ship, live compares the prediction with the live scorers: better, worse or not_enough_data.",
+      keywords: ["harness results", "before and after", "proof", "live result", "prompt candidate"],
       scope: "project",
       mutates: false,
       apiKeyScope: "evals:read",
@@ -359,7 +337,12 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
           mayReadContent(ctx, deps),
           agentAnswersOf(run.id, db),
         ]);
-        const texts = readable ? await candidateTexts(candidates, db) : new Map<string, string>();
+        // The answers and questions of the test cases also need the project's own consent.
+        const mayReadCases = await mayCopyContent(ctx, deps);
+        const [texts, result] = await Promise.all([
+          readable ? candidateTexts(candidates, db) : new Map<string, string>(),
+          loadRunResult(run, { arms: rows, agentAnswers, readable: mayReadCases }, db),
+        ]);
         const arms = rows.toSorted(
           (a, b) => Number(b.arm === "baseline") - Number(a.arm === "baseline"),
         );
@@ -370,7 +353,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
           data: {
             run: {
               ...runView(run),
-              // What the run asked the agent for: at most 120 to train and 120 to test.
+              // What the run asked the agent for: at most 60 to train and 120 to test.
               agentAnswers,
               progress: method
                 ? {
@@ -384,6 +367,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
             candidates: candidates.map((one) =>
               candidateView(one, texts, readable, ships.get(one.id)),
             ),
+            result: resultView(result, readable),
             arms: arms.map((row) => armView(row, arms)),
             live: live === "unavailable" ? { unavailable: true } : live && liveTrackView(live),
           },
@@ -528,6 +512,64 @@ function candidateView(
           playbookMarkdown: playbookSection(playbook),
         }
       : {}),
+  };
+}
+
+/** The better cases with their text. The worse ones are always all there. */
+const BETTER_CASES = 10;
+
+/** The run as the Harness page shows it. Null: the two arms have no score yet. */
+function resultView({ gain, proof, training }: RunResult, readable: boolean) {
+  if (!gain || !proof) return null;
+  const rate = ({ passRate, passed, scored }: NonNullable<RunResult["gain"]>["before"]) => ({
+    passRate: round(passRate),
+    passed,
+    cases: scored,
+  });
+  const casesOf = (change: CaseProof["change"]) =>
+    proof.cases.filter((one) => one.change === change);
+  const better = casesOf("better");
+  return {
+    title: gain.title,
+    verdict: gain.kind,
+    proven: gain.kind === "better",
+    headline: gain.headline,
+    why: gain.text,
+    against: gain.against,
+    // Null: not known. The warning means more than 10% more.
+    costPerAnswer: gain.cost && {
+      change: round(gain.after.costChange),
+      text: gain.cost.text,
+      warning: gain.cost.isMuchMore,
+    },
+    before: rate(gain.before),
+    after: rate(gain.after),
+    counts: proof.counts,
+    changedCases: [...casesOf("worse"), ...better.slice(0, BETTER_CASES)].map((one) =>
+      caseView(one, readable),
+    ),
+    betterCasesNotShown: Math.max(0, better.length - BETTER_CASES),
+    training: training.map(({ label, text }) => ({ label, text })),
+  };
+}
+
+/** `readable` false: the caller may read no text, and `contentWithheld` already says so. */
+function caseView({ id, change, question, before, after }: CaseProof, readable: boolean) {
+  const missing = (view: CaseProof["question"]) =>
+    readable && view.missing !== null ? { missing: view.missing } : {};
+  const answer = ({ answer: said, verdict, reasons }: AnswerProof) => ({
+    answer: said.text,
+    ...missing(said),
+    verdict,
+    reasons,
+  });
+  return {
+    turnId: id,
+    change,
+    question: question.text,
+    ...missing(question),
+    before: answer(before),
+    after: answer(after),
   };
 }
 
