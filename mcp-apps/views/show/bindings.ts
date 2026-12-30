@@ -10,7 +10,8 @@ const view: ViewBindings = {
     "A small card of Ratel figures: numbers, a chart, a table, a run, agent health, a dashboard, the open Needs you cards or the evals of an MCP server.",
   // A dashboard block opens full screen in the console's dashboard grid, and charts and tables
   // are the console's WidgetBody.
-  budgetKb: 800,
+  // 820 while a card has two looks: put it back to 800 when `cardDeck` and the plain look go.
+  budgetKb: 820,
   bindings: [{ tool: "show", config: {} }],
 };
 

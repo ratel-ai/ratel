@@ -255,6 +255,7 @@ export class DeckTable {
       seat.springs.over.set(over ? 180 : 0);
       seat.draw();
       fadeIn(seat.element);
+      this.wake();
       return;
     }
     seat.springs.over.to(over ? 180 : 0, { response: 0.8, damping: 0.76 });

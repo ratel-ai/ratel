@@ -3,12 +3,7 @@
 import { Button, IconButton } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import {
-  SplitCard,
-  SplitCardText,
-  SplitCardTitle,
-  SplitCardTopic,
-} from "@ratel/design-system/split-card";
+import { SplitCard, SplitCardText, SplitCardTitle } from "@ratel/design-system/split-card";
 import { toast } from "@ratel/design-system/toast";
 import { X } from "lucide-react";
 import dynamic from "next/dynamic";
@@ -18,7 +13,6 @@ import { type ReactNode, useCallback, useMemo, useTransition } from "react";
 import { skipOnboardingStepsAction, trackOnboardingActionAction } from "@/app/onboarding/actions";
 import { useAgentAsks } from "@/components/console/agent/AgentAsks";
 import { useCardLook } from "@/components/console/agent/CardLook";
-import { BadgerScene } from "@/components/console/badgers/BadgerScene";
 import { StepSeen } from "@/components/console/onboarding/setup/StepSeen";
 import { PASSED_PARAM } from "@/lib/console/onboarding/plan/address";
 import {
@@ -27,26 +21,23 @@ import {
   useOnboardingCard,
 } from "@/lib/contracts/onboarding-card";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
-import { PICTOGRAMS, setupPaper } from "@/lib/views/home/card-paper";
 import { useHelp } from "./HelpPair";
 import { useSetupHold } from "./hold";
+import { useSetupLook } from "./look";
 
 /** With the look `deck` a card is a tall sheet in the deck, in a chunk of its own. */
 const SetupDeckCard = dynamic(() => import("./SetupDeckCard").then((all) => all.SetupDeckCard));
 
 /**
  * The height of the tallest card of the setup in one column on a phone, in one wide column and in
- * two columns: the page under the cards keeps its place from step to step.
+ * two columns: the face of a card in the pile has it.
  */
 const ONE_HEIGHT =
   "[&>div]:min-h-[813px] [&>div]:@min-[440px]/split:min-h-[715px] [&>div]:@min-[870px]/split:min-h-[412px]";
 
-/**
- * A card out of the count comes after the setup, so it is as tall as its content. A help card is out
- * of the count too, but it opens in the place of a card of the setup (`HelpPair`): it has its height.
- */
-const heightOf = ({ place }: SetupCardView, evidence: boolean, help = false) =>
-  evidence && (place !== null || help) ? ONE_HEIGHT : undefined;
+/** A card out of the count comes after the setup, so it is as tall as its content. */
+const heightOf = ({ place }: SetupCardView, evidence: boolean) =>
+  evidence && place !== null ? ONE_HEIGHT : undefined;
 
 /** One card of the setup as the page gives it to the browser (`SetupStep`). */
 export type SetupCardView = {
@@ -64,8 +55,8 @@ export type SetupCardView = {
 };
 
 /**
- * A card of the setup: the badger, its words and its actions on the paper of the hour at the left,
- * and what it needs at the right (`SplitCard`). It gives both halves the card's controls (`useOnboardingCard`): the
+ * A card of the setup: the badger, its words and its actions at the left (`useSetupLook`), and what
+ * it needs at the right (`SplitCard`). It gives both halves the card's controls (`useOnboardingCard`): the
  * skip, with its Undo, and the next read of the setup.
  */
 export function SetupCardFrame({
@@ -91,14 +82,18 @@ export function SetupCardFrame({
   children?: ReactNode;
 }) {
   const { words } = card;
-  const { closeHelp } = useHelp();
   const deck = useCardLook() === "deck";
+  const look = useSetupLook({
+    ...words,
+    mood: card.mood,
+    close: closable ? (className) => <CloseCard className={className} /> : undefined,
+  });
   const drawn = (
     <>
       {deck ? (
         <SetupDeckCard
           card={card}
-          end={closable ? <CloseCard /> : null}
+          end={closable ? <CloseCard className="" /> : null}
           actions={actions ?? <SetupCardActions words={words} />}
           evidence={evidence}
         >
@@ -111,17 +106,15 @@ export function SetupCardFrame({
           data-setup-card={card.step}
           tabIndex={-1}
           foldable={false}
-          className={heightOf(card, Boolean(evidence), closeHelp !== null)}
-          paper={setupPaper(card.mood)}
-          head={
-            <SetupCardHead words={words.topic}>{closable ? <CloseCard /> : null}</SetupCardHead>
-          }
-          picture={<BadgerScene pose={words.pose ?? undefined} mood={card.mood} />}
+          {...look.card}
           evidence={evidence}
           actions={actions ?? <SetupCardActions words={words} />}
         >
-          <SplitCardTitle id={`${card.cardId}-title`}>{words.title}</SplitCardTitle>
-          <SplitCardText className="mt-2.5">{words.text}</SplitCardText>
+          {look.lead}
+          <SplitCardTitle id={`${card.cardId}-title`} className={look.under.title}>
+            {words.title}
+          </SplitCardTitle>
+          <SplitCardText className={look.under.text}>{words.text}</SplitCardText>
           {children}
         </SplitCard>
       )}
@@ -146,41 +139,25 @@ export function SetupCardFrame({
 }
 
 /**
- * What a card of the setup shows while it comes up from the pile: its paper, its badger and its
+ * What a card of the setup shows while it comes up from the pile, in the deck: its paper, its badger and its
  * words. It listens to nothing and counts nothing, so the card itself can stay out until it is open.
  */
 export function SetupCardFace({ card, wide }: { card: SetupCardView; wide: boolean }) {
   const { words, mood } = card;
+  const look = useSetupLook({ ...words, mood });
   if (useCardLook() === "deck") return <SetupDeckCard card={card} face />;
   return (
     <SplitCard
       data-setup-face=""
       foldable={false}
       className={heightOf(card, wide)}
-      paper={setupPaper(mood)}
-      head={<SetupCardHead words={words.topic} />}
-      picture={<BadgerScene pose={words.pose ?? undefined} mood={mood} />}
+      {...look.card}
       evidence={wide ? <div /> : undefined}
     >
-      <SplitCardTitle>{words.title}</SplitCardTitle>
-      <SplitCardText className="mt-2.5">{words.text}</SplitCardText>
+      {look.lead}
+      <SplitCardTitle className={look.under.title}>{words.title}</SplitCardTitle>
+      <SplitCardText className={look.under.text}>{words.text}</SplitCardText>
     </SplitCard>
-  );
-}
-
-/** The first line of a card of Ratel's own: the paw, what it is about, and a way out at the end. */
-export function SetupCardHead({
-  words,
-  children,
-}: {
-  words: readonly string[];
-  children?: ReactNode;
-}) {
-  return (
-    <div className="flex h-7 min-w-0 items-center gap-3">
-      <SplitCardTopic words={words} pictogram={PICTOGRAMS.paw} />
-      {children}
-    </div>
   );
 }
 
@@ -352,14 +329,14 @@ export function QuietButton({
 }
 
 /** Closes the card: a help card back to the setup, any other as "Not now" does. */
-function CloseCard() {
+function CloseCard({ className }: { className: string }) {
   const { skip, closeHelp, busy } = useOnboardingCard();
   return (
     <IconButton
       label={closeHelp ? "Back to setup" : "Close this card"}
       size="icon-sm"
       variant="ghost"
-      className="-mr-1.5 ml-auto rounded-full"
+      className={cn("-mr-1.5 ml-auto rounded-full", className)}
       icon={<X aria-hidden />}
       disabled={busy}
       onClick={() => (closeHelp ? closeHelp() : void skip())}

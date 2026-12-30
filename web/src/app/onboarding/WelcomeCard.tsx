@@ -25,9 +25,9 @@ import {
 } from "react";
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
 import { useCardLook } from "@/components/console/agent/CardLook";
-import { BadgerScene } from "@/components/console/badgers/BadgerScene";
 import { HowIWork } from "@/components/console/onboarding/setup/HowIWork";
-import { QuietButton, SetupCardHead } from "@/components/console/onboarding/setup/SetupCardFrame";
+import { useSetupLook } from "@/components/console/onboarding/setup/look";
+import { QuietButton } from "@/components/console/onboarding/setup/SetupCardFrame";
 import { projectRoot } from "@/lib/console/navigation";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
@@ -102,18 +102,27 @@ export function WelcomeCard({
     <input type="hidden" name="organizationId" value={organization.id} />
   ) : null;
   const close =
-    first || !organization ? null : (
-      <Link
-        href={`/org/${encodeURIComponent(organization.slug)}`}
-        aria-label="Close"
-        className={cn(
-          buttonVariants({ size: "icon-sm", variant: "ghost" }),
-          deck ? "welcome-close rounded-full" : "-mr-1.5 ml-auto rounded-full",
-        )}
-      >
-        <X aria-hidden />
-      </Link>
-    );
+    first || !organization
+      ? undefined
+      : (className: string) => (
+          <Link
+            href={`/org/${encodeURIComponent(organization.slug)}`}
+            aria-label="Close"
+            className={cn(
+              buttonVariants({ size: "icon-sm", variant: "ghost" }),
+              "rounded-full",
+              className,
+            )}
+          >
+            <X aria-hidden />
+          </Link>
+        );
+  const look = useSetupLook({
+    topic: first ? words.topic : ["New project"],
+    pose: words.pose,
+    className: "h-40",
+    close: close && ((className) => close(cn("-mr-1.5 ml-auto", className))),
+  });
   const nameInput = (id: string) => (
     <Input
       {...NO_FILL}
@@ -166,7 +175,7 @@ export function WelcomeCard({
     // One field has its button in it. More fields stand one under the other, and the button after them.
     const alone = !workspaceField && !fields;
     return (
-      <WelcomeLandscape action={close}>
+      <WelcomeLandscape action={close?.("welcome-close")}>
         <form id={form} onSubmit={onSubmit} aria-labelledby={title} className="welcome-form">
           {organizationId}
           <div className="welcome-words welcome-calm">
@@ -217,9 +226,7 @@ export function WelcomeCard({
         aria-labelledby={title}
         className="card-enter"
         foldable={false}
-        paper="evergreen"
-        head={<SetupCardHead words={first ? words.topic : ["New project"]}>{close}</SetupCardHead>}
-        picture={<BadgerScene pose={words.pose ?? undefined} className="h-40" />}
+        {...look.card}
         evidence={how ? <HowIWork /> : undefined}
         actions={
           <div className="flex w-full items-center justify-between gap-2 py-2">
@@ -228,10 +235,11 @@ export function WelcomeCard({
           </div>
         }
       >
-        <SplitCardTitle id={title} aria-level={1}>
+        {look.lead}
+        <SplitCardTitle id={title} aria-level={1} className={look.under.title}>
           {words.title}
         </SplitCardTitle>
-        <SplitCardText className="mt-2.5">{words.text}</SplitCardText>
+        <SplitCardText className={look.under.text}>{words.text}</SplitCardText>
         <div className="mt-6 flex flex-col gap-5">
           <Field label="Name your project">{nameInput}</Field>
           {workspaceField}

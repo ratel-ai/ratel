@@ -54,7 +54,9 @@ export function cardPicture(card: PictureCard, data: CardEvidenceData | null): C
         ringOf({ passed: data.counts.pass, total: data.counts.pass + data.counts.fail }) ?? PLAIN
       );
     default:
-      return cardEvidence(card)?.body.kind === "alert" ? ofAlert(card, undefined, null) : PLAIN;
+      return cardEvidence(card, { look: "deck" })?.body.kind === "alert"
+        ? ofAlert(card, undefined, null)
+        : PLAIN;
   }
 }
 

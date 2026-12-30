@@ -19,6 +19,7 @@ import { AGENT_LAYOUT_CLIENT } from "@/lib/agents/overview/source";
 import type { CardLook } from "@/lib/contracts/card-look";
 import { pileWords } from "@/lib/views/home/agent-recap";
 import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
+import { AFTER_SEAL, inDeck } from "@/lib/views/home/deck/in-deck";
 import { type DoneNote, doneNote } from "@/lib/views/home/done-note";
 import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import type { LayoutHistoryEntry } from "@/lib/views/overview-layout/actions";
@@ -28,7 +29,6 @@ import { AgentDoneLine } from "./AgentDoneLine";
 import { AllQuiet } from "./AllQuiet";
 import { CardLookProvider } from "./CardLook";
 import { DeckQuiet } from "./deck/DeckQuiet";
-import { AFTER_SEAL, inDeck } from "./deck/in-deck";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { RecentWork } from "./OverviewBriefing";
 import { AskAgentButton } from "./PileHeader";
@@ -166,7 +166,9 @@ export function OverviewSetupPanel({
     doneCapped: recent.length >= RECENT_LIMIT,
   });
   // The deck has what was done in its header line, so nothing stands over it or under it.
-  const deck = inDeck(look ?? "plain", cards);
+  // It stays while its last card gets a seal and leaves; then the page says that all is quiet.
+  const [leaving, setLeaving] = useState(false);
+  const deck = inDeck(look ?? "plain", cards) || (look === "deck" && leaving);
   const pinned = deck ? top : undefined;
   const setPileFront = asks?.setPileFront;
   useEffect(() => {
@@ -229,6 +231,8 @@ export function OverviewSetupPanel({
               key={deck ? "deck" : (top ?? "stack")}
               projectId={projectId}
               cards={cards}
+              asDeck={deck}
+              onLeaving={setLeaving}
               front={asks?.pileFront}
               onFront={asks?.setPileFront}
               onAct={actAndSay}

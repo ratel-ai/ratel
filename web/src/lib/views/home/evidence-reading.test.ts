@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  chartForm,
   chartNote,
   factFigure,
   figureParts,
   gridUpTo,
+  limitFits,
   limitReading,
   timeTicks,
   valueTicks,
+  wholeOnly,
   wrongSideNote,
 } from "./evidence-reading";
 
@@ -134,8 +137,84 @@ test("the days on the wrong side of a limit count one time each", () => {
       .extreme,
     null,
   );
-  assert.equal(wrongSideNote(3, false), "days over the limit in the last 7 days");
-  assert.equal(wrongSideNote(1, true), "day under the limit in the last 7 days");
+  const words = (wrongDays: number, below = false) =>
+    wrongSideNote({ wrongDays, below, buckets: hours(168, "2026-12-23T13:00:00Z") });
+  assert.equal(words(3), "days over the limit in the last 7 days");
+  assert.equal(words(1, true), "day under the limit in the last 7 days");
+  // 7 times 24 hours touch 8 dates.
+  assert.equal(words(8), "days over the limit since Wed 23");
+});
+
+test("a count of the day so far is no drop from a full day", () => {
+  const note = (values: number[], more = {}) => {
+    const read = chartNote({
+      values,
+      buckets: days(values.length),
+      bucket: "day",
+      unit: "count",
+      what: "Traces",
+      soFar: { now: new Date("2026-12-30T07:00:00Z") },
+      ...more,
+    });
+    return [read?.figure, read?.what, read?.change];
+  };
+  assert.deepEqual(note([2400, 2300, 100]), ["100", "Traces, Wed 30 so far", "2,300 on Tue 29"]);
+  assert.deepEqual(note([100]), ["100", "Traces, Wed 30 so far", "The only reading"]);
+  assert.deepEqual(note([2400, 2300, 100], { soFar: null }), [
+    "100",
+    "Traces, Wed 30",
+    "2,300 less than on Mon 28",
+  ]);
+  const over = { soFar: { now: new Date("2026-12-31T07:00:00Z") } };
+  assert.equal(note([2400, 100], over)[1], "Traces, Wed 30", "that day is over");
+});
+
+test("a count has a limit only on readings of the same time as the alert", () => {
+  const fits = (
+    aggregation: "count" | "sum" | "p95" | "rate",
+    bucket: "hour" | "day",
+    minutes: number,
+  ) => limitFits({ aggregation, bucket, windowMinutes: minutes });
+  assert.equal(fits("count", "hour", 60), true);
+  assert.equal(fits("count", "hour", 5), false, "an hour holds 12 windows");
+  assert.equal(fits("sum", "day", 60), false);
+  assert.equal(fits("sum", "day", 1440), true);
+  assert.equal(fits("p95", "hour", 5), true, "a latency does not add up");
+  assert.equal(fits("rate", "day", 60), true);
+});
+
+test("a part of an hour or a day is not under a limit from below", () => {
+  const now = new Date("2026-12-30T14:05:00Z");
+  const steady = Array<number>(169).fill(120);
+  const values = [110, ...steady.slice(2), 10];
+  const buckets = hours(169, "2026-12-23T14:00:00Z");
+  const whole = wholeOnly({ values, buckets, bucket: "hour", now });
+  assert.deepEqual([whole[0], whole[1], whole[167], whole[168]], [null, 120, 120, null]);
+  const read = { buckets, bucket: "hour" as const, threshold: 60, below: true };
+  assert.equal(limitReading({ ...read, values: whole }).wrongDays, 0);
+  assert.equal(limitReading({ ...read, values }).wrongDays, 1);
+  // A window that starts with its first bucket, and a last bucket that is over, are whole.
+  const midnight = new Date("2026-12-31T00:00:00Z");
+  assert.deepEqual(
+    wholeOnly({ values: [1, 2, 3, 4, 5, 6, 7], buckets: days(7), bucket: "day", now: midnight }),
+    [1, 2, 3, 4, 5, 6, 7],
+  );
+});
+
+test("a chart is needles when its readings are alone, or its line is in many short pieces", () => {
+  const form = (values: (number | null)[]) => chartForm(values);
+  assert.equal(form([1, 2, 3, 4]), "curve");
+  assert.equal(form([1, 2, null, 4, null, 5, 6]), "curve", "one of five is alone");
+  assert.equal(form([1, null, 2, null, 3]), "needles");
+  assert.equal(form([1, null, 2, 3, null, 4]), "curve", "half of them is not most");
+  assert.equal(form([null, 3, null]), "needles");
+  const pieces = (count: number, size: number) =>
+    Array.from({ length: count }, () => [...Array<number>(size).fill(2), null]).flat();
+  assert.equal(form(pieces(8, 2)), "needles", "eight pairs of hours");
+  assert.equal(form(pieces(3, 2)), "curve", "a few pieces still read as a line");
+  assert.equal(form(pieces(8, 12)), "curve", "the working hours of each day");
+  assert.equal(form([null, null]), "curve");
+  assert.equal(form([]), "curve");
 });
 
 test("each line of the grid has a label of its own", () => {

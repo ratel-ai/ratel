@@ -116,6 +116,23 @@ A paper is the ground of the message of a card. It says what type of card it is.
 the same in both themes. The values are in `src/components/paper.ts`, and `paperStyle` gives the
 semantic tokens their values on a paper, so a button, a text or a focus ring needs no variant.
 
+Papers are part of the `deck` look of the cards, which the switch `cardDeck` turns on. Until the
+switch is on for every organization, the cards are in the `plain` look without it:
+
+| Part | `plain` (the switch is off) | `deck` (the switch is on) |
+|---|---|---|
+| Ground of the message | The surface of the card, with a thin divider to the evidence | A paper |
+| First line of a card of the agent | "Ratel agent" and the age. Under it, the topic with a dot in the color of the severity | A pictogram, the type and the subject, then the severity and the age |
+| Picture of the data | None. A card in one column has a small line of its evidence | A band in the message |
+| Edges of a pile | Plain, 10 px lower each | In the color of their paper, 12 px lower each |
+| Body of the evidence | In the middle of its room | At the top of its room |
+| Setup card, welcome card | The badger on an evergreen strip (`BadgerStrip`) | The badger on the paper (`BadgerScene`) |
+| Height of the setup cards | The height of the content | One height |
+
+The rest of this document describes the `deck` look where the two differ. The focus rings and the
+shadows are the same in both. A component reads the look with `useCardLook`
+(`web/src/components/console/agent/CardLook.tsx`), never the switch.
+
 | Paper | Color | Meaning | Cards |
 |---|---|---|---|
 | `coral` | `#ee5a2f` | Something is wrong now | An alert of a medium, high or critical severity. An update of a high or critical severity |
@@ -330,6 +347,21 @@ number that the data does not have. A small icon and a title say what it is, a m
 and the footer says what Accept does. The body starts at the same height on each card. While it loads,
 a `Skeleton` holds the height of the body. A read that fails, or finds nothing, shows the card's own
 facts, never an empty chart.
+
+**Evidence in the deck** (the switch `cardDeck`). The evidence stands on the ground of the page beside
+a tall card: no box, no icon, no line around it. From 540 px of its own width it fills the height of
+its place, and nothing scrolls but Details. Under that it is one column with its own height.
+
+- A title (21/28), one quiet fact, the body, then one sentence (15/23) with the links and Details.
+  `Swell`, a thin line that swells in the middle, separates two parts.
+- The main number is in the pixel font at 72 px, with its unit smaller and a note of two lines: what
+  it is and when, then the change between two readings that the chart shows.
+- A chart is a curve through each reading, never over one, and a day has a small mark. The first line
+  is coral with a soft area. The others have a chart color and no area.
+- Readings with no neighbor, as the hours of an agent with few runs, are needles: a dot on a thin line
+  from the limit, or from zero (`chartForm`). A time with no reading is a gap, never a zero.
+- An alert has a neutral line, coral on the wrong side of the limit, and the limit in a cream pill.
+- What does not fit is counted ("and 12 more"), never cut in silence.
 
 **Setup cards.** The setup of a project is a pile of split cards on the Overview, one in front at a
 time, under "Getting started", its place ("2 of 4") and one small segment for each card. Green is

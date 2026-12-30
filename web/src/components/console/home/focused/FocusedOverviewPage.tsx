@@ -50,7 +50,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import { cardLook } from "@/lib/views/home/card-look-gate";
+import { memberCardLook } from "@/lib/views/home/card-look-gate";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import { hasModelCall } from "@/lib/views/home/first-data";
 import {
@@ -418,7 +418,7 @@ async function agentOnOverview(
   const organizationId = scope.organization.id;
   const [limit, look] = await Promise.all([
     checkAgentBudget({ organizationId, userId: actor }),
-    cardLook({ organizationId, projectId, actor }),
+    memberCardLook(projectId, scope),
   ]);
   const store = createDrizzleCardStore(getDb());
   return {

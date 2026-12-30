@@ -22,7 +22,7 @@ const TOP: PlateFrame = { width: 576, height: 250, place: "top", words: { top: 0
 
 test("ring: a full moon passes, a rim is only on a fixed one, an outline does not pass", () => {
   each(8, (random) => {
-    const cases = Array.from({ length: 3 + Math.floor(random() * 38) }, () => pick(random, CASES));
+    const cases = Array.from({ length: 1 + Math.floor(random() * 40) }, () => pick(random, CASES));
     const [picture, paper] = [ringOf(cases), "indigo"] as const;
     const plate = plateOf(picture, CARD);
     const drawn = print(plate, paper);
@@ -123,29 +123,41 @@ test("sea: foam stands only where the value is on the wrong side of the limit", 
     const picture = hillsOf(values, { limit: { value: 0.5, side }, gaps: "stop", max: 1 });
     const points = platePoints(picture, CARD);
     const limit = points.limit?.y ?? 0;
-    const isWrong = (x: number) => {
-      const y = points.frontAt(x / 408)?.y ?? 0;
-      return side === "above" ? y < limit + 1 : y > limit - 1;
-    };
+    const isBeyond = (y: number) => (side === "above" ? y < limit : y > limit);
+    // The front line at each quarter of a px. In a gap it is not a value, so no foam stands there.
+    const heights = Array.from({ length: 408 * 4 + 1 }, (_, i) => points.frontAt(i / 1632)?.y ?? 0);
+    const isWrong = heights.map((y, i) => {
+      const at = (i / 1632) * (count - 1);
+      const isKnown = [Math.floor(at), Math.ceil(at)].every((index) => values[index] !== null);
+      return isKnown && isBeyond(side === "above" ? y - 1 : y + 1);
+    });
+    // A reading alone is a dot.
+    const dots = values.flatMap((value, i) => (value === null ? [] : [(i / (count - 1)) * 408]));
     let foam = 0;
     for (const [x, y] of pixelsOf(print(plateOf(picture, CARD), "indigo"), PAPERS.indigo.accent)) {
       // The line of the limit, and the edge of a dot whose reading is just on the wrong side of it.
       if (Math.abs(y - limit) < 3.2) continue;
       foam++;
-      assert.equal(y < limit, side === "above", "on the wrong side of the line");
+      assert.ok(isBeyond(y), "on the wrong side of the line");
       const reach = side === "above" ? 8 : 3;
-      const near = Array.from({ length: reach * 2 + 1 }, (_, i) => x - reach + i);
-      assert.ok(near.some(isWrong), `foam at ${x} ${y}`);
+      const near = isWrong.slice(Math.max(0, (x - reach) * 4), (x + reach) * 4 + 1);
+      const isDot = dots.some((at) => Math.abs(at - x) <= 3.2);
+      assert.ok(isDot || near.includes(true), `foam at ${x} ${y}`);
       // A claw bends to the right over the fall of its wave. The front line has a width at both sides.
       // A needle is steep, so the steps are small; a reading alone is a dot of 2.6 px.
-      const beside = Array.from(
-        { length: 96 },
-        (_, i) => points.frontAt((x + 3 - i / 4) / 408)?.y ?? 0,
-      );
-      if (side === "above") assert.ok(y > Math.min(...beside) - 3.5, `${x} ${y} is over the data`);
+      if (side === "below") continue;
+      const beside = heights.slice(Math.max(0, (x - 21) * 4), (x + 3) * 4 + 1);
+      assert.ok(y > Math.min(...beside) - 3.5, `${x} ${y} is over the data`);
     }
     assert.ok(foam > 0);
   });
+  // A rate with a wide gap over its limit: the water stops there, and the foam too.
+  const gap = [0.9, 0.85, 0.9, null, null, null, null, null, 0.9, 0.88, 0.9];
+  const over = hillsOf(gap, { limit: { value: 0.4, side: "above" }, gaps: "stop", max: 1 });
+  const limit = platePoints(over, CARD).limit?.y ?? 0;
+  for (const [x, y] of pixelsOf(print(plateOf(over, CARD), "indigo"), PAPERS.indigo.accent)) {
+    if (Math.abs(y - limit) >= 2) assert.ok(x < 84 || x > 324, `foam in the gap at ${x} ${y}`);
+  }
   // A limit that nothing reached has no foam.
   const calm = plateOf(
     hillsOf([1, 3, 2, 4], { limit: { value: 9, side: "above" }, max: 12 }),
@@ -181,18 +193,19 @@ test("tunnels: each step starts and ends at its real time, and the accent has th
 test("reeds: one for each run, as tall as its time, at its time, in the accent when it failed", () => {
   each(12, (random) => {
     const runs = Array.from({ length: 1 + Math.floor(random() * 25) }, (_, index) => ({
-      durationMs: 1000 + random() * 9000,
+      durationMs: random() < 0.1 ? 0 : random() * 9000,
       failed: random() < 0.3,
       startedAt: new Date(Date.UTC(2026, 0, 1) + index * 864e5).toISOString(),
     }));
     const reeds = tipsOf(plateOf({ kind: "stems", runs }, CARD));
     assert.equal(reeds.length, runs.length);
-    const longest = Math.max(...runs.map((run) => run.durationMs));
+    const longest = Math.max(1, ...runs.map((run) => run.durationMs));
     const [base, top] = [0.76 * 368, 0.2 * 368];
     const byFoot = [...reeds].sort((a, b) => a.foot - b.foot);
     runs.forEach(({ durationMs, failed }, index) => {
       const reed = byFoot[index] as (typeof reeds)[number];
-      assert.ok(Math.abs(reed.tip - (base - (durationMs / longest) * (base - top))) < 0.6);
+      const high = Math.max(8, (durationMs / longest) * (base - top));
+      assert.ok(Math.abs(base - reed.tip - high) < 0.6, "as tall as its time, and never nothing");
       assert.equal(reed.ink, failed ? "accent" : "plain");
       const wide = 408 - 2 * 408 * 0.09;
       const place = runs.length > 1 ? index / (runs.length - 1) : 0.5;
@@ -261,7 +274,9 @@ test("ring: each star is 12 px or more from the edges", () => {
     assert.ok(stars.length > 0);
     for (const star of stars) {
       for (let i = 0; i < star.length; i += POINT) {
-        assert.ok((star[i] as number) >= 11.9 && (star[i] as number) <= frame.width - 11.9);
+        const [x, y] = [star[i] as number, star[i + 1] as number];
+        assert.ok(x >= 11.9 && x <= frame.width - 11.9, `${x}`);
+        assert.ok(y >= 11.9 && y <= frame.height - 11.9, `${y}`);
       }
     }
   }
@@ -277,6 +292,40 @@ test("each picture leaves the place of the words free, and a third of its paper 
     }
     const bare = 1 - share(drawn, { x: 204, y: 211, r: 157 });
     assert.ok(bare > 0.33, `${name}: ${bare} of the paper is bare`);
+  }
+});
+
+test("ring: one or two moons give the sky no more light than three", () => {
+  const brightest = (count: number) => {
+    const [sky] = plateOf(ringOf(many("pass", count)), CARD).layers({ pointed: null, filled: 0 });
+    assert.ok(sky);
+    const lights = Array.from({ length: sky.list.at(-1)?.to ?? 0 }, (_, i) => at(sky.points, i, 3));
+    return Math.max(
+      ...lights.filter((_, i) =>
+        sky.list.some((line) => line.mode === "tone" && i >= line.from && i < line.to),
+      ),
+    );
+  };
+  for (const count of [1, 2]) assert.ok(brightest(count) <= brightest(3) + 0.05);
+});
+
+test("each picture is whole with edge data", () => {
+  const edges = [[5], [0, 0], [null, 3, null], [-4, 9]].flatMap((values) => [
+    hillsOf(values, { gaps: "stop" }),
+    hillsOf(values, { limit: { value: 0, side: "above" } }),
+    hillsOf(values, { limit: { value: 99, side: "below" }, gaps: "stop" }),
+  ]);
+  for (const count of [1, 2, 3, 41, 121]) checkLines(ringOf(many("pass", count)), CARD);
+  for (const picture of edges) checkLines(picture, CARD);
+  checkLines({ kind: "tunnel", steps: [{ from: 0, to: 0, marked: true }] }, CARD);
+  checkLines({ kind: "stems", runs: [{ durationMs: 0, failed: true }] }, CARD);
+});
+
+test("each picture is whole in each size, also in a place that is still opening", () => {
+  const opening = [1, 15, 39, 48].map((width) => ({ ...SIDE, width, height: 580 }));
+  for (const frame of [SIDE, TOP, ...opening]) {
+    for (const picture of Object.values(PICTURES)) checkLines(picture, frame);
+    checkLines(ringOf(many("pass", 3)), frame);
   }
 });
 
@@ -309,6 +358,7 @@ const PICTURES: Record<string, PlatePicture> = {
   },
   reeds: { kind: "stems", runs: [3, 9, 5].map((s) => ({ durationMs: s * 1000, failed: s > 8 })) },
   calm: { kind: "plain", limit: 0.6 },
+  rosette: { kind: "rosette" },
 };
 
 function ringOf(cases: RingCase[]): CardPicture {
@@ -344,6 +394,26 @@ function linesOf(plate: Plate, ...inks: Line["ink"][]): Drawn[] {
         }),
       })),
   );
+}
+
+const at = (points: ArrayLike<number>, index: number, part: number) =>
+  points[index * POINT + part] as number;
+
+/** Each point has a place, and a line of the sky never goes across the free centre of a ring. */
+function checkLines(picture: PlatePicture, frame: PlateFrame): void {
+  const plate = plateOf(picture, frame);
+  for (const { list, points } of plate.layers({ pointed: 0, filled: 0.5 })) {
+    const used = points.subarray(0, (list.at(-1)?.to ?? 0) * POINT);
+    assert.ok(used.every(Number.isFinite), `${JSON.stringify(picture)} at ${frame.width}`);
+    if (picture.kind !== "ring") continue;
+    for (const line of list.filter(({ mode }) => mode === "tone")) {
+      for (let i = line.from + 1; i < line.to; i++) {
+        const x = at(points, i, 0) - at(points, i - 1, 0);
+        const y = at(points, i, 1) - at(points, i - 1, 1);
+        assert.ok(Math.hypot(x, y) < 40, `${picture.cases.length} cases at ${frame.width}`);
+      }
+    }
+  }
 }
 
 const middleOf = ({ spots }: Drawn) => spots[spots.length >> 1] as [number, number];

@@ -151,7 +151,8 @@ starts. To check a health figure, compare it with the same page in the same run.
   evidence (`chart`, `fix`, `trace`, `runs`, `eval`, `alert`, `facts`, `why`, `text`), on the runs of the seed. It takes
   the project's slug, `--clear` to remove its earlier cards, and the kinds. It prints the card ids.
   `cd web && pnpm exec tsx ../.claude/skills/verify/seed-cards.mts site-copilot --clear`, with the
-  `DATABASE_URL` of the run. The `eval` card needs `FF_EVALS=true` on the app.
+  `DATABASE_URL` of the run. The `eval` card needs `FF_EVALS=true` on the app. With `FF_CARD_DECK=1` on
+  the app, the cards have the `deck` look (a paper and a picture); without it, the `plain` look.
 
 ## Local sandboxes (`--sandboxes`)
 

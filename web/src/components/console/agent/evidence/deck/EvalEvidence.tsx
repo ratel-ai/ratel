@@ -72,8 +72,8 @@ export function EvalEvidence({
         >
           <Swell className="mb-1" />
           <p className={cn("flex gap-6", LABEL)}>
-            <Name className="bg-accent">Passed</Name>
-            <Name className="bg-accent-mark">Failed</Name>
+            {pass > 0 ? <Name className="bg-accent">Passed</Name> : null}
+            {fail > 0 ? <Name className="bg-accent-mark">Failed</Name> : null}
           </p>
           <Squares pass={pass} total={total} />
         </div>
