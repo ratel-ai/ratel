@@ -159,6 +159,13 @@ export function changeOf(
   if (draft && hasEffect(draft)) return draft;
   const change = emptyChange();
   const tools = fix.subject.tools.map((tool) => tool.id);
+  // Its kind says what to do, but not a change a stored run can replay: its test is the requests it lists.
+  if (fix.detail.source === "hallucination")
+    return {
+      ...change,
+      unsupportedReason:
+        "A stored run can't show this change. Send the requests in its test again instead.",
+    };
   const unsupported = UNSUPPORTED[fix.kind];
   if (unsupported) return { ...change, unsupportedReason: unsupported };
   const replay = replayOf({ ...fix, short: fix.short ?? fix.title }, tools);
@@ -291,6 +298,7 @@ function parseReplay(value: unknown): ReplayChange | null {
             description: tool.description,
             parameters,
             replaces: strings(tool.replaces),
+            ...(tool.added === true ? { added: true } : {}),
           },
         ];
       })
@@ -362,9 +370,11 @@ export function describeReplay(
   const lines: string[] = [];
   for (const tool of replay.tools) {
     lines.push(
-      tool.replaces.length > 0
-        ? `The model is offered ${tool.name} in place of ${tool.replaces.map(name).join(" and ")}.`
-        : `The model is offered ${name(tool.name)}'s new definition.`,
+      tool.added
+        ? `The model is offered ${tool.name}, a tool that does not exist yet. A stand-in answers its calls.`
+        : tool.replaces.length > 0
+          ? `The model is offered ${tool.name} in place of ${tool.replaces.map(name).join(" and ")}.`
+          : `The model is offered ${name(tool.name)}'s new definition.`,
     );
   }
   if (replay.failClearly.length > 0)

@@ -47,7 +47,10 @@ export async function setup(over: Partial<McpEvalDeps> = {}) {
     secrets: createDrizzleSecretStore(db),
     sealingKey: () => ({ ok: true, key: KEY }),
     productionHosts: async () => new Set(["api.prod.example", "db.prod.example"]),
-    resolveHost: async (host) => (host === "api.prod.example" ? ["93.184.215.99"] : []),
+    dns: {
+      addresses: async (host) => (host === "api.prod.example" ? ["93.184.215.99"] : []),
+      aliases: async (host) => (host === "alias.example.com" ? ["api.prod.example"] : []),
+    },
     providerProblem: () => null,
     traceCases: {
       serverTraces: async () => [],
@@ -114,7 +117,11 @@ export async function addVersion(db: any, serverId: string): Promise<string> {
     {
       projectId: PROJECT_ID,
       apiKeyId: null,
-      config: { name: serverSandboxName(serverId), input: { example: {} } },
+      config: {
+        name: serverSandboxName(serverId),
+        input: { example: {} },
+        image: { dockerfile: "Dockerfile", context: "." },
+      },
       image: null,
       git: { commit: SHA, dirty: false },
       bundle: { sha256: "0".repeat(64), bytes: 1 },

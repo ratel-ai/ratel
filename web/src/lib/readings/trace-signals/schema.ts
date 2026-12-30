@@ -5,6 +5,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   real,
@@ -334,6 +335,8 @@ export const traceTurnOutcomes = pgTable(
     // ("rule" | "model"); null when no call failed or no error message could be read.
     cause: text("cause"),
     causeSource: text("cause_source"),
+    // Why the turn may have failed or answered rightly (`TurnDoubt`): its task is `unknown`. Null when nothing is in doubt.
+    doubt: text("doubt"),
     // Rule layer. What followed the leading failure streak (FAILURE_FOLLOWED): the
     // worst of the turn's streaks, the earliest on a tie. Null when no call failed.
     followed: text("followed"),
@@ -440,6 +443,12 @@ export const traceTaskOutcomes = pgTable(
     resultSource: text("result_source").notNull(),
     answer: text("answer"),
     answerProbability: real("answer_probability"),
+    // What the task's model calls cost and used (`outcomes/turn-cost.ts`), as priced when the task was read.
+    // All null: the cost was not read (it failed or ran out of time). `priced` is true only when the
+    // task's calls were found and every one had a price; else `cost_usd` is a partial sum or null.
+    costUsd: numeric("cost_usd", { precision: 12, scale: 6, mode: "number" }),
+    tokens: integer("tokens"),
+    priced: boolean("priced"),
     ruleVersion: integer("rule_version").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),

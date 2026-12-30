@@ -26,6 +26,8 @@ test("an invalid scorer is refused and nothing is written", async () => {
     create(checkDraft({ name: " " })),
     create({ ...checkDraft(), kind: "unknown" }),
     create(checkDraft({ config: { path: "duration_ms", op: "near" as never, value: 1 } })),
+    // Only a trial of an eval has an expected answer.
+    create(checkDraft({ config: { path: "service", op: "equals_expected" as never } })),
     create(checkDraft({ config: { path: "unknown", op: "eq", value: 1 } })),
     create(checkDraft({ config: { path: "attributes.", op: "eq", value: 1 } })),
     create(checkDraft({ config: { path: "duration_ms", op: "gt", value: "fast" } })),

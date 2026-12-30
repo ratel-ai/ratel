@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
+import { defaultContentAccessDeps, mayReadContent } from "@/lib/mcp/operations/content-access";
+import { type MayRead, requireReadableFix } from "@/lib/mcp/operations/loop/read";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, limitParam, TruncationTracker } from "@/lib/mcp/serialize";
@@ -38,6 +40,7 @@ import { mcpActor, mcpEventContext } from "./tasks";
 
 export interface FixEvalSetDeps {
   loadFixContext: (projectId: string, fixId: string) => Promise<FixContext | null>;
+  mayRead?: MayRead;
   loadEvalGatePage: (
     projectId: string,
     fixId: string,
@@ -58,7 +61,7 @@ export interface FixEvalSetDeps {
     patch: { expected: Expected; outcome: string; criteria: string },
   ) => Promise<boolean>;
   removeCase: (setId: string, caseId: string) => Promise<boolean>;
-  loadProjectFixes: (projectId: string) => Promise<FixesModel | null>;
+  loadProjectFixes: (projectId: string, fixId?: string) => Promise<FixesModel | null>;
   dismissCraftProposal: (projectId: string, proposalId: string, now: Date) => Promise<boolean>;
   trackServerEvent: typeof trackServerEvent;
   now: () => Date;
@@ -66,6 +69,7 @@ export interface FixEvalSetDeps {
 
 export const defaultFixEvalSetDeps: FixEvalSetDeps = {
   loadFixContext,
+  mayRead: (ctx) => mayReadContent(ctx, defaultContentAccessDeps),
   loadEvalGatePage: (projectId, fixId, fix, actor) =>
     loadEvalGatePage(projectId, fixId, fix, undefined, actor),
   getEvalSet: (projectId, fixId) => getEvalSet(projectId, fixId),
@@ -83,7 +87,7 @@ export const defaultFixEvalSetDeps: FixEvalSetDeps = {
 };
 
 /** The fix ids the eval page opens, as its route checks them. */
-const FIX_ID = /^(rewrite|craft|issue|intent):\S{1,200}$/;
+const FIX_ID = /^(rewrite|craft|issue|intent|ability):\S{1,200}$/;
 const MAX_TEXT = 2_000;
 
 const fixIdParam = z
@@ -205,7 +209,7 @@ const expectedFields = {
 type ExpectedEdit = { [K in keyof typeof expectedFields]?: z.infer<(typeof expectedFields)[K]> };
 const EXPECTED_KEYS = Object.keys(expectedFields).filter(
   (key) => key !== "outcome" && key !== "criteria",
-) as (keyof Expected)[];
+) as Exclude<keyof Expected, "useTool">[];
 
 /** The checks an edit turns on, named as the console's event names them. */
 function checksOf(expected: Expected, outcome: string, criteria: string): string[] {
@@ -412,6 +416,7 @@ export function loopEvalSetReadOperations(
         limit: limitParam.describe("Maximum evals to return (max 50)."),
       }),
       async execute(ctx, params) {
+        await requireReadableFix(deps, ctx, params.fixId);
         const actor = mcpActor(ctx.auth, ctx.projectId);
         const fix = await deps.loadFixContext(ctx.projectId, params.fixId);
         const model = await deps.loadEvalGatePage(
@@ -470,6 +475,7 @@ export function loopEvalSetWriteOperations(
           throw invalidParams("add_run needs runId.");
         if ((params.action === "update_case" || params.action === "remove_case") && !params.caseId)
           throw invalidParams(`${params.action} needs caseId.`);
+        await requireReadableFix(deps, ctx, params.fixId);
         const actor = mcpActor(ctx.auth, ctx.projectId);
         const result = await changeEvalSet(deps, ctx, actor, params);
         return {
@@ -489,7 +495,7 @@ export function loopEvalSetWriteOperations(
       mutates: true,
       params: z.object({ ...projectScoped, fixId: fixIdParam }),
       async execute(ctx, params) {
-        const model = await deps.loadProjectFixes(ctx.projectId);
+        const model = await deps.loadProjectFixes(ctx.projectId, params.fixId);
         if (!model) throw notFound("project");
         const fix = findFix(model.open, params.fixId);
         if (!fix) throw notFound("open fix");

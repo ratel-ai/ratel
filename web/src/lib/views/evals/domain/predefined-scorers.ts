@@ -1,4 +1,9 @@
-import { type CheckConfig, OUTPUT_PATH, OUTPUT_PREFIX } from "@/lib/contracts/check";
+import {
+  EQUALS_EXPECTED,
+  OUTPUT_PATH,
+  OUTPUT_PREFIX,
+  type TrialCheckConfig,
+} from "@/lib/contracts/check";
 import type { PresetKind } from "@/lib/views/scorers/types";
 
 /**
@@ -12,7 +17,7 @@ type Setting = { name: string; type: "string" | "number"; description: string };
 type Settings = Readonly<Record<string, string | number>>;
 /** A definition that an eval can run: a check, or a judge that answers yes or no. */
 type EvalDefinition =
-  | { kind: "check"; config: CheckConfig }
+  | { kind: "check"; config: TrialCheckConfig }
   | { kind: "judge"; config: { prompt: string; output: "boolean" } };
 
 export type PredefinedScorer = {
@@ -21,6 +26,8 @@ export type PredefinedScorer = {
   description: string;
   kind: EvalDefinition["kind"];
   settings: readonly Setting[];
+  /** It compares with the expected answer of the row, so a row with none is not scored. */
+  needsExpected?: true;
   build: (settings: Settings) => EvalDefinition;
 };
 
@@ -75,6 +82,26 @@ export const PREDEFINED_SCORERS = [
     build: ({ field, value }) => check(`${OUTPUT_PREFIX}${field}`, "eq", value),
   },
   {
+    key: "output_equals_expected",
+    name: "Output equals the expected answer",
+    description:
+      "The output is the expected answer of the row. Numbers compare as numbers, JSON as JSON. Digits with a leading zero, such as 007, compare as text. No model runs. A row with no expected answer is not scored.",
+    kind: "check",
+    settings: [],
+    needsExpected: true,
+    build: () => check(OUTPUT_PATH, EQUALS_EXPECTED),
+  },
+  {
+    key: "output_field_equals_expected",
+    name: "Output field equals the expected answer",
+    description:
+      "The output is JSON, and this field is the expected answer of the row. Digits with a leading zero, such as 007, compare as text. No model runs. A row with no expected answer is not scored.",
+    kind: "check",
+    settings: [FIELD],
+    needsExpected: true,
+    build: ({ field }) => check(`${OUTPUT_PREFIX}${field}`, EQUALS_EXPECTED),
+  },
+  {
     key: PRESET.expected_tool,
     name: "Tool was called",
     description: "The agent called the tool at least one time.",
@@ -109,9 +136,11 @@ export const PREDEFINED_SCORERS = [
   {
     key: "matches_expected",
     name: "Answer matches the expected answer",
-    description: "A judge compares the output with the expected output of the row.",
+    description:
+      "A judge compares the output with the expected answer of the row. A row with no expected answer is not scored.",
     kind: "judge",
     settings: [],
+    needsExpected: true,
     build: () =>
       judge(
         "Does the output give the same answer as the expected output? Wording can differ. Facts, numbers and decisions must agree.",
@@ -147,6 +176,12 @@ export const PREDEFINED_KEYS = PREDEFINED_SCORERS.map(({ key }) => key) as [
   ...PredefinedKey[],
 ];
 
+/** Whether the scorer of this key compares with the expected answer of the row. */
+export function needsExpected(key: string): boolean {
+  const scorer: PredefinedScorer | undefined = PREDEFINED_SCORERS.find((one) => one.key === key);
+  return scorer?.needsExpected ?? false;
+}
+
 export type BuildResult = { ok: true; definition: EvalDefinition } | { ok: false; message: string };
 
 /** The definition of a pre-defined scorer with its settings, or why the settings are wrong. */
@@ -167,7 +202,7 @@ export function buildPredefined(key: string, settings: Settings): BuildResult {
 
 function check(
   path: string,
-  op: "contains" | "eq" | "ne" | "exists" | "lte",
+  op: "contains" | "eq" | "ne" | "exists" | "lte" | typeof EQUALS_EXPECTED,
   value?: string | number,
 ): EvalDefinition {
   // The settings are checked by `buildPredefined`. A check of an eval has no trace attribute.

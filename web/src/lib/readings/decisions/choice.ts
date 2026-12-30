@@ -1,13 +1,13 @@
-import type {
-  DecisionClient,
-  DecisionFraming,
-  DecisionOption,
-  DecisionResult,
-} from "@/lib/contracts/models";
+import type { DecisionClient, DecisionOption, DecisionResult } from "@/lib/contracts/models";
 import type { ModelCallPayer } from "@/lib/contracts/telemetry";
 import { trackModelCall } from "@/lib/platform/model-call";
 import { wellFormedJson } from "@/lib/readings/text/well-formed";
-import { DEFAULT_DECISION_FEATURE, DecisionCallError, optionDescription } from "./openai";
+import {
+  type ChoiceRequest,
+  DEFAULT_DECISION_FEATURE,
+  DecisionCallError,
+  optionDescription,
+} from "./openai";
 import { CHOICE_WIRE, DECISION_VENDORS, type DecisionVendorName } from "./vendors";
 
 /**
@@ -116,7 +116,12 @@ function isSafetyBlock(detail: string): boolean {
   }
 }
 
-export function choiceClient(config: ChoiceConfig): DecisionClient {
+/** The kit's client, and a question in the caller's own words. */
+export interface ChoiceClient extends DecisionClient {
+  ask(request: ChoiceRequest): Promise<DecisionResult>;
+}
+
+export function choiceClient(config: ChoiceConfig): ChoiceClient {
   const vendor = DECISION_VENDORS[config.vendor];
   const wire = CHOICE_WIRE[config.vendor];
   const endpoint = `${config.baseUrl.replace(/\/+$/, "")}${wire.path}`;
@@ -132,19 +137,16 @@ export function choiceClient(config: ChoiceConfig): DecisionClient {
   };
 
   /** One question over HTTP. Throws `DecisionCallError`. */
-  async function askOnce(
-    query: string,
-    options: readonly DecisionOption[],
-    framing: DecisionFraming,
-  ): Promise<DecisionResult> {
+  async function askOnce(request: ChoiceRequest): Promise<DecisionResult> {
+    const { options } = request;
     const body = JSON.stringify(
       wellFormedJson({
         model: config.model,
-        [wire.state]: `${framing.about}\n\nSearch query: ${query}`,
+        [wire.state]: request.input,
         questions: {
           [QUESTION]: {
             type: "choice",
-            instructions: framing.question,
+            instructions: request.instructions,
             criteria: Object.fromEntries(
               options.map((option, index) => [`t${index}`, optionDescription(option)]),
             ),
@@ -226,23 +228,31 @@ export function choiceClient(config: ChoiceConfig): DecisionClient {
     throw lastFailure ?? new DecisionCallError("unavailable", `${vendor.label} did not answer`);
   }
 
+  async function ask(request: ChoiceRequest): Promise<DecisionResult> {
+    // One option needs no model, and the format takes at least two.
+    if (request.options.length === 1) {
+      const only = request.options[0].id;
+      return {
+        answer: { choice: only, confidence: 1, probabilities: { [only]: 1 } },
+        inputTokens: 0,
+      };
+    }
+    return trackModelCall(
+      meta,
+      () => askOnce(request),
+      (result) => ({ inputTokens: result.inputTokens }),
+    );
+  }
+
   return {
     model: config.model,
     capabilities: wire.capabilities,
-    async decideChoice(query, options, framing) {
-      // One option needs no model, and the format takes at least two.
-      if (options.length === 1) {
-        const only = options[0].id;
-        return {
-          answer: { choice: only, confidence: 1, probabilities: { [only]: 1 } },
-          inputTokens: 0,
-        };
-      }
-      return trackModelCall(
-        meta,
-        () => askOnce(query, options, framing),
-        (result) => ({ inputTokens: result.inputTokens }),
-      );
-    },
+    ask,
+    decideChoice: (query, options, framing) =>
+      ask({
+        input: `${framing.about}\n\nSearch query: ${query}`,
+        instructions: framing.question,
+        options,
+      }),
   };
 }

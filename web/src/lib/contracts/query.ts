@@ -432,7 +432,7 @@ const measureSchema = z.discriminatedUnion(
   ],
   {
     error: ({ input }) =>
-      `Unknown measure "${shownValue((input as { measure?: unknown } | null | undefined)?.measure)}".`,
+      `Unknown measure "${shownValue((input as { measure?: unknown } | null | undefined)?.measure)}". The measures are: ${MEASURE_IDS.join(", ")}.`,
   },
 );
 
@@ -622,9 +622,16 @@ function measureOption<M extends MeasureId>(measure: M) {
   return z.strictObject({
     measure: z.literal(measure),
     aggregation: z.enum(aggregations, {
-      error: ({ input }) => `${label} cannot be aggregated by "${shownValue(input)}".`,
+      error: ({ input }) =>
+        `${label} cannot be aggregated by "${shownValue(input)}". Use ${oneOf(aggregations)}.`,
     }),
   });
+}
+
+/** The values as a choice in words: "p50", "p50 or p95", "sum, avg or p50". */
+function oneOf(values: readonly string[]): string {
+  const last = values[values.length - 1];
+  return values.length > 1 ? `${values.slice(0, -1).join(", ")} or ${last}` : last;
 }
 
 function limit(

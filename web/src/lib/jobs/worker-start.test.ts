@@ -8,6 +8,7 @@ import {
   type BackgroundWorkerDeps,
   LANE_KINDS,
   reportTopQueries,
+  startAllInOneLanes,
   startBackgroundWorker,
   stopBackgroundWorker,
   workerTick,
@@ -432,4 +433,34 @@ test("the worker runs the registered lanes; a persist-only process runs only the
   assert.deepEqual(persist.wired.loop?.extraLanes, [lane]);
   assert.equal(persist.wired.loop?.analysis, false);
   persist.finishStep();
+});
+
+test("each process runs the lanes that name its role, and an all-in-one process no other loop", async () => {
+  const step = async () => ({ done: 0, failed: 0 });
+  const ingest = { name: "ingest", concurrency: 1, step };
+  const runs = { name: "runs", concurrency: 1, roles: ["worker", "all"] as const, step };
+  const lanes = () => [ingest, runs];
+
+  const worker = harness({ lanes });
+  startBackgroundWorker(worker.deps);
+  assert.deepEqual(worker.wired.loop?.extraLanes, [ingest, runs]);
+  worker.finishStep();
+  await stopBackgroundWorker();
+
+  const persist = harness({ lanes });
+  startBackgroundWorker(persist.deps, { lanesOnly: true });
+  assert.deepEqual(persist.wired.loop?.extraLanes, [ingest]);
+  persist.finishStep();
+  await stopBackgroundWorker();
+
+  const all = harness({ lanes });
+  startAllInOneLanes(all.deps);
+  startAllInOneLanes(all.deps);
+  assert.equal(all.started(), 1, "once per process");
+  assert.deepEqual(all.wired.loop?.extraLanes, [runs]);
+  assert.equal(all.wired.loop?.analysis, false);
+  all.finishStep();
+  await stopBackgroundWorker();
+
+  assert.equal(startAllInOneLanes(harness({ lanes: () => [ingest] }).deps), null);
 });

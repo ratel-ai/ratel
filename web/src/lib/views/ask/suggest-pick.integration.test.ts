@@ -7,6 +7,7 @@ import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support"
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { assertCallsServingVendor } from "@/lib/readings/decisions/test-helpers";
 import { RQL_VERSION } from "@/lib/synthesis/rql/compile";
 import { createDashboard } from "@/lib/views/dashboards/store";
 import { draftWidgets } from "./draft";
@@ -15,6 +16,7 @@ import { setAskOutcome } from "./store";
 import {
   loadSuggestInput,
   loadSuggestions,
+  resolveSuggestEngine,
   SuggestCache,
   type SuggestEngine,
   type SuggestQuestion,
@@ -85,6 +87,23 @@ test("the decision model picks among the candidates; no engine gives the fixed o
   assert.equal(picked.prompts[0], "Show which end users spend the most");
   assert.equal(picked.prompts.length, 4);
   assert.equal(picker.questions.length, 1, "one question picks all four");
+});
+
+test("the pick calls the vendor that serves the organization, and logs that one", async () => {
+  const options = [
+    { id: "cost", does: "Show the cost per day" },
+    { id: "errors", does: "Show the errors per tool" },
+  ];
+  await assertCallsServingVendor(
+    "ask_suggestions",
+    options[1],
+    async ({ vendor, config }, fetchImpl) => {
+      const picker = resolveSuggestEngine(vendor, { config, fetchImpl });
+      const ranked = await picker?.rank({ instructions: "Pick one.", input: "A widget.", options });
+      assert.equal(ranked?.errors, 2, "the chosen prompt ranks first");
+      assert.ok((ranked?.cost ?? 0) <= 1);
+    },
+  );
 });
 
 test("an engine error or a refusal gives the fixed order", async () => {

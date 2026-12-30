@@ -190,7 +190,9 @@ export async function reprocessOtlpRawExports(
         continue;
       }
       report.spans += spans.length;
-      rebuilt.push(...(await rebuildEventRows(options.projectId, spans, deps.flags)));
+      rebuilt.push(
+        ...(await rebuildEventRows(options.projectId, spans, deps.flags, row.receivedAt)),
+      );
     }
 
     const unique = uniqueByDedupeHash(rebuilt);
@@ -211,12 +213,14 @@ export async function reprocessOtlpRawExports(
 
 /**
  * The event rows ingest would derive from these spans today: the same passes,
- * in the same order, as `persistDecodedSpans`. It mutates `spans`.
+ * in the same order, as `persistDecodedSpans`. It mutates `spans`. `receivedAt` is when the
+ * export arrived: the time of a call with a broken clock, for its price too.
  */
 export async function rebuildEventRows(
   projectId: string,
   spans: Parameters<typeof groupSpans>[0],
   flags: ReprocessIngestFlags,
+  receivedAt?: Date,
 ): Promise<EventWithMetric[]> {
   normalizeAiSdkSpans(spans);
   spans.push(...codexSpans(spans));
@@ -230,6 +234,7 @@ export async function rebuildEventRows(
     groupSpans(spans, dedupe),
     { captureReply: flags.captureReply },
     flags.prices,
+    receivedAt,
   );
 }
 

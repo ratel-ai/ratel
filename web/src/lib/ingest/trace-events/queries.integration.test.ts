@@ -845,7 +845,7 @@ test("runtime facts establish a per-source era and deduplicate OTLP overlap by e
   );
 });
 
-test("model-call rows are never superseded by the facts era (the SDK does not send them)", async () => {
+test("model-call and agent-run rows are never superseded by the facts era (the SDK does not send them)", async () => {
   const { db, client } = await setup();
   const { valid } = parseTraceEvents([
     {
@@ -879,6 +879,14 @@ test("model-call rows are never superseded by the facts era (the SDK does not se
         },
         {
           ...base,
+          type: "agent_run",
+          ingestSource: "otlp" as const,
+          clientEventId: "otlp-run",
+          eventId: null,
+          occurredAt: new Date(era + 60_000),
+        },
+        {
+          ...base,
           ingestSource: "otlp" as const,
           clientEventId: "otlp-search",
           eventId: "evt-after",
@@ -887,14 +895,14 @@ test("model-call rows are never superseded by the facts era (the SDK does not se
       ],
       db,
     ),
-    { accepted: 1 },
+    { accepted: 2 },
   );
   const rows = await chq<{ client_event_id: string }>(
     `SELECT client_event_id FROM trace_events FINAL ORDER BY client_event_id`,
   );
   assert.deepEqual(
     rows.rows.map(({ client_event_id }) => client_event_id),
-    ["evt-facts", "otlp-model"],
+    ["evt-facts", "otlp-model", "otlp-run"],
   );
 });
 

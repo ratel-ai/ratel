@@ -9,6 +9,7 @@ import type { TrialResult } from "../domain/score";
 import { changedText, evalPageModel, paramsText } from "../eval-page";
 import { evalsPageModel, filterEvals } from "../evals-page";
 import { evalHistory, evalsOverview } from "../history-view";
+import { withoutCapturedText } from "../page-model";
 import type { DatasetSummary } from "../ports/dataset-store";
 import { runPageModel } from "../run-page";
 import { percent, points, scoreChart } from "../score-chart";
@@ -574,4 +575,24 @@ test("in the run grid a trial whose agent failed is a fail for every scorer", ()
   });
   assert.deepEqual(model.rows[0]?.cells[0]?.scorers["No refund"], { pass: 1, rated: 2 });
   assert.equal(model.score, 0.5);
+});
+
+test("a trial of a trace row keeps its results and hides the captured text of its reasons", () => {
+  const scorer = { scorerId: "s", name: "Exact", kind: "check" as const, gating: true };
+  const trial = (over: object) =>
+    withoutCapturedText({ result: "fail", reason: "Error: secret", scorers: [], ...over } as never);
+  const failed = trial({
+    scorers: [
+      { ...scorer, status: "fail", reason: 'The expected answer is "secret".' },
+      { ...scorer, status: "not_scored", reason: "The row has no expected answer." },
+    ],
+  });
+  assert.ok(!JSON.stringify(failed).includes("secret"));
+  assert.deepEqual(
+    failed.scorers.map(({ status }) => status),
+    ["fail", "not_scored"],
+  );
+  assert.equal(failed.scorers[1]?.reason, "The row has no expected answer.");
+  const invalid = trial({ result: "invalid", reason: "timed_out: no result" });
+  assert.equal(invalid.reason, "timed_out: no result");
 });

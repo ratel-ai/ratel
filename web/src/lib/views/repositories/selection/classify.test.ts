@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { resolveDecisionEngine } from "@/lib/readings/decisions/engine";
+import { assertCallsServingVendor } from "@/lib/readings/decisions/test-helpers";
 import {
   type ChangeClassifier,
   decisionClassifier,
@@ -71,17 +73,14 @@ type Asked = {
   options: readonly { id: string; does: string }[];
 };
 
-function fakeAsk(answer: { choice: string; confidence: number } | "refusal") {
+function fakeAsk(answer: { choice: string; confidence: number } | null) {
   const asked: Asked[] = [];
   return {
     asked,
     ask: async (request: Asked) => {
       asked.push(request);
       return {
-        answer:
-          answer === "refusal"
-            ? ("refusal" as const)
-            : { ...answer, probabilities: { [answer.choice]: answer.confidence } },
+        answer: answer && { ...answer, probabilities: { [answer.choice]: answer.confidence } },
         inputTokens: 120,
       };
     },
@@ -116,7 +115,7 @@ test("an answer below the confidence floor, or a refusal, is no answer", async (
     await decisionClassifier(fakeAsk({ choice: "outside", confidence: 0.6 }).ask)(FILE, TOOLS),
     null,
   );
-  assert.equal(await decisionClassifier(fakeAsk("refusal").ask)(FILE, TOOLS), null);
+  assert.equal(await decisionClassifier(fakeAsk(null).ask)(FILE, TOOLS), null);
   assert.deepEqual(
     await decisionClassifier(fakeAsk({ choice: "outside", confidence: 0.85 }).ask)(FILE, TOOLS),
     { kind: "outside", confidence: 0.85 },
@@ -164,6 +163,21 @@ test("with one, a file goes to its Decisions API as one choice question", async 
     confidence: 0.93,
   });
   assert.deepEqual(urls, ["https://decisions.test/v1/decisions"]);
+});
+
+test("the classifier calls the vendor that serves the organization, and logs that one", async () => {
+  await assertCallsServingVendor(
+    "change_selection",
+    { id: "tool:refund_order", does: "The code of the agent's tool refund_order" },
+    async ({ vendor, config }, fetchImpl) => {
+      const classify = engineClassifier(() => resolveDecisionEngine(config, vendor), fetchImpl);
+      assert.deepEqual(await classify?.(FILE, TOOLS), {
+        kind: "tool",
+        tool: "refund_order",
+        confidence: 0.9,
+      });
+    },
+  );
 });
 
 test("a commit with no diff, or one too large to keep, runs every eval", async () => {

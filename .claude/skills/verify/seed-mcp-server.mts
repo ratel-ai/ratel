@@ -58,6 +58,16 @@ async function main(): Promise<void> {
         transports: ["http"],
         tools: ["get_order", "refund_order"],
         dockerfilePath: "Dockerfile",
+        container: {
+          dockerfiles: [
+            {
+              path: "Dockerfile",
+              context: { path: ".", certain: true },
+              stages: [{ name: null, port: null }],
+            },
+          ],
+          endpoint: { path: "/mcp", certain: true, file: "server.mjs" },
+        },
       },
       {
         ...server,

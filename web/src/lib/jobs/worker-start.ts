@@ -1,5 +1,5 @@
 import { workerLanes } from "@/lib/composition/registry";
-import type { WorkerLane } from "@/lib/contracts/registry";
+import type { WorkerLane, WorkerLaneRole } from "@/lib/contracts/registry";
 import { runDrainTick } from "@/lib/jobs/drain";
 import { type DrainObserverDeps, drainTimeoutMs, timedDrain } from "@/lib/jobs/drain-observer";
 import { LONG_JOB_KINDS, RUN_IMPORT_JOB, SANDBOX_IMAGE_BUILD_JOB } from "@/lib/jobs/kinds";
@@ -90,7 +90,7 @@ export function startBackgroundWorker(
   const lanesOnly = options.lanesOnly === true;
   const handle = deps.startWorker({
     ...(lanesOnly ? { analysis: false } : {}),
-    extraLanes: deps.lanes?.() ?? [],
+    extraLanes: lanesOf(deps.lanes?.() ?? [], lanesOnly ? "persist" : "worker"),
     drain: () => deps.drain(),
     ...(drainImports ? { drainImports: () => drainImports() } : {}),
     ...(drainBuilds ? { drainBuilds: () => drainBuilds() } : {}),
@@ -131,6 +131,39 @@ export function startBackgroundWorker(
   deps.on("SIGTERM", stop);
   deps.on("SIGINT", stop);
   return handle;
+}
+
+/**
+ * Start the lanes of an all-in-one process (APP_ROLE=all), once: the ones that name the role `all`.
+ * Its jobs run after its responses and on its tick, so it has no other lane. The timers never keep
+ * the process alive, and a stop of the process does not wait for a step, as with the tick.
+ */
+export function startAllInOneLanes(
+  deps: Pick<BackgroundWorkerDeps, "lanes" | "startWorker"> = {
+    lanes: () => workerLanes(),
+    startWorker,
+  },
+): WorkerHandle | null {
+  const globals = globalThis as Record<symbol, WorkerHandle | undefined>;
+  const existing = globals[GLOBAL_KEY];
+  if (existing) return existing;
+  const extraLanes = lanesOf(deps.lanes?.() ?? [], "all");
+  if (extraLanes.length === 0) return null;
+  const handle = deps.startWorker({
+    analysis: false,
+    extraLanes,
+    drain: async () => ({ done: 0, failed: 0 }),
+    sweep: async () => {},
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms).unref()),
+  });
+  globals[GLOBAL_KEY] = handle;
+  return handle;
+}
+
+/** The lanes that a process with this role runs. */
+function lanesOf(lanes: readonly WorkerLane[], role: WorkerLaneRole): WorkerLane[] {
+  return lanes.filter(({ roles = ["worker", "persist"] }) => roles.includes(role));
 }
 
 /** Once a day per worker (one in each environment): see reportTopQueries. */

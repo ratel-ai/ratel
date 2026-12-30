@@ -12,6 +12,11 @@ import type { OutcomeCause } from "@/lib/readings/trace-signals/outcomes/kinds";
  * ("Record not found"), so the patterns read words: `_`, `-` and camelCase
  * all split into words first.
  *
+ * A record that was not found is a `wrong_reference` by its message alone.
+ * Where calls are captured with their arguments and results, the run asks who
+ * gave the agent that record: an earlier tool makes it a `tool_fault`
+ * (`given-reference.ts`).
+ *
  * PRIVACY: a normalized message is still the customer's text. It is for
  * grouping in memory; only the cause is stored.
  */
@@ -111,7 +116,8 @@ export interface CausePattern {
  * of bad arguments: "not found or not accessible" is how a missing record is
  * reported, and "not accessible" there is not a refusal. Then what the caller
  * sent, then what the tool did. A bare "failed" comes last: after "validation
- * failed" and "authentication failed" it is the tool's own.
+ * failed" and "authentication failed" it is the tool's own. Only "there is no
+ * such thing" in other words comes after it.
  */
 export const CAUSE_PATTERNS: readonly CausePattern[] = [
   {
@@ -184,6 +190,15 @@ export const CAUSE_PATTERNS: readonly CausePattern[] = [
     cause: "tool_fault",
     test: /\b(?:fail(?:ed|ure|s)?|aborted|could not complete|unable to complete)\b/,
   },
+  {
+    // "X has no script Y", "There are no notes about Y", "No order ORD-1": what the agent named is
+    // not there. Last, so it reads only what no other shape knows, and never something used up
+    // ("no seats left") or something a record that is there lacks ("this document has no
+    // downloadable file"): "has no" counts only before a kind of thing that is called by its name.
+    id: "none_there",
+    cause: "wrong_reference",
+    test: /^(?!.*\b(?:left|available|remaining)\b)(?:.*\bhas no (?:script|tool|skill|command|function|method|field|column|table|property|parameter) (?!access)\w|there (?:is|are) no \w+ (?:about|for|called|named|with|in|of|on)\b|no \w+(?: \w+)? \d+$)/,
+  },
 ];
 
 function matchPattern(words: string): CausePattern | null {
@@ -239,6 +254,11 @@ export function createCauseTally() {
     add(reading: ErrorReading): void {
       byCause[reading.cause] += 1;
       if (reading.cause === "other") others.add(reading.key);
+    },
+    /** `n` errors counted under one cause turned out to be another. */
+    move(from: OutcomeCause, to: OutcomeCause, n: number): void {
+      byCause[from] -= n;
+      byCause[to] += n;
     },
     finish: (): ErrorCauseCounts => ({ byCause: { ...byCause }, otherShapes: others.size }),
   };

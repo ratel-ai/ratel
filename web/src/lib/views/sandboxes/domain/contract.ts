@@ -101,7 +101,14 @@ export const runResponseSchema = z
     path: ["output"],
     message: "A run response has an output.",
   });
-export type RunResponse = z.infer<typeof runResponseSchema>;
+type ContainerResponse = z.infer<typeof runResponseSchema>;
+/**
+ * The answer that a run keeps. `cachedTokens` is the part of the input that came from the prompt
+ * cache. Only the reference agent gives it: the contract of a container does not name it.
+ */
+export type RunResponse = Omit<ContainerResponse, "usage"> & {
+  usage?: NonNullable<ContainerResponse["usage"]> & { cachedTokens?: number };
+};
 
 /** The `run-request` of the smoke check: the example, the default params, simulated tools. */
 export function smokeRequest(config: RatelYaml, runId: string) {

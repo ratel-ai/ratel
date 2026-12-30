@@ -40,6 +40,7 @@ import {
 } from "../schema";
 import type {
   InvokeOutcome,
+  NormalizedEvent,
   SearchType,
   StepDraft,
   StoredTurn,
@@ -56,11 +57,12 @@ import {
   chCountUnbuilt,
   chNewestReceivedFrom,
   chProjectsWithUnbuilt,
+  chSdkCalls,
   chTurnEventHits,
   chTurnEvents,
 } from "./clickhouse-reads";
 import { writeTurnTracesToClickHouse } from "./clickhouse-write";
-import { otlpTurnKey } from "./run-traces";
+import { otlpTurnKey, runEnd, sdkRunTraces } from "./run-traces";
 import { fillTurnSources } from "./sources";
 
 /**
@@ -328,6 +330,24 @@ export async function loadRunTraceTurns(
     turns.push(...rows.map(toStoredTurn));
   }
   return withSteps(turns, db);
+}
+
+/** How far past its runs the read of the SDK's calls goes: the clocks of the two exports differ. */
+const SDK_CALL_SLACK_MS = 60_000;
+
+/** The traces, of these runs, whose calls the SDK reported too ({@link sdkRunTraces}). */
+export async function findSdkRunTraces(
+  projectId: string,
+  runs: readonly NormalizedEvent[],
+): Promise<Set<string>> {
+  if (runs.length === 0) return new Set();
+  const calls = await chSdkCalls(await telemetryReadClient(), projectId, {
+    traceIds: [...new Set(runs.flatMap((run) => run.traceId ?? []))],
+    sessionIds: [...new Set(runs.map((run) => run.sessionId))],
+    from: new Date(Math.min(...runs.map((run) => run.occurredAt)) - SDK_CALL_SLACK_MS),
+    to: new Date(Math.max(...runs.map(runEnd)) + SDK_CALL_SLACK_MS),
+  });
+  return sdkRunTraces(runs, calls);
 }
 
 const STORED_TURN = {

@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { cache, type ReactNode } from "react";
 import { DatasetsList } from "@/components/console/evals/DatasetsList";
 import { DatasetActions, DatasetView } from "@/components/console/evals/DatasetView";
-import { EvalsList, NewEvalButton } from "@/components/console/evals/EvalsList";
+import { EvalsList, NewEvalLink } from "@/components/console/evals/EvalsList";
 import { EvalActions, EvalView } from "@/components/console/evals/EvalView";
 import { NewDatasetDialog } from "@/components/console/evals/NewDatasetDialog";
 import { RunView } from "@/components/console/evals/RunView";
@@ -120,24 +120,17 @@ const readEvals = cache(async (projectId: string) => {
   return { ...context, ...loaded, servers };
 });
 
-/** "New eval", for a reader who can edit; `openNew` opens its dialog at once. */
-export async function EvalsActions({
-  projectId,
-  openNew,
-}: {
-  projectId: string;
-  openNew: boolean;
-}) {
-  const read = await readEvals(projectId);
-  if ("unavailable" in read || !read.canEdit) return null;
-  return <NewEvalButton projectId={read.model.projectId} dialog={read.dialog} openNew={openNew} />;
+export async function EvalsActions({ projectId }: { projectId: string }) {
+  const context = await pageContext(projectId);
+  if ("unavailable" in context) return null;
+  return <NewEvalLink projectId={context.project.id} canEdit={context.canEdit} />;
 }
 
 export async function EvalsBody({ projectId }: { projectId: string }) {
   const read = await readEvals(projectId);
   if ("unavailable" in read) return read.unavailable;
   return (
-    <EvalsList model={read.model} canEdit={read.canEdit}>
+    <EvalsList model={read.model} dialog={read.dialog} canEdit={read.canEdit}>
       <ServersList projectId={read.project.id} servers={read.servers} />
       {await judgeSettings(read.project.id)}
     </EvalsList>
@@ -148,6 +141,7 @@ export async function EvalsBody({ projectId }: { projectId: string }) {
 
 type ServerIds = { projectId: string; serverId: string };
 
+/** The header and the body read the server one time per request. */
 const readServer = cache(async (projectId: string, serverId: string) => {
   const context = await pageContext(projectId);
   if ("unavailable" in context) return context;
@@ -158,12 +152,14 @@ const readServer = cache(async (projectId: string, serverId: string) => {
         { projectId: project.id, organizationId: organization.id },
         serverId,
         mcpEvalDeps(),
+        // The page reads them after it shows: DNS can be slow.
+        { aliases: "later" },
       ),
       dialogData(project.id),
     ]),
   );
   if (!found.ok) notFound();
-  return { ...context, server: found.server, dialog };
+  return { ...context, server: found.server, library: dialog.library };
 });
 
 export async function ServerName({ projectId, serverId }: ServerIds) {
@@ -174,17 +170,26 @@ export async function ServerName({ projectId, serverId }: ServerIds) {
 export async function ServerDescription({ projectId, serverId }: ServerIds) {
   const read = await readServer(projectId, serverId);
   if ("unavailable" in read) return null;
-  const { repository, entryPoint } = read.server;
-  return `MCP server · ${repository ?? "no linked repository"} · ${entryPoint}`;
+  const { codeName, repository, entryPoint } = read.server;
+  return [
+    "MCP server",
+    codeName ? `${codeName} in the code` : null,
+    repository ?? "no linked repository",
+    entryPoint,
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
 }
 
-/** "New eval", for a reader who can edit a server that can run. */
+/** "New eval", after the first eval: before it, the sequence of the setup has the button. */
 export async function ServerHeaderActions({ projectId, serverId }: ServerIds) {
   const read = await readServer(projectId, serverId);
-  if ("unavailable" in read || !read.canEdit || read.server.problem !== null) return null;
-  return (
-    <ServerActions projectId={read.project.id} server={read.server} library={read.dialog.library} />
-  );
+  if ("unavailable" in read || !read.canEdit) return null;
+  const { project, server, library } = read;
+  if (server.problem !== null || server.evals.length === 0 || server.tools.length === 0) {
+    return null;
+  }
+  return <ServerActions projectId={project.id} server={server} library={library} />;
 }
 
 export async function ServerBody({ projectId, serverId }: ServerIds) {
@@ -194,6 +199,7 @@ export async function ServerBody({ projectId, serverId }: ServerIds) {
     <ServerView
       projectId={read.project.id}
       server={read.server}
+      library={read.library}
       canEdit={read.canEdit}
       isAdmin={read.isAdmin}
       now={new Date().toISOString()}

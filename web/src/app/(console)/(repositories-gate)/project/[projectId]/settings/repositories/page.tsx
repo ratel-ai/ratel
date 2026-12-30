@@ -164,7 +164,7 @@ async function RepositoriesSettingsBody({
       firstBuild={
         firstBuild
           ? {
-              href: wizardHref(scope.project.id, "repository"),
+              href: wizardHref(scope.project.id, "agent"),
               label: sandboxEntryWords(offer !== "none").firstAgent,
             }
           : null
@@ -218,7 +218,7 @@ async function repositoryChecklist(input: {
       tracesDocs: TRACES_DOCS,
       commitDocs: COMMIT_DOCS,
       evals: `${projectRoot(projectId)}/evals`,
-      sandboxes: wizardHref(projectId, "repository"),
+      sandboxes: wizardHref(projectId, "agent"),
     },
   });
 }

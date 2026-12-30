@@ -26,9 +26,12 @@ export function fixRef(projectId: string, fix: Pick<Fix, "id" | "title">): Linea
   return withHref(lineageFixRef(fix.id, fix.title), projectId);
 }
 
-/** The insight a fix resolves, when it resolves one. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The stored insight a fix resolves, when it resolves one: a missing ability has no row, so none. */
 export function insightIdOf(fix: Pick<Fix, "issues">): string | null {
-  return fix.issues[0]?.id ?? null;
+  const id = fix.issues[0]?.id;
+  return id && UUID.test(id) ? id : null;
 }
 
 /**

@@ -9,6 +9,7 @@ import { dismissCraftProposal, restoreCraftProposal } from "@/lib/synthesis/tool
 import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
 import { FOUND_ISSUE_KIND } from "@/lib/views/health/issue-judge/found-rows";
 import { MODEL_READ_KIND, readQuestion } from "@/lib/views/health/issue-judge/read-questions";
+import { MISSING_ABILITY_KIND } from "@/lib/views/health/missing-abilities/model";
 import {
   decideSessionIssues,
   MAX_SUBJECT_KEY,
@@ -24,7 +25,8 @@ const logger = getLogger("fixes/archive");
  * can see no benefit in: a session issue (`trace_session_issues.archived_at`), an Agent health
  * issue (`trace_signals.status = muted`, any kind), a session issue's fix (`fix_archived_at`, what
  * "Dismiss" writes), a drafted fix (`tool_craft_proposals.status = dismissed`) and a rewrite
- * (`match_quality_proposals.status = dismissed`). An archived object is kept, and no signal run
+ * (`match_quality_proposals.status = dismissed`). A tool to build for a missing ability has no row:
+ * one is written under its hash (`trace_session_issues`, `missing_ability`) and marks only the fix. An archived object is kept, and no signal run
  * brings it back by itself.
  *
  * The caller resolves the project and its organization's switch; with it off everything here is
@@ -34,7 +36,7 @@ const logger = getLogger("fixes/archive");
 
 export const ISSUE_KINDS = ["session_issue", "health_issue"] as const;
 export type ArchiveIssueKind = (typeof ISSUE_KINDS)[number];
-export const FIX_KINDS = ["session_fix", "drafted_fix", "rewrite"] as const;
+export const FIX_KINDS = ["session_fix", "drafted_fix", "rewrite", "ability_fix"] as const;
 export type ArchiveFixKind = (typeof FIX_KINDS)[number];
 
 /** An issue: the stored session issues it stands for, a session issue by its kind and subject (the page's id), or one Agent health signal. */
@@ -47,7 +49,8 @@ export type IssueRef =
 export type FixRef =
   | { kind: "session_fix"; issueIds: readonly string[] }
   | { kind: "drafted_fix"; proposalId: string }
-  | { kind: "rewrite"; proposalId: string };
+  | { kind: "rewrite"; proposalId: string }
+  | { kind: "ability_fix"; subjectKey: string };
 
 export type ArchiveRefusal = "forbidden" | "invalid" | "unchanged" | "replaced";
 
@@ -265,6 +268,18 @@ async function changeFixArchived(
       ? await deps.decideSessionIssues(input.projectId, ref.issueIds, "dismissed", now)
       : await deps.restoreSessionIssueFixes(input.projectId, ref.issueIds, now);
     return changed > 0 ? { ok: true, changed } : unchanged(archived, "fix");
+  }
+  if (ref.kind === "ability_fix") {
+    if (typeof ref.subjectKey !== "string" || !/^[0-9a-f]{16}$/.test(ref.subjectKey))
+      return INVALID;
+    const done = await deps.setSessionIssueArchivedBySubject(
+      input.projectId,
+      { kind: MISSING_ABILITY_KIND, subjectKey: ref.subjectKey },
+      archived,
+      input.by,
+      now,
+    );
+    return done ? { ok: true, changed: 1 } : unchanged(archived, "fix");
   }
   if (ref.kind === "drafted_fix" || ref.kind === "rewrite") {
     if (!isId(ref.proposalId)) return INVALID;

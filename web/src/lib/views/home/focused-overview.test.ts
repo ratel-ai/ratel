@@ -21,6 +21,7 @@ import { type HealthPageModel, windowOptionsForPlan } from "@/lib/readings/trace
 import { formOf, formWidget } from "@/lib/views/dashboards/widget";
 import { MOCK_HEALTH_MODEL } from "@/lib/views/health/mock-fixture";
 import { pendingHealthModel } from "@/lib/views/health/page-model";
+import { taskEconomicsReport } from "@/lib/views/health/task-economics/model";
 import type { DashboardItem } from "@/lib/views/home/dashboard-items";
 import {
   type FocusedOverviewData,
@@ -33,9 +34,11 @@ import {
   changeLayout,
   DEFAULT_LAYOUT,
   dashboardItemId,
+  defaultLayout,
   OVERVIEW_WIDGETS,
   type OverviewLayout,
   type OverviewWidgetId,
+  offeredWidgets,
 } from "@/lib/views/overview-layout/domain/layout";
 import { topologyModel } from "@/lib/views/project-entities/topology";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
@@ -240,12 +243,55 @@ test("the page is the person's layout: their order, and no removed widget", asyn
     "health",
     "alerts",
   ]);
-  // The agent's block is the setup's: the page draws it only with its panel.
-  const widgets = OVERVIEW_WIDGETS.filter((id) => id !== "agent");
+  // The agent's block is the setup's: the page draws it only with its panel. Successful tasks is
+  // offered only with `sentimentAnalysis` on, which this layout has off.
+  const widgets = OVERVIEW_WIDGETS.filter((id) => id !== "agent" && id !== "tasks");
   for (const id of widgets) {
     const others = OVERVIEW_WIDGETS.filter((other) => other !== id);
     assert.deepEqual(order(page(await load({}, { layout: removed(...others) }))), [id], "alone");
   }
+});
+
+/** The layout with `sentimentAnalysis` on: Successful tasks is offered, under the alerts. */
+const WITH_TASKS = defaultLayout(offeredWidgets(false, { tasks: true }));
+const TASK_ECONOMICS = async () =>
+  taskEconomicsReport({
+    windowDays: 7,
+    from: new Date(NOW.getTime() - 7 * 86_400_000),
+    to: NOW,
+    groups: [
+      { day: "2026-11-23", result: "completed", tasks: 8, pricedTasks: 8, costUsd: 0.8 },
+      { day: "2026-11-23", result: "not_completed", tasks: 2, pricedTasks: 2, costUsd: 0.2 },
+    ],
+    previousGroups: [],
+    intentTasks: [],
+    intentOf: new Map(),
+    capped: false,
+    minTasks: 10,
+  });
+
+test("with sentimentAnalysis on, Successful tasks is on the page, under the alerts, and alone too", async () => {
+  const data = await load({ taskEconomics: TASK_ECONOMICS }, { layout: WITH_TASKS });
+  assert.deepEqual(order(page(data)), [
+    "metrics",
+    "topology",
+    "health",
+    "attention",
+    "alerts",
+    "tasks",
+  ]);
+  const others = OVERVIEW_WIDGETS.filter((id) => id !== "tasks");
+  const alone = others.reduce<OverviewLayout>(
+    (layout, widget) =>
+      changeLayout(layout, { kind: "remove", widget }, offeredWidgets(false, { tasks: true })),
+    WITH_TASKS,
+  );
+  const html = page(await load({ taskEconomics: TASK_ECONOMICS }, { layout: alone }));
+  assert.deepEqual(order(html), ["tasks"]);
+  assert.match(
+    visibleText(html),
+    /Tasks ?10.*Success rate ?80%.*Successful tasks ?8.*Cost per successful task ?\$0\.13/,
+  );
 });
 
 test("no widgets is one line, with Edit, or with Add widget in edit mode", async () => {
@@ -386,7 +432,12 @@ test("each widget leads somewhere", async () => {
 test("the Add widget dialog lists what the server offers", () => {
   assert.deepEqual(
     offeredTo(DEFAULT_LAYOUT).map(({ id }) => id),
-    // Without the agents the agent's block is not offered.
+    // Without the agents the agent's block is not offered, and without `sentimentAnalysis`
+    // neither is Successful tasks.
+    OVERVIEW_WIDGETS.filter((id) => id !== "agent" && id !== "tasks"),
+  );
+  assert.deepEqual(
+    offeredTo(WITH_TASKS).map(({ id }) => id),
     OVERVIEW_WIDGETS.filter((id) => id !== "agent"),
   );
   assert.deepEqual(

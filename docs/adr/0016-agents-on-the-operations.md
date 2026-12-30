@@ -72,7 +72,10 @@ the organization, the user when a person started the work (none for proactive wo
 the thread, the model, the tokens and the cost. Before each model call the run reserves the call's
 worst case, as `SpendMeter` does for simulations: its input estimated high (three characters a
 token) and its whole output cap (each call sets `maxOutputTokens`). It stops when that may pass the
-run's budget, so no run ends above it.
+run's budget. The part of the prompt that the step before left in Claude's cache counts at the price
+of a cache read, because the worst case would stop a long run with much of its budget not used. When
+the cache loses that part early, a run can pass its budget with one step. A run whose budget is held
+under another limit (an investigation) keeps the worst case, and so do the edition's caps.
 
 **Limits live in the platform edition, not in core.** Before each model call the run asks the
 `EntitlementsPort` for agent budget, with the organization, the user and the call's worst case

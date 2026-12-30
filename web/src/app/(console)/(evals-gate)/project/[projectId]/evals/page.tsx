@@ -9,16 +9,16 @@ export const metadata = { title: "Evals" };
 
 type EvalsPageProps = {
   params: Promise<{ projectId: string }>;
-  searchParams: Promise<{ new?: string | string[] }>;
 };
 
 /**
- * How each eval scores over its runs: the chart, then the evals. `?new=1` opens "New eval".
+ * How each eval scores over its runs: the chart, then the evals. `?new=1` opens the
+ * dialog of an eval on a sandbox.
  *
  * Synchronous: the page draws its header, "New eval" in a small Suspense, then the body in its
  * own, so a click shows the header before any read.
  */
-export default function EvalsPage({ params, searchParams }: EvalsPageProps) {
+export default function EvalsPage({ params }: EvalsPageProps) {
   return (
     <Page>
       <ConsoleHeader
@@ -26,8 +26,8 @@ export default function EvalsPage({ params, searchParams }: EvalsPageProps) {
         description={EVALS_DESCRIPTION}
         actions={
           <Suspense fallback={<Skeleton className="h-8 w-24" />}>
-            {Promise.all([params, searchParams]).then(([{ projectId }, query]) => (
-              <EvalsActions projectId={projectId} openNew={query.new === "1"} />
+            {params.then(({ projectId }) => (
+              <EvalsActions projectId={projectId} />
             ))}
           </Suspense>
         }

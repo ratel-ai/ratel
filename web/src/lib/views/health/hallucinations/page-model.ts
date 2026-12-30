@@ -35,6 +35,8 @@ export interface PageFinding {
   kind: string;
   toolId: string;
   requestedToolId: string | null;
+  /** What the finding rests on (`HALLUCINATION_EVIDENCE`). */
+  evidence: string;
   repeats: number;
   worked: boolean;
   occurredAt: Date;
@@ -91,6 +93,8 @@ export interface PageCoverage {
   replies: boolean;
   /** A model read turns in the window (the outcome reading's questions, `model_version`). */
   modelReads: boolean;
+  /** The conversation with the calls' arguments and results (`events.payload.messages` with a tool message). */
+  toolContent: boolean;
 }
 
 /** Why a group could not be checked with what the project sends; null when it could. */
@@ -101,7 +105,13 @@ export function uncheckedReason(group: HallucinationGroup, coverage: PageCoverag
         ? null
         : "This project sends neither the tool name the agent asked for nor the text of its errors.";
     case "input":
-      return coverage.errorText ? null : "This project's errors carry no text, only their type.";
+      return coverage.errorText || coverage.toolContent
+        ? null
+        : "This project's errors carry no text, only their type.";
+    case "answer":
+      return coverage.toolContent || coverage.replies
+        ? null
+        : "This project sends no conversation, so an answer cannot be compared with what its tools returned.";
     case "completion":
       return coverage.replies
         ? null
@@ -110,29 +120,49 @@ export function uncheckedReason(group: HallucinationGroup, coverage: PageCoverag
 }
 
 /**
- * Kinds whose group was checked but which need more than rules, with why
- * they were not: `done_but_person_says_not` stands on the outcome reading's
- * model answer that a reply over a failed trace says the work is done
- * (`outcomes/fusion.ts`, cause `false_success`), so without a model reading
- * replies it cannot be found.
+ * Kinds whose group was checked but which need more than the group's rules, with why they were
+ * not: `done_but_person_says_not` stands on the outcome reading's model answer that a reply over
+ * a failed trace says the work is done (`outcomes/fusion.ts`, cause `false_success`), so without
+ * a model reading replies it cannot be found; `wrong_reference` and `reply_contradicts_result`
+ * read the conversation with the calls' arguments and results (`content-rules.ts`), so without it
+ * they cannot be found.
  */
 export function uncheckedKinds(
   coverage: PageCoverage,
   findings: readonly PageFinding[],
 ): Array<{ kind: HallucinationKind; reason: string }> {
   const found = (kind: HallucinationKind) => findings.some((finding) => finding.kind === kind);
-  return !coverage.modelReads && coverage.replies && !found("done_but_person_says_not")
-    ? [
-        {
-          kind: "done_but_person_says_not",
-          reason:
-            "No model reads this project's replies, so a reply a model reads as done over a failure is not checked.",
-        },
-      ]
-    : [];
+  const out: Array<{ kind: HallucinationKind; reason: string }> = [];
+  if (!coverage.modelReads && coverage.replies && !found("done_but_person_says_not"))
+    out.push({
+      kind: "done_but_person_says_not",
+      reason:
+        "No model reads this project's replies, so a reply a model reads as done over a failure is not checked.",
+    });
+  if (!coverage.toolContent) {
+    const reason =
+      "This project sends no tool arguments or results, so the record a call used and the answer cannot be compared with what was asked and returned.";
+    for (const kind of ["wrong_reference", "reply_contradicts_result"] as const)
+      if (!found(kind)) out.push({ kind, reason });
+    if (!found("unknown_reference"))
+      out.push({
+        kind: "unknown_reference",
+        reason:
+          "This project sends no tool arguments or results, so a record that was not found cannot be told from one the person mistyped.",
+      });
+  }
+  return out;
+}
+
+/** How many of the newest turns with a call carry the agent's reply in words (`page-queries.ts`, `loadReplyShare`). */
+export interface ReplyShare {
+  turns: number;
+  withReply: number;
 }
 
 export interface HallucinationsPageInput {
+  /** Read only when nothing was found; null when it was not. */
+  replyShare?: ReplyShare | null;
   projectId: string;
   windowDays: WindowDays;
   findings: readonly PageFinding[];
@@ -170,6 +200,8 @@ export interface HallucinationsPageModel {
   aliases: StoredAlias[];
   /** How tools were checked when the rules had nothing to read: by name. Null: the rules checked them, or nothing could. */
   toolNames: ToolNameCheck | null;
+  /** How many turns carried a reply to check, when nothing was found. */
+  replyShare: ReplyShare | null;
 }
 
 const share = (part: number, whole: number): number => (whole === 0 ? 0 : part / whole);
@@ -234,6 +266,7 @@ const EVERYTHING: PageCoverage = {
   errorText: true,
   replies: true,
   modelReads: true,
+  toolContent: true,
 };
 
 export function buildHallucinationsPage(
@@ -289,6 +322,7 @@ export function buildHallucinationsPage(
     capped: input.capped,
     aliases: [...(input.aliases ?? [])],
     toolNames: (input.toolNames?.callsOnWorking ?? 0) > 0 ? (input.toolNames ?? null) : null,
+    replyShare: input.replyShare ?? null,
   };
 }
 
@@ -320,5 +354,6 @@ export function unavailableHallucinationsPage(
     capped: false,
     aliases: [],
     toolNames: null,
+    replyShare: null,
   };
 }

@@ -18,6 +18,7 @@ import {
 import { emitterCostUsd } from "./emitter-cost";
 import { timeToFirstTokenMs } from "./first-token";
 import { type AgentSpanDedupe, isAnchor, isDedupedAgentSpan, isExecuteTool } from "./group";
+import { callTime } from "./reconstruct";
 import {
   type StoredSpanEvent,
   type StoredSpanLink,
@@ -132,6 +133,8 @@ const RELEASE_KEYS = [
 export interface OtelSpanRowOptions {
   /** The project's price book (RC-482); absent, the current built-in prices; unknown, no cost. */
   prices?: BatchPrices;
+  /** When a queued export arrived: the day of the price of a call with a broken clock. Absent, now. */
+  receivedAt?: Date;
   /**
    * The export's span dimensions, which ingest derives one time
    * (`lib/otlp/dimensions`). They are never derived here: without them, or for
@@ -215,6 +218,7 @@ export function toOtelSpanRows(
               cache_write_tokens: intColumn(attrNumber(span.attributes, GEN_AI.usageCacheCreation)),
             },
             options.prices,
+            callTime(span.startUnixMs, options.receivedAt),
           ) ?? emitterCostUsd(span.attributes));
     const custom = spanCustomAttributes(span);
     const retained = retainedAttributes(

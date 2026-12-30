@@ -474,6 +474,58 @@ test("get_fix by insightId returns the change and the chain trace â†’ insight â†
   );
 });
 
+test("get_fix returns a hallucination's fix with its steps, where it happens, its test and its conversations", async () => {
+  const made: Fix = {
+    ...fix,
+    id: "hallucination:lookup_first",
+    source: "hallucination",
+    sourceId: "lookup_first",
+    aliases: [],
+    detail: {
+      source: "hallucination",
+      occurrences: 12,
+      found: 48,
+      capped: false,
+      windowDays: 30,
+      change: "Look the ID up first.",
+      steps: ["Say where the ID comes from."],
+      places: [
+        {
+          tool: "get_order",
+          change: "Get order_id from find_order.",
+          occurrences: 12,
+          firstAt: "2026-10-01T10:00:00.000Z",
+        },
+      ],
+      test: "The first call works.",
+      cases: [
+        {
+          turnId: "turn-1",
+          kind: "Unknown record",
+          tool: "get_order",
+          ask: "Where is my order?",
+          got: "order_id: A-1",
+          want: "order_id: A-7",
+          href: "/traces/turn-1",
+        },
+      ],
+    },
+  };
+  const out = data<{ fix: { id: string; change: Record<string, unknown> } }>(
+    await run("get_fix", { fixId: made.id }, [], {
+      loadProjectFixes: async () => ({ ...model, open: [made] }),
+    }),
+  );
+  assert.equal(out.fix.id, made.id);
+  assert.deepEqual(out.fix.change, {
+    type: "agent_change",
+    steps: ["Look the ID up first.", "Say where the ID comes from."],
+    places: [{ tool: "get_order", change: "Get order_id from find_order.", occurrences: 12 }],
+    test: "The first call works.",
+    examples: [{ turnId: "turn-1", href: "/traces/turn-1" }],
+  });
+});
+
 test("get_fix needs fixId or insightId, and an unknown fix is not found", async () => {
   const none = await run("get_fix", {});
   assert.equal(none.ok, false);

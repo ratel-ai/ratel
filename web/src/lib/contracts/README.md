@@ -39,6 +39,11 @@ open-source session and the database gate (`platform/db/request.ts`) wait on it,
 Components nothing they answer is prerendered into the build. Outside Next (a unit test, a script)
 it resolves at once; every other refusal Next raises still throws.
 
+`next-control-flow.ts` is `controlFlowDigest()`: the digest of an error that Next throws as control
+flow (`redirect()`, `notFound()`, the end of a prerender), the same set as Next's `unstable_rethrow`.
+The span helpers (`timing-spans.ts`, `feature-spans.ts`) record it as the span's outcome, never as an
+error. It does not import Next; its test holds the digests against Next's own errors.
+
 `agent-setup-prompt.ts` is the prompt a person copies into their coding agent to set Ratel up from
 nothing (`agentSetupPrompt`): `ratel connect`, the MCP server added with the client's own command
 (a restart when the client does not load it at once), then `onboarding_status`. The Cloud edition
@@ -79,8 +84,10 @@ keeps their snapshots. Evals depend on sandboxes, so the composition root
 (`lib/composition/registry.ts`) wires the evals answer into the sandboxes registration.
 
 `eval-judge.ts` is the judge of evals: one yes or no question about a trial, with a reason from a
-fixed list. The port supplies the model and says who pays. `eval-judge.contract.ts` is the test every
-adapter passes. The composition port is optional.
+fixed list. `eval-judge-evidence.ts` makes the text that the judge reads: each tool call has its
+share of the space, and a cut text says what is missing, also in the reason. The port supplies the
+model and says who pays. `eval-judge.contract.ts` is the test every adapter passes. The composition
+port is optional.
 
 `sandbox-builder.ts` is `SandboxBuilderPort`, the builder of a code agent's simulated sandbox, a
 Ratel Cloud feature. `build(request, tools)` gets plain data (the agent's facts, the commit, up to
@@ -173,6 +180,13 @@ the reader belongs to opens, whichever is active.
 `MODEL_CALL_TRACER` (the tracer whose spans the self-telemetry export selects) and
 `selfTelemetryProjectId` (the project those calls are not exported for). The core's model-call seam
 and the edition's copy start their spans with it, and `platform/otel/ratel-export.ts` selects them.
+`setSpanSubject` says whose text a span holds (ids of organizations and projects, in this process
+only, never exported). The text guard of the exports reads it (`platform/otel/text-guard.ts`): an
+edition with `TelemetryPort.organizationsWithExportableText` exports the text of the organizations
+that it names only, and a span with no subject exports no text there.
+`withAgentText` marks work with an agent's words, which can come from any organization of a user: it
+exports no text there. `spansWithExportableText` is the decision itself, for the guard and for an
+edition's tests.
 
 `timing-spans.ts` is the console's timing marks, shared so the edition marks its own slots the same way: `timed(name, work)`: one span named `name` on the `ratel/perf` tracer around a step of a console page, under the request's span, so server traces show where a page spends its time. Marks: `console.scope` and `console.session` (`getConsoleScope`), `flag.enabled` (each `featureEnabled`, with `flag.key` and `flag.source`), `flag.organizations` (`organizationIdsWithFeature`), `overview.layout`, `overview.agent`, `overview.load`, `dashboard.read`, `dashboard.widgets`, `dashboard.form`, `traces.sessions`, `traces.facets`, `traces.diagnostics`, `health.model`, `health.tasks`, `health.fixes`, `health.state`; in the edition, `ee.gate.auth`, `ee.gate.launch_access` (the console access gate), `ee.session` (`getSessionContext`), `ee.nav.hidden` (each organization the rail lists) and `ee.platform_admin` (the account menu). A name or a string attribute that is not an identifier is dropped, and a failure records the error's type only. Each mark prints `[perf] <name> <ms> ms` in development, or wherever `logging.perfSpans` (`RATEL_PERF_LOG`) is on. The edition marks its gate, session and billing nav with it.
 
@@ -227,9 +241,12 @@ edition's model proxy read the same table, so a model never goes to a global or 
 answers closed questions (yes/no, choice) about one piece of content with a probability. The file
 holds the request, answer and usage types, the failure (`ClosedQuestionError`, one class on both
 sides of the boundary), the request sizing (`estimate*`, `packBatches`) and the port:
-`configured()` and `client({ feature, projectId })`. The outcome reading behind Sentiment analysis
-(`readings/trace-signals/outcomes`) asks it; the edition's client records each call through the
-model-call seam. The open-source edition has none: nothing is asked and the reading is rule-only.
+`vendor`, `configured()` and `client({ feature, projectId })`. An engine that names its `vendor` is
+asked only for an organization with that decision vendor (ADR-0034); one that names none serves every
+organization. The outcome reading behind Sentiment analysis (`readings/trace-signals/outcomes`) and
+the session issue checks (`views/health/issue-judge`) ask it; the edition's client records each call
+through the model-call seam. The open-source edition has none: the questions go to the decision vendor
+(`readings/decisions/closed-questions.ts`), and with no vendor configured nothing is asked.
 
 `trace-metering.ts` and `analysis-filter.ts` are optional ports with an open-source default, so
 `composition.traceMetering` and `composition.analysisFilter` are always there. The first decides

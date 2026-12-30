@@ -16,18 +16,21 @@ export function SeeMoreList<T>({
   items,
   itemKey,
   children,
+  step = SEE_MORE_STEP,
   ...rest
 }: {
   items: readonly T[];
+  /** Items shown at first and added by each "See more". */
+  step?: number;
   itemKey: (item: T) => string;
   children: (item: T) => ReactNode;
 } & Record<`data-${string}`, string>) {
-  const [shown, setShown] = useState(SEE_MORE_STEP);
-  const more = nextCount(items.length, shown);
+  const [shown, setShown] = useState(step);
+  const more = nextCount(items.length, shown, step);
   return (
     <div className="flex flex-col gap-2">
       <ul className="flex flex-col border-t border-line" {...rest}>
-        {batches(items, shown).map((batch, index) => (
+        {batches(items, shown, step).map((batch, index) => (
           <Batch key={itemKey(batch[0] as T)} animate={index > 0}>
             {batch.map((item) => (
               <li key={itemKey(item)}>{children(item)}</li>
@@ -41,7 +44,7 @@ export function SeeMoreList<T>({
           size="sm"
           className="self-start"
           data-see-more=""
-          onClick={() => setShown((count) => count + SEE_MORE_STEP)}
+          onClick={() => setShown((count) => count + step)}
         >
           See more
           <span className="text-fg-subtle tabular-nums">{formatCount(items.length - shown)}</span>

@@ -3,6 +3,7 @@ import type { SessionUser } from "@/lib/contracts/session";
 import { getDb } from "@/lib/platform/db/client";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/gate";
 import {
   type LayoutDeps,
   type LayoutReader,
@@ -39,7 +40,8 @@ export function webLayoutReader(
 export const webLayoutDeps: LayoutDeps = {
   reader: webLayoutReader(),
   store: () => createDrizzleOverviewLayoutStore(getDb()),
-  offered: async (projectId) => offeredWidgets(await setupFor(projectId)),
+  offered: async (projectId) =>
+    offeredWidgets(await setupFor(projectId), { tasks: await tasksOfferedFor(projectId) }),
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
   source: async () => ({ kind: "web" }),
 };
@@ -64,6 +66,12 @@ export function pageLayout(
       return { layout, revision, undo, read: true };
     },
   });
+}
+
+/** Successful tasks is offered while the organization has `sentimentAnalysis` on; a failed decision is off. */
+export async function tasksOfferedFor(projectId: string): Promise<boolean> {
+  const scope = await findProjectScope(projectId);
+  return scope !== null && (await sentimentAnalysisEnabled(scope.organization).catch(() => false));
 }
 
 /** The signed-in person sees the project: the agent's block is offered. */

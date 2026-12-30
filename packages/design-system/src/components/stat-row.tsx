@@ -83,8 +83,9 @@ export function Stat({ label, value, delta, hint, trend, href, peek }: StatProps
           label
         )}
       </dt>
-      {/* min-w-0: a value given as a truncating element (a name) ends in an ellipsis instead of spilling out of the cell. */}
-      <dd className="mt-1 flex min-w-0 items-baseline gap-2">
+      {/* min-w-0: a value given as a truncating element (a name) ends in an ellipsis instead of spilling out of the cell.
+          flex-wrap: in a narrow cell the change goes under the value instead of over it. */}
+      <dd className="mt-1 flex min-w-0 flex-wrap items-baseline gap-x-2">
         <span className="min-w-0 numeral text-fg">{value}</span>
         {delta ? <Delta {...delta} /> : null}
       </dd>

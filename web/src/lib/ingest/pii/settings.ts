@@ -9,11 +9,12 @@ import { overridesFor, type PiiOverrides, selectedTypes } from "@/lib/ingest/pii
 import type { MaskStyle } from "@/lib/ingest/pii/types";
 
 /**
- * The mask styles a project can choose: the page offers labels only. Ingest can mask the other
- * styles (`MASK_STYLES`), but a choice the page cannot show is not saved, and a stored one is
- * read as a label, so that ingest masks as the page shows.
+ * The one mask style of a project: a label with a code of the value (`[EMAIL_3f9a1c]`), so that two
+ * people stay two people in a trace. Ingest can mask the other styles (`MASK_STYLES`), but a choice
+ * the page cannot show is not saved, and a stored one is read as this one, so that ingest masks as
+ * the page shows.
  */
-const OFFERED_MASK_STYLES = ["label"] as const satisfies readonly MaskStyle[];
+export const PROJECT_MASK_STYLE = "hashed" as const satisfies MaskStyle;
 
 /**
  * What a project chose for PII Redaction. Safe for the browser.
@@ -35,7 +36,7 @@ export const DEFAULT_PII_SETTINGS: PiiSettings = {
   enabled: false,
   preset: "standard",
   overrides: {},
-  maskStyle: "label",
+  maskStyle: PROJECT_MASK_STYLE,
   rules: [],
 };
 
@@ -43,7 +44,7 @@ const schema = z.strictObject({
   enabled: z.boolean(),
   preset: z.enum(PII_PRESETS).default("standard"),
   overrides: z.record(z.string(), z.boolean()),
-  maskStyle: z.enum(OFFERED_MASK_STYLES),
+  maskStyle: z.literal(PROJECT_MASK_STYLE),
   /** Checked by `checkCustomRules`, which says what is wrong. */
   rules: z.unknown().optional(),
 });
@@ -90,9 +91,7 @@ export function settingsOfRow(row: {
     enabled: row.enabled,
     preset,
     overrides: overridesFor(preset, selectedTypes({ preset, overrides })),
-    maskStyle: (OFFERED_MASK_STYLES as readonly string[]).includes(row.maskStyle)
-      ? (row.maskStyle as MaskStyle)
-      : DEFAULT_PII_SETTINGS.maskStyle,
+    maskStyle: PROJECT_MASK_STYLE,
     rules: readCustomRules(row.customRules),
   };
 }

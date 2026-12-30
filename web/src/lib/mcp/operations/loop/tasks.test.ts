@@ -754,3 +754,22 @@ test("change_task_scorer runs the real action end to end with the console's pars
     tool: "hold_fare",
   });
 });
+
+test("change_task_simulation does not find a tool to build for a caller that may not read content", async () => {
+  const params = { taskId: TASK, fixId: "ability:abc123", action: "draft", change: emptyChange() };
+  const changed: unknown[] = [];
+  const over = (mayRead: boolean): Partial<TaskOperationDeps> => ({
+    mayRead: async () => mayRead,
+    changeTaskSimulation: async (raw) => {
+      changed.push(raw);
+      return { ok: true, message: "Saved." };
+    },
+  });
+  assert.equal(
+    error(await run("change_task_simulation", params, [], over(false))).error,
+    "not_found",
+  );
+  assert.equal(changed.length, 0);
+  data(await run("change_task_simulation", params, [], over(true)));
+  assert.equal(changed.length, 1);
+});

@@ -1,5 +1,6 @@
 import type { CaseVersion } from "../domain/case";
 import type { Counts, Experiment, Trial, TrialEvidence, TrialOutcome } from "../domain/experiment";
+import type { Outage } from "../domain/outage";
 
 export type NewExperiment = Omit<Experiment, "id" | "state" | "createdAt" | "finishedAt">;
 
@@ -24,13 +25,19 @@ export interface ExperimentStore {
   caseVersions(versionIds: readonly string[]): Promise<CaseVersion[]>;
   /** Some of the running experiments. Each call mixes them, so none waits for an older one. */
   listRunning(limit: number): Promise<Experiment[]>;
+  /** The same, with the ids only: the lane reads them every few seconds. */
+  listRunningIds(limit: number): Promise<Array<Pick<Experiment, "id" | "projectId">>>;
   caseVersion(versionId: string): Promise<CaseVersion | null>;
 
-  /** `pending` to `starting`, while at most `open` trials of the project are open. */
+  /**
+   * `pending` to `starting`, while at most `open` trials of the project are open. At most `limit`
+   * trials in this claim.
+   */
   claimStarts(
     experiment: Pick<Experiment, "id" | "projectId">,
     open: number,
     now: Date,
+    limit?: number,
   ): Promise<Trial[]>;
   /** `starting` to `running`. */
   markRunning(trialId: string, sandboxRunId: string): Promise<void>;
@@ -39,9 +46,23 @@ export interface ExperimentStore {
    * holds the trial: its `startWaitingSince` becomes that time, when it has none.
    */
   releaseStart(trialId: string, waitingSince?: Date): Promise<void>;
+  /** A VM start budget holds the next `limit` pending trials: they wait since `since`, or longer. */
+  holdStarts(experimentId: string, limit: number, since: Date): Promise<void>;
   listRunningTrials(experimentId: string, limit: number): Promise<Trial[]>;
-  /** `running` to `scoring`. False when another process has it. */
-  claimScoring(trialId: string, now: Date): Promise<boolean>;
+  /**
+   * `running` to `scoring`, for the sandbox run that the caller read: the trial can have another one
+   * since. The number of this try, from 1, or null when another process has it.
+   */
+  claimScoring(trial: Pick<Trial, "id" | "sandboxRunId">, now: Date): Promise<number | null>;
+  /** `scoring` back to `pending`: this sandbox run did not start, so nothing was scored. */
+  startAgain(trial: Pick<Trial, "id" | "sandboxRunId">): Promise<void>;
+  /** Ends each `pending` trial of the experiment. Returns their number. */
+  endPending(experimentId: string, outcome: TrialOutcome): Promise<number>;
+  outageOf(experimentId: string): Promise<Outage | null>;
+  /** Replaces the outage that the caller read. False when another process changed it first. */
+  setOutage(experimentId: string, read: Outage | null, next: Outage): Promise<boolean>;
+  /** An agent started at this time: an outage that failed last before it is over. */
+  providerWorked(experimentId: string, at: Date): Promise<void>;
   /** Ends a trial that is not done. */
   finish(trialId: string, outcome: TrialOutcome): Promise<void>;
   /** The scorings that a process left: `scoring` to `running`. */

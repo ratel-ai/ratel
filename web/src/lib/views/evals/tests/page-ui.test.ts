@@ -7,7 +7,7 @@ import { judgeSettings } from "@/app/(console)/(evals-gate)/project/[projectId]/
 import { DatasetsList } from "@/components/console/evals/DatasetsList";
 import { DatasetActions, DatasetView } from "@/components/console/evals/DatasetView";
 import { EvalDialog } from "@/components/console/evals/EvalDialog";
-import { EvalsList, NewEvalButton } from "@/components/console/evals/EvalsList";
+import { EvalsList, NewEvalLink } from "@/components/console/evals/EvalsList";
 import { EvalView } from "@/components/console/evals/EvalView";
 import { NewDatasetDialog } from "@/components/console/evals/NewDatasetDialog";
 import { RunView } from "@/components/console/evals/RunView";
@@ -124,31 +124,36 @@ test("the Evals page is a chart and a table of four columns, with New eval and a
           },
         ],
       },
+      dialog: DIALOG,
       canEdit: true,
     }),
   );
   const text = visibleText(html);
   for (const header of ["Name", "Cases", "Scorers", "Baseline score"])
     assert.ok(text.includes(header), header);
-  // The page draws "New eval" in its header, for a reader who can edit.
-  assert.match(
-    visibleText(
-      render(
-        createElement(NewEvalButton, { projectId: PROJECT_ID, dialog: DIALOG, openNew: false }),
-      ),
-    ),
-    /New eval/,
-  );
   assert.match(html, /Filter evals/);
   assert.match(text, /Refunds\s+75%/, "the legend names the line with its newest score");
   for (const gone of ["Run suite", "Start run", "Cases of", "Experiments"]) {
     assert.ok(!text.includes(gone), `${gone} is not on the Evals page`);
   }
-  // A support session is not told to use New eval.
+  // The page draws "New eval" in its header: the wizard with the goal of an eval.
+  const newEval = render(createElement(NewEvalLink, { projectId: PROJECT_ID, canEdit: true }));
+  assert.match(visibleText(newEval), /New eval/);
+  assert.ok(newEval.includes(`href="/project/${PROJECT_ID}/sandbox-builds/new/agent?for=eval"`));
+  // A support session has no such action, and the empty list does not name it.
+  const noEdit = createElement(NewEvalLink, { projectId: PROJECT_ID, canEdit: false });
+  assert.equal(render(noEdit), "");
+  const empty = createElement(EvalsList, {
+    model: { projectId: PROJECT_ID, chart, rows: [] },
+    dialog: DIALOG,
+    canEdit: true,
+  });
+  assert.match(visibleText(render(empty)), /Use New eval/);
   const readOnly = visibleText(
     render(
       createElement(EvalsList, {
         model: { projectId: PROJECT_ID, chart, rows: [] },
+        dialog: DIALOG,
         canEdit: false,
       }),
     ),
@@ -172,6 +177,7 @@ test("the Evals page draws the judge settings of an edition at its foot, and not
         EvalsList,
         {
           model: { projectId: PROJECT_ID, chart: scoreChart([]), rows: [] },
+          dialog: DIALOG,
           canEdit: true,
         },
         slot,

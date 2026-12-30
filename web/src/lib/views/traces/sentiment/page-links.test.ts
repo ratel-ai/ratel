@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { StoredFailureStreak } from "@/lib/readings/trace-signals/outcomes/kinds";
 import { openProblem, problemPeekId } from "@/lib/views/traces/sentiment/cause-peek";
-import { sentimentLinks, weekLabel } from "@/lib/views/traces/sentiment/page-links";
+import { sentimentLinks, soleRow, weekLabel } from "@/lib/views/traces/sentiment/page-links";
 import {
   buildSentimentPage,
   type PageTurn,
@@ -133,13 +133,19 @@ test("a task status and a reason group narrow the page; a friction reason sets i
     extraTurns: 1,
     lastSeen: null,
     moreRows: 0,
+    taskIds: ["t-1"],
   };
   const example = {
     taskId: "t-1",
     sessionId: "s-1",
     turnIds: ["t-1", "t-2"],
+    turns: 2,
     turnId: "t-2",
+    startedAt: "2026-09-01T09:59:00.000Z",
     endedAt: "2026-09-01T10:00:00.000Z",
+    costUsd: null,
+    tokens: null,
+    cause: "bad_arguments" as const,
     extraTurns: 1,
   };
   const row = {
@@ -156,6 +162,7 @@ test("a task status and a reason group narrow the page; a friction reason sets i
     lastSeen: null,
     avoidable: "agent" as const,
     examples: [example],
+    taskIds: ["t-1"],
   };
   const links = sentimentLinks({
     ...model,
@@ -176,6 +183,9 @@ test("a task status and a reason group narrow the page; a friction reason sets i
       ],
     ],
   );
+  // Its task ids stay on the server.
+  assert.equal("taskIds" in links.reasonGroups[0]!.rows[0]!, false);
+  assert.equal("taskIds" in links.reasonGroups[0]!, false);
   // Each turn of an example task opens in Traces.
   assert.deepEqual(links.reasonGroups[0]!.rows[0]!.examples[0]!.turnHrefs, [
     "/project/p1/traces/turns/t-1",
@@ -186,6 +196,16 @@ test("a task status and a reason group narrow the page; a friction reason sets i
     "/project/p1/traces/turns/t-2",
     "the turn the cause happened in",
   );
+  // A reason with one root cause opens on it; with two, or more past the cap, there is a choice.
+  const [only] = links.reasonGroups;
+  assert.equal(soleRow(only!)?.key, row.key);
+  assert.equal(soleRow({ ...only!, rows: [only!.rows[0]!, only!.rows[0]!] }), null);
+  assert.equal(soleRow({ ...only!, moreRows: 1 }), null);
+  // Every turn of the task is listed in order, the one the cause happened in marked.
+  assert.deepEqual(links.reasonGroups[0]!.rows[0]!.examples[0]!.turnLinks, [
+    { turnId: "t-1", ordinal: 1, href: "/project/p1/traces/turns/t-1", failing: false },
+    { turnId: "t-2", ordinal: 2, href: "/project/p1/traces/turns/t-2", failing: true },
+  ]);
 
   const narrowed = page({
     filters: { ...NO_SENTIMENT_FILTERS, task: "completed_after_friction", reason: "repeated" },

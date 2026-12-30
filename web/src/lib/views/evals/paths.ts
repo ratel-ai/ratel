@@ -8,6 +8,12 @@ export function evalsHref(projectId: string): string {
   return `/project/${projectId}/evals`;
 }
 
+/** The dialog of a new eval on a sandbox, with one sandbox chosen or none. */
+export function newSandboxEvalHref(projectId: string, sandbox: string | null = null): string {
+  const query = new URLSearchParams({ new: "1", ...(sandbox ? { sandbox } : {}) });
+  return `${evalsHref(projectId)}?${query}`;
+}
+
 export function evalHref(projectId: string, evalId: string): string {
   return `${evalsHref(projectId)}/${evalId}`;
 }

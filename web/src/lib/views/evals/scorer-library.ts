@@ -1,7 +1,7 @@
-import { isTrialCheckPath } from "@/lib/contracts/check";
+import { EQUALS_EXPECTED, isTrialCheckPath } from "@/lib/contracts/check";
 import type { Scorer } from "@/lib/views/scorers/types";
 import { currentVersion, type EvalScorer, evalScorerSchema, type ScorerRef } from "./domain/eval";
-import { buildPredefined, PREDEFINED_SCORERS } from "./domain/predefined-scorers";
+import { buildPredefined, needsExpected, PREDEFINED_SCORERS } from "./domain/predefined-scorers";
 import type { EvalStore } from "./ports/eval-store";
 import type { ScorerLibrary } from "./ports/scorer-library";
 
@@ -29,6 +29,8 @@ export type LibraryEntry = {
   settings: ReadonlyArray<{ name: string; type: "string" | "number"; description: string }>;
   /** The eval that holds a scorer from an eval. */
   evalName: string | null;
+  /** Whether it compares with the expected answer of the row: a row with none is not scored. */
+  needsExpected: boolean;
 };
 
 export type ResolvedScorers = { ok: true; scorers: EvalScorer[] } | { ok: false; message: string };
@@ -53,6 +55,7 @@ export async function listScorerLibrary(
       why: found.ok ? null : found.why,
       settings: [],
       evalName: null,
+      needsExpected: false,
     };
   });
   const predefined = PREDEFINED_SCORERS.map(
@@ -66,6 +69,7 @@ export async function listScorerLibrary(
       why: null,
       settings: scorer.settings,
       evalName: null,
+      needsExpected: needsExpected(scorer.key),
     }),
   );
   const fromEvals = evals.flatMap((definition) =>
@@ -82,10 +86,17 @@ export async function listScorerLibrary(
           why: null,
           settings: [],
           evalName: definition.name,
+          needsExpected: scorerNeedsExpected(scorer),
         }),
       ),
   );
   return [...project, ...predefined, ...fromEvals];
+}
+
+/** Whether a scorer of an eval compares with the expected answer of the row. */
+export function scorerNeedsExpected({ definition, ref }: EvalScorer): boolean {
+  if (ref?.source === "predefined") return needsExpected(ref.key);
+  return definition.kind === "check" && definition.config.op === EQUALS_EXPECTED;
 }
 
 /**
