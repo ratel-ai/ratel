@@ -16,8 +16,8 @@ import { standardPropertyOf } from "@/lib/ingest/properties/standard";
  */
 
 /**
- * The content keys that each instrumentation writes with no namespace of its own. A new one goes in
- * the block of its writer, from the docs of the writer.
+ * The content keys that each instrumentation writes outside the namespaces below. A new one goes in
+ * the block of its writer, from the docs or the source of the writer.
  */
 const KEYS_BY_WRITER = {
   "tool calls that ingest reads": [...ARGUMENT_KEYS, ...RESULT_KEYS],
@@ -34,13 +34,63 @@ const KEYS_BY_WRITER = {
     "user_prompt",
     "user_system_prompt",
   ],
-  "Pydantic AI": ["all_messages_events", "events", "final_result", "model_request_parameters"],
-  "Logfire for model clients": ["request_data", "response_data"],
-  OpenInference: ["crew_inputs", "evaluation.explanation", "flow_inputs", "tool.parameters"],
+  // Embeddings write `inputs`, and transcription writes `transcript`.
+  "Pydantic AI": [
+    "all_messages_events",
+    "events",
+    "final_result",
+    "inputs",
+    "model_request_parameters",
+    "transcript",
+  ],
+  // The model clients, the OpenAI Agents SDK and FastAPI.
+  Logfire: ["fastapi.arguments", "raw_input", "request_data", "response_data"],
+  // CrewAI puts the inputs of the run in the text of its tasks and agents.
+  "OpenInference for CrewAI": [
+    "agent.backstory",
+    "agent.goal",
+    "crew_agents",
+    "crew_inputs",
+    "crew_tasks",
+    "flow_inputs",
+    "formatted_description",
+    "formatted_expected_output",
+    "task_description",
+    "task_expected_output",
+  ],
+  // The filters of a search and the rows that it finds.
+  "OpenLLMetry for vector stores": [
+    "db.chroma.delete.where",
+    "db.chroma.get.where",
+    "db.chroma.query.where",
+    "db.milvus.delete.filter",
+    "db.milvus.query.filter",
+    "db.milvus.search.filter",
+    "db.query.result.metadata",
+    "db.search.result.entity",
+    "pinecone.query.filter",
+    "pinecone.query.queries",
+  ],
   "Strands Agents": ["system_prompt"],
-  "MLflow and LangSmith": ["inputs", "outputs"],
+  // The stack trace starts with the message of the error.
+  OpenTelemetry: ["exception.stacktrace"],
 } as const;
 const CONTENT_KEYS: ReadonlySet<string> = new Set(Object.values(KEYS_BY_WRITER).flat());
+/**
+ * Keys that Logfire writes for an MCP request and an MCP server log, as one value. The keys under
+ * them (`request.id`) are the project's own.
+ */
+const WHOLE_KEYS: ReadonlySet<string> = new Set(["data", "request"]);
+/** OpenInference keys, which also come under a list: `evaluations.0.evaluation.explanation`. */
+const NESTED_KEYS = [
+  "annotation.explanation",
+  "audio.transcript",
+  "evaluation.explanation",
+  "message.contents",
+  "message.tool_calls",
+  "tool.kwargs",
+  "tool.parameters",
+] as const;
 /** Instrumentation namespaces that `isCustomAttributeKey` takes for the project's own. */
 const MORE_NAMESPACES = [
   "adk.",
@@ -48,22 +98,28 @@ const MORE_NAMESPACES = [
   "crewai.",
   "embedding.",
   "haystack.",
+  "langsmith.",
   "lk.",
   "mlflow.",
   "pydantic_ai.",
   "reranker.",
   "retrieval.",
+  "smolagents.",
 ] as const;
 /** Keys of an instrumentation that hold what the project set, as `ai.telemetry.metadata.*` does. */
 const METADATA_PREFIXES = [
   "braintrust.metadata.",
   "langfuse.observation.metadata.",
   "langfuse.trace.metadata.",
+  "langsmith.metadata.",
 ] as const;
 /** Counts and costs whose last segment can be `prompt` or `completion`. */
 const MEASURE_PREFIXES = [
   "gen_ai.usage.",
+  "gen_ai.client.",
   "ai.usage.",
+  "decision.token_count.",
+  "langsmith.usage_metadata",
   "llm.cost.",
   "llm.token_count.",
   "llm.usage.",
@@ -78,10 +134,10 @@ const PLAIN_KEYS: ReadonlySet<string> = new Set([
   ...Object.values(RATEL_PROMPT),
 ]);
 const CONTENT_WORD =
-  /^(prompts?|completions?|messages?|contents?|text|body|inputs?|outputs?|query|queries|instructions?|arguments?|args|parameters|results?|documents?|choices?|questions?|answers?|transcripts?|explanation)$/;
+  /^(prompts?|completions?|messages?|contents?|text|body|inputs?|outputs?|query|queries|instructions?|arguments?|args|parameters|results?|documents?|choices?|questions?|answers?|transcripts?|explanation|match|pii)$/;
 /** A last word that names a measure or an identity, as in `input_tokens` or `llm.model_name`. */
 const PLAIN_WORD =
-  /^(tokens?|counts?|total|size|length|chars|bytes|ms|duration|delay|time|ttft|ttfb|cost|usd|ids?|name|version|model|provider|system|type|kind|role|format|status|code|hash|reasons?|level|language|environment|release|temperature|limit|probability|streaming)$/;
+  /^(tokens?|counts?|total|size|length|chars|bytes|ms|duration|delay|time|ttft|ttfb|cost|usd|ids?|index|steps|names?|tags|version|model|provider|system|type|kind|role|format|status|code|hash|reasons?|level|language|environment|release|temperature|limit|probability|streaming)$/;
 
 /** Whether the value of an attribute key, or of a trace property of this name, can be captured text. */
 export function holdsCapturedText(key: string): boolean {
@@ -91,13 +147,15 @@ export function holdsCapturedText(key: string): boolean {
   const segments = key.split(".").map(words);
   const last = segments.at(-1) ?? [];
   const plain = PLAIN_WORD.test(last.at(-1) ?? "");
-  if (isContentFreeAttributeKey(key)) return !plain && namesContent(last);
+  if (isContentFreeAttributeKey(key)) return !plain && segments.some(namesContent);
   if (isOwnKey(key)) return false;
   return !plain || segments.slice(0, -1).some(namesContent);
 }
 
 /** A content key, or a key under one: `gen_ai.input.messages.0.parts`. */
 function underContentKey(key: string): boolean {
+  if (WHOLE_KEYS.has(key)) return true;
+  if (NESTED_KEYS.some((nested) => `.${key}.`.includes(`.${nested}.`))) return true;
   const parts = key.split(".");
   return parts.some((_, index) => {
     const parent = parts.slice(0, index + 1).join(".");
