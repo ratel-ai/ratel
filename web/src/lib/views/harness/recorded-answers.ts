@@ -9,7 +9,9 @@ import { scoreRecord } from "@/lib/views/evals/score-record";
 import { needsWholeTask, scoreStep } from "./evaluators/one-step";
 import { jsonOr, type RecordedRun } from "./evaluators/stand-in";
 import { addModelSpend, holdModelSpend, type ModelSpendDeps } from "./model";
+import { playbookSection, recordedSection, withoutPlaybook } from "./playbook";
 import type { HarnessDb } from "./queries";
+import { servedIn } from "./recorded-prompt";
 import { type HarnessRunRow, harnessEvaluations } from "./schema";
 import type { TrainerEvaluation } from "./trainer";
 import type { CaseScore, HarnessCase } from "./types";
@@ -124,6 +126,48 @@ async function scoreCase(
     })
     .onConflictDoNothing();
   return score;
+}
+
+/** The recordings that one read holds: they have whole conversations. */
+const READ_AT_ONCE = 10;
+
+/**
+ * Says how many of these recorded answers the live prompt and the live playbook did not make, as far
+ * as the traces show it. Such an answer still finds a failure, but a candidate that beats it can owe
+ * that to the part that changed since. Null: each one is from the agent as it is, or nothing that
+ * Ratel keeps is live.
+ */
+export async function olderAnswersNote(
+  run: Pick<HarnessRunRow, "projectId" | "promptId" | "baseText" | "basePlaybook">,
+  turnIds: readonly string[],
+  served: readonly string[],
+  { recordings }: Pick<RecordedDeps, "recordings">,
+): Promise<string | null> {
+  if (!run.promptId && !run.basePlaybook) return null;
+  const live = playbookSection(run.basePlaybook)?.trimEnd() ?? null;
+  let older = 0;
+  let unknown = 0;
+  for (let at = 0; at < turnIds.length; at += READ_AT_ONCE) {
+    const ids = turnIds.slice(at, at + READ_AT_ONCE);
+    const found = await recordings(run.projectId, ids);
+    for (const id of ids) {
+      const recorded = found.get(id);
+      const system = recorded && readRecording(recorded.run, recorded.calls)?.system;
+      if (!system?.trim()) {
+        unknown += 1;
+        continue;
+      }
+      const prompt = run.promptId ? servedIn(withoutPlaybook(system), served)?.template : undefined;
+      if (recordedSection(system) !== live || (prompt && prompt !== run.baseText)) older += 1;
+      else if (run.promptId && !prompt) unknown += 1;
+    }
+  }
+  if (older + unknown === 0) return null;
+  const parts = [
+    ...(older > 0 ? [`${older} come from an older prompt or playbook than the live one`] : []),
+    ...(unknown > 0 ? [`for ${unknown} the traces do not show which prompt was live`] : []),
+  ];
+  return `Of the ${turnIds.length} recorded answers that the training compares with, ${parts.join(", and ")}. They only find failures and choose the candidate: the test runs the agent as it is again.`;
 }
 
 /** What the scorers read of a recorded run. Null: the trace has no answer. */

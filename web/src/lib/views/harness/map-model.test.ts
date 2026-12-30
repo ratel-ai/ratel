@@ -108,6 +108,10 @@ test("with no prompt in the Catalog, the part says what the traces show", () => 
     ["In your traces, not in the Catalog", true],
   );
   assert.equal(prompt("missing").fact, "Your traces do not show it");
+  // A run rewrites one prompt, so without one the part says so.
+  assert.deepEqual([prompt(null).blocked, prompt("shared").blocked], [null, null]);
+  assert.match(prompt("missing").blocked ?? "", /do not show the prompt\. Improve the playbook/);
+  assert.match(prompt("differs").blocked ?? "", /different prompts\. Improve the playbook/);
   const learned = mapOf({
     facts: { ...FACTS, prompt: null, playbook: { version: 2, lessons: 1 } },
   });
@@ -194,6 +198,8 @@ test("a proven prompt that is not in the Catalog is a suggestion, because a pers
   const { map } = mapOf({ results: [result("new", traces), result("old", traces)] });
   assert.equal(map.ready?.title, "New prompt is ready");
   assert.equal(map.parts[0]?.suggestions.length, 1, "only the newest one counts");
+  const old = { ...traces, ship: { state: "closed", changed: "playbook" } };
+  assert.equal(mapOf({ results: [result("stale", old)] }).map.ready, null);
 });
 
 test("an open run shows on the part that it trains, with how far it is", () => {
@@ -203,7 +209,7 @@ test("an open run shows on the part that it trains, with how far it is", () => {
       openRun: {
         id: "r",
         projectId: "p1",
-        promptId: "prompt-1",
+        part: "prompt",
         status: "training",
         methods: ["gepa"],
         split,
@@ -217,7 +223,7 @@ test("an open run shows on the part that it trains, with how far it is", () => {
     [scoring.part("prompt").work?.text, scoring.part("prompt").work?.share],
     ["30 of 120 test answers", 0.25],
   );
-  assert.equal(open({ methods: ["ace"] }).part("playbook").work?.label, "Learning");
-  const undecided = open({ status: "queued", methods: [], promptId: null });
+  assert.equal(open({ part: null, methods: ["ace"] }).part("playbook").work?.label, "Learning");
+  const undecided = open({ status: "queued", part: null, methods: [] });
   assert.ok(undecided.map.parts.every(({ work }) => work === null));
 });

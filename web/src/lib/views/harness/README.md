@@ -4,10 +4,11 @@ Learns from a project's traces and scores what it learned with the project's eva
 ([ADR-0039](../../../../../docs/adr/0039-harness-optimizer.md)). Behind the `harness` switch
 (`FF_HARNESS`). Fixes remove problems; Harness makes the agent better.
 
-A run trains one method. `chooseMethod` picks it: GEPA rewrites the prompt when the Catalog has it or
-most traces share one, and ACE builds a playbook when there is no such prompt. The run takes the
-project's cases, trains the method, keeps at most one candidate, and scores it beside the baseline on
-the same test cases.
+A run trains one part, which a person chooses: `prompt` (GEPA rewrites it) or `playbook` (ACE adds
+lessons to it). The run takes the project's cases, trains the method, keeps at most one candidate, and
+scores it beside the baseline on the same test cases. The other part is the live one in both arms, so
+each gain is on top of what is live. A measurement (`measure.ts`) trains nothing: it says how much of the
+overall score comes from each part.
 
 ## Adding or filling a method
 
@@ -22,7 +23,7 @@ the same test cases.
    Call a model with `context.complete(feature, request)`, at most one time in a step. Return
    `next: "continue"` to go on, `"wait"` to go on in a later job, `"candidate"` with a proposal, or
    `"end"` with the `reason`: a run with no candidate shows it.
-4. Say in `choose-method.ts` when it runs.
+4. Name it for its part in `methodOf` (`run-part.ts`).
 5. Test it with a fake context. `tests/test-support.ts` has a dummy trainer.
 
 ## Adding an evaluator
@@ -30,7 +31,8 @@ the same test cases.
 Implement `HarnessEvaluator` in its own file, add its name to `EvaluatorKind` (`types.ts`), and add
 it to `chooseEvaluator` and `evaluatorOf`. The training and the arms use it with no other change. One
 that starts no sandbox run answers 0 from `sandboxRuns`, and can answer the score at once. One that
-depends on what the traces have says so in `inspect`, before the training.
+depends on what the traces have says so in `inspect`, before the training. `scoreKey` must change with
+everything that can change a score, because a measurement uses a score with the same key again.
 
 ## Files
 
@@ -39,32 +41,36 @@ depends on what the traces have says so in `inspect`, before the training.
 | `types.ts` | The words that the tables, the pipeline and the methods share: a case, a split, a variant, a score, a playbook |
 | `trainer.ts` | The interface of a method, and what a method gets (`TrainerContext`) |
 | `methods/` | The registry (`index.ts`) and one folder for each method: `gepa` (prompt) and `ace` (playbook) |
-| `choose-method.ts` | `chooseMethod` (pure): which method a run trains, its base text when the prompt comes from the traces, and why, in words |
+| `run-part.ts` | Pure: the method of a part (`methodOf`), the part of an older run (`partOfRun`), and the prompt that a run works on or why a prompt run has none (`promptBase`) |
 | `train.ts` | The training of a run, the same for each method: judge the recorded answers, score each candidate on the hard cases, stop early, choose the winner on the validation cases. At most 120 agent answers |
 | `plan.ts` | Pure: the numbers of that plan and its choices, which are the hard cases, the finalists and the winner |
 | `methods/gepa/` | GEPA. `trainer.ts` picks the best prompt until now and what the model reads, `reflect.ts` is the model call |
 | `methods/ace/` | ACE. `trainer.ts` reads the recorded runs batch by batch (reflect, curate), and the playbook after a batch is a candidate. `edits.ts` adds lessons inside the size limit, `prompts.ts` has the two model calls |
-| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results`, `harness_shipments` (migrations 0170 to 0175) |
+| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results`, `harness_measurements`, `harness_shipments` (migrations 0170 to 0177) |
 | `queries.ts` | The reads and writes of a run and its candidates, the claim of one job, the spend that counts in the shared daily budget |
 | `split.ts` | `splitCases` (pure): train, validation and test sets. A session is in one set, the test set is the newest sessions, and the seed picks the validation sessions. At most 60 cases to test and 20 to validate |
 | `cases.ts` | The newest closed turns as cases, without the runs of a sandbox: frozen in an eval dataset when the project allows it, else without text. A run can use the split of an earlier run |
-| `playbook.ts` | What a playbook may hold, and `variantText`: the prompt with the playbook as one fixed section |
+| `playbook.ts` | What a playbook may hold, and `variantText`: the prompt with the playbook as one fixed section. A part that a variant does not change is the live one. `withoutPlaybook` takes the section out of a recorded prompt, so it is never there two times |
 | `evaluator.ts` | `HarnessEvaluator`: what scores a variant on cases. `chooseEvaluator` is the one place that decides it for a project |
 | `sandbox-evaluator.ts` | The project's own agent as the evaluator: one eval run on the frozen cases, with the variant's text pinned |
 | `evaluators/stand-in.ts` | Ratel's own agent as the evaluator, for a project with traces only: it runs each case on the replay loop of the eval gate, some in each job, and says how far the score can be trusted |
-| `advice.ts` | Says if a new run is worth its cost, why, and what its agent answers cost at most, for the page and `list_harness_runs`. It starts nothing |
+| `advice.ts` | Says for each part, from the last run of that part, if a new run is worth its cost and why, and what its agent answers cost at most, for the page and `list_harness_runs`. It starts nothing |
 | `evaluators/one-step.ts` | The score of one step of a long run, and which scorers can judge one. `eval-gate/one-step.ts` chooses the step and runs it |
 | `evaluators/recordings.ts` | The recorded runs and their model calls, which the stand-in agent runs again |
-| `recorded-prompt.ts` | `withCandidate` (pure): a prompt candidate in the system prompt that a trace recorded |
-| `recorded-answers.ts` | The scores of the answers that the traces hold: a judge call for each case, one time in a run, and no agent run |
+| `recorded-prompt.ts` | `systemOf` (pure): the live prompt or a candidate in the system prompt that a trace recorded, also when the trace has an older version |
+| `recorded-answers.ts` | The scores of the answers that the traces hold: a judge call for each case, one time in a run, and no agent run. `olderAnswersNote` says how many are from an older prompt or playbook |
 | `variant-score.ts` | The score of a variant from its cases, the same for each evaluator |
 | `batches.ts` | The scorings of the candidates while a run trains: each one is kept, and leaves enough sandbox runs for the arms |
 | `arms.ts` | The two arms, `baseline` and the candidate: their budget, their start and their results |
+| `improved.ts` | The improved version of each part (the live one, else the one that waits), and the prompt from before Harness |
+| `measure.ts` | What each part adds: `startMeasurement`, and `scoreVersions` for the four versions, which uses the scores of earlier runs again when the cases, texts, scorers and agent are the same |
+| `shapley.ts` | Pure: the exact Shapley value of each part with its interval, for any number of parts |
+| `shares.ts`, `shares-view.ts` | The numbers of the newest measurement for the page and `get_harness_shares`, and their words |
 | `changed-cases.ts` | Pure: the cases that an arm made better or worse |
-| `page-model.ts`, `page-load.ts` | The Harness pages: their reads, and what they show in words. `gainOf` says what a run gained and if the test proves it. `runsOfPart` says which run the prompt or the playbook part opens with: the one that waits for a person, else the newest one |
+| `page-model.ts`, `page-load.ts` | The Harness pages: their reads, and what they show in words. `gainOf` says what a run gained, on top of which live versions, and if the test proves it. `runsOfPart` says which run the prompt or the playbook part opens with: the one that waits for a person, else the newest one |
 | `separation.ts` | Pure: whether two arms can be told apart (the exact sign test over the changed cases) |
 | `map-model.ts`, `map-load.ts` | The agent map: its parts, one fact for each and the suggestions that wait there (a proven candidate that did not ship, or an open fix). `FIX_PARTS` says which part each kind of fix changes. The page and `get_harness_map` read the same one |
-| `ship.ts` | "Approve and ship", one act: a prompt candidate is published with `publishPromptVersion` (one that is not in the Catalog cannot ship), a playbook becomes the one live playbook of the project. `withdrawPlaybook` takes it back. `livePlaybook` is what `GET /v1/agent-config` serves |
+| `ship.ts` | "Approve and ship", one act: a prompt candidate is published with `publishPromptVersion` (one that is not in the Catalog cannot ship, and no candidate ships after the other part changed), a playbook becomes the one live playbook of the project. `withdrawPlaybook` takes it back. `livePlaybook` is what `GET /v1/agent-config` serves |
 | `track.ts` | A shipped candidate on live traffic: the pass rate of the project's scorers in the 7 days before and after the ship, beside the prediction of its arm. Better, worse or not enough data, after 20 runs or 7 days. It keeps nothing: each read computes it from ClickHouse's `scores` |
 | `ship-as-member.ts` | "Approve and ship" and "Withdraw" of the page, for a signed-in member |
 | `start-as-member.ts` | "Start a run" of the page, for a signed-in member |

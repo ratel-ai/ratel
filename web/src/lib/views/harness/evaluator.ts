@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import {
   currentVersion,
   type EvalDefinition,
@@ -7,6 +9,7 @@ import {
 import { buildPredefined, type PredefinedKey } from "@/lib/views/evals/domain/predefined-scorers";
 import { isMcpTarget } from "@/lib/views/evals/domain/target";
 import type { ExperimentDeps } from "@/lib/views/evals/experiments";
+import type { JudgeDeps } from "@/lib/views/evals/judge";
 import { resolveScorers } from "@/lib/views/evals/scorer-library";
 import { coveringEval, type FixTestDeps } from "@/lib/views/fix-tests/start";
 import { createStandInEvaluator, type StandInPorts } from "./evaluators/stand-in";
@@ -33,11 +36,19 @@ export interface HarnessEvaluator {
   sandboxRuns(cases: number): number;
   /**
    * Reads the cases before the training, when the evaluator depends on what the traces have.
-   * `systems`: the recorded system prompt of each case that can run, null for a case with none.
+   * `systems`: the recorded system prompt of each case that can run, by its id, null for a case with
+   * none.
    */
   inspect?(
     split: StoredSplit,
-  ): Promise<{ ok: true; systems: Array<string | null>; notes: string[] } | HarnessRefusal>;
+  ): Promise<
+    { ok: true; systems: ReadonlyMap<string, string | null>; notes: string[] } | HarnessRefusal
+  >;
+  /**
+   * What decides a score, in one hash: the evaluator, its scorers, the agent and the text of the
+   * variant. Two scores of a case with the same key are of the same agent under the same rules.
+   */
+  scoreKey(variant: HarnessVariant): Promise<string>;
   /**
    * Starts the scoring, or reads it when `ref` names one that started. `name` is unique in the run:
    * a start that repeats after a process stopped finds the first one.
@@ -64,6 +75,22 @@ export type EvaluatorDeps = {
   standIn: StandInPorts;
   now: () => Date;
 };
+
+/** The hash of `HarnessEvaluator.scoreKey`. */
+export function hashOf(parts: Record<string, unknown>): string {
+  return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+}
+
+/** The model that judges, when a scorer asks one. */
+export async function judgeOf(
+  run: UsageSubject,
+  scorers: readonly EvalScorer[],
+  { judge }: JudgeDeps,
+): Promise<string | null> {
+  if (!scorers.some(({ definition }) => definition.kind === "judge")) return null;
+  const found = await judge.judgeFor(run);
+  return found && `${found.provider}:${found.model}`;
+}
 
 /** Scores the stand-in agent when no eval names the scorers: the traces have no expected answer. */
 const DEFAULT_SCORERS: readonly EvalScorer[] = [

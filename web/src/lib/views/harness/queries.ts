@@ -3,7 +3,7 @@ import { createPromptCandidate } from "@/lib/catalog/agent-config/queries";
 import { promptVersions } from "@/lib/catalog/agent-config/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
-import { playbookSchema } from "./playbook";
+import { playbookSchema, playbookSection } from "./playbook";
 import {
   type HarnessArmResultRow,
   type HarnessCandidateRow,
@@ -12,10 +12,11 @@ import {
   harnessCandidates,
   harnessEvaluations,
   harnessRuns,
+  harnessShipments,
   type NewHarnessRunRow,
 } from "./schema";
 import type { CandidateDraft } from "./trainer";
-import type { HarnessMethodId } from "./types";
+import type { HarnessMethodId, Playbook } from "./types";
 
 /** The reads and writes of the Harness optimizer. Each one takes the database, so the PGlite tests run them. */
 
@@ -43,6 +44,48 @@ export function promptOf({ promptId, promptName, baseVersionId, baseVersion }: H
     : null;
 }
 
+/** The texts that the prompt of a run had while it was live, with the one that is live in the run. */
+export async function servedTexts(
+  { projectId, promptId, baseText }: Pick<HarnessRunRow, "projectId" | "promptId" | "baseText">,
+  db: HarnessDb = getDb(),
+): Promise<string[]> {
+  if (!promptId) return [baseText];
+  const rows = await db
+    .select({ text: promptVersions.text })
+    .from(promptVersions)
+    .where(
+      and(
+        eq(promptVersions.projectId, projectId),
+        eq(promptVersions.promptId, promptId),
+        eq(promptVersions.status, "published"),
+      ),
+    );
+  return [...new Set([baseText, ...rows.map(({ text }) => text)])];
+}
+
+/** The live playbook of a project, with the shipment that put it live. Null: there is none. */
+export async function livePlaybookOf(
+  projectId: string,
+  db: HarnessDb = getDb(),
+): Promise<{ id: string; version: number; playbook: Playbook } | null> {
+  const [row] = await db
+    .select({
+      id: harnessShipments.id,
+      version: harnessShipments.version,
+      playbook: harnessCandidates.playbook,
+    })
+    .from(harnessShipments)
+    .innerJoin(harnessCandidates, eq(harnessCandidates.id, harnessShipments.candidateId))
+    .where(
+      and(
+        eq(harnessShipments.projectId, projectId),
+        eq(harnessShipments.kind, "playbook"),
+        isNull(harnessShipments.endedAt),
+      ),
+    );
+  return row?.playbook ? { ...row, playbook: row.playbook } : null;
+}
+
 export async function insertHarnessRun(
   values: NewHarnessRunRow,
   db: HarnessDb = getDb(),
@@ -65,7 +108,7 @@ export async function getHarnessRun(
   return row ?? null;
 }
 
-/** The runs of a project, the newest first. */
+/** The runs that train a part, the newest first. A measurement is not one of them. */
 export async function listHarnessRuns(
   projectId: string,
   limit: number,
@@ -74,7 +117,7 @@ export async function listHarnessRuns(
   return db
     .select()
     .from(harnessRuns)
-    .where(eq(harnessRuns.projectId, projectId))
+    .where(and(eq(harnessRuns.projectId, projectId), eq(harnessRuns.kind, "training")))
     .orderBy(desc(harnessRuns.createdAt), desc(harnessRuns.id))
     .limit(limit);
 }
@@ -198,7 +241,8 @@ export async function storeCandidate(
     if (existing) return existing;
     if (draft.kind === "playbook") {
       const playbook = playbookSchema.parse(draft.playbook);
-      if (playbook.items.length === 0) return null;
+      const live = run.basePlaybook && playbookSection(run.basePlaybook);
+      if (playbook.items.length === 0 || playbookSection(playbook) === live) return null;
       const [row] = await tx
         .insert(harnessCandidates)
         .values({ ...base, kind: "playbook", playbook })

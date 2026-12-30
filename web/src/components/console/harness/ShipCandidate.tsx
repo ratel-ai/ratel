@@ -5,7 +5,7 @@ import { Button } from "@ratel/design-system/button";
 import { Dialog, DialogClose, DialogContent } from "@ratel/design-system/dialog";
 import { Callout } from "@ratel/design-system/states";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { type ReactNode, useState, useTransition } from "react";
 import {
   shipHarnessCandidateAction,
   withdrawHarnessPlaybookAction,
@@ -31,6 +31,7 @@ export function ShipCandidate({
   ship,
   allowed,
   proven,
+  newRun,
 }: {
   projectId: string;
   ship: ShipView;
@@ -38,6 +39,8 @@ export function ShipCandidate({
   allowed: boolean;
   /** Whether the test proves a gain. Without it, the button is not the main act of the page. */
   proven: boolean;
+  /** Starts a run of the same part, for a candidate that is out of date. */
+  newRun: ReactNode;
 }) {
   const input = { projectId, candidateId: ship.candidateId };
   const live = ship.state === "live";
@@ -50,6 +53,7 @@ export function ShipCandidate({
         />
       ) : null}
       {ship.reason ? <p className="w-full">{ship.reason}</p> : null}
+      {ship.reason && ship.changed && allowed ? newRun : null}
       {ship.canShip && allowed ? (
         <Confirm
           open={ship.shippedAt ? "Ship again" : "Approve and ship"}

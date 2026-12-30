@@ -7,8 +7,11 @@ import { buildRegistry } from "@/lib/mcp/registry";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
 import { type AdviceDeps, loadRunAdvice } from "@/lib/views/harness/advice";
 import { loadAgentMap, type MapDeps } from "@/lib/views/harness/map-load";
+import { VERSIONS } from "@/lib/views/harness/measure";
 import { storeCandidate, updateHarnessRun } from "@/lib/views/harness/queries";
-import { harnessArmResults, harnessRuns } from "@/lib/views/harness/schema";
+import { harnessArmResults, harnessMeasurements, harnessRuns } from "@/lib/views/harness/schema";
+import { loadShares } from "@/lib/views/harness/shares";
+import { sharesView } from "@/lib/views/harness/shares-view";
 import { BASE_TEXT, seedPrompt, seedTurns } from "@/lib/views/harness/tests/test-support";
 import type { LiveScores } from "@/lib/views/harness/track";
 import type { ArmName, CaseResult } from "@/lib/views/harness/types";
@@ -128,11 +131,11 @@ async function finish({ db }: T, runId: string, arms: Partial<Record<ArmName, st
 
 test("a run starts over MCP, is in the list, and is read with its method, its arms and its candidate", async () => {
   const t = await setup();
-  const { run } = await t.read("start_harness_run", { promptId: t.prompt.id });
+  const { run } = await t.read("start_harness_run", { part: "prompt", promptId: t.prompt.id });
   assert.deepEqual(t.queued, [run.id]);
   assert.deepEqual([run.status, run.startedBy], ["queued", "mcp:key:key-1"]);
   const open = await t.read("get_harness_run", { runId: run.id });
-  assert.deepEqual([open.arms, open.candidates, open.run.method], [[], [], null]);
+  assert.deepEqual([open.arms, open.candidates, open.run.part], [[], [], "prompt"]);
 
   await finish(t, run.id, { prompt: "fppf", baseline: "pfff" });
   const { runs } = await t.read("list_harness_runs");
@@ -164,7 +167,7 @@ test("a run starts over MCP, is in the list, and is read with its method, its ar
 
 test("without the project's consent a key reads the numbers and none of the learned text", async () => {
   const t = await setup({ optIn: false });
-  const { run } = await t.read("start_harness_run", { promptId: t.prompt.id });
+  const { run } = await t.read("start_harness_run", { part: "playbook" });
   await finish(t, run.id, { baseline: "f", playbook: "p" });
   const ended = await t.read("get_harness_run", { runId: run.id });
   assert.equal(ended.contentWithheld, true);
@@ -186,11 +189,18 @@ test("a start that cannot run says why, and with the switch off nothing answers"
     assert.ok(!result.ok);
     return result;
   };
-  const unknown = await errorOf(t.call("start_harness_run", { promptId: ORGANIZATION_ID }));
+  const unknown = await errorOf(
+    t.call("start_harness_run", { part: "prompt", promptId: ORGANIZATION_ID }),
+  );
   assert.equal(unknown.error, "not_found");
-  const { run } = await t.read("start_harness_run", {});
+  const unchosen = await errorOf(t.call("start_harness_run", { promptId: t.prompt.id }));
+  assert.equal(unchosen.error, "invalid_params", "nothing picks a part");
+  const { run } = await t.read("start_harness_run", { part: "prompt" });
   assert.equal(run.prompt, null);
-  assert.equal((await errorOf(t.call("start_harness_run", {}))).error, "conflict");
+  // One run at a time, whichever part it trains.
+  for (const part of ["prompt", "playbook"]) {
+    assert.equal((await errorOf(t.call("start_harness_run", { part }))).error, "conflict");
+  }
   assert.equal(
     (await errorOf(t.call("get_harness_run", { runId: t.prompt.id }))).error,
     "not_found",
@@ -198,7 +208,7 @@ test("a start that cannot run says why, and with the switch off nothing answers"
 
   const off = await setup({ enabled: false });
   for (const [id, params] of [
-    ["start_harness_run", {}],
+    ["start_harness_run", { part: "prompt" }],
     ["list_harness_runs", {}],
     ["get_harness_map", {}],
     ["get_harness_run", { runId: run.id }],
@@ -218,18 +228,21 @@ test("the list says if a new run is worth its cost, as the page does", async () 
     return newRun;
   };
   const before = await advice();
-  assert.deepEqual([before.state, before.maxCostUsd], ["no_run", null]);
-  await t.read("start_harness_run", { promptId: t.prompt.id });
+  assert.deepEqual(
+    [before.parts.prompt.state, before.parts.playbook.state, before.maxCostUsd],
+    ["no_run", "no_run", null],
+  );
+  await t.read("start_harness_run", { part: "prompt", promptId: t.prompt.id });
   await seedTurns(t.db, [{ session: "s", minute: 1 }]);
   const open = await advice();
-  assert.equal(open.state, "wait");
+  assert.equal(open.parts.prompt.state, "wait");
   assert.equal(open.maxCostUsd?.toFixed(2), "4.80");
   assert.equal(t.queued.length, 1, "to read the advice starts nothing");
 });
 
 test("the map has the parts and suggestions of the page, until the candidate ships", async () => {
   const t = await setup();
-  const { run } = await t.read("start_harness_run", { promptId: t.prompt.id });
+  const { run } = await t.read("start_harness_run", { part: "prompt", promptId: t.prompt.id });
   await finish(t, run.id, { baseline: "ffffffpp", prompt: "pppppppp" });
   const map = await t.read("get_harness_map");
   assert.deepEqual(map, await loadAgentMap(PROJECT_ID, { mayRead: true }, t.mapDeps));
@@ -260,29 +273,34 @@ test("the map has the parts and suggestions of the page, until the candidate shi
 
 test("a candidate is approved and shipped over MCP, but not by the project agent", async () => {
   const t = await setup();
-  const { run } = await t.read("start_harness_run", { promptId: t.prompt.id });
+  const { run } = await t.read("start_harness_run", { part: "prompt", promptId: t.prompt.id });
   await finish(t, run.id, { baseline: "f", prompt: "p" });
-  const { run: second } = await t.read("start_harness_run");
-  await finish(t, second.id, { baseline: "f", playbook: "p" });
   const candidateOf = async (runId: string) =>
     (await t.read("get_harness_run", { runId })).candidates[0];
-  const [prompt, playbook] = [await candidateOf(run.id), await candidateOf(second.id)];
-  assert.deepEqual([prompt.ship.state, playbook.ship.state], ["ready", "ready"]);
+  const approve = async ({ id }: { id: string }, kind: string, version: number) => {
+    const shipped = await t.read("approve_harness_candidate", { candidateId: id });
+    assert.deepEqual([shipped.kind, shipped.version, shipped.already], [kind, version, false]);
+    assert.equal((await t.read("approve_harness_candidate", { candidateId: id })).already, true);
+  };
+  const prompt = await candidateOf(run.id);
+  assert.equal(prompt.ship.state, "ready");
+  await approve(prompt, "prompt", t.prompt.version + 1);
+
+  const { run: second } = await t.read("start_harness_run", { part: "playbook" });
+  assert.deepEqual(
+    [second.part, second.prompt.name, second.prompt.baseVersion],
+    ["playbook", "support", t.prompt.version + 1],
+  );
+  await finish(t, second.id, { baseline: "f", playbook: "p" });
+  const playbook = await candidateOf(second.id);
+  assert.equal(playbook.ship.state, "ready");
   assert.match(playbook.playbookMarkdown, /^## Playbook[\s\S]*- Say the date\./);
 
   const agent: McpAuthContext = { kind: "project-agent", projectId: PROJECT_ID } as McpAuthContext;
   const refused = await t.call("approve_harness_candidate", { candidateId: playbook.id }, agent);
   assert.ok(!refused.ok);
   assert.equal(refused.error, "forbidden");
-
-  for (const [{ id }, kind, version] of [
-    [prompt, "prompt", t.prompt.version + 1],
-    [playbook, "playbook", 1],
-  ] as const) {
-    const shipped = await t.read("approve_harness_candidate", { candidateId: id });
-    assert.deepEqual([shipped.kind, shipped.version, shipped.already], [kind, version, false]);
-    assert.equal((await t.read("approve_harness_candidate", { candidateId: id })).already, true);
-  }
+  await approve(playbook, "playbook", 1);
   assert.equal((await candidateOf(run.id)).ship.state, "live");
   const after = await t.read("get_harness_run", { runId: second.id });
   assert.equal(after.candidates[0].ship.state, "live");
@@ -307,4 +325,69 @@ test("a candidate is approved and shipped over MCP, but not by the project agent
   const missing = await t.call("approve_harness_candidate", { candidateId: run.id });
   assert.ok(!missing.ok);
   assert.equal(missing.error, "not_found");
+});
+
+test("the measurement of both parts starts over MCP and gives the numbers of the page", async () => {
+  const t = await setup();
+  const early = await t.call("measure_harness_parts");
+  assert.ok(!early.ok);
+  assert.match(early.message, /needs an improved prompt and an improved playbook/);
+
+  for (const [part, arms] of [
+    ["prompt", { baseline: "pfff", prompt: "pppf" }],
+    ["playbook", { baseline: "pppf", playbook: "pppp" }],
+  ] as const) {
+    const { run } = await t.read("start_harness_run", { part, promptId: t.prompt.id });
+    await finish(t, run.id, arms);
+    const { candidates } = await t.read("get_harness_run", { runId: run.id });
+    await t.read("approve_harness_candidate", { candidateId: candidates[0].id });
+  }
+  const before = await t.read("get_harness_shares");
+  assert.deepEqual([before.result, before.canMeasure, before.maxAgentAnswers], [null, true, 240]);
+
+  const { measurement } = await t.read("measure_harness_parts");
+  assert.equal(t.queued.at(-1), measurement.id);
+  const open = await t.read("get_harness_shares");
+  assert.deepEqual([open.open, open.canMeasure], [{ runId: measurement.id, answers: 0 }, false]);
+  const read = await t.call("get_harness_run", { runId: measurement.id });
+  assert.ok(!read.ok, "a measurement is no run of a part");
+
+  const scores = ["pfff", "pppf", "ppff", "pppp"];
+  await t.db.update(harnessMeasurements).set({
+    versions: VERSIONS.map((parts, index) => ({
+      parts,
+      scoreKey: `key-${index}`,
+      reused: [],
+      results: [...(scores[index] ?? "")].map((letter, at) => ({
+        caseId: `c${at}`,
+        result: letter === "p" ? ("pass" as const) : ("fail" as const),
+      })),
+    })),
+  });
+  await updateHarnessRun(measurement.id, { status: "completed", finishedAt: new Date() }, t.db);
+  const { result, stale } = await t.read("get_harness_shares");
+  assert.equal(stale, null);
+  assert.deepEqual([result.cases, result.before, result.after], [4, 0.25, 1]);
+  // By hand, in cases: the prompt adds (2 + 2) / 2, and the playbook (1 + 1) / 2.
+  assert.deepEqual(
+    result.shares.map((one: { part: string; share: number }) => [one.part, one.share]),
+    [
+      ["prompt", 0.5],
+      ["playbook", 0.25],
+    ],
+  );
+  assert.deepEqual(
+    result.onTop.map((one: { part: string; adds: number; better: number }) => [
+      one.part,
+      one.adds,
+      one.better,
+    ]),
+    [
+      ["prompt", 0.5, 2],
+      ["playbook", 0.25, 1],
+    ],
+  );
+  const page = sharesView(PROJECT_ID, await loadShares(PROJECT_ID, t.db));
+  assert.equal(result.summary, page.result?.summary);
+  assert.equal(result.summary, "Overall score 25% to 100%: prompt +50 points, playbook +25 points");
 });

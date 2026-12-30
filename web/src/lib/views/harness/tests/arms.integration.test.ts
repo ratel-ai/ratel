@@ -131,6 +131,7 @@ async function setup({ sandboxesOn = true, consent = true, limit = 5_000 }: Setu
     const started = await startHarnessRun(
       {
         subject: { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID },
+        part: "prompt",
         promptId: prompt.id,
         evalName,
         startedBy: "user_1",
@@ -217,7 +218,8 @@ test("a run with a Catalog prompt trains only GEPA, and stores one result for ea
   );
   assert.equal(batches[0]?.score?.cases[0]?.toolCalls, 'lookup({"id":1}) -> found');
   assert.deepEqual(run?.methods, ["gepa"]);
-  assert.match(run?.notes[0] ?? "", /^GEPA ran.*Catalog has the prompt support/);
+  // The traces of this test have no text of the model calls.
+  assert.match(run?.notes[0] ?? "", /for 14 the traces do not show which prompt was live/);
   assert.equal((await candidatesOf(runId, t.db)).length, 1);
   const arms = (await t.all()).filter(({ state }) => state === "running");
   assert.equal(arms.length, 2);

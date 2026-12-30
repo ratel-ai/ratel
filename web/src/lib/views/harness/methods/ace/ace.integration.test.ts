@@ -38,9 +38,10 @@ test("a run with ACE stores one playbook candidate, on frozen cases and the real
       const cases = await prepareCases(run, { db, datasets, traces: harnessTraces() });
       if (!cases.ok) return cases;
       const { datasetId, split } = cases;
-      return { ok: true, change: { evaluator: "stand-in", methods: ["ace"], datasetId, split } };
+      return { ok: true, change: { evaluator: "stand-in", datasetId, split } };
     },
     loadCases: (run) => loadHarnessCases(run, { datasets }),
+    scoreVersions: async () => ({ ok: true, done: true }),
     evaluate: async (_run, cases, { playbook }) => {
       const good = playbook?.items.some(({ text }) => text === LESSON) ?? false;
       const [passed, failed] = good ? [cases.length, 0] : [0, cases.length];
@@ -75,6 +76,7 @@ test("a run with ACE stores one playbook candidate, on frozen cases and the real
   const started = await startHarnessRun(
     {
       subject: { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID },
+      part: "playbook",
       startedBy: "user_1",
     },
     { db, enabled: async () => true, queue: async () => {} },

@@ -8,8 +8,8 @@ import type { TraceSource } from "@/lib/views/evals/ports/trace-source";
 import { sandboxRuns } from "@/lib/views/sandboxes/schema";
 import { getHarnessRun, type HarnessDb, harnessActor, nameOf } from "./queries";
 import type { HarnessCases, HarnessRefusal } from "./run";
-import type { HarnessRunRow } from "./schema";
-import { type SplitSets, splitCases, withinLimits } from "./split";
+import { type HarnessRunRow, harnessCandidates, harnessRuns } from "./schema";
+import { MAX_TEST_CASES, MIN_CASES, type SplitSets, splitCases, withinLimits } from "./split";
 import type { HarnessCase, SplitCase, StoredSplit } from "./types";
 
 /**
@@ -51,14 +51,7 @@ export async function prepareCases(
   const split = splitCases(contents ? turns.filter(({ id }) => contents.has(id)) : turns, run.seed);
   if (!split.ok) return split;
   const frozen = contents ? await freeze(run, split.sets, contents, deps) : null;
-  const kept = (set: readonly Turn[]): SplitCase[] =>
-    set.map(({ id, sessionId, endedAt, failed }) => ({
-      id,
-      sessionId,
-      failed,
-      endedAt: endedAt.toISOString(),
-      evalCaseId: frozen?.caseIds.get(id) ?? null,
-    }));
+  const kept = (set: readonly Turn[]) => keptCases(set, frozen?.caseIds);
   return {
     ok: true,
     datasetId: frozen?.datasetId ?? null,
@@ -69,6 +62,76 @@ export async function prepareCases(
       test: kept(split.sets.test),
     },
   };
+}
+
+/**
+ * The test cases of a measurement: turns from sessions that no training of the project learned from.
+ * The test set of the newest run comes first, because its scores can be used again. When that set is
+ * smaller than it can be, the newest such turns take its place if there are more of them.
+ */
+export async function prepareMeasuredCases(
+  run: HarnessRunRow,
+  deps: CasesDeps,
+): Promise<{ ok: true; datasetId: string | null; split: StoredSplit } | HarnessRefusal> {
+  const { projectId, seed } = run;
+  const trainings = await deps.db
+    .selectDistinct({
+      id: harnessRuns.id,
+      createdAt: harnessRuns.createdAt,
+      datasetId: harnessRuns.datasetId,
+      split: harnessRuns.split,
+    })
+    .from(harnessRuns)
+    .innerJoin(harnessCandidates, eq(harnessCandidates.runId, harnessRuns.id))
+    .where(eq(harnessRuns.projectId, projectId))
+    .orderBy(desc(harnessRuns.createdAt));
+  const learned = new Set(
+    trainings.flatMap(({ split }) =>
+      split ? [...split.train, ...split.validation].map(({ sessionId }) => sessionId) : [],
+    ),
+  );
+  const [newest] = trainings;
+  const tested = newest?.datasetId
+    ? (newest.split?.test ?? []).filter((one) => one.evalCaseId && !learned.has(one.sessionId))
+    : [];
+  const splitOf = (test: SplitCase[]): StoredSplit => ({ seed, train: [], validation: [], test });
+  const ofNewest = {
+    ok: true,
+    datasetId: newest?.datasetId ?? null,
+    split: splitOf(tested),
+  } as const;
+  if (tested.length >= MAX_TEST_CASES) return ofNewest;
+  const turns = (await recentTurns(projectId, deps.db)).filter(
+    ({ sessionId }) => !learned.has(sessionId),
+  );
+  const contents = await contentsOf(projectId, turns, deps.traces);
+  const fresh = turns.filter(({ id }) => contents.has(id)).slice(0, MAX_TEST_CASES);
+  const most = Math.max(fresh.length, tested.length);
+  if (most < MIN_CASES.test) {
+    const message = `Only ${most} turns are new to both trainings. A measurement needs at least ${MIN_CASES.test}: wait for more traces.`;
+    return { ok: false, code: "too_few_cases", message };
+  }
+  if (tested.length === most) return ofNewest;
+  const test = fresh.toReversed();
+  const frozen = await freeze(run, { train: [], validation: [], test }, contents, deps);
+  return {
+    ok: true,
+    datasetId: frozen.datasetId,
+    split: splitOf(keptCases(test, frozen.caseIds)),
+  };
+}
+
+function keptCases(
+  set: readonly Turn[],
+  caseIds: ReadonlyMap<string, string> | undefined,
+): SplitCase[] {
+  return set.map(({ id, sessionId, endedAt, failed }) => ({
+    id,
+    sessionId,
+    failed,
+    endedAt: endedAt.toISOString(),
+    evalCaseId: caseIds?.get(id) ?? null,
+  }));
 }
 
 /** The cases of the run's split, with their frozen content when they have one. */

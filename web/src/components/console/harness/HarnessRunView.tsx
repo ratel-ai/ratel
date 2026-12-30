@@ -2,6 +2,7 @@
 
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
+import type { ReactNode } from "react";
 import { useRefreshWhile } from "@/components/console/evals/use-refresh-while";
 import type { RunPageModel } from "@/lib/views/harness/page-model";
 import { GainSummary } from "./GainSummary";
@@ -17,6 +18,7 @@ export function HarnessRunView({
   projectId,
   canShip,
   configUrl,
+  newRun,
 }: {
   model: RunPageModel;
   projectId: string;
@@ -24,6 +26,8 @@ export function HarnessRunView({
   canShip: boolean;
   /** The address of `GET /v1/agent-config` on this deployment. */
   configUrl: string;
+  /** The button that starts a run of the same part. */
+  newRun?: ReactNode;
 }) {
   useRefreshWhile(model.state.open);
   return (
@@ -35,7 +39,7 @@ export function HarnessRunView({
       ) : null}
       {model.state.open ? <Progress model={model} /> : null}
       <GainSummary model={model} />
-      <WhatToShip model={model} projectId={projectId} canShip={canShip} />
+      <WhatToShip model={model} projectId={projectId} canShip={canShip} newRun={newRun} />
       <RunDetails model={model} configUrl={configUrl} />
     </>
   );

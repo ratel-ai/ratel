@@ -1,5 +1,5 @@
 import type { ClickHouseClient } from "@clickhouse/client";
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, count, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { listPrompts } from "@/lib/catalog/agent-config/queries";
 import { skills } from "@/lib/catalog/schema";
 import { runtimeCatalogEntries } from "@/lib/ingest/runtime-catalog/schema";
@@ -14,22 +14,17 @@ import type { FixesModel } from "@/lib/views/fixes/types";
 import { sandboxRuns } from "@/lib/views/sandboxes/schema";
 import { traceScorers } from "@/lib/views/scorers/schema";
 import { ownTurns } from "./cases";
+import { loadResults } from "./improved";
+import { type AgentFacts, type AgentMap, agentMap, type OpenRun } from "./map-model";
 import {
-  type AgentFacts,
-  type AgentMap,
-  agentMap,
-  type OpenRun,
-  type RunResult,
-} from "./map-model";
-import { agentAnswersOf, type HarnessDb, listOpenRunsOf } from "./queries";
-import {
-  type HarnessRunRow,
-  harnessArmResults,
-  harnessCandidates,
-  harnessRuns,
-  harnessShipments,
-} from "./schema";
-import { shipStatesOf } from "./ship";
+  agentAnswersOf,
+  type HarnessDb,
+  listHarnessRuns,
+  listOpenRunsOf,
+  livePlaybookOf,
+} from "./queries";
+import type { PromptRefusal } from "./run-part";
+import type { HarnessRunRow } from "./schema";
 
 /** The reads behind the agent map. The callers check the project and the switch first. */
 
@@ -86,7 +81,7 @@ export async function loadAgentMap(
   const { db } = deps;
   const [facts, results, openRun, fixes] = await Promise.all([
     loadFacts(projectId, deps),
-    loadResults(projectId, db),
+    loadResults(projectId, NEWEST_RUNS, db),
     loadOpenRun(projectId, db),
     deps.fixes(projectId, mayRead).catch((err) => {
       logger.error({ err, project_id: projectId }, "harness_map_fixes_failed");
@@ -145,12 +140,7 @@ async function promptFacts(
 ): Promise<Pick<AgentFacts, "prompt" | "promptInTraces">> {
   const [live, runs] = await Promise.all([
     listPrompts(projectId, { status: "published" }, db),
-    db
-      .select()
-      .from(harnessRuns)
-      .where(eq(harnessRuns.projectId, projectId))
-      .orderBy(desc(harnessRuns.createdAt), desc(harnessRuns.id))
-      .limit(NEWEST_RUNS),
+    listHarnessRuns(projectId, NEWEST_RUNS, db),
   ]);
   const improved = runs.flatMap(({ promptId }) => live.find(({ id }) => id === promptId) ?? []);
   const prompt = improved[0] ?? live[0];
@@ -158,29 +148,33 @@ async function promptFacts(
     const { name, version } = prompt;
     return { prompt: { name, version, others: live.length - 1 }, promptInTraces: null };
   }
-  // A run looks at the prompts of the traces before it chooses its method.
-  const looked = runs.find(({ promptId, methods }) => promptId === null && methods.length > 0);
+  // A run looks at the prompts of the traces before it trains.
+  const looked = runs.find(
+    ({ promptId, evaluator, outcomeCode }) =>
+      promptId === null && (evaluator !== null || (outcomeCode ?? "") in REFUSED_PROMPTS),
+  );
   return { prompt: null, promptInTraces: looked ? inTraces(looked) : null };
 }
 
-function inTraces({ baseText, promptRecorded }: HarnessRunRow): AgentFacts["promptInTraces"] {
+const REFUSED_PROMPTS: Record<string, AgentFacts["promptInTraces"]> = {
+  no_recorded_prompt: "missing",
+  no_shared_prompt: "differs",
+} satisfies Record<PromptRefusal, AgentFacts["promptInTraces"]>;
+
+function inTraces({
+  baseText,
+  promptRecorded,
+  outcomeCode,
+}: HarnessRunRow): AgentFacts["promptInTraces"] {
+  const refused = REFUSED_PROMPTS[outcomeCode ?? ""];
+  if (refused) return refused;
   if (baseText) return "shared";
   return promptRecorded === false ? "missing" : "differs";
 }
 
 async function playbookFacts(projectId: string, db: HarnessDb): Promise<AgentFacts["playbook"]> {
-  const [live] = await db
-    .select({ version: harnessShipments.version, playbook: harnessCandidates.playbook })
-    .from(harnessShipments)
-    .innerJoin(harnessCandidates, eq(harnessCandidates.id, harnessShipments.candidateId))
-    .where(
-      and(
-        eq(harnessShipments.projectId, projectId),
-        eq(harnessShipments.kind, "playbook"),
-        isNull(harnessShipments.endedAt),
-      ),
-    );
-  return live?.playbook ? { version: live.version, lessons: live.playbook.items.length } : null;
+  const live = await livePlaybookOf(projectId, db);
+  return live && { version: live.version, lessons: live.playbook.items.length };
 }
 
 /** The skills are the published ones of the Catalog and the ones that the agent sent, by name. */
@@ -222,38 +216,8 @@ function llmOf(traces: readonly TraceRow[]): AgentFacts["llm"] {
   };
 }
 
-/** The newest ended runs that learned something, the newest first. */
-async function loadResults(projectId: string, db: HarnessDb): Promise<RunResult[]> {
-  const runs = await db
-    .select()
-    .from(harnessRuns)
-    .where(and(eq(harnessRuns.projectId, projectId), eq(harnessRuns.status, "completed")))
-    .orderBy(desc(harnessRuns.createdAt), desc(harnessRuns.id))
-    .limit(NEWEST_RUNS);
-  const ids = runs.map(({ id }) => id);
-  if (ids.length === 0) return [];
-  const [candidates, arms] = await Promise.all([
-    db.select().from(harnessCandidates).where(inArray(harnessCandidates.runId, ids)),
-    db.select().from(harnessArmResults).where(inArray(harnessArmResults.runId, ids)),
-  ]);
-  const results = await Promise.all(
-    runs.map(async (run): Promise<RunResult[]> => {
-      const learned = candidates.filter(({ runId }) => runId === run.id);
-      if (learned.length === 0) return [];
-      const ships = await shipStatesOf(run, learned, db);
-      return learned.flatMap((candidate) => {
-        const ship = ships.get(candidate.id);
-        return ship
-          ? [{ run, candidate, ship, arms: arms.filter(({ runId }) => runId === run.id) }]
-          : [];
-      });
-    }),
-  );
-  return results.flat();
-}
-
 async function loadOpenRun(projectId: string, db: HarnessDb): Promise<OpenRun | null> {
-  const [run] = await listOpenRunsOf(projectId, db);
+  const run = (await listOpenRunsOf(projectId, db)).find(({ kind }) => kind === "training");
   return run ? { ...run, agentAnswers: await agentAnswersOf(run.id, db) } : null;
 }
 

@@ -1,11 +1,13 @@
 import { armRuns, scoreArms } from "./arms";
 import { scoreBatch } from "./batches";
 import { checkSandboxBudget, type SandboxBudget } from "./budget";
-import { type CasesDeps, loadHarnessCases, prepareCases } from "./cases";
-import { chooseMethod } from "./choose-method";
+import { type CasesDeps, loadHarnessCases, prepareCases, prepareMeasuredCases } from "./cases";
 import { chooseEvaluator, type EvaluatorDeps, evaluatorOf, runScorers } from "./evaluator";
-import { scoreRecordedAnswers } from "./recorded-answers";
+import { scoreVersions } from "./measure";
+import { servedTexts } from "./queries";
+import { olderAnswersNote, scoreRecordedAnswers } from "./recorded-answers";
 import type { HarnessDeps } from "./run";
+import { partOfRun, promptBase } from "./run-part";
 
 /** Puts the cases, the evaluator, the budget and the arms together as the parts of a run. */
 
@@ -28,7 +30,8 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
       const notes = [...chosen.notes];
       const found = await evaluatorOf({ ...run, evaluator, evalId }, parts);
       if (!found.ok) return found;
-      const cases = await prepareCases(run, { db, datasets, traces: parts.experiments.traces });
+      const prepared = run.kind === "measurement" ? prepareMeasuredCases : prepareCases;
+      const cases = await prepared(run, { db, datasets, traces: parts.experiments.traces });
       if (!cases.ok) return cases;
       const { datasetId, split } = cases;
       if (!datasetId) {
@@ -38,8 +41,26 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
       const inspected = await found.evaluator.inspect?.(split);
       if (inspected && !inspected.ok) return inspected;
       if (inspected) notes.push(...inspected.notes);
-      const systems = inspected?.systems ?? null;
-      const { method, baseText, why } = chooseMethod(run.promptName, systems);
+      const systems = inspected ? [...inspected.systems.values()] : null;
+      const promptRecorded = systems?.some((system) => system?.trim()) ?? null;
+      if (run.kind === "measurement") {
+        return {
+          ok: true,
+          change: { evaluator, evalId, datasetId, split, promptRecorded, notes },
+        };
+      }
+      const part = partOfRun(run);
+      if (!part) throw new Error("the harness run has no part");
+      const base = promptBase(part, run.promptName, systems);
+      if (!base.ok) return base;
+      const { baseText, note } = base;
+      if (note) notes.push(note);
+      const live = { ...run, baseText: baseText ?? run.baseText };
+      const learnFrom = [...split.train, ...split.validation].map(({ id }) => id);
+      const older = await olderAnswersNote(live, learnFrom, await servedTexts(live, db), {
+        recordings: parts.standIn.recordings,
+      });
+      if (older) notes.push(older);
       // The training starts sandbox runs too: a run whose arms do not fit starts none.
       const needed = armRuns(found.evaluator, split.test.length);
       const budget = await checkSandboxBudget(run, "The arms of the run need", needed, parts);
@@ -51,10 +72,9 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
           evalId,
           datasetId,
           split,
-          methods: [method],
           ...(baseText === undefined ? {} : { baseText }),
-          promptRecorded: systems?.some((system) => system?.trim()),
-          notes: [why, ...notes],
+          promptRecorded,
+          notes,
         },
       };
     },
@@ -77,6 +97,11 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
       if (!found.ok) return { status: "refused", message: found.message };
       const { evaluator } = found;
       return scoreBatch(run, cases, variant, { ...parts, evaluator });
+    },
+    async scoreVersions(run, cases) {
+      const found = await evaluatorOf(run, parts);
+      if (!found.ok) return found;
+      return scoreVersions(run, cases, { ...parts, evaluator: found.evaluator });
     },
     async scoreArms(run, candidate, cases) {
       const found = await evaluatorOf(run, parts);

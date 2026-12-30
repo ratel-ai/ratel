@@ -25,20 +25,33 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
    - **ACE** (`ace`) builds a playbook: one call reads a recorded run and writes lessons (reflect),
      one call for each 4 runs puts the new ones in the playbook (curate). The playbook after each 4
      runs is a candidate. The recorded runs had no playbook, so nothing counts which lesson helped.
-   `chooseMethod` (`choose-method.ts`) decides which method runs, and nobody else does: not the page
-   and not the MCP caller. The run keeps a note that says which method ran and why.
-   - A Catalog prompt gives GEPA.
-   - With no Catalog prompt, Ratel reads the system prompts of the traces. When one text is in at
-     least 80% of the cases that can run, that text is the base text and the method is GEPA. With
-     less, a candidate would take the place of whole prompts and lose the values in them.
-   - Otherwise ACE. ACE also runs when the traces have no system prompt at all: nothing can then
-     score a new prompt against the old one.
+   **A person chooses the part, and the part says the method**: the prompt gives GEPA, the playbook
+   gives ACE. The run keeps the part (`harness_runs.part`, migration 0176), and nothing picks one for
+   the person: not the page and not the MCP operation. The first version picked the method by itself,
+   so a project with a prompt could never have a playbook. One run trains one part, so each gain has
+   one cause (`run-part.ts`).
+   - A prompt run improves the Catalog prompt that it names. With no Catalog prompt, Ratel reads the
+     system prompts of the traces. When one text is in at least 80% of the cases that can run, that
+     text is the base text. With less, a candidate would take the place of whole prompts and lose the
+     values in them, so the run is refused and points to the playbook. So is a prompt run on traces
+     with no system prompt: nothing can score a new prompt against the old one.
+   - A playbook run needs no prompt. When the project has exactly one live Catalog prompt, the run
+     takes it with no question, because the lessons go after it.
+   - One run is open at a time for the same agent, whichever part it trains: two would hide which one
+     helped. Only prompt runs of two different prompts can be open together.
 3. **Two kinds of candidate, at most one for each run.** `prompt` points at an unpublished
    `prompt_versions` row (`source = proposal`), so a person publishes it as any other candidate. With
    no Catalog prompt it keeps its text itself (`prompt_text`, migration 0175). `playbook` holds items
    with an id, a text, and a helpful and a harmful counter. ACE leaves the counters at 0.
-4. **Two arms on the same test cases.** `baseline` (the agent as it is) and the candidate: `prompt` (the
-   new prompt) or `playbook` (the baseline with the playbook). With no candidate, no arm runs. Each
+4. **Two arms on the same test cases.** `baseline` (what is live when the run starts) and the
+   candidate: `prompt` (the new prompt) or `playbook` (the new playbook). The other part is the live one
+   in both arms and in the training, so the gain is on top of it. The run keeps what was live
+   (`base_text`, `base_playbook`). An ACE run goes on from the live playbook, and its candidate takes
+   the place of it.
+   A trace can be older than what is live, or have the live playbook already. So the stand-in agent
+   takes a playbook section out of the recorded prompt, puts the live prompt in place of an older
+   version of it, and adds the playbook one time (`systemOf`, `withoutPlaybook`). A sandbox gets both
+   parts as one pinned text. With no candidate, no arm runs. Each
    arm keeps its pass rate, its cost, its latency and the result of each case (`case_results`,
    migration 0173); what nothing measured is null, never 0.
    A playbook is one fixed section at the end of the system prompt, so both kinds of candidate are a
@@ -52,12 +65,14 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
    case runs one time, also when the eval asks for more trials: more cases tell more.
    A project with no such eval, or without sandboxes, gets the stand-in agent (decision 10). A
    project without the consent to read text is refused.
-   The training does not run the baseline again. The traces hold the answers of the agent as it is, so
+   The training does not run the baseline again. The traces hold the answers of the agent, so
    the scorers of the run read those (`recorded-answers.ts`): it costs a judge call and no agent
    answer, each case is scored one time in a run, and the judge calls count in the daily model
    budget. The limit of this: a recorded answer comes from the real agent, and the answer of a
    candidate can come from the stand-in agent. So recorded scores only find failures and choose
-   cases, and the final test always runs the baseline again beside the candidate.
+   cases, and the final test always runs the baseline again beside the candidate. An answer that an
+   older prompt or playbook made is used too, and a note of the run says how many there are: a
+   candidate that beats them can owe that to the part that changed since.
 6. **A method never sees the test cases or the validation cases.** The pipeline gives it the training
    cases with the scores of their recorded answers, and the scores of its own candidates.
    The split is by session and by time: all turns of a session are in one set, and the test set is
@@ -97,8 +112,9 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
    calls count in the organization's one daily model budget (`evalGateSeams.spendSince`). Sandbox runs
    count in `sandbox_runs_per_day`: a run whose arms do not fit is refused before any sandbox run
    starts, and a scoring of the training is refused when it would take the runs of the arms.
-9. **New tables only** (migrations 0170 to 0175): `harness_runs`, `harness_candidates`,
-   `harness_evaluations` (the scorings that a training asked for) and `harness_arm_results`.
+9. **New tables only** (migrations 0170 to 0177): `harness_runs`, `harness_candidates`,
+   `harness_evaluations` (the scorings that a training or a measurement asked for),
+   `harness_arm_results` and `harness_measurements`.
 10. **A stand-in agent for a project that sends only traces.** Ratel's own agent runs the cases on
     the replay loop of the eval gate (`eval-gate/replay.ts`), with the conversation, the system
     prompt, the tools and the model of the trace. A candidate replaces the base text of
@@ -128,26 +144,51 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
     text is the prompt that the traces share, or empty when they share none (decision 2).
     - The stand-in agent always scores such a run, also when the project has sandboxes: a sandbox
       gets a text only as a version of a Catalog prompt. A named eval still gives its scorers.
-    - The baseline is the system prompt of each trace, unchanged. A playbook goes at its end. When
+    - The baseline is the system prompt of each trace, with the live playbook when there is one. A
+      playbook goes at its end. When
       the traces have no system prompt, the playbook is the whole prompt and the result says that the
       agent ran without its real one.
-    - One such run is open at a time in a project. A run of a Catalog prompt can be open beside it.
-12. **No share of the gain.** A run has one candidate, so its gain is the difference between the two arms.
-    The first version trained both methods, scored a fourth arm `both`, and split the gain between
-    the candidates. It cost twice as much and changed no decision.
+12. **SHAP values say what each part adds, in a measurement of its own** (`shapley.ts`, `measure.ts`,
+    `shares.ts`; migration 0177). A run has one candidate, and its gain is on top of what was live then,
+    so the gains of two runs do not add up. The first version scored a fourth arm in each run to split
+    the gain. It made each run twice as expensive. Now a person starts a measurement, when both parts have
+    an improved version: the one that is live, else the one that waits and passed more cases than before.
+    - It scores four versions on the same test cases, at most 60: the prompt from before Harness with
+      no playbook, the new prompt only, the new playbook only, and both.
+    - The share of a part is its exact Shapley value: the mean of what it adds over each order of the
+      parts. With two parts, it is the mean of what it adds alone and what it adds to the other. The
+      shares add up to the whole gain. A harmful part has a negative share. The function takes a list of
+      parts, so a third one (skills, for example) needs no new math, but n parts need 2^n versions.
+      Each interval is a paired bootstrap over the cases. When it contains 0, the page says that the
+      test cannot tell. The page also shows what each part adds with the other one in place, because
+      a part can have a good share and add nothing now.
+    - A measurement trains nothing. Its cases are from sessions that no training of the project used.
+      They are the test cases of the newest run, or the newest such turns when these are more.
+    - It needs at most 240 agent answers. A score of an earlier run is used again only for the same case
+      with the same `score_key`: one hash of the evaluator, its scorers, the judge, the agent (the sandbox
+      version) and the text. An arm from before this column, and a run that is not reliable, give none.
+    - A measurement is a row of `harness_runs` with `kind = 'measurement'`, so it has the same job,
+      budget and claim, and never goes on beside a run. `harness_measurements` has its versions.
+    - The values are marked out of date when a part changes later. With one improved part, the page
+      shows the gain of its run and no SHAP values.
+    - The values are about the test cases. They say nothing about live traffic: decision 15 does.
 13. **MCP operations** `start_harness_run`, `list_harness_runs` and `get_harness_run`, listed only with
-    the switch on. The text of a candidate is learned from captured text, so a caller that may not
+    the switch on, and `measure_harness_parts` and `get_harness_shares` for decision 12. The text of a candidate is learned from captured text, so a caller that may not
     read captured text gets the numbers without it.
-    - `list_harness_runs` and the page say if a new run is worth its cost (`advice.ts`). It is worth it
-      when the prompt changed since its last run, or when 20 failed turns ended after the last run. The
-      number is a first guess. A text that the run itself wrote is not a change. They also give what
+    - `list_harness_runs` and the page say for each part if a new run is worth its cost (`advice.ts`),
+      from the last run of that part. It is worth it when the prompt changed, when the other part
+      changed, or when 20 failed turns ended after that run. The number is a first guess. A text that the run itself wrote is not a change. They also give what
       the 240 agent answers cost at most, from the mean cost of a recorded turn, or say that it is not
       known. Only a person starts a run.
 14. **Approve and ship is one act of a person**, on the page and as `approve_harness_candidate`. The
     project agent cannot do it. `harness_shipments` (migration 0174) keeps each one.
     - A prompt candidate is published with `publishPromptVersion`, as a proposed prompt edit is
-      (ADR-0030), and only on the version that the run improved. A prompt that is not in the Catalog
+      (ADR-0030), and only on the version that the run improved, with the playbook that the run had. A prompt that is not in the Catalog
       cannot ship from here: a person copies the text, or adds the prompt to the Catalog.
+    - A playbook ships only while the prompt of its run is still live. When a part ships, the open
+      candidates of the other part are out of date: their scores are about an older agent. They show
+      why, and a new run is needed. A playbook does not go out of date with another playbook, because
+      it takes its place whole.
     - A project has one live playbook. `GET /v1/agent-config` returns it as `playbook: { version,
       text }`, where `text` is the section to add at the end of the system prompt. The field is absent
       when there is none. A new approval replaces the live one, and one that ended can be approved again.
@@ -176,7 +217,9 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
 
 ## Consequences
 
-- A new method is one folder, its model rows and a rule in `chooseMethod`.
+- A new method is one folder, its model rows and an entry in `methodOf`.
+- After a ship, a new run is best when the traces come from the new agent. Before that, the training
+  compares with older answers, and a stand-in agent can leave the path of the traces: the run says so.
 - A prompt that lives only in code can be rewritten when the traces share it, but Ratel cannot put
   the new text live (decision 14).
 - With the switch off, no job runs and an open run stays where it is.

@@ -22,7 +22,8 @@ import type {
 export interface HarnessTrainer<State = unknown> {
   readonly method: HarnessMethodId;
   readonly kind: CandidateKind;
-  setup(): State;
+  /** `playbook`: the live one, which a run of the playbook goes on from. */
+  setup(live: { playbook: Playbook | null }): State;
   /** Works on the next candidate, from the recorded answers and the candidates until now. */
   propose(state: State, context: TrainerContext): Promise<TrainerStep<State>>;
 }
@@ -74,9 +75,10 @@ export type TrainerReply =
       costUsd: number;
     };
 
-/** The baseline's own prompt, with no playbook. */
+/** The agent as it is: the prompt and the playbook that were live when the run started. */
 export const BASELINE: HarnessVariant = { prompt: null, playbook: null };
 
+/** The candidate in its part. The other part stays the live one. */
 export function variantOf(proposal: Proposal): HarnessVariant {
   return proposal.kind === "prompt"
     ? { prompt: { text: proposal.text }, playbook: null }

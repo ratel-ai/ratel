@@ -46,7 +46,10 @@ export type StoredSplit = {
   test: SplitCase[];
 };
 
-/** What an evaluation runs in place of the baseline. Null is the baseline's own part. */
+/**
+ * What an evaluation runs in place of the baseline. Null is the part that was live when the run
+ * started, not "none": a playbook with no items is an agent with no playbook.
+ */
 export type HarnessVariant = {
   prompt: { text: string } | null;
   playbook: Playbook | null;
@@ -66,6 +69,20 @@ export type CaseScore = {
 
 /** The result of a case in an arm. It has no text, so everyone may read it. */
 export type CaseResult = Pick<CaseScore, "caseId" | "result">;
+
+/**
+ * One version of the agent in a measurement: the new version of `parts`, and the old version of the
+ * other part.
+ */
+export type StoredVersion = {
+  parts: CandidateKind[];
+  /** What scored it: see `harness_arm_results.score_key`. */
+  scoreKey: string;
+  /** The scores that an earlier run has with the same key. The other cases are scored now. */
+  reused: CaseResult[];
+  /** All its cases. Null: not scored yet. */
+  results: CaseResult[] | null;
+};
 
 export type VariantScore = {
   passed: number;
@@ -94,13 +111,15 @@ export type StandInFacts = {
   fidelity: { matched: number; total: number } | null;
   /** The share of the tool answers that a model made up, because no recording had them. Null: no tool ran. */
   madeUpShare: number | null;
-  /** False: the traces have no system prompt, so the agent ran without its real one. */
+  /** False: no prompt is known, not from the traces and not from the Catalog, so the agent ran without its real one. */
   promptRecorded: boolean;
   /**
    * The cases that were scored on one step of a long task. Such a score says that the next action is
    * better, not that the whole task succeeds. Absent on older results.
    */
   oneStep?: { cases: number; of: number };
+  /** The cases whose trace is older than the live prompt or playbook, which the agent ran with. */
+  olderTraces?: number;
   notes: string[];
 };
 
@@ -116,8 +135,12 @@ export type StandInCase = {
     tookRecordedPath: boolean;
     toolAnswers: number;
     madeUpAnswers: number;
-    /** The recorded prompt does not have the base prompt of the run: the candidate took its whole place. */
+    /** The recorded prompt does not have the prompt of the run: the candidate took its whole place. */
     replacedWholePrompt: boolean;
+    /** The same, with no candidate: the recorded prompt stayed, so it can be another one than the live one. */
+    keptOtherPrompt?: boolean;
+    /** The recorded prompt or playbook is not the one of this variant. */
+    changedSystem?: boolean;
     /** `long-in-full`: one step of it was enough to run, but not enough to score. */
     extent: "full" | "one-step" | "long-in-full";
   } | null;

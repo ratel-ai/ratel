@@ -15,10 +15,17 @@ import type { EvalScorer } from "@/lib/views/evals/domain/eval";
 import type { TrialRecord } from "@/lib/views/evals/domain/score";
 import type { JudgeDeps } from "@/lib/views/evals/judge";
 import { scoreRecord } from "@/lib/views/evals/score-record";
-import type { HarnessEvaluator } from "../evaluator";
+import { type HarnessEvaluator, hashOf, judgeOf } from "../evaluator";
 import { addModelSpend, holdModelSpend, type ModelSpendDeps } from "../model";
-import { playbookSection } from "../playbook";
-import { withCandidate } from "../recorded-prompt";
+import {
+  playbookOf,
+  playbookSection,
+  recordedSection,
+  variantText,
+  withoutPlaybook,
+} from "../playbook";
+import { servedTexts } from "../queries";
+import { type PromptOfRun, systemOf } from "../recorded-prompt";
 import type { HarnessRunRow } from "../schema";
 import type {
   HarnessCase,
@@ -33,7 +40,8 @@ import { needsWholeTask, scoreStep } from "./one-step";
 /**
  * Scores a variant when the project has no agent that Ratel can run: Ratel's own agent runs each
  * case on the replay loop of the eval gate, with the conversation, the system prompt, the tools and
- * the model of the trace. The variant changes the system prompt only. The recording answers a tool
+ * the model of the trace. Only the system prompt changes: it gets the live prompt and the live
+ * playbook in place of the ones that the trace recorded, and then the part that the variant changes. The recording answers a tool
  * call that it has, and a model makes up the other answers. Nothing calls the project's agent or
  * its tools.
  *
@@ -82,7 +90,7 @@ export function createStandInEvaluator(
 
     async inspect(split) {
       const seen = { tests: 0, noTools: 0 };
-      const systems: Array<string | null> = [];
+      const systems = new Map<string, string | null>();
       const tests = new Set(split.test.map(({ id }) => id));
       const ids = [...split.train, ...split.validation, ...split.test].map(({ id }) => id);
       for (let at = 0; at < ids.length; at += READ_AT_ONCE) {
@@ -95,7 +103,7 @@ export function createStandInEvaluator(
             continue;
           }
           if (tests.has(id)) seen.tests += 1;
-          systems.push(recording.system ?? null);
+          systems.set(id, recording.system ?? null);
         }
       }
       if (seen.tests === 0) {
@@ -114,12 +122,27 @@ export function createStandInEvaluator(
             };
       }
       const notes =
-        systems.length < ids.length
+        systems.size < ids.length
           ? [
-              `${ids.length - systems.length} of ${ids.length} cases cannot run on the stand-in agent.`,
+              `${ids.length - systems.size} of ${ids.length} cases cannot run on the stand-in agent.`,
             ]
           : [];
       return { ok: true, systems, notes };
+    },
+
+    // The model of a case comes from its trace, so the same case has the same one.
+    async scoreKey(variant) {
+      return hashOf({
+        evaluator: "stand-in",
+        scorers,
+        judge: await judgeOf(run, scorers, deps.judge),
+        maxSteps: deps.maxSteps,
+        prompt: run.promptId,
+        promptRecorded: run.promptRecorded,
+        // A trace with another prompt keeps it, but only when the variant has the live one.
+        live: variant.prompt === null,
+        text: variantText(run, variant),
+      });
     },
 
     async evaluate({ cases, variant, ref, save }) {
@@ -131,6 +154,7 @@ export function createStandInEvaluator(
       );
       const open = cases.filter(({ id }) => !done.has(id));
       const prices = open.length > 0 ? await deps.prices(projectId) : undefined;
+      const prompt = { live: run.baseText, served: await servedTexts(run, deps.db) };
       const halt = { reason: null as string | null, notEnabled: new Set<string>() };
       let saved = Promise.resolve();
       // One at a time, so an older list never replaces a newer one.
@@ -149,7 +173,7 @@ export function createStandInEvaluator(
           }
           const meter = new SpendMeter(CASE_CAP_USD);
           try {
-            const result = await runCase(next, variant, { models, meter, halt, prices });
+            const result = await runCase(next, variant, prompt, { models, meter, halt, prices });
             // The key is refused: the case says nothing.
             if (!halt.reason) {
               done.set(next.id, result);
@@ -175,6 +199,7 @@ export function createStandInEvaluator(
   async function runCase(
     one: HarnessCase,
     variant: HarnessVariant,
+    ofRun: PromptOfRun,
     call: {
       models: EvalModels;
       meter: SpendMeter;
@@ -191,14 +216,25 @@ export function createStandInEvaluator(
     if (run.promptRecorded && !recording.system?.trim()) return invalid(one, NO_PROMPT);
     const long = stepOf(recorded.run, recorded.calls);
     const step = long && !needsWholeTask(scorers, one.content) ? long : null;
-    const candidate = variant.prompt
-      ? withCandidate(
-          (step?.recording ?? recording).system ?? "",
-          run.baseText,
-          variant.prompt.text,
-        )
-      : null;
-    const prompt = { text: candidate?.text ?? null, append: playbookSection(variant.playbook) };
+    const recordedSystem = (step?.recording ?? recording).system ?? "";
+    const candidate = variant.prompt?.text ?? null;
+    const system = recordedSystem.trim()
+      ? systemOf(withoutPlaybook(recordedSystem), ofRun, candidate)
+      : // The trace has no prompt. The Catalog can have the live one.
+        { text: candidate ?? ofRun.live, found: true };
+    const prompt = {
+      text: system.text === recordedSystem ? null : system.text,
+      append: playbookSection(playbookOf(run, variant)),
+    };
+    const section = prompt.append?.trimEnd() ?? null;
+    const promptOfCase = {
+      changedSystem:
+        recordedSystem.trim() !== "" &&
+        (system.text !== withoutPlaybook(recordedSystem) ||
+          section !== recordedSection(recordedSystem)),
+      replacedWholePrompt: !system.found && candidate !== null,
+      keptOtherPrompt: !system.found && candidate === null && run.promptId !== null,
+    };
     const replayDeps: ReplayDeps = {
       models: call.models,
       spend: call.meter,
@@ -223,7 +259,7 @@ export function createStandInEvaluator(
           tookRecordedPath,
           toolAnswers: 0,
           madeUpAnswers: 0,
-          replacedWholePrompt: candidate?.whole ?? false,
+          ...promptOfCase,
           extent: "one-step",
         },
       };
@@ -264,7 +300,8 @@ export function createStandInEvaluator(
       costUsd,
       latencyMs,
       replay: {
-        ...replayOf(facts, trace, candidate?.whole ?? false),
+        ...replayOf(facts, trace),
+        ...promptOfCase,
         extent: long ? "long-in-full" : "full",
       },
     };
@@ -303,15 +340,16 @@ export function jsonOr(text: string | undefined): unknown {
 function replayOf(
   facts: ReplayFacts,
   { answers }: SideTrace,
-  replacedWholePrompt: boolean,
-): Omit<NonNullable<StandInCase["replay"]>, "extent"> {
+): Omit<
+  NonNullable<StandInCase["replay"]>,
+  "extent" | "replacedWholePrompt" | "keptOtherPrompt" | "changedSystem"
+> {
   return {
     model: facts.model,
     replacedModel: facts.recordedModel,
     tookRecordedPath: facts.controlMatchesRecording,
     toolAnswers: answers.length,
     madeUpAnswers: answers.filter(({ source }) => source === "stand-in").length,
-    replacedWholePrompt,
   };
 }
 
@@ -333,7 +371,7 @@ function invalid({ id }: HarnessCase, reason: string): StandInCase {
 }
 
 function scoreOf(
-  run: Pick<HarnessRunRow, "promptRecorded">,
+  run: Pick<HarnessRunRow, "promptRecorded" | "promptId">,
   variant: HarnessVariant,
   ran: readonly StandInCase[],
 ): VariantScore {
@@ -342,10 +380,12 @@ function scoreOf(
     replays.reduce((total, replay) => total + of(replay), 0);
   const answers = sum(({ toolAnswers }) => toolAnswers);
   const whole = replays.filter(({ replacedWholePrompt }) => replacedWholePrompt).length;
+  const kept = replays.filter(({ keptOtherPrompt }) => keptOtherPrompt).length;
   const extents = (extent: string) => replays.filter((replay) => replay.extent === extent).length;
   const longInFull = extents("long-in-full");
-  const isBaseline = !variant.prompt && !playbookSection(variant.playbook);
-  const promptRecorded = run.promptRecorded ?? false;
+  const isBaseline = !variant.prompt && !variant.playbook;
+  const olderTraces = isBaseline ? replays.filter(({ changedSystem }) => changedSystem).length : 0;
+  const promptRecorded = run.promptRecorded || run.promptId !== null;
   const standIn: StandInFacts = {
     models: [...new Set(replays.map(({ model }) => model))],
     replacedModels: [...new Set(replays.flatMap(({ replacedModel }) => replacedModel ?? []))],
@@ -358,13 +398,22 @@ function scoreOf(
     madeUpShare: answers > 0 ? sum(({ madeUpAnswers }) => madeUpAnswers) / answers : null,
     promptRecorded,
     oneStep: { cases: extents("one-step"), of: replays.length },
+    ...(olderTraces > 0 ? { olderTraces } : {}),
     notes: [
       ...(promptRecorded
         ? []
         : ["The agent ran without its real system prompt: the traces do not have it."]),
+      ...(promptRecorded && !run.promptRecorded
+        ? ["The traces have no system prompt, so the agent ran with the live one of the Catalog."]
+        : []),
       ...(whole > 0
         ? [
-            `In ${whole} of ${replays.length} cases the recorded system prompt does not have the prompt that the run improves, so the candidate took the place of all of it.`,
+            `In ${whole} of ${replays.length} cases the recorded system prompt does not have the prompt of the run, so the candidate took the place of all of it.`,
+          ]
+        : []),
+      ...(kept > 0
+        ? [
+            `In ${kept} of ${replays.length} cases the recorded system prompt has no version of the Catalog prompt, so the agent ran with the recorded one.`,
           ]
         : []),
       ...(longInFull > 0

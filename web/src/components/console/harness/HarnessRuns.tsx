@@ -69,7 +69,7 @@ export function HarnessRuns({
           <EmptyState
             icon={FlaskConical}
             title="No run yet"
-            description={`A run learns from your newest traces and publishes nothing.${canStart ? " Use Start a run." : ""}`}
+            description={`A run learns from your newest traces and publishes nothing.${canStart ? " Choose the part to improve and start one." : ""}`}
           />
         }
       />

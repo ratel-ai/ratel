@@ -7,6 +7,7 @@ import { changedCases } from "./changed-cases";
 import { harnessPartHref, harnessRunHref } from "./paths";
 import { MAX_TRAINING_ANSWERS } from "./plan";
 import type { AgentAnswers } from "./queries";
+import { partOfRun } from "./run-part";
 import type { HarnessArmResultRow, HarnessCandidateRow, HarnessRunRow } from "./schema";
 import { separation } from "./separation";
 import type { ShipState } from "./ship";
@@ -101,13 +102,13 @@ export type RunResult = {
   >;
   candidate: Pick<HarnessCandidateRow, "id" | "kind">;
   arms: readonly Pick<HarnessArmResultRow, "arm" | "passRate" | "caseResults">[];
-  ship: Pick<ShipState, "state" | "shipment">;
+  ship: Pick<ShipState, "state" | "shipment" | "changed">;
 };
 
 /** The run that goes on now. */
 export type OpenRun = Pick<
   HarnessRunRow,
-  "id" | "projectId" | "promptId" | "status" | "methods" | "split"
+  "id" | "projectId" | "part" | "status" | "methods" | "split"
 > & { agentAnswers: AgentAnswers };
 
 type OpenFix = Pick<Fix, "id" | "kind" | "kindLabel" | "title" | "why">;
@@ -146,6 +147,8 @@ export type MapPart = {
   suggestions: Suggestion[];
   /** A run that trains this part now. */
   work: PartWork | null;
+  /** Why a run cannot improve this part now. Null: it can, or no run improves such a part. */
+  blocked: string | null;
 };
 
 export type AgentMap = {
@@ -197,6 +200,7 @@ export function agentMap(input: {
         ...(fixes ?? []).filter(({ kind }) => FIX_PARTS[kind] === id).map(ofFix(projectId)),
       ],
       work: work?.part === id ? work.work : null,
+      blocked: id === "prompt" ? noPromptToRewrite(facts) : null,
     })),
     ready: learned[0]?.suggestion ?? null,
     fixesComplete: fixes !== null && !input.fixesFailed,
@@ -220,7 +224,7 @@ export function harnessSuggestions(
       return [];
     }
     // A person copies a prompt that is not in the Catalog: Ratel cannot publish it.
-    const toCopy = candidate.kind === "prompt" && run.promptId === null;
+    const toCopy = candidate.kind === "prompt" && run.promptId === null && !ship.changed;
     if (ship.state !== "ready" && !toCopy) return [];
     const changed = changedCases(arms, candidate.kind);
     if (run.outcomeCode === "unreliable" || !changed) return [];
@@ -256,15 +260,6 @@ function ofFix(projectId: string) {
     runId: null,
     candidateId: null,
   });
-}
-
-/** The part that a run improves. Before it chose its method, a run without a Catalog prompt has none. */
-export function partOfRun({
-  methods: [method],
-  promptId,
-}: Pick<HarnessRunRow, "methods" | "promptId">): "prompt" | "playbook" | null {
-  if (method) return method === "ace" ? "playbook" : "prompt";
-  return promptId ? "prompt" : null;
 }
 
 /** Where the open run is at work. */
@@ -310,6 +305,16 @@ const PROMPT_IN_TRACES: Record<NonNullable<AgentFacts["promptInTraces"]>, string
   differs: "Not the same in your traces",
   missing: "Your traces do not show it",
 };
+
+/** A run rewrites one prompt: the one in the Catalog, or the one that the traces share. */
+function noPromptToRewrite({ prompt, promptInTraces }: AgentFacts): string | null {
+  if (prompt || promptInTraces === null || promptInTraces === "shared") return null;
+  const why =
+    promptInTraces === "differs"
+      ? "your traces have different prompts"
+      : "your traces do not show the prompt";
+  return `Ratel cannot rewrite the prompt: it is not in the Catalog, and ${why}. Improve the playbook instead, or add the prompt to the Catalog.`;
+}
 
 function partFacts(facts: AgentFacts): Record<PartId, About> {
   const { prompt, promptInTraces, playbook, skills, tools, llm, callsPerTask } = facts;

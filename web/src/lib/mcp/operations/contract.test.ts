@@ -199,11 +199,13 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["get_quality", false],
   // The Harness optimizer (ADR-0039). A run spends model budget and sandbox runs.
   ["start_harness_run", true],
+  ["measure_harness_parts", true],
   ["approve_harness_candidate", true],
   ["withdraw_harness_playbook", true],
   ["get_harness_map", false],
   ["list_harness_runs", false],
   ["get_harness_run", false],
+  ["get_harness_shares", false],
   ["list_description_rewrites", false],
   ["list_ranking_graphs", false],
   ["get_ranking_graph", false],
@@ -413,9 +415,11 @@ test("the operation contract matches the reviewed snapshot", () => {
  */
 const EXPECTED_API_KEY_SCOPES: Readonly<Record<string, string>> = {
   start_harness_run: "evals:write",
+  measure_harness_parts: "evals:write",
   get_harness_map: "evals:read",
   list_harness_runs: "evals:read",
   get_harness_run: "evals:read",
+  get_harness_shares: "evals:read",
   sandbox_list: "sandboxes:read",
   sandbox_get_version: "sandboxes:read",
   sandbox_run: "sandboxes:run",

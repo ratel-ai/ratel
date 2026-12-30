@@ -9,31 +9,60 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { startHarnessRunAction } from "@/app/(console)/project/[projectId]/improvement/harness/actions";
 import { harnessRunHref } from "@/lib/views/harness/paths";
+import type { CandidateKind } from "@/lib/views/harness/types";
 
 /** The choice of an agent whose prompt is not in the Catalog. */
 const IN_CODE = "in-code";
 
-/** "Start a run": the prompt to improve. The run picks its method, and says when it cannot go on. */
+const PARTS = [
+  { value: "prompt", label: "The prompt" },
+  { value: "playbook", label: "The playbook" },
+] as const;
+
+const TITLES: Record<CandidateKind, string> = {
+  prompt: "Improve the prompt",
+  playbook: "Improve the playbook",
+};
+
+const WHAT: Record<CandidateKind, string> = {
+  prompt:
+    "It writes a better prompt. The live playbook stays as it is, so the result shows what the new prompt adds on top of it.",
+  playbook:
+    "It adds lessons that go after the prompt. The live prompt stays as it is, so the result shows what the lessons add on top of it.",
+};
+
+/**
+ * Starts a run for one part. On the page of a part, the part is known. On the home page `part` is
+ * absent and the dialog asks: nothing is chosen for the person.
+ */
 export function StartRunDialog({
   projectId,
+  part: fixedPart,
+  label,
   prompts,
   cost,
 }: {
   projectId: string;
+  part?: CandidateKind;
+  /** The text of the button. Default: the title. */
+  label?: string;
   prompts: ReadonlyArray<{ id: string; name: string }>;
   /** What a run costs at most, in words, or that it is not known. */
   cost: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [part, setPart] = useState<CandidateKind | null>(fixedPart ?? null);
   const [prompt, setPrompt] = useState(prompts[0]?.id ?? IN_CODE);
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const start = () =>
     startTransition(async () => {
+      if (!part) return;
       setProblem(null);
       const answer = await startHarnessRunAction({
         projectId,
+        part,
         promptId: prompt === IN_CODE ? null : prompt,
       }).catch(() => ({ ok: false as const, message: "The run did not start. Try again." }));
       if (!answer.ok) return setProblem(answer.message);
@@ -43,20 +72,21 @@ export function StartRunDialog({
       });
     });
 
+  const title = fixedPart ? TITLES[fixedPart] : "Start a run";
   return (
     <>
-      <Button variant="primary" onClick={() => setOpen(true)}>
-        Start a run
+      <Button variant={label ? "secondary" : "primary"} onClick={() => setOpen(true)}>
+        {label ?? title}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
-          title="Start a run"
+          title={title}
           description="It learns from your newest traces, then scores the result on cases that it did not learn from. It publishes nothing."
           className="w-[min(34rem,calc(100vw-2rem))]"
           footer={
             <>
               <DialogClose render={<Button variant="secondary" />}>Cancel</DialogClose>
-              <Button variant="primary" onClick={start} loading={pending}>
+              <Button variant="primary" onClick={start} loading={pending} disabled={!part}>
                 Start
               </Button>
             </>
@@ -67,7 +97,20 @@ export function StartRunDialog({
               {problem}
             </Callout>
           ) : null}
-          <Field label="Prompt to improve">
+          {fixedPart ? null : (
+            <Field label="What do you want to improve?">
+              {(control) => (
+                <Select
+                  id={control.id}
+                  value={part ?? ""}
+                  onValueChange={(value) => setPart(value as CandidateKind)}
+                  placeholder="Choose a part"
+                  options={PARTS}
+                />
+              )}
+            </Field>
+          )}
+          <Field label={part === "playbook" ? "Prompt that the lessons go after" : "Prompt"}>
             {(control) => (
               <Select
                 id={control.id}
@@ -80,11 +123,7 @@ export function StartRunDialog({
               />
             )}
           </Field>
-          <p className="text-xs text-fg-subtle">
-            Ratel picks the method. With a prompt, in the Catalog or the same in most of your
-            traces, it writes a better prompt. Without one, it builds a playbook: lessons that go
-            after the prompt.
-          </p>
+          {part ? <p className="text-xs text-fg-subtle">{WHAT[part]}</p> : null}
           <p className="text-xs text-fg-muted" data-run-cost="">
             {cost}
           </p>

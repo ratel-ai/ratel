@@ -246,3 +246,73 @@ The proxy counted **1.63 USD**, with a limit of 2 USD. It did not see everything
 ### ACE without a prompt
 
 I also ran ACE one time, on 30 turns whose traces have no system prompt, to see that this path works with real models. Ratel picked ACE, and the stand-in agent scored its two playbooks. The best one passed 1 of 6 validation cases and the recorded answers passed 2, so the run gave no candidate. The path works. With so few cases this says nothing about how good ACE is.
+
+## Third test: what the prompt and the playbook each add
+
+Date: 2026-12-30. Same made-up shop, agent (`claude-haiku-5-5`), base prompt, judge and rules. No customer data.
+
+**Result: the prompt gives almost all of the gain.** The overall score went from 45% to 92%. The SHAP value of the prompt is +43.3 points, and the one of the playbook is +3.3 points. The interval of the playbook contains 0. **With the new prompt in place, the test cannot tell if the playbook adds anything**: it passed 55 cases in place of 57.
+
+### What ran
+
+1. **The prompt.** The cheap prompt of the second test, with no change. I imported it as a finished run and shipped it. Its training is not in the cost below.
+2. **The playbook.** One new run of the playbook on top of the live prompt, started from its own part (`start_harness_run` with `part: playbook`). It learned from the 105 old turns: 53 to train, 20 to validate. ACE made 3 playbooks. The best one passed 18 of 20 validation cases. In the test of the run it passed 29 of 32 cases, and the live prompt alone passed 28. That run does not prove a gain (4 cases better, 3 worse). I shipped its playbook for this test.
+3. **The measurement.** `measure_harness_parts` scored the four versions at the same time, on the 60 new turns (48 chats) of the second test. The live agent answered them again after both trainings, and no chat is in a training or validation set. Each version has the same prompt text and the same playbook. No result was invalid, and no earlier score was used again.
+
+### Score of the four versions on the same 60 cases
+
+| Version | Passed | Pass rate | 95% interval |
+|---|---|---|---|
+| Before Harness | 27 | 45% | 33% to 58% |
+| New prompt only | 57 | 95% | 86% to 98% |
+| New playbook only | 33 | 55% | 42% to 67% |
+| Both | 55 | 92% | 82% to 96% |
+
+### SHAP values
+
+| Part | Share of the gain | 95% interval | On top of the other part | 95% interval |
+|---|---|---|---|---|
+| Prompt | +43.3 points | +34 to +53 | +36.7 points (23 better, 1 worse) | +23 to +50 |
+| Playbook | +3.3 points | −6 to +13 | −3.3 points (3 better, 5 worse) | −12 to +5 |
+| **Both** | **+46.7 points** | +33 to +62 | | |
+
+By hand, from the passed cases: the prompt is ((57 − 27) + (55 − 33)) / 2 = 26 cases, and the playbook is ((33 − 27) + (55 − 57)) / 2 = 2 cases. Together they are 28 of 60 cases, which is 55 − 27. The page shows whole points that add up, so it says +44 and +3.
+
+The page draws its intervals over the cases. I also drew them over the chats, because two turns of one chat are not independent. The result is the same: +33 to +54 for the prompt, and −6 to +13 for the playbook.
+
+### The playbook repeats the prompt
+
+| Lesson | In the prompt already? |
+|---|---|
+| Check order status, dates and the policy with tools before you reply. | Yes, its first rule |
+| Search the policy again with different words when the first result does not answer. | Yes, in the rule about the time |
+| Open a ticket in the same turn and do not ask first. | Yes, its second rule |
+| Before you promise a refund or a replacement, confirm that the policy allows it. | Only in part |
+
+Three of the four lessons say what the prompt says. One reason: ACE learned from recorded answers that the old prompt made, so it found the failures that the new prompt had solved already. A playbook run is more useful when the traces come from the new agent.
+
+### Agent answers and cost
+
+The proxy counted all model calls. Embeddings ran locally and cost nothing.
+
+| Step | Agent answers | Cost |
+|---|---|---|
+| Set up the agent and answer the old turns | 105 | 0.13 USD |
+| First playbook run, not valid | 8 | 0.44 USD |
+| Playbook run | 134 (70 to train, 64 to test) | 0.78 USD |
+| Answer the 60 new turns | 60 | 0.08 USD |
+| Measurement | 240 | 0.32 USD |
+| **Total** | **547** | **1.76 USD** |
+
+- **The first playbook run does not count, because of a mistake in my setup.** An older copy of the app still took jobs from the same database, and it could not start sandboxes. Most of its answers were invalid, so it named no candidate. I stopped that copy and started the run again. The second run has another random seed.
+- The costs of the two runs have other Ratel jobs that ran at the same time. ACE itself cost 0.34 USD in the second run.
+- There was one round, not two: a second one would pass the limit of 2 USD.
+
+### What these numbers cannot show
+
+- **One made-up shop and one small agent.** The size of the shares says nothing about a real project.
+- **One training for each part.** The intervals cover the 60 cases, and not the luck of a training. Another playbook can be better or worse.
+- **Few cases.** With the prompt alone at 95%, only 3 cases were left for the playbook to win. A small gain cannot show here.
+- **The order can matter.** The prompt came first, and the playbook learned on top of it. The other order was not tested.
+- **The same judge asks the same three questions** in training and in the test, as in the second test.
+- SHAP values are about these test cases, not about live traffic.

@@ -12,6 +12,8 @@ import {
   withdrawPlaybookAsMember,
 } from "@/lib/views/harness/ship-as-member";
 import {
+  type MeasureInput,
+  measurePartsAsMember,
   type StartHarnessAnswer,
   type StartHarnessInput,
   startHarnessRunAsMember,
@@ -44,6 +46,22 @@ export async function startHarnessRunAction(input: StartHarnessInput): Promise<S
   } catch (err) {
     logger.error({ err, project_id: input?.projectId }, "harness_run_start_failed");
     return { ok: false, message: "The run did not start. Try again." };
+  }
+}
+
+/** Measures what each part adds to the overall score, as `measure_harness_parts`. */
+export async function measureHarnessPartsAction(input: MeasureInput): Promise<StartHarnessAnswer> {
+  try {
+    const answer = await measurePartsAsMember(input, {
+      findScope: memberScope,
+      isRestricted: isRestrictedBySupportSession,
+      start: liveStartDeps,
+    });
+    if (answer.ok) revalidatePath(harnessHref(input.projectId), "layout");
+    return answer;
+  } catch (err) {
+    logger.error({ err, project_id: input?.projectId }, "harness_measurement_start_failed");
+    return { ok: false, message: "The measurement did not start. Try again." };
   }
 }
 
