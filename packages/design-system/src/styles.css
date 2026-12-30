@@ -502,8 +502,8 @@ button:not(:disabled),
 /*
  * The one surface of a `SplitCard`: a message and its evidence, with a thin divider between them.
  * A hairline and one quiet shadow; it never moves on hover. `data-lifted="true"` (the card that a
- * reply is linked to) brightens the hairline. `data-pile` is a card behind the front one: a plain
- * edge, a step closer to the page.
+ * reply is linked to) brightens the hairline. `data-pile` is a card behind the front one: an edge in
+ * the color of its paper.
  */
 @utility surface-split {
   border: 1px solid var(--ds-line);
@@ -515,9 +515,18 @@ button:not(:disabled),
     border-color: var(--ds-line-active);
   }
   &[data-pile] {
-    background-color: color-mix(in oklab, var(--ds-raised) 65%, var(--ds-app));
     box-shadow: none;
   }
+}
+/*
+ * A text field on a paper (`paperStyle`) is a light field with dark words, on a dark paper too.
+ */
+[data-paper] .bg-field {
+  --ds-fg: var(--paper-field-fg);
+  --ds-fg-muted: var(--paper-field-quiet);
+  --ds-fg-subtle: var(--paper-field-quiet);
+  --ds-fg-faint: var(--paper-field-quiet);
+  color-scheme: light;
 }
 /*
  * A card that reads as a card by depth and color, with no border: the agent's cards. Its surface
