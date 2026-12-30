@@ -1,11 +1,11 @@
 import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import { loadPriceBook } from "@/lib/ingest/model-pricing/price-book";
-import { costFor } from "@/lib/ingest/pricing";
 import { traceTurns } from "@/lib/ledger/schema";
 import type { BoundReadDb } from "@/lib/platform/db/statement-timeout";
 import {
   assignModelCalls,
   type LinkCandidate,
+  linkedFactOf,
 } from "@/lib/readings/trace-signals/signals/linked-runs";
 import {
   loadLinkCandidates,
@@ -95,15 +95,13 @@ export async function loadTaskUsage(
       ms: null,
       windowDays: (window.windowEnd.getTime() - window.windowStart.getTime()) / 86_400_000,
     };
-    for (const call of linked) {
-      if (call.inputTokens === null && call.outputTokens === null) continue;
-      total.tokens = (total.tokens ?? 0) + (call.inputTokens ?? 0) + (call.outputTokens ?? 0);
-      const usd = costFor(
-        call.model,
-        { input_tokens: call.inputTokens, output_tokens: call.outputTokens },
-        prices,
-      );
-      if (usd !== null) total.usd = (total.usd ?? 0) + usd;
+    const counted = linked.filter(
+      (call) => call.inputTokens !== null || call.outputTokens !== null,
+    );
+    if (counted.length > 0) {
+      const fact = linkedFactOf(counted, prices);
+      total.tokens = (total.tokens ?? 0) + fact.inputTokens + fact.outputTokens;
+      if (fact.costUsd !== null) total.usd = (total.usd ?? 0) + fact.costUsd;
     }
     total.ms = (total.ms ?? 0) + runWaitingMs(run, linked);
     usage.set(run.taskId, total);

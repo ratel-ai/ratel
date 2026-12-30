@@ -1,5 +1,6 @@
 import { type Attributes, type Span, SpanStatusCode, type Tracer, trace } from "@opentelemetry/api";
 import { getConfig } from "@/config";
+import { controlFlowDigest } from "@/lib/contracts/next-control-flow";
 
 /**
  * Timing spans: `timed(name, work)` runs `work` inside a span named `name` on the process's
@@ -123,12 +124,12 @@ function print(line: string): void {
 }
 
 /**
- * Next's `redirect()` and `notFound()` throw errors with a `NEXT_` digest: control flow, recorded
+ * What Next throws as control flow (`redirect()`, `notFound()`, the end of a prerender) is recorded
  * as the outcome. Anything else is an error, recorded by its type.
  */
 function recordFailure(span: Span, error: unknown): void {
-  const digest = (error as { digest?: unknown } | null)?.digest;
-  if (typeof digest === "string" && digest.startsWith("NEXT_")) {
+  const digest = controlFlowDigest(error);
+  if (digest !== undefined) {
     span.setAttribute("perf.outcome", digest.split(";")[0] ?? "NEXT");
     return;
   }

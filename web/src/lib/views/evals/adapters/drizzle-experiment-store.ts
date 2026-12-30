@@ -6,6 +6,7 @@ import {
   eq,
   getTableColumns,
   inArray,
+  isNull,
   lt,
   ne,
   notExists,
@@ -36,6 +37,7 @@ const {
   output: _output,
   toolCalls: _toolCalls,
   claimedAt: _claimedAt,
+  scoringTries: _scoringTries,
   ...TRIAL
 } = getTableColumns(evalTrials);
 
@@ -185,6 +187,15 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
       return rows.map(toExperiment);
     },
 
+    listRunningIds(limit) {
+      return db
+        .select({ id: evalExperiments.id, projectId: evalExperiments.projectId })
+        .from(evalExperiments)
+        .where(eq(evalExperiments.state, "running"))
+        .orderBy(sql`random()`)
+        .limit(limit);
+    },
+
     async caseVersion(versionId) {
       const [row] = await db
         .select()
@@ -193,7 +204,7 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
       return row ? toVersion(row) : null;
     },
 
-    claimStarts({ id: experimentId, projectId }, open, now) {
+    claimStarts({ id: experimentId, projectId }, open, now, limit = open) {
       return db.transaction(async (tx) => {
         // One claim of a project at a time, so the count below is right.
         await tx.execute(
@@ -210,7 +221,7 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
               inArray(evalTrials.state, ["starting", "running"]),
             ),
           );
-        const room = open - (row?.open ?? 0);
+        const room = Math.min(open - (row?.open ?? 0), limit);
         if (room <= 0) return [];
         const next = await tx
           .select({ id: evalTrials.id })
@@ -253,6 +264,25 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
         .where(and(eq(evalTrials.id, trialId), eq(evalTrials.state, "starting")));
     },
 
+    async holdStarts(experimentId, limit, since) {
+      const next = db
+        .select({ id: evalTrials.id })
+        .from(evalTrials)
+        .where(and(eq(evalTrials.experimentId, experimentId), eq(evalTrials.state, "pending")))
+        .orderBy(asc(evalTrials.position))
+        .limit(limit);
+      await db
+        .update(evalTrials)
+        .set({ startWaitingSince: since })
+        .where(
+          and(
+            inArray(evalTrials.id, next),
+            eq(evalTrials.state, "pending"),
+            isNull(evalTrials.startWaitingSince),
+          ),
+        );
+    },
+
     async listRunningTrials(experimentId, limit) {
       const rows = await db
         .select(TRIAL)
@@ -263,13 +293,72 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
       return rows.map(toTrial);
     },
 
-    async claimScoring(trialId, now) {
+    async claimScoring(trial, now) {
       const rows = await db
         .update(evalTrials)
-        .set({ state: "scoring", claimedAt: now })
-        .where(and(eq(evalTrials.id, trialId), eq(evalTrials.state, "running")))
+        .set({
+          state: "scoring",
+          claimedAt: now,
+          scoringTries: sql`${evalTrials.scoringTries} + 1`,
+        })
+        .where(ofRun(trial, "running"))
+        .returning({ tries: evalTrials.scoringTries });
+      return rows[0]?.tries ?? null;
+    },
+
+    async startAgain(trial) {
+      await db
+        .update(evalTrials)
+        .set({
+          state: "pending",
+          claimedAt: null,
+          sandboxRunId: null,
+          scoringTries: 0,
+          // The start budgets gave it a VM, so a later wait for them starts at zero.
+          startWaitingSince: null,
+        })
+        .where(ofRun(trial, "scoring"));
+    },
+
+    async endPending(experimentId, outcome) {
+      const ended = await db
+        .update(evalTrials)
+        .set(done(outcome))
+        .where(and(eq(evalTrials.experimentId, experimentId), eq(evalTrials.state, "pending")))
         .returning({ id: evalTrials.id });
-      return rows.length > 0;
+      return ended.length;
+    },
+
+    async outageOf(experimentId) {
+      const [row] = await db
+        .select({
+          failures: evalExperiments.providerFailures,
+          failedAt: evalExperiments.providerFailedAt,
+        })
+        .from(evalExperiments)
+        .where(eq(evalExperiments.id, experimentId));
+      return row?.failedAt ? { failures: row.failures, failedAt: row.failedAt } : null;
+    },
+
+    async setOutage(experimentId, read, { failures, failedAt }) {
+      const set = await db
+        .update(evalExperiments)
+        .set({ providerFailures: failures, providerFailedAt: failedAt })
+        .where(
+          and(
+            eq(evalExperiments.id, experimentId),
+            eq(evalExperiments.providerFailures, read?.failures ?? 0),
+          ),
+        )
+        .returning({ id: evalExperiments.id });
+      return set.length > 0;
+    },
+
+    async providerWorked(experimentId, at) {
+      await db
+        .update(evalExperiments)
+        .set({ providerFailures: 0, providerFailedAt: null })
+        .where(and(eq(evalExperiments.id, experimentId), lt(evalExperiments.providerFailedAt, at)));
     },
 
     async finish(trialId, outcome) {
@@ -334,9 +423,20 @@ function stopped(experimentId: string, state: TrialState, before: Date) {
   );
 }
 
+/** The trial in this state, with the sandbox run that the caller read. */
+function ofRun({ id, sandboxRunId }: Pick<Trial, "id" | "sandboxRunId">, state: TrialState) {
+  return and(
+    eq(evalTrials.id, id),
+    eq(evalTrials.state, state),
+    sandboxRunId ? eq(evalTrials.sandboxRunId, sandboxRunId) : isNull(evalTrials.sandboxRunId),
+  );
+}
+
 function toExperiment({
   targetKind,
   mcpServerId,
+  providerFailures: _failures,
+  providerFailedAt: _failedAt,
   ...row
 }: typeof evalExperiments.$inferSelect): Experiment {
   return {

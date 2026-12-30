@@ -5,6 +5,7 @@ import { loadTurnMarkers, type TurnMarker } from "@/lib/views/health/hallucinati
 import { sessionReplayHref } from "@/lib/views/session-replay/view";
 import { type AfterSearch, loadAfterSearch } from "@/lib/views/traces/after-search";
 import { loadTurnConversation, type TurnConversation } from "@/lib/views/traces/sentiment/example";
+import { loadTurnTaskOutcome, type TurnTaskOutcome } from "@/lib/views/traces/task-outcome";
 import { loadTurnDetail, type TurnDetail } from "@/lib/views/traces/turn-detail";
 
 /** One turn as Traces shows it: its calls, the hallucinations marked on them, and the words around it. */
@@ -16,6 +17,8 @@ export interface TurnView {
   afterSearch: AfterSearch | null;
   /** The session's replay; with a hallucination in the turn, opened on its bookmark. */
   sessionHref: string;
+  /** Why the turn's task was not completed; null when it was, or Sentiment analysis is off. */
+  taskOutcome: TurnTaskOutcome | null;
 }
 
 type Organization = Parameters<typeof hallucinationDetectionEnabled>[0] &
@@ -67,6 +70,12 @@ export async function loadTurnView(
         operation: "trace_turn_after_search",
       }).catch(() => null)
     : null;
+  // Behind Sentiment analysis, whose task completion it explains. A failed read leaves the page as it was.
+  const taskOutcome = sentimentOn
+    ? await withStatementTimeout((db) => loadTurnTaskOutcome(db, projectId, turnId, turn.calls), {
+        operation: "trace_turn_task_outcome",
+      }).catch(() => null)
+    : null;
   const replay = sessionReplayHref(projectId, turn.sessionId);
   const focus = replayFocus(turn, hallucinations, focusEventId);
   return {
@@ -74,6 +83,7 @@ export async function loadTurnView(
     hallucinations,
     conversation,
     afterSearch,
+    taskOutcome,
     sessionHref: focus ? `${replay}?focus=${encodeURIComponent(focus)}` : replay,
   };
 }

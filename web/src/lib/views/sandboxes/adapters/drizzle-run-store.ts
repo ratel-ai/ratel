@@ -1,7 +1,13 @@
 import { and, asc, desc, eq, inArray, notLike, type SQL, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
 import { storableRow } from "@/lib/platform/storable";
-import { EVAL_TRIAL_PREFIX, type RunStatus, resultOf, type SandboxRun } from "../domain/run";
+import {
+  EVAL_TRIAL_PREFIX,
+  NOT_STARTED,
+  type RunStatus,
+  resultOf,
+  type SandboxRun,
+} from "../domain/run";
 import { SERVER_NAMES } from "../domain/server-image";
 import type { VersionStatus } from "../domain/version";
 import type { RunStore } from "../ports/run-store";
@@ -197,6 +203,13 @@ export function createDrizzleRunStore(db: Db): RunStore {
 
 function toRun(row: typeof sandboxRuns.$inferSelect): SandboxRun {
   const { tokenHash: _token, usageRecordedAt: _usage, runInput, ...run } = row;
-  const stored = { ...run, request: runInput, status: run.status as RunStatus };
+  const stored = {
+    ...run,
+    request: runInput,
+    status: run.status as RunStatus,
+    ...(run.errorCode === NOT_STARTED
+      ? { errorCode: "infra_error", notStarted: true as const }
+      : {}),
+  };
   return { ...stored, result: resultOf(stored) };
 }

@@ -109,7 +109,7 @@ test("a decision failure is shown while that decision vendor and model are the s
     feature: "match_quality_judge",
     kind: "decision",
     provider: "levanto",
-    model: "levanto-sage-2",
+    model: "levanto-sage-2.1",
   });
   const SAGE = { DECISION_PROVIDER: "levanto", SAGE_API_KEY: KEY };
   assert.deepEqual(await shown(SAGE, [row]), ["match_quality_judge"]);

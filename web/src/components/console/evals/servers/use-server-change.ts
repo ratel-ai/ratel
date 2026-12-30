@@ -3,6 +3,9 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { evalsApi, send } from "../request";
 
+type Request = { method: "POST" | "PUT"; path: string; body?: unknown };
+export type ServerChange = ReturnType<typeof useServerChange>;
+
 /** One change of a server: sends it, then the page reads the server again. */
 export function useServerChange(projectId: string, serverId: string) {
   const router = useRouter();
@@ -10,26 +13,29 @@ export function useServerChange(projectId: string, serverId: string) {
   const [error, setError] = useState<string | null>(null);
   const base = `${evalsApi(projectId)}/servers/${serverId}`;
 
-  /** `done`: runs when the change is on screen. */
+  /** `next`: a second request, only when the first one worked. `done`: runs when the change is on screen. */
   function change(
-    method: "POST" | "PUT",
+    method: Request["method"],
     path: string,
     body: unknown,
     title: string,
-    done?: () => void,
+    { next, done }: { next?: Request; done?: () => void } = {},
   ) {
     setError(null);
     startTransition(async () => {
-      const answer = await send(method, `${base}/${path}`, body);
-      if (!answer.ok) {
-        setError(answer.message);
-        return;
+      let answer = await send(method, `${base}/${path}`, body);
+      const saved = answer.ok;
+      if (answer.ok && next) answer = await send(next.method, `${base}/${next.path}`, next.body);
+      if (!answer.ok) setError(answer.message);
+      const { ok } = answer;
+      // A first request that worked is on the server, also when the second one did not work.
+      if (saved) {
+        startTransition(() => {
+          router.refresh();
+          if (ok) done?.();
+        });
       }
-      startTransition(() => {
-        router.refresh();
-        done?.();
-      });
-      toast({ title, tone: "success" });
+      if (ok) toast({ title, tone: "success" });
     });
   }
   return { base, change, pending, error };

@@ -485,6 +485,11 @@ export function plausibleOccurredAt(startUnixMs: number, receivedAt?: Date): Dat
   return new Date(startUnixMs);
 }
 
+/** When a call happened, for its price: its own time, else its receipt, else now. */
+export function callTime(startUnixMs: number, receivedAt?: Date): Date {
+  return plausibleOccurredAt(startUnixMs, receivedAt) ?? receivedAt ?? new Date();
+}
+
 /**
  * Turn a grouped OTLP call into the raw event + derived metrics row, reusing
  * `categorize()` and `costFor()` exactly as the retired events route did.
@@ -582,6 +587,7 @@ function rowOf(
             cache_write_tokens: cacheWriteTokens,
           },
           prices,
+          eventTime,
         ) ?? emitterCostUsd(call.anchor.attributes));
   const costUsd = cost != null ? cost.toString() : null;
 

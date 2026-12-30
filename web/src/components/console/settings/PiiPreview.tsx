@@ -5,7 +5,12 @@ import { Textarea } from "@ratel/design-system/input";
 import { usePrefersReducedMotion } from "@ratel/design-system/use-prefers-reduced-motion";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { PiiSettings } from "@/lib/ingest/pii/settings";
-import { markTitle, PREVIEW_SAMPLE, previewOf } from "@/lib/ingest/pii/settings-view";
+import {
+  markTitle,
+  PII_CODE_NOTE,
+  PREVIEW_SAMPLE,
+  previewOf,
+} from "@/lib/ingest/pii/settings-view";
 
 const PANE = "min-h-64 w-full rounded-md border font-mono text-xs leading-6";
 
@@ -86,6 +91,7 @@ export function PreviewPane({
           )}
         </pre>
       )}
+      <p className="text-xs text-fg-subtle">{PII_CODE_NOTE}</p>
     </div>
   );
 }

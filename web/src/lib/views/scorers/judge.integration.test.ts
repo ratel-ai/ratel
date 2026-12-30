@@ -5,6 +5,8 @@ import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support"
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { currentLogContext } from "@/lib/platform/logger";
+import { assertCallsServingVendor } from "@/lib/readings/decisions/test-helpers";
 import { organizationModelSpendSince } from "@/lib/views/eval-gate/store";
 import {
   JUDGE_TEXT_CHARS,
@@ -13,6 +15,7 @@ import {
   type JudgeQuestion,
   judgeQuestion,
   judgeTraces,
+  resolveJudgeEngine,
 } from "./judge";
 import { createScorer, latestScores } from "./store";
 import { MAX_JUDGE_ATTEMPTS, sweepScorers } from "./sweep";
@@ -60,6 +63,19 @@ test("a boolean maps to pass or fail, a number to 1 to 5, with the confidence", 
   }
 });
 
+test("the judge calls the vendor that serves the organization, and logs that one", async () => {
+  const question = judgeQuestion(boolean, { input: "Hi", output: "Hello" });
+  await assertCallsServingVendor(
+    "scorer_judge",
+    question.options[0],
+    async ({ vendor, config, model }, fetchImpl) => {
+      const engine = resolveJudgeEngine(vendor, { config, fetchImpl });
+      assert.equal(engine?.model, model);
+      assert.deepEqual((await engine?.ask(question))?.answer?.choice, "pass");
+    },
+  );
+});
+
 test("long input and output are cut to the limit, and the question carries both", () => {
   const question = judgeQuestion(boolean, {
     input: "i".repeat(JUDGE_TEXT_CHARS + 5000),
@@ -92,6 +108,34 @@ test("without an engine, without content, or with the budget spent, no call is m
     );
     assert.deepEqual(await run({}), [{ status: "skipped", reason: "budget_spent" }]);
     assert.equal(questions.length, 0);
+  } finally {
+    await client.close();
+  }
+});
+
+test("a model that costs nothing judges, with the budget spent too, and charges nothing", async () => {
+  const { client, db } = await setup();
+  try {
+    await client.exec(
+      `insert into scorer_judge_spend (project_id, day, usd) values ('${PROJECT}', current_date, 10)`,
+    );
+    const { engine, questions } = fakeEngine("pass");
+    const free = { ...engine, usdPerInputToken: 0 };
+    const traces = [traceFixture(), traceFixture()];
+    const outcomes = await judgeTraces(
+      PROJECT,
+      boolean,
+      traces,
+      { engine: free, loadConversation },
+      db,
+    );
+    assert.deepEqual(
+      outcomes.map(({ status }) => status),
+      ["scored", "scored"],
+    );
+    assert.equal(questions.length, 2);
+    const spend = await client.query("select usd::float8 as usd from scorer_judge_spend");
+    assert.deepEqual(spend.rows, [{ usd: 10 }]);
   } finally {
     await client.close();
   }
@@ -146,7 +190,7 @@ test("a budget with room for one call judges one trace and skips the other", asy
 test("a sweep judges each trace once, in small batches", async () => {
   const { client, db, judgeId, checkId } = await setupSweep(25);
   try {
-    const { engine, questions } = fakeEngine("pass");
+    const { engine, questions, projects } = fakeEngine("pass");
     const options = { judge: { engine, loadConversation } };
     await sweepScorers(options, db);
     const rows = await latestScores(PROJECT, judgeId, 100, db);
@@ -156,6 +200,8 @@ test("a sweep judges each trace once, in small batches", async () => {
     await client.exec("update trace_scorers set cursor_at = now() - interval '1 hour'");
     await sweepScorers(options, db);
     assert.equal(questions.length, 25);
+    // The sweep covers every project, so each call names its own.
+    assert.deepEqual([...new Set(projects)], [PROJECT]);
   } finally {
     await client.close();
   }
@@ -288,16 +334,18 @@ test("an engine that is down is not asked for the whole backlog in one sweep", a
 /** Answers every question with `choice` ("refused": a refusal), 1,000 tokens at $1 per million. */
 function fakeEngine(choice: string) {
   const questions: JudgeQuestion[] = [];
+  const projects: (string | undefined)[] = [];
   const engine: JudgeEngine = {
     model: "fake",
     usdPerInputToken: 0.000001,
     async ask(question) {
       questions.push(question);
+      projects.push(currentLogContext().project_id);
       const answer = choice === "refused" ? null : { choice, confidence: 0.8 };
       return { answer, inputTokens: 1000 };
     },
   };
-  return { engine, questions };
+  return { engine, questions, projects };
 }
 
 async function setup() {

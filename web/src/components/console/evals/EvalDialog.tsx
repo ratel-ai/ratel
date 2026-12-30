@@ -18,6 +18,8 @@ import {
   type Errors,
   type EvalDraft,
   emptyEvalDraft,
+  expectedAnswerNote,
+  rowsFromTraces,
   runtimeParams,
 } from "@/lib/views/evals/eval-form";
 import type { DialogData, EditDraft } from "@/lib/views/evals/pages-load";
@@ -50,6 +52,7 @@ export function EvalDialog({
   projectId,
   dialog,
   edit = null,
+  sandbox: chosen = null,
   open,
   onOpenChange,
 }: {
@@ -57,11 +60,13 @@ export function EvalDialog({
   dialog: DialogData;
   /** The eval to edit. Null: a new eval. */
   edit?: EditDraft | null;
+  /** The sandbox that a new eval starts with. One with no ready version is left out. */
+  sandbox?: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const router = useRouter();
-  const [draft, setDraft] = useState<EvalDraft>(() => initialDraft(dialog, edit));
+  const [draft, setDraft] = useState<EvalDraft>(() => initialDraft(dialog, edit, chosen));
   const [errors, setErrors] = useState<Errors>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -112,6 +117,9 @@ export function EvalDialog({
   }
 
   const datasetKind = draft.dataset.kind;
+  const note = rowsFromTraces(draft.dataset, dialog.datasets)
+    ? expectedAnswerNote(draft.scorers, dialog.library, "Trace rows")
+    : null;
   const query: QueryDraft | null =
     datasetKind === "existing" ? null : (draft.dataset as QueryDraft);
   return (
@@ -338,6 +346,7 @@ export function EvalDialog({
             onChange={(scorers) => setDraft({ ...draft, scorers })}
             errors={errors}
           />
+          {note ? <p className="text-xs text-warning">{note}</p> : null}
           <Field
             label="Trials of each row"
             description="From 1 to 20. Each trial is one run of the agent."
@@ -390,9 +399,18 @@ function datasetDraftOf(
   }
 }
 
-function initialDraft(dialog: DialogData, edit: EditDraft | null): EvalDraft {
+function initialDraft(
+  dialog: DialogData,
+  edit: EditDraft | null,
+  chosen: string | null,
+): EvalDraft {
   const empty = emptyEvalDraft(dialog, dialog.datasets[0]?.id ?? null);
-  if (!edit) return empty;
+  if (!edit) {
+    if (chosen === null) return empty;
+    // A sandbox that is not here any more selects none: another one would be a wrong agent.
+    const sandboxName = dialog.sandboxes.some(({ name }) => name === chosen) ? chosen : "";
+    return { ...empty, runtime: { kind: "sandbox", sandboxName, version: "latest" } };
+  }
   const matrixOn = Object.keys(edit.matrix).length > 0;
   return {
     name: edit.name,

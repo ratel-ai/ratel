@@ -51,14 +51,14 @@ RUN rm -rf "web/src/app/(ee)"
 # SKIP_TYPECHECK=1 (--build-arg) skips the type check of `next build` (next.config.ts), about half
 # of its time. Set it only where another job checks the types of the same source. Default: check.
 ARG SKIP_TYPECHECK=
-# NODE_OPTIONS raises the heap to 4 GB, as upstream's image does: the Next type-check worker
-# needs more than the default.
+# NODE_OPTIONS raises the heap to 6 GB, as build-cloud does: the Next type-check worker needs
+# more than 4 GB.
 # NEXT_SERVER_ACTIONS_ENCRYPTION_KEY (optional BuildKit secret `server_actions_key`): the same key
 # in each build gives the same server action ids and the same client chunks for the same source,
 # so a tab from an older deploy can still call them. Without it, Next makes a new random key per
 # build. A secret, never an ARG or ENV: it must not be in the image history.
 RUN --mount=type=secret,id=server_actions_key,env=NEXT_SERVER_ACTIONS_ENCRYPTION_KEY \
-  NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter @ratel/platform build
+  NODE_OPTIONS=--max-old-space-size=6144 pnpm --filter @ratel/platform build
 # The MCP Apps views (@ratel/mcp-apps, built first) are read from disk at runtime
 # (lib/mcp/apps/load.ts): the server build copies them into .next/server/assets.
 # Without the file the server runs and serves no views, with only a warning in the
@@ -159,6 +159,66 @@ RUN --mount=type=bind,from=build-cloud,source=/app/web/scripts/check-chart-rende
 ENV RATEL_COMPOSITION=cloud
 USER ratel
 CMD ["node", "web/server.js"]
+
+# --- evals: Ratel's own MCP server for its evals (scripts/mcp-eval-image/) --
+# One container with its databases and synthetic data, because an eval runs one container with no
+# network. The page of the server in Ratel chooses the stage `evals` by itself. No release
+# publishes it.
+FROM base AS evals-base
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql libfaketime \
+  && rm -rf /var/lib/apt/lists/*
+COPY --from=clickhouse/clickhouse-server:25.8 /usr/bin/clickhouse /usr/bin/clickhouse
+RUN mkdir /data && chown node:node /data
+
+# The build of build-oss with no type check and no source maps, which need the most memory and time.
+# Ratel builds this image in a VM and gives no build argument, so the stage sets both by itself. CI
+# checks the types of the same source.
+FROM source AS build-evals
+ENV RATEL_COMPOSITION=oss
+RUN rm -rf "web/src/app/(ee)"
+RUN SKIP_TYPECHECK=1 SKIP_SOURCE_MAPS=1 pnpm --filter @ratel/platform build
+# As in build-oss: the MCP Apps views and the RQL parser must be in the standalone output.
+RUN ls web/.next/standalone/web/.next/server/assets/views.*.json
+RUN node web/scripts/check-rql-parser.mjs web/.next/standalone/web
+
+# The source is mounted, not copied: it is more than 1 GB with its node_modules.
+FROM evals-base AS evals-seed
+WORKDIR /app/web
+USER node
+# The time of the data (an ISO time), and the number of turns (optional). See seed.sh. The default time
+# is fixed: Ratel builds `evals` with no build argument, and the expected answers of its evals have dates.
+ARG EVAL_NOW=2026-12-29T10:15:00Z
+ARG SEED_TURNS=
+RUN --mount=type=bind,from=source,source=/app,target=/app scripts/mcp-eval-image/seed.sh
+
+FROM evals-base AS evals
+COPY LICENSE NOTICE ./
+COPY --from=build-evals /app/web/.next/standalone ./standalone
+COPY web/scripts/mcp-eval-image web/scripts/mcp-eval-image
+COPY --from=evals-seed --chown=node:node /data /data
+USER node
+ENV PORT=3000
+EXPOSE 3000
+CMD ["/app/web/scripts/mcp-eval-image/serve.sh"]
+
+# --- evals-agent: the project agent for its evals (web/sandbox/project-agent/) --
+# The databases of `evals`, with the agent in place of the server. Its build sets its own EVAL_NOW.
+# No release publishes it.
+FROM source AS evals-agent-bundle
+RUN node web/sandbox/project-agent/bundle.mjs /app/agent
+
+FROM evals-base AS evals-agent
+COPY LICENSE NOTICE ./
+COPY web/scripts/mcp-eval-image web/scripts/mcp-eval-image
+COPY --from=evals-seed --chown=node:node /data /data
+COPY --from=evals-agent-bundle /app/agent agent
+COPY web/sandbox/project-agent/start.sh agent/start.sh
+WORKDIR /app/agent
+USER node
+ENV NODE_ENV=production PORT=8080
+EXPOSE 8080
+ENTRYPOINT ["./start.sh"]
+CMD []
 
 # One-shot demo data: the source tree with its dev tools, so the runtime targets stay without them.
 FROM source AS demo

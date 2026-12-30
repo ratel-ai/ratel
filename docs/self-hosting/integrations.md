@@ -110,7 +110,7 @@ Evals are behind `FF_EVALS=1` (or `RATEL_EXPERIMENTAL_FEATURES=1`). With it off,
 
 | `SANDBOX_PROVIDER` | Needs | Use |
 |---|---|---|
-| `boat` | `BOAT_API_KEY` (optional: `BOAT_API_URL`, `BOAT_VM_TYPE`) | Your own account on the VM service. Make the key with the `evals` preset: the `ci` preset lacks `network.write`, and each build fails. |
+| `boat` | `BOAT_API_KEY` (optional: `BOAT_API_URL`, `BOAT_VM_TYPE`, `BOAT_BUILD_VM_TYPE`) | Your own account on the VM service. Make the key with the `evals` preset: the `ci` preset lacks `network.write`, and each build fails. |
 | `ratel` | `RATEL_CLOUD_API_KEY` | The VMs of Ratel Cloud (see [Ratel Cloud services](#ratel-cloud-services)). |
 | `local-docker` | Docker on the same machine | Development and tests only. Ratel refuses it in production. |
 
@@ -184,7 +184,7 @@ A self-hosted install can use some services of Ratel Cloud over HTTPS with a Rat
 | `APP_PUBLIC_URL`, `BASE_URL` | Slack app, sandbox callback |
 | `SLACK_URL` | Slack app (GovSlack only) |
 | `SANDBOX_PROVIDER` | Sandboxes |
-| `BOAT_API_KEY`, `BOAT_API_URL`, `BOAT_VM_TYPE` | Sandboxes (`boat`) |
+| `BOAT_API_KEY`, `BOAT_API_URL`, `BOAT_VM_TYPE`, `BOAT_BUILD_VM_TYPE` | Sandboxes (`boat`) |
 | `SANDBOX_SECRETS_KEY` | Sandboxes |
 | `SANDBOX_CALLBACK_URL` | Sandboxes |
 | `SANDBOX_BUNDLE_DIR` | Sandboxes |

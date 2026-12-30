@@ -140,7 +140,9 @@ export function isLockFile(path: string): boolean {
   );
 }
 
+/** `Dockerfile`, `Dockerfile.web` or `web.Dockerfile`, and not a source file with the name, such as `dockerfile.ts`. */
 export function isDockerfile(path: string): boolean {
+  if (/\.(?:[cm]?[jt]sx?|py|go|rs|rb|java|md|json|ya?ml)$/i.test(path)) return false;
   return /^(Dockerfile|Containerfile)(\.[\w-]+)?$|\.Dockerfile$/i.test(basename(path));
 }
 

@@ -24,7 +24,13 @@ import {
   tfn,
   verhoeff,
 } from "@/lib/ingest/pii/rules/checksums";
-import { CHECKED, CONTEXT_ONLY, type PiiRule, SHAPED } from "@/lib/ingest/pii/rules/rule";
+import {
+  CHECKED,
+  CONTEXT_ONLY,
+  type PiiRule,
+  SHAPED,
+  secondGroup,
+} from "@/lib/ingest/pii/rules/rule";
 
 /**
  * National identity and tax numbers. A number that is only digits passes its check digit by
@@ -343,7 +349,11 @@ export const NATIONAL_ID_RULES: readonly PiiRule[] = [
     // run: a long run of dashes is read once, not once from each dash.
     re: /(?<![A-Za-z0-9])(?=[A-Z0-9-]{0,18}\d)[A-Z0-9][A-Z0-9-]{4,17}[A-Z0-9](?![A-Za-z0-9])/g,
     context: [
-      "driver*",
+      // Not "driver" alone: a shop writes "missed the driver for ORD-1010".
+      "driver licen*",
+      "drivers licen*",
+      "driver's licen*",
+      "driver’s licen*",
       "driving licen*",
       "licence no",
       "license no",
@@ -356,6 +366,16 @@ export const NATIONAL_ID_RULES: readonly PiiRule[] = [
     needs: "always",
     digits: true,
     confidence: CONTEXT_ONLY,
+  },
+  {
+    // "Driver ID: D1234567", "Drivers lic. D1234567". The number stands right after, and is a
+    // licence's by its form: a courier's own id is `DRV-204`.
+    id: "DRIVER_LICENSE_ID",
+    type: "DRIVER_LICENSE",
+    re: /(?<![A-Za-z])([Dd]river(?:['’]?s)? (?:ID|Id|id|[Ll]ic)\.?(?: (?:no\.?|number|#))?\s{0,3}[:=]?\s{0,3})([A-Z]{1,2}\d{6,14})(?![A-Za-z0-9-])/g,
+    range: secondGroup,
+    digits: true,
+    confidence: SHAPED,
   },
   {
     id: "DATE_OF_BIRTH",

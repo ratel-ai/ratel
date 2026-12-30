@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement, type ReactNode } from "react";
 import SandboxLayout from "@/app/(console)/(sandbox-gate)/project/[projectId]/sandboxes/[name]/layout";
-import { NewSandboxDialog, NewSandboxSteps } from "@/components/console/sandboxes/NewSandboxDialog";
+import { NewSandbox, NewSandboxSteps } from "@/components/console/sandboxes/NewSandboxDialog";
 import { LaneSettings } from "@/components/console/sandboxes/playground/LaneSettings";
 import { Reply } from "@/components/console/sandboxes/playground/Reply";
 import { SandboxesList } from "@/components/console/sandboxes/SandboxesList";
@@ -11,7 +11,6 @@ import { SandboxView } from "@/components/console/sandboxes/SandboxView";
 import { underShell } from "@/components/console/traces/tests/traces-page";
 import { resolveConfig } from "@/config";
 import { consoleNav, flattenNav } from "@/lib/console/navigation";
-import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { FRAMEWORK_ADAPTERS, OTHER_AGENTS } from "@/lib/views/sandboxes/framework-adapters";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
 import { sandboxOrganizationIds } from "../gate";
@@ -157,7 +156,6 @@ const listHtml = (over: Partial<SandboxListModel> = {}) =>
       projectName: "Agent",
       ratelUrl: "https://ratel.example",
       now: NOW,
-      words: sandboxEntryWords(false),
     }),
     { pathname: `/project/${PROJECT_ID}/sandboxes` },
   );
@@ -216,13 +214,12 @@ test("the list is a table of the sandboxes: name, newest version with its status
   assert.match(text, /No run yet/);
   assert.ok(page.includes(`href="/project/${PROJECT_ID}/sandboxes/support-demo"`));
   // The page draws "New sandbox" in its header.
-  const dialog = createElement(NewSandboxDialog, {
+  const newSandbox = createElement(NewSandbox, {
     projectId: PROJECT_ID,
     projectName: "Agent",
     ratelUrl: "https://ratel.example",
-    words: sandboxEntryWords(false),
   });
-  assert.match(visibleText(render(dialog)), /New sandbox/);
+  assert.match(visibleText(render(newSandbox)), /New sandbox/);
   assert.match(visibleText(listHtml({ sandboxes: [] })), /No sandbox yet/);
 });
 

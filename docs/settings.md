@@ -207,7 +207,8 @@ What each vendor of `modelVendor` or `decisions` is reached with, beside `anthro
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
 | `TYPESAFE_API_KEY` | `vendors.typesafeApiKey` | unset | **Secret.** The decision vendor `typesafe` (Jev). |
-| `SAGE_API_KEY` | `vendors.sageApiKey` | unset | **Secret.** The decision vendor `levanto` (Sage 2). |
+| `SAGE_API_KEY` | `vendors.sageApiKey` | unset | **Secret.** The decision vendor `levanto` (Sage 2.1). |
+| `SAGE_BASE_URL` | `vendors.sageBaseUrl` | unset | The address of `levanto`, an http or https one, for Sage in one region; unset, `https://sage.levanto.ai`. `SAGE_API_KEY` is sent there. `decisions.baseUrl` is ahead of it when `decisions.vendor` names `levanto`. |
 | `GEMINI_API_KEY` | `vendors.geminiApiKey` | unset | **Secret.** The decision vendor `google` (the Gemini API, not Google Cloud). |
 | `OPENROUTER_API_KEY` | `vendors.openrouterApiKey` | unset | **Secret.** The text vendor `openrouter`: one key for many vendors' models, written `vendor/model`. |
 | `AI_GATEWAY_API_KEY` | `vendors.aiGatewayApiKey` | unset | **Secret.** The text vendor `vercel` (Vercel AI Gateway): one key for many vendors' models. |
@@ -226,8 +227,8 @@ The vendor of the decision model (`lib/readings/decisions`); unset, OpenAI as `o
 | `DECISION_BASE_URL` | `decisions.baseUrl` | unset | The address of a `custom` System One server, or another address for a hosted vendor. |
 | `DECISION_API_KEY` | `decisions.apiKey` | unset | **Secret.** Ahead of the vendor's own key, and the only one sent to `baseUrl`. |
 | `DECISION_MODEL` | `decisions.model` | unset | Another of the vendor's models; required for `custom`. |
-| `DECISION_MIN_CONFIDENCE` | `decisions.minConfidence` | unset | Below it the configured vendor's judge abstains; unset, the vendor's. |
-| `DECISION_MIN_CONFIDENCE_BY_VENDOR` | `decisions.minConfidenceByVendor` | unset | Each vendor's threshold, whichever vendor serves the call (`levanto=0.6,openai=0.8`): ahead of `minConfidence`, which counts for the configured vendor only. |
+| `DECISION_MIN_CONFIDENCE` | `decisions.minConfidence` | unset | Below it the configured vendor's judge abstains; unset, the model's. |
+| `DECISION_MIN_CONFIDENCE_BY_VENDOR` | `decisions.minConfidenceByVendor` | unset | Each vendor's threshold, whichever vendor serves the call (`levanto=0.8,openai=0.8`): ahead of `minConfidence`, which counts for the configured vendor only. |
 
 ## Models: embeddings
 
@@ -284,7 +285,8 @@ Model overrides; unset, each job uses its own default.
 | `SANDBOX_PROVIDER` | `sandboxes.provider` | unset | The VM service: `ratel` (the VMs of Ratel Cloud, with `ratelCloud.apiKey`; refused in the Cloud composition), `boat`, or `local-docker` (the local Docker daemon, for development and proof only: refused in production and in the Cloud composition). Unset: `boat` when its key is set, else `ratel` when the Ratel Cloud key is set. Values: `ratel`, `boat`, `local-docker`. |
 | `BOAT_API_KEY` | `sandboxes.boatApiKey` | unset | **Secret.** The API key of the VM service. With none, Sandboxes shows "not configured". Make it with the `evals` preset: Ratel calls `sandbox.create`, `sandbox.read`, `sandbox.delete-own`, `exec`, `file.read`, `file.write`, `snapshot.read`, `snapshot.write` and `network.write`. The `ci` preset lacks `network.write`, and each build fails. |
 | `BOAT_API_URL` | `sandboxes.boatApiUrl` | `https://boat.dev/api/v1` | The base URL of the API of the VM service. |
-| `BOAT_VM_TYPE` | `sandboxes.boatVmType` | `small` | The machine size of each VM. Values: `small`, `default`, `large`, `xlarge`. |
+| `BOAT_VM_TYPE` | `sandboxes.boatVmType` | `small` | The machine size of each VM, except one that builds an image from its source (`BOAT_BUILD_VM_TYPE`). Values: `small`, `default`, `large`, `xlarge`. |
+| `BOAT_BUILD_VM_TYPE` | `sandboxes.boatBuildVmType` | unset | The machine size of a VM that builds an image from its source (`Build on Ratel`, the image of an MCP server). The VMs that run the image keep `BOAT_VM_TYPE`. Unset: `BOAT_VM_TYPE`, but `default` (4 vCPU, 8 GB) in place of `small`. The disk of `large` or `xlarge` is larger, so an image built there can be too large for a smaller VM that runs it. Values: `small`, `default`, `large`, `xlarge`. |
 | `SANDBOX_DEPLOYMENT_ID` | `sandboxes.deploymentId` | unset | The label of each VM this deployment starts. The sweep deletes only VMs with this label, so deployments that share one VM service account do not delete the VMs of each other. Unset: a hash of the public URL, else of the base URL (`sandboxDeploymentId`). |
 | `SANDBOX_CALLBACK_URL` | `sandboxes.callbackUrl` | unset | The address at which an instance reaches this deployment; the public URL when unset. |
 | `SANDBOX_BUNDLE_DIR` | `sandboxes.bundleDir` | unset | The folder of the pushed bundles; a folder of the system's temporary folder when unset. |
@@ -307,7 +309,7 @@ Model overrides; unset, each job uses its own default.
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `AGENTS_RUN_BUDGET_USD` | `agents.runBudgetUsd` | `0.5` | What one agent run may spend on model calls, in USD; the run stops with a message there. |
+| `AGENTS_RUN_BUDGET_USD` | `agents.runBudgetUsd` | `0.5` | What one agent run may spend on model calls, in USD; the run stops with a message before a step that may pass it. When Claude loses the prompt cache early, one step can pass it. |
 | `AGENTS_RUN_MAX_STEPS` | `agents.runMaxSteps` | `16` | Model steps one agent run may take. |
 | `AGENTS_CARD_DAILY_CAP` | `agents.cardDailyCap` | `20` | New cards one project's agent may open per day; a finding that updates a card is free. |
 | `AGENTS_CARD_MIN_SEVERITY` | `agents.cardMinSeverity` | `low` | The lowest severity of a new card; a finding below it opens none. Values: `info`, `low`, `medium`, `high`, `critical`. |
@@ -412,6 +414,7 @@ Docker Compose, Next and the collector read these themselves.
 | `CONFIG_PATH` |  | unset | A JSON file with the keys of this reference (`{ "database": { "url": "…" } }`). Precedence: env > file > default. |
 | `NODE_ENV` |  | `production` in the image | Next's own. `local-docker` sandboxes are refused in production. |
 | `GITHUB_APP_FAKE` |  | unset | Local development only: `1` puts an in-memory GitHub behind linked repositories (`docs/github-repositories.md`). Ignored in production. |
+| `GITHUB_APP_FAKE_CHECKOUTS` |  | unset | Local development only, with `GITHUB_APP_FAKE=1`: git checkouts of this machine as more repositories, at their last commit (paths, with a comma between). |
 | `NEXT_MANUAL_SIG_HANDLE` |  | unset | `true` lets a process finish its work and flush its telemetry on SIGTERM. Docker Compose sets it on the worker. |
 | `OTEL_COLLECTOR_VERSION` |  | `0.166.0` | `docker-compose.collector.yml`: the OpenTelemetry Collector image. |
 | `OTEL_GRPC_PORT` |  | `4317` | `docker-compose.collector.yml`: the collector's OTLP/gRPC port. |

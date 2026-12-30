@@ -17,6 +17,7 @@ import {
   type Expected,
   type FixChange,
   type MethodTally,
+  type NewToolTally,
   type RunView,
   type SideResult,
   type SimulationSummary,
@@ -68,6 +69,7 @@ export function hasChecks(expected: Expected, criteria = ""): boolean {
     expected.maxSearches !== null ||
     expected.maxFailedCalls !== null ||
     expected.avoidTools.length > 0 ||
+    !!expected.useTool ||
     expected.endsWell === true ||
     expected.maxSelfCorrections != null ||
     expected.maxCostUsd != null ||
@@ -154,6 +156,22 @@ export function checkSide(
           called === 0 ? "not called" : `called ${plural(called, "time", "times")}`,
         ),
       );
+    }
+  }
+  if (expected.useTool) {
+    if (calls === null) checks.push(unmeasured("uses_tool"));
+    else {
+      const tool = map(expected.useTool);
+      const called = calls.some((id) => id === tool);
+      const worked = calls.some((id, at) => id === tool && view.outcomes?.[at] !== "error");
+      const detail = !called
+        ? "not called"
+        : !worked
+          ? "the call failed"
+          : view.refused
+            ? "called, and still says it cannot"
+            : "called";
+      checks.push(check("uses_tool", worked && !view.refused, detail));
     }
   }
   checks.push(...scored.filter((item) => item.group === "outcome"));
@@ -370,6 +388,26 @@ export function methodTally(results: readonly CaseResult[]): MethodTally {
     .slice(0, 5);
   out.fidelity = replays > 0 ? { matched, total: replays } : null;
   return out;
+}
+
+/**
+ * The runs of a tool that does not exist yet, asks and good runs apart; null for any other change.
+ * What a run expects says which it is (`newToolExpected`): an ask uses the tool. A good run that
+ * already failed without the fix shows nothing about it, so it is in neither count.
+ */
+export function newToolTally(results: readonly CaseResult[]): NewToolTally | null {
+  const done = results.filter((result) => result.simulated && result.before && result.after);
+  const isAsk = ({ after }: CaseResult) =>
+    after?.checks.some((item) => item.kind === "uses_tool") === true;
+  const refused = done.filter(isAsk);
+  if (refused.length === 0) return null;
+  const good = done.filter((result) => !isAsk(result) && result.before?.pass);
+  return {
+    refused: refused.length,
+    solved: refused.filter(({ after }) => after?.pass).length,
+    good: good.length,
+    broken: good.filter(({ after }) => !after?.pass).length,
+  };
 }
 
 /**

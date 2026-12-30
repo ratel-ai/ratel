@@ -116,11 +116,22 @@ test("what the contract does not allow is refused in words", () => {
     ],
     [{ ...BASE, version: 2 }, /Unknown query version "2"\. The version is 1\./],
     [{ ...BASE, version: undefined }, /Unknown query version/],
-    [{ ...BASE, measures: [{ measure: "nope", aggregation: "sum" }] }, /Unknown measure "nope"/],
+    [
+      { ...BASE, measures: [{ measure: "nope", aggregation: "sum" }] },
+      /^Unknown measure "nope"\. The measures are: trace_count, error_rate, latency, tokens, cost, tool_call_count, step_count, ttft, context_tokens, context_cost, scorer_pass_rate, scorer_average, scorer_count\.$/,
+    ],
     [{ ...BASE, measures: [{ measure: "toString", aggregation: "sum" }] }, /Unknown measure/],
     [
       { ...BASE, measures: [{ measure: "latency", aggregation: "sum" }] },
-      /Latency cannot be aggregated by "sum"/,
+      /^Latency cannot be aggregated by "sum"\. Use p50 or p95\.$/,
+    ],
+    [
+      { ...BASE, measures: [{ measure: "step_count", aggregation: "count" }] },
+      /^Steps cannot be aggregated by "count"\. Use sum, avg, p50 or p95\.$/,
+    ],
+    [
+      { ...BASE, measures: [{ measure: "error_rate", aggregation: "avg" }] },
+      /^Error rate cannot be aggregated by "avg"\. Use rate\.$/,
     ],
     [{ ...BASE, measures: [] }, /invalid at "measures"/],
     [{ ...BASE, measures: [BASE.measures[0], BASE.measures[0]] }, /invalid at "measures"/],
@@ -207,6 +218,8 @@ test("a funnel has 2 to 8 steps, each with a condition the contract knows", () =
     [steps({ ...check, value: "fast" }), /compares with a number/],
     [steps({ ...check, value: undefined }), /a value to compare with/],
     [steps({ ...check, op: "exists" }), /compares with nothing/],
+    // A trace has no expected answer: only a trial of an eval does.
+    [steps({ type: "attribute", path: "duration_ms", op: "equals_expected" }), /invalid at/],
     [steps(scorer), /a result or a least score/],
     [steps({ ...scorer, result: "passed", atLeast: 2 }), /a result or a least score/],
     [steps({ ...scorer, scorer: { id: "x" }, result: "passed" }), /Unknown scorer/],

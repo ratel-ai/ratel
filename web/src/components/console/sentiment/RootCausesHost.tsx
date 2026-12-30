@@ -10,16 +10,24 @@ import {
   type ComponentProps,
   createContext,
   type ReactNode,
+  Suspense,
   useContext,
   useEffect,
   useState,
   useTransition,
 } from "react";
 import { NO_CAUSE_LABEL } from "@/components/console/sentiment/copy";
-import { RootCauseDetail, rootCauseKey } from "@/components/console/sentiment/RootCauseDetail";
+import { NO_SHARED_ISSUE, RestTasks } from "@/components/console/sentiment/ReasonIssueBars";
+import { RootCauseDetail } from "@/components/console/sentiment/RootCauseDetail";
 import { type PanelTurn, useTurnPanel } from "@/components/console/turn-panel/useTurnPanel";
+import type { IssuesByReason } from "@/lib/views/health/task-issues/reason-issues";
+import type { RootCauseIssues } from "@/lib/views/health/task-issues/root-cause-issues";
 import { CAUSE_LABEL } from "@/lib/views/traces/sentiment/page-kinds";
-import type { ReasonGroupView } from "@/lib/views/traces/sentiment/page-links";
+import {
+  type ReasonGroupView,
+  restKey,
+  rootCauseKey,
+} from "@/lib/views/traces/sentiment/page-links";
 import {
   ROOT_CAUSE_PEEK,
   ROOT_CAUSES_PARAM,
@@ -83,7 +91,11 @@ export function RootCausesPanel({
   subtitle,
   now,
   turn,
+  issues = null,
+  reasonIssues = null,
   otherParam,
+  title = "Root cause analysis",
+  closeOnOutsideClick = false,
 }: {
   /** The analysis, read on the server; null while the address does not open it or it loads. */
   content: ReactNode | null;
@@ -91,8 +103,16 @@ export function RootCausesPanel({
   subtitle: string;
   now: string;
   turn: PanelTurn | null;
+  /** The issues each root cause opens on the host page; absent, no cause links to one. */
+  issues?: Promise<RootCauseIssues | null> | null;
+  /** The issues behind each reason; absent, a reason has no list of tasks without an issue. */
+  reasonIssues?: Promise<IssuesByReason | null> | null;
   /** The parameter of the host page's own panel. */
   otherParam: string;
+  /** The panel's name on its list: "Details of tasks" on Agent health. */
+  title?: string;
+  /** Close on a click on the page outside it (Escape always closes it). */
+  closeOnOutsideClick?: boolean;
 }) {
   const pathname = usePathname() ?? "";
   const search = useSearchParams();
@@ -110,11 +130,15 @@ export function RootCausesPanel({
   );
   const index = entries.findIndex((entry) => entry.key === peekId);
   const entry = index >= 0 ? entries[index] : undefined;
-  const label = entry
-    ? entry.row.cause
-      ? CAUSE_LABEL[entry.row.cause]
-      : NO_CAUSE_LABEL
-    : "Root cause analysis";
+  // A reason's tasks that no issue explains, opened from its bar.
+  const rest = reasonIssues ? groups.find((group) => restKey(group) === peekId) : undefined;
+  const label = rest
+    ? `${rest.label}: ${NO_SHARED_ISSUE.toLowerCase()}`
+    : entry
+      ? entry.row.cause
+        ? CAUSE_LABEL[entry.row.cause]
+        : NO_CAUSE_LABEL
+      : title;
   const panel = useTurnPanel({ turn: open ? turn : null, openId: peekId, backLabel: label });
   const inTurn = open && panel.inTurn;
 
@@ -142,13 +166,14 @@ export function RootCausesPanel({
         if (!next) close();
       }}
       size="wide"
+      closeOnOutsideClick={closeOnOutsideClick}
       title={
         inTurn ? (
           panel.title
-        ) : entry ? (
+        ) : entry || rest ? (
           <span className="flex min-w-0 items-center gap-2">
             <IconButton
-              label="Back to Root cause analysis"
+              label={`Back to ${title}`}
               size="icon-sm"
               icon={<ArrowLeft />}
               onClick={() => show(null)}
@@ -160,7 +185,7 @@ export function RootCausesPanel({
           label
         )
       }
-      subtitle={inTurn || entry ? undefined : subtitle}
+      subtitle={inTurn || entry || rest || !subtitle ? undefined : subtitle}
       actions={inTurn ? panel.actions : null}
       onPrevious={!inTurn && entry && index > 0 ? () => step(-1) : undefined}
       onNext={!inTurn && entry && index < entries.length - 1 ? () => step(1) : undefined}
@@ -168,7 +193,17 @@ export function RootCausesPanel({
       {inTurn ? (
         panel.body
       ) : entry ? (
-        <RootCauseDetail group={entry.group} row={entry.row} now={now} onOpenTurn={panel.onOpen} />
+        <RootCauseDetail
+          group={entry.group}
+          row={entry.row}
+          now={now}
+          issues={issues}
+          onOpenTurn={panel.onOpen}
+        />
+      ) : rest && reasonIssues ? (
+        <Suspense fallback={<Skeleton className="h-56" />}>
+          <RestTasks issues={reasonIssues} group={rest} now={now} onOpenTurn={panel.onOpen} />
+        </Suspense>
       ) : content && open ? (
         <div
           className={loading ? "opacity-60 transition-opacity duration-160" : undefined}

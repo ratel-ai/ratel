@@ -4,6 +4,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getSessionContext } from "@/lib/platform/session";
 import { reportServerException } from "@/lib/platform/telemetry";
+import { isHallucinationFix } from "@/lib/views/fixes/hallucination-fixes";
 import { loadFixes } from "@/lib/views/fixes/load";
 import {
   defaultRecordFixShipmentDeps,
@@ -39,7 +40,7 @@ export interface MarkFixShippedDeps extends RecordFixShipmentDeps {
   getSession: () => Promise<{ user: { id: string; externalId: string } } | null>;
   findScope: (projectId: string, userId: string) => ReturnType<typeof findProjectScope>;
   /** Every fix of the project, open or applied. */
-  loadProjectFixes: (projectId: string) => Promise<FixesModel | null>;
+  loadProjectFixes: (projectId: string, fixId?: string) => Promise<FixesModel | null>;
   revalidate: (path: string) => void;
 }
 
@@ -70,7 +71,7 @@ export async function markFixShipped(
   const scope = await deps.findScope(projectId, session.user.id);
   if (!scope) return DENIED;
   try {
-    const model = await deps.loadProjectFixes(scope.project.id);
+    const model = await deps.loadProjectFixes(scope.project.id, fixId);
     const fix = model ? findFix([...model.open, ...model.applied], fixId) : null;
     if (!fix) return DENIED;
     const notes = fields.data.notes?.trim() || null;
@@ -110,9 +111,12 @@ const defaultDeps: MarkFixShippedDeps = {
     return session ? { user: { id: session.user.id, externalId: session.user.externalId } } : null;
   },
   findScope: findProjectScope,
-  loadProjectFixes: async (projectId) => {
+  loadProjectFixes: async (projectId, fixId) => {
     const organization = await getOrganizationByProjectId(projectId);
-    return organization ? loadFixes({ projectId, organization }) : null;
+    const hallucinations = fixId === undefined || isHallucinationFix(fixId);
+    return organization
+      ? loadFixes({ projectId, organization, abilities: { mayRead: true }, hallucinations })
+      : null;
   },
   revalidate: revalidatePath,
   ...defaultRecordFixShipmentDeps,

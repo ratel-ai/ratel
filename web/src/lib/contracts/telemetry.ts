@@ -76,6 +76,11 @@ export type ModelCallLogContext = {
   mcp_operation?: string;
 };
 
+/** The organizations, of those given, whose text may be exported. One left out may not. */
+export type ExportableTextRule = (
+  organizationIds: readonly string[],
+) => Promise<ReadonlySet<string>>;
+
 export type TelemetryPort = {
   trackEvent(
     name: string,
@@ -106,6 +111,14 @@ export type TelemetryPort = {
    * only runs. Must not throw; the core guards the call either way.
    */
   recordModelCall?(record: ModelCallRecord, context: ModelCallLogContext): void;
+  /**
+   * Which organizations' text (prompts, answers, tool arguments and results) may leave on Ratel's
+   * own spans, for an edition that promises a region to its organizations. The text guard
+   * (`lib/platform/otel/text-guard.ts`) asks once per export batch. An id that is not in the answer,
+   * and a rejection, export no text. Absent in the open-source edition: the spans of an operator's
+   * own export keep their text.
+   */
+  organizationsWithExportableText?: ExportableTextRule;
 };
 
 /** The request an uncaught error happened on, as the framework describes it. */

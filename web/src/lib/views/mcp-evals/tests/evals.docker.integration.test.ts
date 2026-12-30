@@ -42,8 +42,13 @@ import { fieldEquals, KEY, ORGANIZATION_ID, PERSON, PROJECT_ID, setup } from "./
  * check reads its tools, and an eval of direct calls runs real containers and scores them.
  */
 const SUBJECT = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
+/** As a repository whose last stage is not its server: only the chosen stage answers. */
+const DOCKERFILE = `${SAMPLE_DOCKERFILE.replace(/^FROM (\S+)/, "FROM $1 AS evals")}
+FROM evals AS demo
+ENTRYPOINT ["false"]
+`;
 const SOURCE = tarGz([
-  { name: "acme-orders-aaaaaaa/Dockerfile", body: SAMPLE_DOCKERFILE },
+  { name: "acme-orders-aaaaaaa/Dockerfile", body: DOCKERFILE },
   { name: "acme-orders-aaaaaaa/server.mjs", body: SAMPLE_SERVER },
 ]);
 
@@ -94,6 +99,8 @@ describe("evals of direct calls, end to end", {
       getRun: (projectId: string, runId: string) => getRun(projectId, runId, runs),
     };
 
+    const target = { buildTarget: "evals" };
+    assert.ok((await saveProfile(PROJECT_ID, serverId, PERSON, target, deps)).ok);
     assert.ok((await buildServer(PROJECT_ID, serverId, deps)).ok);
     const images: string[] = [];
     const built = await runServerBuilds(PROJECT_ID, {

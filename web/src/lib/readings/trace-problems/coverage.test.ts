@@ -114,6 +114,36 @@ test("failures with only a code that the agent gets past are how it works, unles
   );
 });
 
+test("the errors left out as unclear or too small are returned apart, and the reading stays the same", () => {
+  const options = { requireEvidence: true, coverage: true };
+  const { whereabouts, unlisted, ...same } = analyzeProblems(gotPast(true), {
+    ...options,
+    whereabouts: true,
+  });
+  assert.ok(whereabouts);
+  assert.deepEqual(same, analyzeProblems(gotPast(true), options));
+  const own = unlisted?.find((problem) => problem.toolIds[0] === "prepare_item");
+  assert.equal(own?.kind, "error_group");
+  assert.equal(own?.tier, "hypothesis");
+  assert.equal(own?.metrics.lookAt, true);
+  // One that is listed is not among them.
+  const listed = analyzeProblems(gotPast(false), { ...options, whereabouts: true });
+  assert.ok(!listed.unlisted?.some((problem) => problem.toolIds[0] === "prepare_item"));
+
+  // An error with its cause in its text, too small for a row: counted as minor, and returned with its cause.
+  const rare = Array.from({ length: 200 }, (_, k) => {
+    const s = testSession(`m${k}`, TEST_T0 + k * HOUR).call("list_items");
+    if (k % 40 === 0) s.call("prepare_item", { error: "invalid argument: id is required" });
+    return s.call("prepare_item").call("prepare_item").call("read_item").rows;
+  }).flat();
+  const small = analyzeProblems(rare, { ...options, whereabouts: true });
+  assert.ok(small.minor?.some((count) => count.kind === "error_group"));
+  const kept = small.unlisted?.find((problem) => problem.toolIds[0] === "prepare_item");
+  assert.equal(kept?.sessions, 5);
+  assert.ok(kept?.evidence?.cause);
+  assert.notEqual(kept?.metrics.lookAt, true);
+});
+
 test("with coverage, a tool that waits is not counted as called again and again", () => {
   // Every session asks a person five times in a row, each answer taking most of a minute, with new arguments each time.
   const rows = Array.from(

@@ -235,7 +235,10 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Route types
         run: pnpm --filter @ratel/platform exec next typegen
+      # The app's types need more than the 4 GB that Node takes by default on this runner.
       - name: Typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
         run: |
           pnpm --filter @ratel/platform typecheck
           pnpm --filter @ratel/mcp-apps typecheck

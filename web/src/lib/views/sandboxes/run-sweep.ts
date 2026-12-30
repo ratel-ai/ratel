@@ -1,4 +1,5 @@
 import { getLogger } from "@/lib/platform/logger";
+import { NOT_STARTED } from "./domain/run";
 import type { OpenRun } from "./ports/run-store";
 import { VM_START_TIMEOUT_MS } from "./ports/sandbox-provider";
 import { deleteVm, type RunDeps, recordUsage } from "./runs";
@@ -85,7 +86,7 @@ async function endIfOver(run: OpenRun, deps: SweepDeps) {
     const vm = run.vmId ? await deps.vms.get(run.vmId) : null;
     const since = Math.max(run.createdAt.getTime(), vm?.startedAt.getTime() ?? 0);
     if (now.getTime() - since < START_STOPPED_MS) return nothing();
-    const outcome = { status: "infra_error" as const, errorCode: "infra_error" };
+    const outcome = { status: "infra_error" as const, errorCode: NOT_STARTED };
     const ended = await deps.runs.finish(run.id, { ...outcome, message: NOT_STARTED_REASON }, now);
     return { ended, deleted: false };
   }

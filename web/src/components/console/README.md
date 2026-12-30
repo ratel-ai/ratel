@@ -59,6 +59,6 @@ are data. No `loading.tsx`.
 | `mcp-servers/` | Systems › MCP Servers (the approved design): `McpServersView` (the KPI band, search and status filters, the status column, failing first) and `McpServerDetailView` (KPIs, tools by errors with their top error and callers, calling agents, recent errors), the bodies under the header the routes draw; `McpServerTitle` (the name, status chip and version) and `McpServerActions`, the detail header's data parts; `McpServersSkeletons`, the two bodies while they load |
 | `intent-map/` | the Map's drawing: intents as blobs, the asks pack, the tool network and globe, their chrome, marks, labels and measurements; all copies |
 | `explore/` | Explore: its panels, the link into it and Save to dashboard; `ExploreSkeleton`, its body's skeleton, and `ExploreActionsSkeleton`, the header actions' placeholder until `ExploreView` draws them into the page's header (`shell/HeaderActionsSlot`) |
-| `evals/` | the Evals and Datasets pages: lists, an eval, a run, a trial, a dataset and their dialogs; the header actions each page draws (`NewEvalButton`, `EvalActions`, `DatasetActions`) and a run's title and state (`run-header`); `EvalsSkeletons`, each page's body skeleton |
+| `evals/` | the Evals and Datasets pages: lists, an eval, a run, a trial, a dataset and their dialogs; the header actions each page draws (`NewEvalLink`, `EvalActions`, `DatasetActions`) and a run's title and state (`run-header`); `EvalsSkeletons`, each page's body skeleton |
 
 The navigation model behind the rail is `lib/console/navigation.ts`.

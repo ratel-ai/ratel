@@ -12,6 +12,7 @@ const AGENT = {
   id: "0b6f4c2e-9a51-4d1e-8f3a-2c7d5e9b1a00",
   name: "support",
   dockerfilePath: null,
+  configPath: "ratel.yaml",
   proposedPath: "image" as const,
   setupPrompt: null,
 };
@@ -23,7 +24,13 @@ const REPOSITORY = {
   ciKeySet: false,
   setupPullRequestUrl: null,
 };
-const CHOICES = { repo: 4242, agent: AGENT.id, path: "simulated" as const, since: null };
+const CHOICES = {
+  goal: "sandbox" as const,
+  repo: 4242,
+  agent: AGENT.id,
+  path: "simulated" as const,
+  since: null,
+};
 
 /** The rendered markup, kept for a person to look at (`RATEL_UI_OUT`). */
 function keep(name: string, html: string) {

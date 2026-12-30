@@ -1,10 +1,13 @@
-import type {
-  FrictionReason,
-  GoalSource,
-  TaskReason,
-  TaskResult,
-  TaskTier,
-  TurnCause,
+import { resolveProblemThresholds } from "@/lib/readings/trace-problems/thresholds";
+import type { FollowUp } from "@/lib/readings/trace-signals/outcomes/follow-ups";
+import {
+  type FrictionReason,
+  type GoalSource,
+  isFusionCause,
+  type TaskReason,
+  type TaskResult,
+  type TaskTier,
+  type TurnCause,
 } from "@/lib/readings/trace-signals/outcomes/kinds";
 import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/read";
 
@@ -18,11 +21,18 @@ import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/re
  *   - a turn whose message is not a request (`request = false`: "thanks",
  *     "no, the other one", "again please") never starts one: it belongs to
  *     the task before it;
- *   - without the person's words (`request` null), every turn is its own
- *     task: its goal is the agent's own tool search when the turn has one,
- *     else there is none.
+ *   - without a model's reading (`request` null), a turn that follows up the
+ *     one before it by rule (`followUp`, `follow-ups.ts`) belongs to its task:
+ *     an objection or a pause always, a retry or a repeat only when the turn
+ *     before did not succeed (after one that did, it is a fresh look);
+ *   - any other turn is its own task: its goal is the agent's own tool search
+ *     when the turn has one, else there is none.
  * A turn without the person's words that only searched (`searchedOnly`) is no
- * task: nothing was done in it that could be done or not.
+ * task: nothing was done in it that could be done or not. The exception is a
+ * session that ends on `searchRunMinSearches` searches or more with no call
+ * after them: the agent looked and looked and did nothing. That is a task whose
+ * result is `unknown`: it may have found its answer or given up, and no
+ * labelled case tells which.
  * So the same rule cuts a chat with messages, a trace-only agent behind the
  * search gateway, and a trace-only agent with no searches.
  *
@@ -35,13 +45,20 @@ import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/re
  *   4. not completed: the last turn failed or did the wrong thing by the
  *      fusion of its answers (`trace_turn_outcomes.result`), or the person's
  *      next message objected to it (wrong_action, failed_call, unsatisfied);
+ *      a turn that failed silently (`FUSION_CAUSES`) has the reason of the
+ *      same name;
  *   5. the model's answer about the whole task, when it was asked: not
  *      achieved (goal_missed), partly (did_part); unsure or can't tell is
  *      `unknown`;
- *   6. completed after friction: a call failed, or a turn was objected to on
+ *   6. unknown: the last turn is in doubt (`doubt`, kept as the task's cause):
+ *      its reply only says the agent cannot do it or found nothing, or it came
+ *      after a failed call among calls that worked; or only the agent's next reply suggests that the person
+ *      objected (`replyReaction`), and neither the person nor the model took
+ *      it as an answer;
+ *   7. completed after friction: a call failed, or a turn was objected to on
  *      the way. Searching again is not friction: it is how an agent looks;
- *   7. completed: a call worked, or a model said the work was done;
- *   8. otherwise `unknown`: nothing worked and nothing failed.
+ *   8. completed: a call worked, or a model said the work was done;
+ *   9. otherwise `unknown`: nothing worked and nothing failed.
  * The person's words outrank the model, and the model outranks a trace that
  * only shows calls working.
  */
@@ -70,6 +87,10 @@ export interface TaskTurn {
   calls?: number;
   /** How the person took the turn as the agent's next reply shows it, where their own message was not read. */
   replyReaction?: string | null;
+  /** How the turn follows the one before it, read by rule from the person's messages; absent when it starts something new. */
+  followUp?: FollowUp | null;
+  /** Why the turn may have failed or may have answered rightly (`TurnDoubt`); null or absent when nothing is in doubt. */
+  doubt?: string | null;
 }
 
 export interface TaskDraft {
@@ -79,6 +100,8 @@ export interface TaskDraft {
   startedAt: Date;
   endedAt: Date;
   goalSource: GoalSource;
+  /** A rule joined a turn to it: what a model said of the task before that was about less of it. */
+  joinedByRule: boolean;
 }
 
 /** The model's answer about a whole task: did its work achieve its goal. */
@@ -98,7 +121,7 @@ export interface TaskOutcome {
   result: TaskResult;
   /** Why it was not completed, or, completed after friction, what got in its way. */
   reason: TaskReason | FrictionReason | null;
-  /** The turn cause behind the reason, when one is known (`bad_arguments`, `misread_request`…). */
+  /** The turn cause behind the reason, when one is known (`bad_arguments`, `misread_request`…); of an `unknown` task, what is in doubt. */
   cause: string | null;
   /** The goal was checked: by the model's task answer, or by answers about the person's words. */
   checked: boolean;
@@ -110,15 +133,35 @@ const byStart = (a: TaskTurn, b: TaskTurn): number =>
   a.startedAt.getTime() - b.startedAt.getTime() ||
   (a.turnId < b.turnId ? -1 : a.turnId > b.turnId ? 1 : 0);
 
+/** The turn gave what it was asked for, as far as its own reading says. */
+const succeeded = (turn: TaskTurn): boolean =>
+  (turn.doubt ?? null) === null &&
+  (turn.result ?? (turn.okCalls > 0 ? "completed" : null)) === "completed";
+
+/** Whether a turn no model read goes on with the task `before` it. */
+function continuesByRule(turn: TaskTurn, before: TaskTurn): boolean {
+  if ((turn.request ?? null) !== null) return false;
+  if (turn.followUp === "objection" || turn.followUp === "pause") return true;
+  return (turn.followUp ?? null) !== null && !succeeded(before);
+}
+
+const LOST_AFTER_SEARCHES = resolveProblemThresholds().searchRunMinSearches;
+
+/** Whether a turn that only searched did so often enough to show; one that follows up another task adds nothing to it. */
+const searchesLedNowhere = (turn: TaskTurn): boolean =>
+  (turn.searches ?? 0) >= LOST_AFTER_SEARCHES && (turn.followUp ?? null) === null;
+
 /** A session's turns cut into tasks, in order. */
 export function segmentTasks(turns: readonly TaskTurn[]): Array<TaskDraft & { turns: TaskTurn[] }> {
   const ordered = [...turns].sort(byStart);
   const out: Array<TaskDraft & { turns: TaskTurn[] }> = [];
-  for (const turn of ordered) {
-    if (searchedOnly(turn)) continue;
+  for (const [i, turn] of ordered.entries()) {
+    if (searchedOnly(turn) && !(i === ordered.length - 1 && searchesLedNowhere(turn))) continue;
     const current = out.at(-1);
+    const byRule = current !== undefined && continuesByRule(turn, current.turns.at(-1)!);
     // A message the model read as not a request belongs to the task before it.
-    if (current && turn.request === false) {
+    if (current && (turn.request === false || byRule)) {
+      current.joinedByRule ||= byRule;
       current.turns.push(turn);
       current.turnIds.push(turn.turnId);
       current.endedAt = turn.endedAt;
@@ -138,6 +181,7 @@ export function segmentTasks(turns: readonly TaskTurn[]): Array<TaskDraft & { tu
       startedAt: turn.startedAt,
       endedAt: turn.endedAt,
       goalSource,
+      joinedByRule: false,
       turns: [turn],
     });
   }
@@ -147,9 +191,19 @@ export function segmentTasks(turns: readonly TaskTurn[]): Array<TaskDraft & { tu
 /** How the person took the turn: their own words, else what the agent's next reply shows. */
 const reactionOf = (turn: TaskTurn): string | null => turn.reaction ?? turn.replyReaction ?? null;
 
-const objected = (turn: TaskTurn): boolean =>
+/** The person objected to the turn, in their own words. */
+const saidObjection = (turn: TaskTurn): boolean =>
   reactionOf(turn) !== "new_request" &&
-  (turn.satisfaction === "unsatisfied" || ["corrects", "repeats"].includes(reactionOf(turn) ?? ""));
+  (turn.satisfaction === "unsatisfied" || ["corrects", "repeats"].includes(turn.reaction ?? ""));
+
+/** Only the agent's next reply suggests that the person objected or asked for a human: a hint, not a proof. */
+const inferredObjection = (turn: TaskTurn): boolean =>
+  (turn.reaction ?? null) === null &&
+  turn.satisfaction !== "satisfied" &&
+  ["corrects", "repeats", "asks_human"].includes(turn.replyReaction ?? "");
+
+const objected = (turn: TaskTurn): boolean =>
+  saidObjection(turn) || (inferredObjection(turn) && turn.replyReaction !== "asks_human");
 
 /** How much the task could be read from. */
 export function tierOf(goalSource: GoalSource, turns: readonly TaskTurn[]): TaskTier {
@@ -192,7 +246,7 @@ export function taskOutcome(
   if (!last) return { result: "unknown", reason: null, cause: null, checked: false, tier, source };
 
   // 1. The person walked away, on any turn of the task.
-  if (ordered.some((turn) => reactionOf(turn) === "asks_human")) return no("escalated");
+  if (ordered.some((turn) => turn.reaction === "asks_human")) return no("escalated");
   if (reactionOf(last) === "gives_up") return no("gave_up");
   if (reactionOf(last) === "takes_over") return no("took_over");
   // 2. A correct refusal.
@@ -204,7 +258,8 @@ export function taskOutcome(
       ? no("failed_call", last.cause ?? null)
       : no("no_tool", "missing_capability");
   // 4. The last turn failed or went wrong by its own reading, or the person objected to it.
-  if (last.result === "failed" && last.cause === "no_answer") return no("no_answer", "no_answer");
+  // A silent failure is its own reason, of the same name as its cause.
+  if (last.result === "failed" && isFusionCause(last.cause)) return no(last.cause, last.cause);
   if (last.result === "failed")
     return no(
       last.cause && last.cause !== "false_success" ? "failed_call" : "wrong_action",
@@ -213,7 +268,7 @@ export function taskOutcome(
   if (last.result === "completed_wrong")
     return no(last.cause === "incomplete" ? "did_part" : "wrong_action", last.cause ?? null);
   // A correction says the work was the wrong thing, even with no cause named.
-  if (objected(last))
+  if (saidObjection(last))
     return no(
       last.cause === "incomplete"
         ? "did_part"
@@ -230,7 +285,16 @@ export function taskOutcome(
     if (verdict.answer === "not_achieved") return no("goal_missed");
     if (verdict.answer === "partly") return no("did_part", "incomplete");
   }
-  // 6 and 7. It ended working.
+  // 6 to 8. It ended working.
+  // A reply that only says something is missing: a failure or the answer. The person's own yes, or the model's, decides it.
+  const saidGood =
+    last.satisfaction === "satisfied" ||
+    reactionOf(last) === "satisfied" ||
+    verdict?.answer === "achieved";
+  // The same holds where only the next reply suggests an objection.
+  const doubt = last.doubt ?? null;
+  if ((doubt !== null || inferredObjection(last)) && !saidGood)
+    return { result: "unknown", reason: null, cause: doubt, checked, tier, source };
   const worked = last.okCalls > 0 || last.result === "completed" || verdict?.answer === "achieved";
   if (!worked) return { result: "unknown", reason: null, cause: null, checked, tier, source };
   const friction = frictionOf(ordered);
@@ -258,7 +322,7 @@ function frictionOf(
       turn.result === "completed_wrong" || (objected(turn) && reactionOf(turn) !== "repeats"),
   );
   if (corrected) return { reason: "corrected", cause: corrected.cause ?? null };
-  const repeated = turns.find((turn) => reactionOf(turn) === "repeats");
+  const repeated = turns.find((turn) => objected(turn) && reactionOf(turn) === "repeats");
   if (repeated) return { reason: "repeated", cause: repeated.cause ?? null };
   const failed = turns.find((turn) => turn.streaks > 0 || turn.result === "failed");
   if (failed) return { reason: "recovered_call", cause: failed.cause ?? null };

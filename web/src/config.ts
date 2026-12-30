@@ -48,7 +48,7 @@ const positive = z.number().finite().positive();
 const positiveCount = positive.transform(Math.floor);
 /** A share in (0, 1]. */
 const share = positive.max(1);
-/** `vendor=share` pairs, comma-separated (`levanto=0.6,openai=0.8`): a share in (0, 1] per name. */
+/** `vendor=share` pairs, comma-separated (`levanto=0.8,openai=0.8`): a share in (0, 1] per name. */
 const vendorShares = z.string().transform((value, ctx) => {
   const pairs: Record<string, number> = {};
   for (const part of value.split(",")) {
@@ -57,7 +57,7 @@ const vendorShares = z.string().transform((value, ctx) => {
     if (!match || !(amount > 0 && amount <= 1)) {
       ctx.addIssue({
         code: "custom",
-        message: `expected vendor=share pairs with a share in (0, 1], such as levanto=0.6; got "${part.trim()}"`,
+        message: `expected vendor=share pairs with a share in (0, 1], such as levanto=0.8; got "${part.trim()}"`,
       });
       return z.NEVER;
     }
@@ -640,8 +640,21 @@ export const CONFIG_SCHEMA = schema({
   vendors: {
     /** The decision vendor `typesafe` (Jev). */
     typesafeApiKey: optional("TYPESAFE_API_KEY", headerKey, { sensitive: true }),
-    /** The decision vendor `levanto` (Sage 2). */
+    /** The decision vendor `levanto` (Sage 2.1). */
     sageApiKey: optional("SAGE_API_KEY", headerKey, { sensitive: true }),
+    /**
+     * The address of `levanto`, an http or https one, for Sage in one region; unset,
+     * `https://sage.levanto.ai`. `SAGE_API_KEY` is sent there. `decisions.baseUrl` is ahead of it
+     * when `decisions.vendor` names `levanto`.
+     */
+    sageBaseUrl: optional(
+      "SAGE_BASE_URL",
+      configured.pipe(
+        z
+          .url({ protocol: /^https?$/, error: "write it as an http:// or https:// address" })
+          .optional(),
+      ),
+    ),
     /** The decision vendor `google` (the Gemini API, not Google Cloud). */
     geminiApiKey: optional("GEMINI_API_KEY", headerKey, { sensitive: true }),
     /** The text vendor `openrouter`: one key for many vendors' models, written `vendor/model`. */
@@ -667,10 +680,10 @@ export const CONFIG_SCHEMA = schema({
     apiKey: optional("DECISION_API_KEY", headerKey, { sensitive: true }),
     /** Another of the vendor's models; required for `custom`. */
     model: optional("DECISION_MODEL", configured),
-    /** Below it the configured vendor's judge abstains; unset, the vendor's. */
+    /** Below it the configured vendor's judge abstains; unset, the model's. */
     minConfidence: optional("DECISION_MIN_CONFIDENCE", share),
     /**
-     * Each vendor's threshold, whichever vendor serves the call (`levanto=0.6,openai=0.8`): ahead of
+     * Each vendor's threshold, whichever vendor serves the call (`levanto=0.8,openai=0.8`): ahead of
      * `minConfidence`, which counts for the configured vendor only.
      */
     minConfidenceByVendor: optional("DECISION_MIN_CONFIDENCE_BY_VENDOR", vendorShares),
@@ -713,7 +726,7 @@ export const CONFIG_SCHEMA = schema({
     agentStrong: optional("AGENTS_STRONG_MODEL", trimmed),
   },
   agents: {
-    /** What one agent run may spend on model calls, in USD; the run stops with a message there. */
+    /** What one agent run may spend on model calls, in USD; the run stops with a message before a step that may pass it. When Claude loses the prompt cache early, one step can pass it. */
     runBudgetUsd: setting("AGENTS_RUN_BUDGET_USD", nonNegative, D.agents.runBudgetUsd),
     /** Model steps one agent run may take. */
     runMaxSteps: setting(
@@ -976,11 +989,21 @@ export const CONFIG_SCHEMA = schema({
     boatApiKey: optional("BOAT_API_KEY", headerKey, { sensitive: true }),
     /** The base URL of the API of the VM service. */
     boatApiUrl: setting("BOAT_API_URL", trimmed, D.sandboxes.boatApiUrl),
-    /** The machine size of each VM. */
+    /** The machine size of each VM, except one that builds an image from its source (`BOAT_BUILD_VM_TYPE`). */
     boatVmType: setting(
       "BOAT_VM_TYPE",
       z.enum(["small", "default", "large", "xlarge"]),
       D.sandboxes.boatVmType,
+    ),
+    /**
+     * The machine size of a VM that builds an image from its source (`Build on Ratel`, the image of
+     * an MCP server). The VMs that run the image keep `BOAT_VM_TYPE`. Unset: `BOAT_VM_TYPE`, but
+     * `default` (4 vCPU, 8 GB) in place of `small`. The disk of `large` or `xlarge` is larger, so an
+     * image built there can be too large for a smaller VM that runs it.
+     */
+    boatBuildVmType: optional(
+      "BOAT_BUILD_VM_TYPE",
+      z.enum(["small", "default", "large", "xlarge"]),
     ),
     /**
      * The label of each VM this deployment starts. The sweep deletes only VMs with this label, so

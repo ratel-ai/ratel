@@ -46,7 +46,7 @@ test("before any run, each kind names the method it uses", () => {
     assert.match(line, RANKED, kind);
     assert.doesNotMatch(line, REPLAYED, kind);
   }
-  for (const kind of ["build", "split", "preload"]) {
+  for (const kind of ["split", "preload"]) {
     const line = howItRan({ planned: methodForKind(kind), latest: null, minFidelity });
     assert.match(line, /Can't simulate/, kind);
     assert.doesNotMatch(line, RANKED, kind);

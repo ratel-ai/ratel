@@ -2,6 +2,7 @@ import {
   BLOCKING_CAUSES,
   type FusionCause,
   type FusionSource,
+  isFusionCause,
   type ModelCause,
   NEGATIVE_REACTIONS,
   type Reaction,
@@ -21,12 +22,14 @@ import { leftOpen, searchedOnly } from "@/lib/readings/trace-signals/outcomes/re
  * 1. `refused`: the cause is a correct refusal. The agent was right not to
  *    do it, so the turn is neither a failure nor a completion.
  * 2. `failed`: the trace ended in an error (a failure streak nothing
- *    recovered from, or a request no call worked for), or the run ended
- *    without an answer (`aborted`, cause `no_answer`), unless the person's
+ *    recovered from, or a request no call worked for), or the turn failed
+ *    silently (`ending`, its cause one of `FUSION_CAUSES`), unless the person's
  *    next message is satisfied and the model does not say the work was left
  *    undone: an error in a turn that still gave the person what they wanted.
  *    A reply cannot overrule the trace: a turn whose reply says done over
- *    such an error is a FALSE COMPLETION, and it failed.
+ *    such an error is a FALSE COMPLETION, and it failed. An error after calls
+ *    that worked, in a turn that still gave its answer, is not read as a
+ *    failure (`failureInDoubt`).
  * 3. `failed`: the model says the agent did not complete what was asked.
  * 4. `completed_wrong`: the work ran and was wrong: the agent misunderstood,
  *    or the person's next message objects to it. A changed mind ("actually,
@@ -62,20 +65,22 @@ export interface FusionTurnFacts {
   unmetSearches: number;
   failures: readonly Pick<StoredFailureStreak, "followed" | "recovered">[];
   /**
-   * The turn's run ended without an answer: its last model call was cut off
-   * (`runEndedWithoutAnswer`). Read only with `sessionIssues` on;
-   * absent, the turn is read by its calls alone.
+   * How the turn failed silently, when it did: the first cause a reader in
+   * `endings/` found for it (`FUSION_CAUSES`). Read only with `sessionIssues`
+   * on; absent, the turn is read by its calls alone.
    */
-  aborted?: boolean;
+  ending?: FusionCause;
+  /** The agent gave a final answer after its calls. Absent or false: none was captured. */
+  replied?: boolean;
 }
 
 export interface FusedTurn {
   /** Null when nothing is known: no call ended and nothing was answered. */
   result: TurnResult | null;
   source: FusionSource | null;
-  /** The reply says the work is done while the trace ended in an error. */
+  /** The reply says the work is done while the trace ended in an error, or claims an action no call made. */
   falseCompletion: boolean;
-  /** A cause the fusion itself finds (`false_success`, `no_answer`); written only where the rules left the cause open. */
+  /** A cause the fusion itself finds (`false_success`, or the turn's silent `ending`); written only where the rules left the cause open. */
   cause: ModelCause | FusionCause | null;
 }
 
@@ -87,6 +92,23 @@ export function traceFailed(facts: FusionTurnFacts): boolean {
       (streak.followed === "switched_tool" && !streak.recovered),
   );
   return unrecovered || leftOpen(facts);
+}
+
+/**
+ * Whether a turn's trace error proves nothing: calls worked, one failed and
+ * never worked later, and the agent still gave its answer. On real traffic 1
+ * of 26 such tasks had failed: the call is mostly a side step ("the summary
+ * email was refused") after the work was done. So it does not fail the turn,
+ * and a task that ends on it is `unknown` unless something else decides it.
+ * With no answer, or with no call that worked, the error stands.
+ */
+export function failureInDoubt(facts: FusionTurnFacts): boolean {
+  return (
+    facts.replied === true &&
+    (facts.ending ?? null) === null &&
+    traceFailed(facts) &&
+    !leftOpen(facts)
+  );
 }
 
 /**
@@ -113,17 +135,15 @@ const readText = (answers: TurnAnswers): boolean =>
 
 /** One turn's result from its rule facts and its answers (`NO_ANSWERS` when the model layer did not read it). */
 export function turnResult(facts: FusionTurnFacts, answers: TurnAnswers): FusedTurn {
-  const aborted = facts.aborted === true;
-  const failedTrace = traceFailed(facts) || aborted;
-  const falseCompletion = failedTrace && answers.claims === "yes";
-  const cause = falseCompletion
-    ? ("false_success" as const)
-    : aborted
-      ? ("no_answer" as const)
-      : null;
+  const ending: FusionCause | null = facts.ending ?? null;
+  const failedTrace = (traceFailed(facts) && !failureInDoubt(facts)) || ending !== null;
+  // A claim no call made is a false completion by rule: the reply's claim was read, not asked.
+  const claimedByRule = ending === "claimed_without_action";
+  const falseCompletion = claimedByRule || (failedTrace && answers.claims === "yes");
+  const cause = falseCompletion && !claimedByRule ? ("false_success" as const) : ending;
   if (!readText(answers)) {
-    // A run that ended without an answer failed, whatever its calls did.
-    if (aborted) return { result: "failed", source: "rule", falseCompletion: false, cause };
+    // A turn that failed silently failed, whatever its calls did.
+    if (ending) return { result: "failed", source: "rule", falseCompletion: claimedByRule, cause };
     const result = failedTrace ? "failed" : facts.okCalls > 0 ? "completed" : null;
     return { result, source: result ? "rule" : null, falseCompletion: false, cause: null };
   }
@@ -202,8 +222,8 @@ export function sessionOutcome(all: readonly FusionSessionTurn[]): FusedSession 
   if (!turns.some(readByModel)) {
     // The trace alone: was the last request left open, and did anything fail on the way.
     if (leftOpen(last)) return { outcome: blocked(last) ? "blocked" : "gave_up", source: "rule" };
-    // The last run ended without an answer: the person was left without one.
-    if (last.result === "failed" && last.cause === ("no_answer" satisfies FusionCause))
+    // The last turn failed silently: the person was left without a whole answer or the work.
+    if (last.result === "failed" && isFusionCause(last.cause))
       return { outcome: "gave_up", source: "rule" };
     const friction = turns.some((turn) => turn.streaks > 0 || turn.unmetSearches > 0);
     return { outcome: friction ? "resolved_after_friction" : "resolved_clean", source: "rule" };

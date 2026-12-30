@@ -1,3 +1,4 @@
+import { endingKindOf } from "./detect-ending";
 import { callsByRun, cutOffReader } from "./detect-run";
 import { detectInSession, toolMedians } from "./detect-session";
 import { errorGroupId } from "./errors";
@@ -88,6 +89,8 @@ export function findSessionIssue(
   // Found across sessions, read back in one: what of it this session holds (`sessionIssues`).
   if (kind === "never_works") return neverWorksInSession(timeline, id, subjectKey);
   if (kind === "run_no_answer") return noAnswerInSession(timeline, id);
+  if (kind === "tool_pending" || kind === "empty_answer")
+    return endingInSession(timeline, id, kind);
 
   const found = detectInSession(timeline, options.medians ?? toolMedians([timeline], t), t).filter(
     (instance) => instance.kind === kind && instance.subjectKey === subjectKey,
@@ -149,4 +152,27 @@ function noAnswerInSession(timeline: SessionTimeline, id: string): SessionIssue 
   // A run with no tool call has nothing to mark: the session page then shows the session whole.
   if (eventIds.length === 0) return null;
   return { id, kind: "run_no_answer", toolIds: [], occurrences: silent.length, eventIds };
+}
+
+/**
+ * Runs that stopped before a tool they asked for, or ended on an empty answer,
+ * in one session, read by the window's rules. Pure.
+ */
+function endingInSession(
+  timeline: SessionTimeline,
+  id: string,
+  kind: "tool_pending" | "empty_answer",
+): SessionIssue | null {
+  const ended = [...callsByRun([timeline]).values()].filter(
+    (run) =>
+      !run.calls.some((call) => call.outcome === "error") &&
+      !run.models.some((model) => model.failed === true) &&
+      endingKindOf(run) === kind,
+  );
+  const eventIds = ended.flatMap((run) =>
+    [...run.calls].sort((a, b) => a.at - b.at).map((call) => call.eventId),
+  );
+  // A run with no tool call has nothing to mark: the session page then shows the session whole.
+  if (eventIds.length === 0) return null;
+  return { id, kind, toolIds: [], occurrences: ended.length, eventIds };
 }

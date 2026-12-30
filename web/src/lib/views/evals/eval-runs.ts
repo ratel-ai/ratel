@@ -294,8 +294,10 @@ async function findRuntime(
   const { projectId } = subject;
   if (isMcpTarget(version.target)) {
     return (
-      (await mcpServers?.runtime(subject, version.target, asked)) ??
-      refused("not_ready", "Evals of MCP servers are not available here.")
+      (await mcpServers?.runtime(subject, version.target, asked)) ?? {
+        ...refused("not_ready", "Evals of MCP servers are not available here."),
+        server: { id: version.target.serverId, personStep: null },
+      }
     );
   }
   const wanted = asked ?? version.sandboxVersionId ?? "latest";

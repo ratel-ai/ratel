@@ -66,6 +66,8 @@ export interface DecodedSpan {
   links?: DecodedLink[];
   /** OTLP Status code (0 unset · 1 ok · 2 error). */
   statusCode: number;
+  /** OTLP Status message, when one was sent. Absent on spans built in code: the same as none. */
+  statusMessage?: string | null;
   /** Resource-level attributes from the owning ResourceSpans (e.g. `service.name`). */
   resourceAttributes: AttrMap;
   /** Instrumentation scope name, if any. */

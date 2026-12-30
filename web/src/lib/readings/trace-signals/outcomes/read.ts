@@ -67,6 +67,8 @@ export interface SessionTurn {
   satisfaction?: string | null;
   reaction?: string | null;
   cause?: string | null;
+  /** What a rule saw on the turn and could not call a failure (`TurnDoubt`). */
+  doubt?: string | null;
   /** The model read the person's message as a request, not one, or did not read it (null): where tasks start (`tasks.ts`). */
   request?: boolean | null;
   /** Searches the turn ran: a trace-only task's goal. */

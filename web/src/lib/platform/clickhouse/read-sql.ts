@@ -1,4 +1,4 @@
-import type { ClickHouseClient } from "@clickhouse/client";
+import type { ClickHouseClient, ClickHouseSettings } from "@clickhouse/client";
 
 /**
  * A small builder of ClickHouse SQL for the trace reads (ADR-0025): text and values stay apart.
@@ -142,14 +142,28 @@ const READ_SETTINGS = {
   join_use_nulls: 1,
 } as const;
 
+/**
+ * For a query that can work for longer than the client waits for an answer
+ * (`telemetry.clickhouse.requestTimeoutMs`, 30 s): the server sends its progress while it works.
+ * Each one is a header, and Node takes 16 KB of them: with this interval, about half an hour.
+ */
+export const SENDS_PROGRESS: ClickHouseSettings = {
+  send_progress_in_http_headers: 1,
+  http_headers_progress_interval_ms: "20000",
+};
+
 /** The rows of a query, as JSON objects. */
-export async function chRows<T>(client: ClickHouseClient, query: ChSql): Promise<T[]> {
+export async function chRows<T>(
+  client: ClickHouseClient,
+  query: ChSql,
+  settings: ClickHouseSettings = {},
+): Promise<T[]> {
   const { query: text, params } = render(query);
   const result = await client.query({
     query: text,
     query_params: params,
     format: "JSONEachRow",
-    clickhouse_settings: READ_SETTINGS,
+    clickhouse_settings: { ...READ_SETTINGS, ...settings },
   });
   return result.json<T>();
 }

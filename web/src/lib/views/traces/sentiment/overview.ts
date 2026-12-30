@@ -52,7 +52,8 @@ export type GroupResult = "not_completed" | "completed_after_friction";
  * Whether a root cause could have been avoided, and by whom: the agent's own
  * team (its prompt and tool descriptions), the tool's owner, the
  * integration setup, a tool that does not exist yet, or nobody (the agent
- * was right, or the request was unclear). Unknown when no cause was named.
+ * was right, or the request was unclear). Unknown when no cause was named, or
+ * when nothing could read the error: that is not known, not unavoidable.
  */
 export type Avoidability =
   | "agent"
@@ -63,7 +64,7 @@ export type Avoidability =
   | "unknown";
 
 export function avoidabilityOf(cause: RootCause | null): Avoidability {
-  if (cause === null) return "unknown";
+  if (cause === null || cause === "other" || cause === "unread") return "unknown";
   switch (CAUSE_OWNER[cause]) {
     case "prompt":
       return "agent";
@@ -78,23 +79,40 @@ export function avoidabilityOf(cause: RootCause | null): Avoidability {
   }
 }
 
-/** A few of a root cause's tasks, newest first, to open in Traces. */
+/** A root cause's tasks, newest first, to open in Traces. */
 export interface TaskExample {
   taskId: string;
   sessionId: string;
   /** Its turns in order: each opens in Traces. */
   turnIds: string[];
+  /** How many turns it took. */
+  turns: number;
   /** The turn the root cause happened in (the task's last turn when no cause was named): the one to show. */
   turnId: string;
+  startedAt: string;
   endedAt: string;
+  /** What its model calls cost, whole; null when the window holds no costed call or none of its calls was sent with one. */
+  costUsd: number | null;
+  /** Tokens its model calls used; null when none was sent with them. */
+  tokens: number | null;
+  /** The root cause it is listed under; null for No cause found. */
+  cause: RootCause | null;
   /** For a task completed after friction, the turns before the one that finished it. */
   extraTurns: number | null;
   /** What was searched, offered and missing, for "No fitting tool"; only where it was read (`unmet-search.ts`). */
   search?: UnmetSearchView | null;
+  /**
+   * The person's first request, cut short, read only for the tasks shown and
+   * only where the reader may read content (`task-requests.ts`). Absent when
+   * it was not read, null when the task sent none.
+   */
+  request?: string | null;
+  /** The request was not read because the reader may not read people's text. */
+  requestWithheld?: boolean;
 }
 
-/** Examples kept per root cause. */
-export const ROW_EXAMPLES = 5;
+/** Tasks kept per root cause: the panel shows them a batch at a time ("See more"), up to this bound. */
+export const ROW_EXAMPLES = 30;
 
 export interface ReasonRow {
   key: string;
@@ -119,6 +137,8 @@ export interface ReasonRow {
   lastSeen: string | null;
   avoidable: Avoidability;
   examples: TaskExample[];
+  /** Every task it holds, for the issue that failed each. Server only: the views leave it out. */
+  taskIds: string[];
 }
 
 export interface ReasonGroup {
@@ -133,6 +153,8 @@ export interface ReasonGroup {
   extraTurns: number;
   lastSeen: string | null;
   rows: ReasonRow[];
+  /** Every task it holds, the ones of rows past the cut too. Server only: the views leave it out. */
+  taskIds: string[];
   /** Rows past `REASON_ROWS`. */
   moreRows: number;
 }
@@ -346,7 +368,7 @@ function tally(hits: readonly Hit[], costKnown: boolean): Ranked & { readBy: Rea
 }
 
 /** A root cause's newest tasks, each once. */
-function examplesOf(hits: readonly Hit[]): TaskExample[] {
+function examplesOf(hits: readonly Hit[], costKnown: boolean): TaskExample[] {
   const tasks = [...new Map(hits.map((hit) => [hit.task.taskId, hit.task])).values()];
   // The task's latest turn the cause happened in.
   const turnOf = new Map<string, string>();
@@ -363,8 +385,13 @@ function examplesOf(hits: readonly Hit[]): TaskExample[] {
       taskId: task.taskId,
       sessionId: task.sessionId,
       turnIds: [...task.turnIds],
+      turns: task.turnIds.length,
       turnId: turnOf.get(task.taskId) ?? task.turnIds.at(-1) ?? task.taskId,
+      startedAt: task.startedAt.toISOString(),
       endedAt: task.endedAt.toISOString(),
+      costUsd: costKnown ? task.costUsd : null,
+      tokens: task.tokens,
+      cause: hits[0]?.cause ?? null,
       extraTurns:
         task.result === "completed_after_friction" ? (task.friction?.extraTurns ?? 0) : null,
     }));
@@ -473,7 +500,8 @@ export function buildOverview(input: {
           tool: rowHits[0]!.tool,
           ...tally(rowHits, input.costKnown),
           avoidable: avoidabilityOf(rowHits[0]!.cause),
-          examples: examplesOf(rowHits),
+          examples: examplesOf(rowHits, input.costKnown),
+          taskIds: [...new Set(rowHits.map((hit) => hit.task.taskId))],
         }),
       )
       .sort((a, b) => order(a, b) || a.key.localeCompare(b.key));
@@ -483,6 +511,7 @@ export function buildOverview(input: {
       result: list[0]!.task.result as GroupResult,
       reason: reasonOf(list[0]!.task)!,
       ...totals,
+      taskIds: [...new Set(list.map((hit) => hit.task.taskId))],
       rows: rows.slice(0, cap),
       moreRows: Math.max(0, rows.length - cap),
     };

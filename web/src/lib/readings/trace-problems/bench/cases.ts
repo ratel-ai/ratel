@@ -108,6 +108,8 @@ type Fault = (s: BenchSession, d: BenchDomain) => Planted;
 
 const FAULTS: readonly {
   kind: ProblemKind;
+  /** The session id's prefix when it is not the kind: a variant of the kind's fault. */
+  tag?: string;
   expects: ProblemKind[];
   plant: Fault;
 }[] = [
@@ -155,6 +157,54 @@ const FAULTS: readonly {
       const step = s.lastId;
       s.call(d.tools.list).call(d.tools.read).call(d.tools.list).call(d.tools.read);
       s.call(d.tools.list).model({ finishReason: "stop" });
+      return { step, subject: [d.tools.list, d.tools.read] };
+    },
+  },
+  {
+    // The same loop, ended inside by a step cap: no answer after it. Task completion reads it as `looped_out`.
+    kind: "repeated_call",
+    tag: "repeated_call-capped",
+    expects: ["repeated_call"],
+    plant: (s, d) => {
+      opening(s, d).model().call(d.tools.slow, { ms: 1_800 });
+      s.model({ finishReason: "tool_calls" }).call(d.tools.read, {
+        hash: "same-record",
+        gapMs: 2_000,
+      });
+      const step = s.lastId;
+      for (let i = 0; i < 4; i += 1)
+        s.model({ finishReason: "tool_calls" }).call(d.tools.read, {
+          hash: "same-record",
+          gapMs: 2_000,
+        });
+      return { step, subject: [d.tools.read] };
+    },
+  },
+  {
+    // The loop, left for a call that worked: the agent went on with the work, so no `looped_out`.
+    kind: "repeated_call",
+    tag: "repeated_call-left",
+    expects: ["repeated_call"],
+    plant: (s, d) => {
+      opening(s, d).model().call(d.tools.slow, { ms: 1_800 });
+      s.call(d.tools.read, { hash: "same-record", gapMs: 2_000 });
+      const step = s.lastId;
+      for (let i = 0; i < 4; i += 1) s.call(d.tools.read, { hash: "same-record", gapMs: 2_000 });
+      s.model({ finishReason: "tool_calls" }).call(d.tools.write);
+      return { step, subject: [d.tools.read] };
+    },
+  },
+  {
+    // Going in circles until a step cap ended the run. Task completion reads it as `looped_out`.
+    kind: "call_circle",
+    tag: "call_circle-capped",
+    expects: ["call_circle"],
+    plant: (s, d) => {
+      opening(s, d).call(d.tools.slow, { ms: 2_000 });
+      s.call(d.tools.read);
+      const step = s.lastId;
+      s.call(d.tools.list).call(d.tools.read).call(d.tools.list).call(d.tools.read);
+      s.model({ finishReason: "tool_calls" }).call(d.tools.list);
       return { step, subject: [d.tools.list, d.tools.read] };
     },
   },
@@ -306,7 +356,7 @@ function sessionWindow(d: BenchDomain, anchor: number, seed: number): BenchWindo
 
   for (const fault of FAULTS) {
     for (let copy = 0; copy < COPIES; copy += 1) {
-      const s = open(fault.kind, at());
+      const s = open(fault.tag ?? fault.kind, at());
       const planted = fault.plant(s, d);
       rows.push(...s.rows);
       truths.push({
@@ -988,17 +1038,25 @@ function neverWorksWindow(d: BenchDomain, anchor: number, seed: number, alike: b
  * Runs cut at a time limit: most runs take seconds; twenty run until two
  * minutes while still working, then fail. `idle`: twenty runs end at two
  * minutes too, but their work was done in seconds and they sat idle until
- * closed, so no limit cut them.
+ * closed, so no limit cut them. `answered`: twenty runs work until two
+ * minutes too, but end on an answer, so no limit cut them.
  */
-function timeLimitWindow(d: BenchDomain, anchor: number, seed: number, idle: boolean) {
+function timeLimitWindow(
+  d: BenchDomain,
+  anchor: number,
+  seed: number,
+  idle: boolean,
+  answered = false,
+) {
   const random = seeded(seed);
   const start = windowStart(anchor);
   const parts: ScenarioParts = { rows: [], runs: [], steps: [] };
   const limitMs = 120_000;
   for (let k = 0; k < 300; k += 1) {
-    const traceId = `${d.id}-run-limit${idle ? "-idle" : ""}-${k}`;
+    const tag = idle ? "-idle" : answered ? "-answered" : "";
+    const traceId = `${d.id}-run-limit${tag}-${k}`;
     const s = benchSession(
-      `${d.id}-limit${idle ? "-idle" : ""}-${k}`,
+      `${d.id}-limit${tag}-${k}`,
       start + Math.floor((k / 300) * (BENCH_DAYS * DAY - DAY)),
     ).run(traceId);
     const long = k % 15 === 7;
@@ -1009,9 +1067,13 @@ function timeLimitWindow(d: BenchDomain, anchor: number, seed: number, idle: boo
         s.model({ finishReason: "tool_calls" }).call(d.tools.heavy, { ms: 9_000 });
       parts.steps.push(s.lastId);
       s.wait(Math.max(0, runStart + limitMs - 300 - s.now));
-      s.model({ output: 0, finishReason: "aborted", gapMs: 300 });
+      s.model(
+        answered
+          ? { finishReason: "stop", gapMs: 300 }
+          : { output: 0, finishReason: "aborted", gapMs: 300 },
+      );
       parts.rows.push(...s.rows);
-      parts.runs!.push(runSummary(traceId, s.rows, true));
+      parts.runs!.push(runSummary(traceId, s.rows, !answered));
       continue;
     }
     s.model({ finishReason: "tool_calls" }).call(random() < 0.5 ? d.tools.read : d.tools.write);
@@ -1019,6 +1081,90 @@ function timeLimitWindow(d: BenchDomain, anchor: number, seed: number, idle: boo
     parts.rows.push(...s.rows);
     const summary = runSummary(traceId, s.rows, long);
     parts.runs!.push(long ? { ...summary, durationMs: limitMs } : summary);
+  }
+  return parts;
+}
+
+/** How the planted runs of an empty-answer window end. */
+export type EmptyEnding = "empty" | "visible" | "no_usage";
+
+/**
+ * Runs that end on an empty answer: every fifth run's last model call ends
+ * with `stop` and 0 output tokens, or (every other one) with reasoning alone.
+ * `visible`, the clean control: the same runs
+ * answer with text. `no_usage`, a look-alike: their last call reports no
+ * usage at all, which proves nothing. None is "ended without an answer": a
+ * stop is not an aborted call. Each session is one run.
+ */
+function emptyAnswerWindow(d: BenchDomain, anchor: number, seed: number, ending: EmptyEnding) {
+  const random = seeded(seed);
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], runs: [], steps: [] };
+  for (let k = 0; k < 60; k += 1) {
+    const traceId = `${d.id}-run-empty-${ending}-${k}`;
+    const s = benchSession(
+      `${d.id}-empty-${ending}-${k}`,
+      start + Math.floor((k / 60) * (BENCH_DAYS * DAY - DAY)),
+    ).run(traceId);
+    s.model({ finishReason: "tool_calls" }).call(d.tools.list);
+    s.model({ finishReason: "tool_calls" }).call(random() < 0.5 ? d.tools.read : d.tools.write);
+    const planted = k % 5 === 2;
+    if (planted) parts.steps.push(s.lastId);
+    const reasoned = k % 2 === 0;
+    const output =
+      !planted || ending === "visible" ? 300 : ending === "no_usage" ? null : reasoned ? 120 : 0;
+    s.model({
+      finishReason: "stop",
+      output,
+      gapMs: between(random, 500, 4_000),
+      // The clean runs reason too, and then answer.
+      ...(reasoned && output !== null ? { reasoning: 120 } : {}),
+    });
+    parts.rows.push(...s.rows);
+    parts.runs!.push(runSummary(traceId, s.rows, false));
+  }
+  return parts;
+}
+
+/** How the runs of a pending-tool window end. */
+export type PendingEnding = "stopped" | "answered" | "failed" | "no_tools";
+
+/**
+ * Runs that stop before a tool they asked for (a step cap): every fifth run's
+ * last model call asks for the write tool, and nothing starts after it. Every
+ * other one of them was also cut at its output limit earlier, which must not
+ * list the run twice. `answered`, the clean control: the same runs, whose tool
+ * ran and that then answered. `failed`, a look-alike: the tool ran and failed,
+ * and the run stopped on the failure, a failure of its own. `no_tools`, a
+ * look-alike: the agent sends its model calls alone, so every run looks
+ * pending. Each session is one run.
+ */
+function pendingToolWindow(d: BenchDomain, anchor: number, seed: number, ending: PendingEnding) {
+  const random = seeded(seed);
+  const any = () => [d.tools.list, d.tools.read, d.tools.write][between(random, 0, 2)]!;
+  const start = windowStart(anchor);
+  const parts: ScenarioParts = { rows: [], runs: [], steps: [] };
+  for (let k = 0; k < 60; k += 1) {
+    const traceId = `${d.id}-run-pending-${ending}-${k}`;
+    const s = benchSession(
+      `${d.id}-pending-${ending}-${k}`,
+      start + Math.floor((k / 60) * (BENCH_DAYS * DAY - DAY)),
+    ).run(traceId);
+    const planted = k % 5 === 2;
+    const ask = k % 3 === 0 ? "tool-calls" : "tool_calls";
+    s.model({ finishReason: ask });
+    if (ending !== "no_tools") s.call(any());
+    if (planted) parts.steps.push(s.lastId);
+    if (planted && ending === "stopped" && k % 2 === 0) s.model({ finishReason: "length" });
+    s.model({ finishReason: ask, gapMs: between(random, 500, 4_000) });
+    const failed = planted && ending === "failed";
+    if (failed) s.call(d.tools.write, { error: d.errors.validation });
+    else if (ending !== "no_tools" && !(planted && ending === "stopped")) {
+      s.call(any());
+      s.model({ finishReason: "stop" });
+    }
+    parts.rows.push(...s.rows);
+    parts.runs!.push(runSummary(traceId, s.rows, failed));
   }
   return parts;
 }
@@ -1419,6 +1565,50 @@ export function buildBench(anchor: number = BENCH_ANCHOR): BenchWindow[] {
         ),
         coverage: true,
       },
+      {
+        ...control(
+          d,
+          "time-limit-answered",
+          timeLimitWindow(d, anchor, seed + 54, false, true),
+          "time_limit_cut",
+        ),
+        coverage: true,
+      },
+      // Runs that end OK and give nothing: an empty answer, and a tool asked for that never started.
+      {
+        ...scenario(d, "empty-answer", emptyAnswerWindow(d, anchor, seed + 55, "empty"), {
+          kind: "empty_answer",
+          subjectTool: null,
+          cause: null,
+        }),
+        coverage: true,
+      },
+      ...(["visible", "no_usage"] as const).map((ending, i) => ({
+        ...control(
+          d,
+          ending === "visible" ? "empty-answer-clean" : "empty-answer-no-usage",
+          emptyAnswerWindow(d, anchor, seed + 56 + i, ending),
+          "empty_answer",
+        ),
+        coverage: true,
+      })),
+      {
+        ...scenario(d, "tool-pending", pendingToolWindow(d, anchor, seed + 58, "stopped"), {
+          kind: "tool_pending",
+          subjectTool: null,
+          cause: null,
+        }),
+        coverage: true,
+      },
+      ...(["answered", "failed", "no_tools"] as const).map((ending, i) => ({
+        ...control(
+          d,
+          `tool-pending-${ending.replace("_", "-")}`,
+          pendingToolWindow(d, anchor, seed + 59 + i, ending),
+          "tool_pending",
+        ),
+        coverage: true,
+      })),
     ];
   });
 }
