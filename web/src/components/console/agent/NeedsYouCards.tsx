@@ -709,7 +709,8 @@ function usePileMotion(
     // Nothing that looks for the card or its parts finds the copy.
     delete copy.dataset.top;
     for (const part of copy.querySelectorAll("[data-card]")) part.removeAttribute("data-card");
-    for (const part of copy.querySelectorAll("[id]")) part.removeAttribute("id");
+    // A picture keeps the shapes that it uses by id: the copy can outlive the card they came from.
+    for (const part of copy.querySelectorAll("[id]:not(defs *)")) part.removeAttribute("id");
     Object.assign(copy.style, {
       position: "absolute",
       inset: "0 auto auto 0",

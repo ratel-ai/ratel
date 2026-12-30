@@ -10,7 +10,7 @@ import type { CardEvidenceView } from "../evidence/CardEvidence";
 /**
  * The picture of a card: a band on the paper of its message, drawn from the card's own data
  * (`cardPicture`) for the real width of its place. It is decoration: the evidence says the same in
- * words. The band has its height from the first frame, and what comes later fades in.
+ * words, but for the count of a test, which only the ring shows and a screen reader reads here. The band has its height from the first frame, and what comes later fades in.
  */
 
 const Drawing = dynamic(() => import("./drawings").then((module) => module.PictureDrawing), {
@@ -42,25 +42,33 @@ export function CardPicture({
   const waits = !drawnFromCard(card) && read?.state === "reading";
   // Only what the reader waited for fades in: a card of the pile comes up with its picture.
   const [waited] = useState(waits);
+  const test = card.fix?.eval;
   return (
-    <div
-      ref={place}
-      aria-hidden
-      className="relative w-full overflow-clip"
-      style={{ height: compact ? HEIGHT.compact : HEIGHT.large }}
-      data-card-picture=""
-    >
-      {width > 0 && !waits ? (
-        <div className={cn("absolute inset-0", waited && "card-picture-in")}>
-          <Drawing
-            card={card}
-            data={read?.state === "read" ? read.data : null}
-            width={width}
-            compact={compact}
-          />
-        </div>
+    <>
+      {test ? (
+        <p className="sr-only">
+          {test.after} of {test.total} cases pass with the fix, {test.before} before it.
+        </p>
       ) : null}
-    </div>
+      <div
+        ref={place}
+        aria-hidden
+        className="relative w-full overflow-clip"
+        style={{ height: compact ? HEIGHT.compact : HEIGHT.large }}
+        data-card-picture=""
+      >
+        {width > 0 && !waits ? (
+          <div className={cn("absolute inset-0", waited && "card-picture-in")}>
+            <Drawing
+              card={card}
+              data={read?.state === "read" ? read.data : null}
+              width={width}
+              compact={compact}
+            />
+          </div>
+        ) : null}
+      </div>
+    </>
   );
 }
 

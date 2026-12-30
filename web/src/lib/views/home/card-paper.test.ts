@@ -19,7 +19,14 @@ const call = (operationId: string, params: Record<string, unknown> = {}) =>
   card({ kind: "proposal", action: { operationId, params } });
 const asked = { kind: "request", text: "Why?", by: null, at: "2026-12-01T00:00:00Z" } as const;
 const widget = (chart?: string): NeedsYouCard["visual"] => [
-  { type: "widget", definition: { title: "Latency", ...(chart ? { chart } : {}) } },
+  {
+    type: "widget",
+    definition: {
+      title: "Latency",
+      query: { kind: "metric", measures: [{}] },
+      ...(chart && { chart }),
+    },
+  },
 ];
 const fix = {
   fixId: "prompt:1",

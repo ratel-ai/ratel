@@ -110,7 +110,7 @@ function ofValues(
   const last = values.findLastIndex((value) => value !== null);
   const drawn = values.slice(first, last + 1);
   const some = gaps === "stop" ? drawn.length > 0 : drawn.some((value) => (value ?? 0) > 0);
-  if (first < 0 || last === first || !some) return PLAIN;
+  if (first < 0 || !some) return PLAIN;
   // Under a limit that nothing reached there is room over it, but no rate is over 100%.
   const over = (limit?.value ?? 0) * HEADROOM;
   const max = Math.max(
@@ -121,12 +121,13 @@ function ofValues(
 }
 
 /**
- * The steps of the run without the run itself, which is as long as all of them. The picture is about
- * the steps that failed, or the one that took most of the time.
+ * The steps of the run without the run itself, which is as long as all of them; with more than one
+ * root, none of them is the run. The picture is about the steps that failed, or the one that took
+ * most of the time.
  */
 function ofRun({ steps, slowest }: Data<"run">): CardPicture {
-  const inner = steps.length > 1 ? steps.filter(({ depth }) => depth > 0) : steps;
-  const shown = inner.length > 0 ? inner : steps;
+  const inner = steps.filter(({ depth }) => depth > 0);
+  const shown = inner.length > 0 && steps.length - inner.length === 1 ? inner : steps;
   const failed = shown.some((step) => step.failed);
   const longest = shown.findIndex(
     (step) => step.name === slowest?.name && step.durationMs === slowest.durationMs,

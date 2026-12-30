@@ -1,7 +1,7 @@
 import type { Paper } from "@ratel/design-system/paper";
 import { liveShown } from "@/lib/views/fix-requests/card-visual";
 import { isFixHandoff } from "@/lib/views/fix-requests/handoff";
-import { type CardEvidenceInput, cardEvidence } from "./card-evidence";
+import { type CardEvidenceInput, cardEvidence, formOf } from "./card-evidence";
 import { cardTopic } from "./card-topic";
 import type { NeedsYouCard } from "./needs-you";
 
@@ -124,8 +124,10 @@ export function hasPicture(card: PictureInput): boolean {
       return Boolean(card.fix && (card.fix.eval?.total || liveTrend(card.fix)));
     case "chart": {
       const widget = card.visual?.find((item) => item.type === "widget");
-      const chart = widget?.type === "widget" ? widget.definition.chart : null;
-      return chart === undefined || chart === "line" || chart === "bar";
+      if (widget?.type !== "widget") return false;
+      const { chart = "line", query } = widget.definition;
+      // One line cannot say several groups, and a text with no form has no known scale.
+      return (chart === "line" || chart === "bar") && formOf(query)?.dimensions.length === 0;
     }
     case "run":
     case "runs":

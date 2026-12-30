@@ -38,7 +38,7 @@ export function RingPicture({
               d={drawn.tick}
               transform={markAt(mark, true)}
               fill={TICK[mark.state]}
-              opacity={mark.state === "fail" ? 0.55 : 1}
+              opacity={mark.state === "fail" ? 0.75 : 1}
             />
           ))
         ) : (

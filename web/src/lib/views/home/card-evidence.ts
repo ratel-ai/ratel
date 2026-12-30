@@ -177,6 +177,14 @@ export function runSteps(
   };
 }
 
+/** The selection of the metric form in a query that a card holds; null for a text alone. */
+export function formOf(query: unknown): { measures: unknown[]; dimensions: unknown[] } | null {
+  const form = isRecord(query) ? (query.kind === "metric" ? query : query.form) : null;
+  if (!isRecord(form) || !Array.isArray(form.measures)) return null;
+  const { measures, dimensions } = form;
+  return { measures, dimensions: Array.isArray(dimensions) ? dimensions : [] };
+}
+
 /** What an alert's call watches, as the card holds it: the measure of its query, and its limit. */
 export function alertOf({ action }: Pick<CardEvidenceInput, "action">): {
   name: string | null;
@@ -188,8 +196,7 @@ export function alertOf({ action }: Pick<CardEvidenceInput, "action">): {
   // An alert that goes away has no rule to show.
   if (action?.operationId !== "change_alert" || !isRecord(action.params.alert)) return null;
   const { name, query, threshold, operator } = action.params.alert;
-  const form = isRecord(query) ? (query.kind === "metric" ? query : query.form) : null;
-  const [first] = isRecord(form) && Array.isArray(form.measures) ? form.measures : [];
+  const [first] = formOf(query)?.measures ?? [];
   return {
     name: typeof name === "string" && name ? name : null,
     measure: isRecord(first) && typeof first.measure === "string" ? first.measure : null,

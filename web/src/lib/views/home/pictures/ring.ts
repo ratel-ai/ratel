@@ -1,8 +1,9 @@
 import { clamp, num, outline, type StrokePoint, smooth, swell } from "./stroke";
 
 /**
- * A test as a ring with one mark for each case: a disc, or a thin tick when they are many. Waves go
- * out around it. The count of the cases that pass stands in the middle.
+ * A test as a ring with one mark for each case: a disc, or a thin tick when they are many. A large
+ * test has a tick for each equal share of its cases. Waves go out around it. The count of the cases
+ * that pass stands in the middle.
  */
 
 export type RingCase = "pass" | "fixed" | "fail";
@@ -36,6 +37,8 @@ export type Ring = {
 
 /** Over this many cases a disc is too small to see. */
 const DISCS = 40;
+/** Over this many ticks one touches the next. */
+const TICKS = 120;
 /** A disc of a test with few cases stays a bead of the ring. */
 const WIDEST = 0.17;
 /** The waves of a narrow card; a wide one has more, not only wider gaps. */
@@ -48,8 +51,8 @@ export function ring({ cases, box }: { cases: readonly RingCase[]; box: RingBox 
   const share = ticks ? 0.09 : Math.min(WIDEST, Math.sin(Math.PI / Math.max(3, count)) * 0.88);
   const R = outer / (1 + share);
   const r = R * share;
-  const marks = cases.map((state, index) => {
-    const turn = -Math.PI / 2 + (index / count) * Math.PI * 2;
+  const marks = fewer(cases, TICKS).map((state, index) => {
+    const turn = -Math.PI / 2 + (index / Math.min(count, TICKS)) * Math.PI * 2;
     return { state, x: cx + Math.cos(turn) * R, y: cy + Math.sin(turn) * R, turn };
   });
   // Between two discs the lines come in; around ticks, and around beads far apart, they are round.
@@ -76,6 +79,20 @@ export function ring({ cases, box }: { cases: readonly RingCase[]; box: RingBox 
       outline(line(R - r - 4, -r * 0.5, 160, () => 1.1)) +
       outline(line(R - r - 7.6, -r * 0.2, 160, () => 0.5)),
   };
+}
+
+/** At most `most` marks, in the shares of the cases: a state that some case has keeps a mark. */
+function fewer(cases: readonly RingCase[], most: number): readonly RingCase[] {
+  if (cases.length <= most) return cases;
+  const states = [...new Set(cases)];
+  const sizes = states.map((state) => {
+    const of = cases.filter((item) => item === state).length;
+    return Math.max(1, Math.round((of / cases.length) * most));
+  });
+  // What the rounding gives too many or too few, the largest state takes.
+  const largest = sizes.indexOf(Math.max(...sizes));
+  sizes[largest] = (sizes[largest] ?? 0) + most - sizes.reduce((sum, size) => sum + size, 0);
+  return states.flatMap((state, index) => Array.from({ length: sizes[index] ?? 0 }, () => state));
 }
 
 /** Lines that go out from the ring to the sides, wide and thin as clouds pass. */

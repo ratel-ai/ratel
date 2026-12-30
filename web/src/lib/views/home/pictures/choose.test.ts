@@ -116,6 +116,62 @@ test("a rate never falls to zero where it has no reading, and one at zero is a r
   assert.equal(gaps("latency", [0, 0]), "plain");
 });
 
+test("one reading is a reading, not an empty plain", () => {
+  const picture = cardPicture(alert("above"), alertData(9, [null, null, 20, null]));
+  assert.deepEqual(picture?.kind === "hills" && [picture.values, picture.max], [[20], 20]);
+  const rate = cardPicture(alert("below", "scorer_pass_rate", 0.9), alertData(0.9, [null, 0.2]));
+  assert.deepEqual(rate?.kind === "hills" && [rate.values, rate.gaps], [[0.2], "stop"]);
+});
+
+const DAY = 86_400_000;
+const TO = Date.parse("2026-12-08T00:00:00Z");
+const count = { measures: [{ measure: "trace_count", aggregation: "count" }], dimensions: [] };
+const chartCard = (query: unknown, chart = "line") =>
+  card({ visual: [{ type: "widget", definition: { title: "Traces", chart, query } }] as never });
+const chartData = (rows: (string | number)[][]) =>
+  ({
+    kind: "chart",
+    range: { from: "2026-12-01", to: "2026-12-07" },
+    widget: { title: "Traces", chart: "line", query: { kind: "sql", form: count } },
+    result: {
+      kind: "sql",
+      columns: [
+        { name: "time", type: "timestamp" },
+        { name: "value", type: "integer" },
+      ],
+      rows,
+      truncated: false,
+    },
+  }) as unknown as CardEvidenceData;
+
+test("a chart of one measure is drawn, and an empty one is a plain", () => {
+  const one = chartCard({ kind: "sql", form: count });
+  const at = (days: number) => new Date(TO - days * DAY).toISOString();
+  const picture = cardPicture(
+    one,
+    chartData([
+      [at(3), 4],
+      [at(1), 9],
+    ]),
+  );
+  assert.ok(picture?.kind === "hills");
+  assert.deepEqual([picture.max, picture.limit, picture.gaps], [9, null, "fall"]);
+  assert.deepEqual(picture.values.filter(Boolean), [4, 9]);
+  assert.deepEqual(cardPicture(one, chartData([])), { kind: "plain", limit: null });
+});
+
+test("a chart that one line cannot say has no picture, before its read and after it", () => {
+  const grouped = { ...count, dimensions: ["model"] };
+  for (const query of [
+    { kind: "metric", ...grouped },
+    { kind: "sql", text: "select 1", form: grouped },
+    { kind: "sql", text: "select 1" },
+  ]) {
+    assert.equal(cardPicture(chartCard(query), null), null);
+    assert.equal(cardPicture(chartCard(query), chartData([])), null);
+  }
+});
+
 test("an alert with no reading keeps its limit: a rate at its height from 0% to 100%", () => {
   const limit = (measure: string, data: CardEvidenceData | null) => {
     const picture = cardPicture(alert("below", measure, 0.9), data);
@@ -150,6 +206,18 @@ test("a run draws its steps, not itself, and marks what failed or else what was 
     [true, false],
   );
   assert.equal(marks(run([whole], slowest)).length, 1);
+  // With two roots, neither is the whole run.
+  const second = step({
+    name: "pay",
+    depth: 0,
+    failed: true,
+    offsetRatio: 0.2,
+    durationRatio: 0.8,
+  });
+  assert.deepEqual(
+    marks(run([{ ...whole, durationRatio: 0.2 }, step({}), second], slowest)).map((s) => s.marked),
+    [false, false, true],
+  );
 });
 
 test("an eval counts the cases with a result, and a failed read is a plain", () => {

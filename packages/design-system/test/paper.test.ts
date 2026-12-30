@@ -37,6 +37,8 @@ for (const [name, c] of Object.entries(PAPERS)) {
       ["ink", contrast(c.ink, c.paper)],
       ["mark", contrast(c.mark, c.paper)],
       ["accent", accent],
+      // The light stands on the ink: the sides of the hills, and a limit with ink at its two sides.
+      ["light", Math.max(contrast(c.light, c.ink), contrast(c.light, c.paper))],
     ] as const) {
       assert.ok(ratio >= MARK, `${what}: ${ratio.toFixed(2)}`);
     }

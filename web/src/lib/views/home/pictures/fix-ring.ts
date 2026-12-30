@@ -10,7 +10,10 @@ export function fixRing({ eval: test }: NonNullable<NeedsYouCard["fix"]>): FixRi
   return test && ringOf({ passed: test.after, total: test.total, fixed: test.fixed ?? 0 });
 }
 
-/** The cases in the order fixed, pass, fail: how many there are of each is what the ring says. */
+/**
+ * The cases in the order fixed, pass, fail: how many there are of each is what the ring says. A
+ * `fail` is a case that does not pass: also one that gave no valid result, when `total` counts it.
+ */
 export function ringOf({
   passed,
   total,

@@ -300,7 +300,7 @@ from the data of that card.
 
 | Data | Picture |
 |---|---|
-| A test of a fix, an eval | A ring with one disc for each case, thin ticks over 40 cases. A disc with a coral rim passes only with the fix. An outline fails. The count is in the middle |
+| A test of a fix, an eval | A ring with one disc for each case, thin ticks over 40 cases. Over 120 cases, each tick is an equal share of them. A disc with a coral rim passes only with the fix. An outline does not pass. The count is in the middle |
 | A chart over time | A range of hills. The front line passes through each reading, from zero |
 | An alert | The same hills with the limit as a straight line. What is on the wrong side of it is solid |
 | One run | A tunnel. Each step starts at its offset, is as long as its time, and lies one level lower |

@@ -105,8 +105,14 @@ function PlainPicture({ limit, ...size }: PictureSize & { limit: number | null }
   );
 }
 
+/** The ink at its two sides keeps it clear on a paper that is close to the light. */
 function Limit({ y, width }: { y: number; width: number }) {
-  return <rect y={num(y - 0.75)} width={width} height="1.5" fill={LIGHT} />;
+  return (
+    <>
+      <rect y={num(y - 1.5)} width={width} height="3" fill={INK} />
+      <rect y={num(y - 0.75)} width={width} height="1.5" fill={LIGHT} />
+    </>
+  );
 }
 
 function TunnelPicture({ picture: { steps }, ...size }: PictureSize & { picture: Of<"tunnel"> }) {

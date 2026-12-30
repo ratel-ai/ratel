@@ -125,6 +125,26 @@ test("a ring has one mark for each case, all in its box, and discs that never to
   });
 });
 
+test("a ring of a large test has a share of the marks for each state, and each state has one", () => {
+  each((random) => {
+    const most = 120;
+    const states: RingCase[] = ["fixed", "pass", "fail"];
+    const sizes = states.map(() => Math.floor(random() ** 3 * 2_000));
+    const cases = states.flatMap((state, index) =>
+      Array.from({ length: sizes[index] ?? 0 }, () => state),
+    );
+    const { marks } = ring({ cases, box: { w: 431, h: 140, cx: 215, cy: 70, outer: 62 } });
+    assert.equal(marks.length, Math.min(most, cases.length));
+    states.forEach((state, index) => {
+      const drawn = marks.filter((mark) => mark.state === state).length;
+      const size = sizes[index] ?? 0;
+      assert.equal(drawn > 0, size > 0);
+      const share = (size / Math.max(1, cases.length)) * marks.length;
+      assert.ok(Math.abs(drawn - share) <= 2, `${state}: ${drawn} for ${share}`);
+    });
+  });
+});
+
 test("a tunnel puts each step at its offset, as long as its time, one level under the last", () => {
   each((random) => {
     const steps = Array.from({ length: 1 + Math.floor(random() * 6) }, () => {
@@ -182,10 +202,13 @@ test("the path text of each picture is at most 25 KB, on a phone and on a wide c
         hills: count([drawn.line, drawn.over, drawn.shade, drawn.shine]),
         plain: count([plain({ ...HILLS, w })]),
         ring: (() => {
-          const cases = Array.from({ length: 20 }, (): RingCase => "pass");
           const box = { w, h: 140, cx: w / 2, cy: 70, outer: 62 };
-          const { waves, collar, hatch } = ring({ cases, box });
-          return count([waves, collar, hatch]);
+          const sizeOf = (length: number) => {
+            const cases = Array.from({ length }, (): RingCase => "pass");
+            const { waves, collar, hatch, tick, marks } = ring({ cases, box });
+            return count([waves, collar, hatch, ...marks.map(() => tick)]);
+          };
+          return Math.max(sizeOf(20), sizeOf(2_000));
         })(),
         tunnel: count([
           tunnel({
