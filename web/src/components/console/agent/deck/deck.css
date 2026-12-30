@@ -47,6 +47,9 @@
   z-index: calc(20 - var(--depth, 0));
   transform: translate(calc(var(--x, 0) * var(--card-w) / 408), calc(var(--y, 0) * var(--card-w) / 408));
 }
+.card-deck-seat[data-under] {
+  visibility: hidden;
+}
 /* A real pile is never straight. */
 .card-deck-seat[data-depth="1"] {
   --depth: 1;

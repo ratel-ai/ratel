@@ -43,7 +43,9 @@ export function DeckSeat({
   moved,
   backed,
   gone = false,
+  hidden = false,
   picks = depth > 0,
+  onBack,
   onTurn,
   onShow,
   onHold,
@@ -56,12 +58,16 @@ export function DeckSeat({
   stage: SeatStage;
   /** The deck changed since the page came: the evidence comes up, and does not stand there at once. */
   moved: boolean;
-  /** The card has its back: a person turned it over. */
+  /** The card has its back: a person turned it over, or is about to. */
   backed: boolean;
   /** The list let the card go, and it is on its way out over the pile. */
   gone?: boolean;
+  /** It lies under the pile, where nobody sees it. */
+  hidden?: boolean;
   /** The card is one large button: behind the front one, or in the spread. */
   picks?: boolean;
+  /** The card needs its back soon. */
+  onBack: () => void;
   onTurn: () => void;
   /** Brings the card to the front. */
   onShow: () => void;
@@ -89,6 +95,7 @@ export function DeckSeat({
         data-seat={card.id}
         data-depth={depth}
         data-front={front ? "" : undefined}
+        data-under={hidden ? "" : undefined}
         data-top={front ? "" : undefined}
       >
         <DeckCard
@@ -101,6 +108,7 @@ export function DeckSeat({
                 words={topicWords(card)}
                 pictogram={cardPictogram(card)}
                 onTurn={hasBack(card) ? onTurn : undefined}
+                onNear={backed ? undefined : onBack}
               />
               <div className="deck-card-end">
                 {severe ? null : severity}

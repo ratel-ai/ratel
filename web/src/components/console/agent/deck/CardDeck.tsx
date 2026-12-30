@@ -63,6 +63,8 @@ export function CardDeck({
   /** What the next change of the order looks like. */
   const move = useRef<Move | null>(null);
   const [spread, setSpread] = useState(false);
+  /** All the cards of the spread are drawn, under the pile, before a person asks for it. */
+  const [near, setNear] = useState(false);
   /** The card of the spread that stands up. */
   const [up, setUp] = useState<number | null>(null);
   const [turned, setTurned] = useState<string | null>(null);
@@ -91,7 +93,7 @@ export function CardDeck({
   );
   const own = open ? ownCard?.(open) : null;
   const wide = spread && !own;
-  const shown = order.slice(0, wide ? SPREAD_MOST : PILE_SHOWN);
+  const shown = order.slice(0, wide || near ? SPREAD_MOST : PILE_SHOWN);
   const listed = useRef(order);
   listed.current = order;
 
@@ -191,6 +193,7 @@ export function CardDeck({
   if (!open && isIdle) return null;
 
   const leaves = (id: string) => setDeciding((now) => (now === id ? null : now));
+  const makeBack = (id: string) => setBacked((now) => (now.includes(id) ? now : [...now, id]));
   const toggleSpread = () => {
     setTurned(null);
     setSpread((now) => !now);
@@ -324,6 +327,7 @@ export function CardDeck({
           at={at}
           count={count}
           spread={wide}
+          onNear={() => setNear(true)}
           onSpread={own ? undefined : toggleSpread}
           onPrevious={() => show(at - 1)}
           onNext={() => (spread ? show(at + 1) : send())}
@@ -373,6 +377,7 @@ export function CardDeck({
                     // A card that the list let go lies over the pile.
                     depth={Math.max(0, Math.min(depth, PILE_SHOWN - 1))}
                     gone={depth < 0}
+                    hidden={!wide && depth >= PILE_SHOWN && !aloft.includes(card.id)}
                     stage={
                       card.id === staged
                         ? "front"
@@ -383,8 +388,9 @@ export function CardDeck({
                     moved={stages.moved}
                     backed={backed.includes(card.id)}
                     picks={wide || depth > 0}
+                    onBack={() => makeBack(card.id)}
                     onTurn={() => {
-                      setBacked((now) => (now.includes(card.id) ? now : [...now, card.id]));
+                      makeBack(card.id);
                       setTurned((now) => (now === card.id ? null : card.id));
                     }}
                     onShow={() => show(at + depth)}
