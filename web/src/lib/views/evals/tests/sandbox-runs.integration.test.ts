@@ -414,7 +414,7 @@ test("three worker processes start each trial one time and score it one time", a
   assert.equal(asked.count, 24, "one judge call for each trial");
 });
 
-test("the runs of a check with several evals go on at once: each trial one time, on one VM for each run up to the limit", async () => {
+test("the runs of a check with several evals go on at once: each trial one time, on no more VMs than the limit", async () => {
   const check = async (runsPerProject: number) => {
     const { asked, judge } = countingJudge();
     const t = await setup({}, judge);
@@ -433,7 +433,25 @@ test("the runs of a check with several evals go on at once: each trial one time,
     return t.provider.starts.length;
   };
   assert.equal(await check(1), 1);
-  assert.equal(await check(3), 3);
+  assert.ok((await check(3)) <= 3);
+});
+
+test("a version gets one VM for each of its open runs, up to the limit", async () => {
+  for (const [runs, vms] of [
+    [1, 1],
+    [2, 2],
+    [5, 3],
+  ] as const) {
+    const t = await setup({ answer: "hang" });
+    await t.addCases(6);
+    const deps = { ...t.deps(), runsPerProject: 3 };
+    const open: Experiment[] = [];
+    for (let index = 0; index < runs; index += 1) open.push(await t.startEval(0));
+    for (let round = 0; round < 2; round += 1) {
+      for (const experiment of open) await advanceExperiment(experiment, deps);
+    }
+    assert.equal(t.provider.starts.length, vms, `${runs} runs`);
+  }
 });
 
 test("a run whose trials do not end leaves places to the other runs of its project", async () => {

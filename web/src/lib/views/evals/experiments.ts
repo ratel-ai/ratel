@@ -451,6 +451,9 @@ async function startTrials(
   const maxVms = together
     ? Math.min(runsPerProject, Math.max(1, await experiments.runningOnVersion(experiment)))
     : 1;
+  // A start holds a database connection while it waits for the lock of its project, so the runs that
+  // step at the same time share the starts of one run. Else they could use the whole pool.
+  const width = Math.max(1, Math.floor(PARALLEL / runsPerProject));
   const tried = new Set<string>();
   let full = false;
   for (const limit of [1, OPEN_TRIALS]) {
@@ -462,17 +465,21 @@ async function startTrials(
       limit,
       share,
     );
-    await inParallel(claimed, async (trial) => {
-      tried.add(trial.id);
-      if (full) return experiments.releaseStart(trial.id);
-      const refused = await startTrial(experiment, trial, maxVms, deps);
-      if (refused === "ended" || (refused === "started" && !oneTry)) return;
-      full = true;
-      // The trials that would start now wait from the same time, so they also end at the same time.
-      if (refused === "waiting") {
-        await experiments.holdStarts(experiment.id, OPEN_TRIALS, deps.now());
-      }
-    });
+    await inParallel(
+      claimed,
+      async (trial) => {
+        tried.add(trial.id);
+        if (full) return experiments.releaseStart(trial.id);
+        const refused = await startTrial(experiment, trial, maxVms, deps);
+        if (refused === "ended" || (refused === "started" && !oneTry)) return;
+        full = true;
+        // The trials that would start now wait from the same time, so they also end at the same time.
+        if (refused === "waiting") {
+          await experiments.holdStarts(experiment.id, OPEN_TRIALS, deps.now());
+        }
+      },
+      width,
+    );
   }
   return tried.size;
 }
@@ -833,12 +840,16 @@ function sandboxOfEvals(
   );
 }
 
-async function inParallel<T>(items: T[], work: (item: T) => Promise<unknown>): Promise<void> {
+async function inParallel<T>(
+  items: T[],
+  work: (item: T) => Promise<unknown>,
+  width = PARALLEL,
+): Promise<void> {
   const queue = [...items];
   const lane = async () => {
     for (let item = queue.shift(); item; item = queue.shift()) await work(item);
   };
-  await Promise.all(Array.from({ length: PARALLEL }, lane));
+  await Promise.all(Array.from({ length: width }, lane));
 }
 
 function refused(reason: StartRefusal, message: string) {
