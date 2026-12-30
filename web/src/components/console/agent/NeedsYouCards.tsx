@@ -534,6 +534,7 @@ function CardPile({
       front={position === at}
       behind={(position - at + count) % count > 1}
       growth={{ grown, onGrow: setGrown }}
+      next={(position + 1) % count === at}
     />
   );
   // In the floating agent Previous and Next are in the open card's first line. It stands on the

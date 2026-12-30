@@ -30,6 +30,8 @@ type PictureProps = {
   place?: PlatePlace;
   /** Where other words stand on the picture. */
   clear?: PlateFrame["clear"];
+  /** The person saw it already, in another form: it stands there at once. */
+  isSeen?: boolean;
 };
 
 export function DeckPicture({ still, ...props }: PictureProps & { still: boolean }) {
@@ -46,7 +48,7 @@ export function DeckPicture({ still, ...props }: PictureProps & { still: boolean
       words={props.room}
       clear={props.clear}
       pointed={pointed !== null && test ? moonOfCase(test, pointed) : null}
-      still={still}
+      still={still || props.isSeen}
     />
   );
 }

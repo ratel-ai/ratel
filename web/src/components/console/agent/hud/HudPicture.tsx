@@ -26,9 +26,10 @@ type HudPictureProps = {
   /** The ring is under the first line, and its names have no room beside it. */
   isNarrow: boolean;
   still: boolean;
+  isSeen: boolean;
 };
 
-export function HudPicture({ card, view, form, isNarrow, still }: HudPictureProps) {
+export function HudPicture({ card, view, form, isNarrow, still, isSeen }: HudPictureProps) {
   const place = useRef<HTMLDivElement>(null);
   const isRing = Boolean(card.fix?.eval?.total);
   const isWideRing = isRing && form === "open" && !isNarrow;
@@ -67,6 +68,7 @@ export function HudPicture({ card, view, form, isNarrow, still }: HudPictureProp
                 : undefined
             }
             still={still}
+            isSeen={isSeen}
           />
           <DeckMarks {...drawn} />
           {names?.map((name) => (

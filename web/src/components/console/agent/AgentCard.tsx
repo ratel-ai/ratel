@@ -184,6 +184,7 @@ export function AgentCard({
   preview = false,
   frame,
   growth,
+  next = false,
 }: {
   projectId: string;
   card: NeedsYouCard;
@@ -221,6 +222,8 @@ export function AgentCard({
   frame?: (parts: CardParts) => ReactNode;
   /** A small card of the deck is open or closed with its pile; absent, on its own. */
   growth?: CardGrowth;
+  /** Behind, but a press can bring it to the front now: it has its words and its picture. */
+  next?: boolean;
 }) {
   // Everything the card holds: in the place of the evidence, or under the text of a card with none.
   const [details, setDetails] = useState(false);
@@ -387,7 +390,7 @@ export function AgentCard({
         parts={parts}
         nav={nav}
         front={front}
-        bare={behind && !ghost}
+        bare={behind && !ghost && !next}
         growth={growth}
       />
     );

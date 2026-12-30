@@ -7,7 +7,15 @@ import { DeckCardTopic } from "@ratel/design-system/deck-card";
 import { paperStyle } from "@ratel/design-system/paper";
 import { Maximize2, Minimize2 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { type ReactNode, type RefObject, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
 import { topicWords } from "@/lib/views/home/card-topic";
 import type { CardParts } from "../AgentCard";
@@ -75,6 +83,12 @@ export function HudCard({
   const form: HudForm = grown ? "open" : isNarrow ? "narrow" : "rest";
   // Beside the arrows there is no room for the age: the open card has it on its own line.
   const age = nav ? (grown ? parts.age : null) : null;
+  // A picture draws itself one time: in the other form of the card it stands there at once.
+  const [drawn, setDrawn] = useState({ form, isSeen: false });
+  if (isNarrow !== null && drawn.form !== form) {
+    setDrawn({ form, isSeen: drawn.isSeen || drawn.form === "open" || form === "open" });
+  }
+  const isBare = useLate(bare);
   const said = severe || state || parts.version || age;
   const label = grown ? "Close the card" : "Open the card";
   return (
@@ -90,7 +104,7 @@ export function HudCard({
       data-scrolled={grown && scrolled ? "" : undefined}
       style={paperStyle(paper)}
     >
-      {bare || isNarrow === null ? null : (
+      {isBare || isNarrow === null ? null : (
         <CardPointerProvider>
           <header className="hud-card-head">
             <DeckCardTopic words={topicWords(card)} pictogram={cardPictogram(card)} />
@@ -127,6 +141,7 @@ export function HudCard({
                     view={view}
                     form={form}
                     isNarrow={isNarrow}
+                    isSeen={drawn.isSeen}
                     still={!front || isLeaving}
                   />
                 )}
@@ -164,6 +179,21 @@ export function HudCard({
       )}
     </article>
   );
+}
+
+/** A card on its way to the back keeps what is on it until it lies under the pile, in ms. */
+const TO_THE_BACK = 500;
+
+/** True a while after `bare` is, and false at once. */
+function useLate(bare: boolean): boolean {
+  const [isLate, setLate] = useState(bare);
+  if (!bare && isLate) setLate(false);
+  useEffect(() => {
+    if (!bare) return;
+    const timer = setTimeout(() => setLate(true), TO_THE_BACK);
+    return () => clearTimeout(timer);
+  }, [bare]);
+  return bare && isLate;
 }
 
 /** Null until the first measure, which is before the first paint. */

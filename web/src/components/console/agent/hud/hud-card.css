@@ -144,7 +144,7 @@
 }
 /* Clear paper lies around the name, which stands free of the line under it. */
 .hud-card-picture .deck-limit-name {
-  transform: translateY(calc(-100% - 5px));
+  transform: translateY(calc(-100% - 8px));
   -webkit-text-stroke: 9px var(--paper);
   paint-order: stroke fill;
 }
@@ -206,6 +206,20 @@
 }
 .hud-card[data-form="narrow"] .hud-card-landscape {
   mask: linear-gradient(transparent 26px, #000 60px);
+}
+.hud-card[data-form="narrow"] .hud-card-landscape img {
+  object-position: 50% 68%;
+}
+
+/* A card that closes has its small form at its foot, and the sheet over it goes. */
+[data-hud-deck][data-sizing] .hud-card[data-form="rest"] .hud-card-head {
+  top: auto;
+  bottom: 198px;
+}
+[data-hud-deck][data-sizing] .hud-card[data-form="rest"] .hud-card-scroll {
+  flex: none;
+  height: 178px;
+  margin-top: auto;
 }
 
 /* The words ------------------------------------------------------------------------------------- */
@@ -289,6 +303,12 @@
 [data-hud-deck][data-card-look="deck"] {
   /* Its cards follow it while it goes from one height to the other. */
   grid-template-rows: minmax(0, 1fr);
+}
+/* A card on its way to the back shows what is on it until the pile covers it. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-hud-deck][data-card-look="deck"] > [data-hud-card]:not([data-front], [data-open]) [data-card] > * {
+    transition: opacity 100ms ease-out 330ms;
+  }
 }
 /* Each card further back lies in the shade of the ones before it. */
 [data-hud-deck][data-card-look="deck"] > [data-hud-card]::after {
