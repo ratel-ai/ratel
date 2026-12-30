@@ -4,7 +4,6 @@ import { getLogger } from "@/lib/platform/logger";
 import type { SandboxVersionSummary } from "@/lib/views/sandboxes";
 import { newestByName } from "@/lib/views/sandboxes/domain/by-name";
 import { refusedParam } from "@/lib/views/sandboxes/run-form";
-import { namedParams, replacedNote, type SentDefaults } from "./cli-defaults";
 import { resolveDataset } from "./datasets";
 import type { EvalCase } from "./domain/case";
 import { isQueryKind } from "./domain/dataset";
@@ -37,6 +36,7 @@ import {
   versionNotReady,
 } from "./experiments";
 import type { NewRow } from "./ports/dataset-store";
+import { namedParams, type RequestDefaults, replacedNote } from "./request-defaults";
 import { resolveScorers } from "./scorer-library";
 
 /**
@@ -52,8 +52,8 @@ export type StartEvalRun = {
   mayCopyContent: boolean;
   name?: string;
   changes?: EvalRunChanges;
-  /** Set when the client sends defaults that nobody named (`cli-defaults`). */
-  sentDefaults?: SentDefaults;
+  /** Set when the request does not show which params a person named (`request-defaults`). */
+  requestDefaults?: RequestDefaults;
 };
 
 /** `note` says which part of the request the run does not use. */
@@ -95,7 +95,7 @@ const logger = getLogger("evals/eval-runs");
 
 export async function startEvalRun(
   subject: UsageSubject,
-  { eval: wanted, startedBy, mayCopyContent, name, changes = {}, sentDefaults }: StartEvalRun,
+  { eval: wanted, startedBy, mayCopyContent, name, changes = {}, requestDefaults }: StartEvalRun,
   deps: ExperimentDeps,
 ): Promise<StartedEvalRun> {
   const { projectId, organizationId } = subject;
@@ -127,11 +127,11 @@ export async function startEvalRun(
   if (problem) return refused("invalid_scorers", problem);
   const params = { ...version.params, ...changes.params };
   const askedParams = changes.params ?? {};
-  const named = sentDefaults
-    ? namedParams(askedParams, [...runtime.version.params, ...sentDefaults])
+  const named = requestDefaults
+    ? namedParams(askedParams, [...runtime.version.params, ...requestDefaults])
     : askedParams;
   const matrix = changes.matrix ?? savedMatrix(version.matrix, named);
-  const note = sentDefaults && !changes.matrix ? replacedNote(askedParams, matrix) : null;
+  const note = requestDefaults && !changes.matrix ? replacedNote(askedParams, matrix) : null;
   const matrixName = changes.matrix ? "the matrix" : "the matrix of the eval";
   const variants = variantsOf(runtime.version, params, matrix, matrixName);
   if (!variants.ok) return variants;
@@ -212,7 +212,7 @@ export type StartEachEvalRun = {
   name?: string;
   changes?: Omit<EvalRunChanges, "rows" | "scorers">;
   /** As in `StartEvalRun`. */
-  sentDefaults?: SentDefaults;
+  requestDefaults?: RequestDefaults;
 };
 
 /** One part of a start of each eval: its run, or why it did not start. */
@@ -228,7 +228,14 @@ export type EachRunPart = { eval: string; evalId: string } & (
  */
 export async function startEachEvalRun(
   subject: UsageSubject,
-  { evals: names, startedBy, mayCopyContent, name, changes = {}, sentDefaults }: StartEachEvalRun,
+  {
+    evals: names,
+    startedBy,
+    mayCopyContent,
+    name,
+    changes = {},
+    requestDefaults,
+  }: StartEachEvalRun,
   deps: ExperimentDeps,
 ): Promise<{ ok: true; runs: EachRunPart[] } | Refusal> {
   const { projectId } = subject;
@@ -260,7 +267,7 @@ export async function startEachEvalRun(
         mayCopyContent,
         ...(name ? { name } : {}),
         changes: other ? withoutVersion(changes) : changes,
-        ...(sentDefaults ? { sentDefaults } : {}),
+        ...(requestDefaults ? { requestDefaults } : {}),
       },
       deps,
     );

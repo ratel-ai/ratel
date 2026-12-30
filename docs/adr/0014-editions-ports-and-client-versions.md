@@ -53,10 +53,8 @@ Each request sends `User-Agent: ratel-<client>/<version>`, where `<client>` is `
 `withRequestLog`, which wraps each `/api/v1` route and the other API routes) tags the request span with `ratel.client.name` and
 `ratel.client.version`, and adds `client_name` and `client_version` to the `api_request` log line.
 It accepts only that pattern at the start of the header, with a version of at most 32 characters
-and no line break. It never refuses a request on the header, and it stores nothing in a table. One
-place changes what a request does: the CLI sends each default of `ratel.yaml` as a param of an eval run,
-so the start of a run does not read a default of the CLI as a value that a person named
-(`web/src/lib/views/evals/cli-defaults.ts`, which says when it goes). A request with no header, or the header of another tool, is accepted as before.
+and no line break. It never refuses or changes a response on the header, and it stores nothing in
+a table. A request with no header, or the header of another tool, is accepted as before.
 
 **4. A Cloud capability offered to self-hosted consoles is a versioned remote service.** The first
 one is ADR-0015 (`RATEL_CLOUD_API_KEY`). For each one, the console becomes one more client of decision 3: it sends

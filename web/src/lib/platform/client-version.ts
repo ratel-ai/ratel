@@ -4,7 +4,7 @@ import { annotateActiveSpan, type SpanEnrichmentContext } from "@/lib/platform/o
  * The Ratel client that sent a request to a Ratel API, from its
  * `User-Agent: ratel-<client>/<version>` header (ADR 0014). The server only
  * reads it: it tags the request span and the request log, and never refuses
- * a request on it. One place acts on it: `views/evals/cli-defaults.ts`.
+ * or changes a response on it.
  */
 export type ClientName = "cli" | "sdk-ts" | "sdk-python" | "console";
 export type RatelClient = { name: ClientName; version: string };

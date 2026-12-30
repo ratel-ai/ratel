@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { refuse, reply } from "@/lib/console/scope/member-access";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
-import { defaultsOfCli } from "./cli-defaults";
 import { currentVersion as currentRow } from "./domain/case";
 import {
   type Dataset,
@@ -37,6 +36,7 @@ import { LIFT_SKILL_NAME, liftSkillFile } from "./lift-recipe";
 import type { BaselineStore } from "./ports/baseline-store";
 import type { DatasetStore, NewRow } from "./ports/dataset-store";
 import type { EvalStore } from "./ports/eval-store";
+import { defaultsOfRequest } from "./request-defaults";
 import { rowOfSandboxRun } from "./sandbox-rows";
 import { scorerFromRef } from "./scorer-library";
 import { secretsRefusal } from "./secrets-refusal";
@@ -225,7 +225,7 @@ export function handleStartEvalRunByKey(
       ...(scorers ? { scorers: scorers.scorers } : {}),
     };
     const engine = deps.experiments();
-    const sentDefaults = await defaultsOfCli(request, subject.projectId, run, engine.sandboxes);
+    const requestDefaults = await defaultsOfRequest(subject.projectId, run, engine.sandboxes);
     const result = await startEvalRun(
       subject,
       {
@@ -234,7 +234,7 @@ export function handleStartEvalRunByKey(
         mayCopyContent: mayCopyContent(policy),
         ...(name ? { name } : {}),
         changes: run,
-        ...(sentDefaults ? { sentDefaults } : {}),
+        requestDefaults,
       },
       engine,
     );
@@ -256,7 +256,7 @@ export function handleStartEachByKey(request: Request, deps: RunsApiDeps): Promi
     if (!body.success) return invalid(body.error);
     const { name, evals, ...changes } = body.data;
     const engine = deps.experiments();
-    const sentDefaults = await defaultsOfCli(request, subject.projectId, changes, engine.sandboxes);
+    const requestDefaults = await defaultsOfRequest(subject.projectId, changes, engine.sandboxes);
     const result = await startEachEvalRun(
       subject,
       {
@@ -265,7 +265,7 @@ export function handleStartEachByKey(request: Request, deps: RunsApiDeps): Promi
         ...(evals ? { evals } : {}),
         ...(name ? { name } : {}),
         changes,
-        ...(sentDefaults ? { sentDefaults } : {}),
+        requestDefaults,
       },
       engine,
     );

@@ -113,10 +113,8 @@ async function setup(traces: TraceSource = fakeTraceSource()) {
   return { db, client, deps, advanced, experiments };
 }
 
-const post = (body: unknown, headers: Record<string, string> = {}) =>
-  new Request("http://x", { method: "POST", body: JSON.stringify(body), headers });
-/** A request of the Ratel CLI: it names itself, as each version of it does. */
-const postCli = (body: unknown) => post(body, { "user-agent": "ratel-cli/0.6.0 node/24" });
+const post = (body: unknown) =>
+  new Request("http://x", { method: "POST", body: JSON.stringify(body) });
 
 async function json(response: Promise<Response>) {
   const answer = await response;
@@ -279,39 +277,35 @@ const ALL_FOUR = [
   { depth: 2, model: "large" },
 ];
 
-test("a run uses the matrix of its eval, but for what the request names", async () => {
-  const { one, each } = await withMatrix(DEPTH_AND_MODEL);
-  const cases: Array<[body: object, variants: object[]]> = [
-    [{}, ALL_FOUR],
-    [{ matrix: {} }, []],
-    [{ matrix: { depth: [3, 4] }, params: { depth: 2 } }, [{ depth: 3 }, { depth: 4 }]],
-    // `depth` has the default 1. A named value replaces its part of the matrix, the default too.
-    [{ params: { depth: 1 } }, [{ model: "small" }, { model: "large" }]],
-    [{ params: { depth: 2 } }, [{ model: "small" }, { model: "large" }]],
-    [{ params: { depth: 1, model: "small" } }, []],
-  ];
-  for (const [body, variants] of cases) {
-    const run = await one(post(body));
-    assert.deepEqual([run.variants, run.note], [variants, undefined], JSON.stringify(body));
-    assert.deepEqual((await each(post(body))).get("Refunds"), run, JSON.stringify(body));
-  }
-});
-
-test("the CLI sends each default of ratel.yaml: a default does not count as named, and the run says so", async () => {
-  // 1 is not a value of the matrix: without the note, nothing tells that it does not run.
+test("a run by a key uses the matrix of its eval, but for a value that is not a default, and a default gets a note", async () => {
+  // `depth` has the default 1, which is not a value of the matrix. `model` has no default.
   const { one, each } = await withMatrix({ depth: [5, 6], model: ["small", "large"] });
-  const cli = { sandboxVersion: "latest", sandbox: "support-demo" };
-  for (const start of [one, async (request: Request) => (await each(request)).get("Refunds")]) {
-    // `--param depth=1` and no `--param` give this same request.
-    const kept = await start(postCli({ ...cli, params: { depth: 1 } }));
-    assert.equal(kept?.variants.length, 4);
-    assert.match(kept?.note ?? "", /depth=1.*matrix of the eval \(5, 6\)/);
-    const named = await start(postCli({ ...cli, params: { depth: 3 } }));
-    assert.deepEqual(named?.variants, [{ model: "small" }, { model: "large" }]);
-    assert.deepEqual([named?.params, named?.note], [{ depth: 3 }, undefined]);
-    // With a list, the CLI sends the matrix and leaves the param out.
-    const list = await start(postCli({ ...cli, params: {}, matrix: { depth: [3, 4] } }));
-    assert.deepEqual([list?.variants, list?.note], [[{ depth: 3 }, { depth: 4 }], undefined]);
+  const all = [
+    { depth: 5, model: "small" },
+    { depth: 5, model: "large" },
+    { depth: 6, model: "small" },
+    { depth: 6, model: "large" },
+  ];
+  const models = [{ model: "small" }, { model: "large" }];
+  const kept = /^depth=1 is a default.*matrix of the eval \(5, 6\).*"matrix": \{\}/;
+  const cases: Array<[body: object, variants: object[], params: object, note?: RegExp]> = [
+    [{}, all, {}],
+    [{ params: { depth: 1 } }, all, { depth: 1 }, kept],
+    [{ params: { depth: 1 }, matrix: {} }, [], { depth: 1 }],
+    [{ params: { depth: 3 } }, models, { depth: 3 }],
+    [{ params: { depth: 3, model: "small" } }, [], { depth: 3, model: "small" }],
+    [{ matrix: { depth: [3, 4] } }, [{ depth: 3 }, { depth: 4 }], {}],
+  ];
+  // The CLI adds the sandbox of its ratel.yaml. A direct call can leave it out.
+  for (const client of [{}, { sandboxVersion: "latest", sandbox: "support-demo" }]) {
+    for (const [body, variants, params, note] of cases) {
+      const request = { ...client, ...body };
+      const run = await one(post(request));
+      assert.deepEqual([run.variants, run.params], [variants, params], JSON.stringify(request));
+      if (note) assert.match(run.note ?? "", note);
+      else assert.equal(run.note, undefined, JSON.stringify(request));
+      assert.deepEqual((await each(post(request))).get("Refunds"), run, JSON.stringify(request));
+    }
   }
 });
 
@@ -322,16 +316,16 @@ test("the CLI in the folder of one sandbox runs the matrix of an eval on another
   });
   // The command of the CI template: a version id and the defaults of its ratel.yaml, no `--param`.
   const ci = { sandboxVersion: SUPPORT.id, params: { depth: 1 } };
-  const runs = await each(postCli(ci));
+  const runs = await each(post(ci));
   assert.deepEqual(runs.get("Refunds")?.variants, ALL_FOUR);
   assert.deepEqual(runs.get("Invoices")?.variants, ALL_FOUR);
   // Both reasons are in the note: another runtime, and a value that does not run.
   assert.match(runs.get("Invoices")?.note ?? "", /runs on billing.*depth=1/);
   // `latest` names the sandbox of the ratel.yaml, for each eval and for one eval.
   const latest = { sandboxVersion: "latest", sandbox: "support-demo", params: { depth: 1 } };
-  const named = await each(postCli({ ...latest, evals: ["Invoices"] }));
+  const named = await each(post({ ...latest, evals: ["Invoices"] }));
   assert.deepEqual(named.get("Invoices")?.variants, ALL_FOUR);
-  assert.deepEqual((await one(postCli(latest), "Invoices")).variants, ALL_FOUR);
+  assert.deepEqual((await one(post(latest), "Invoices")).variants, ALL_FOUR);
 });
 
 test("a run that its matrix makes impossible is refused with the size and the matrix that caused it", async () => {
