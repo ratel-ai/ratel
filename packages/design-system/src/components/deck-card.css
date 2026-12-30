@@ -16,9 +16,7 @@
 :root {
   --deck-shadow-near: 0 0 0 / 0.5;
   --deck-shadow-far: 0 0 0 / 0.62;
-  /* A tooth on the paper; it also breaks the steps of a dark gradient. */
-  --deck-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='6 0 0 0 -2.5 6 0 0 0 -2.5 6 0 0 0 -2.5 0 0.09 0 0 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E")
-    0 0 / 160px 160px;
+  /* A tooth on the paper: the deck makes the tile (`--deck-grain`) in the browser. */
 }
 [data-theme="light"] {
   --deck-shadow-near: 20 24 22 / 0.2;
@@ -67,6 +65,7 @@
 .deck-card-body,
 .deck-card-edge,
 .deck-card-front,
+.deck-card-back,
 .deck-card-marks,
 .deck-card-picture,
 .deck-card-grain,
@@ -80,16 +79,36 @@
 .deck-card-body {
   transform: rotate(var(--deck-turn, 0deg));
 }
-.deck-card-front {
+.deck-card-front,
+.deck-card-back {
   overflow: hidden;
   letter-spacing: -0.01em;
+}
+/* One side shows at a time, so the card needs no depth of its own to turn over. */
+.deck-card-back {
+  visibility: hidden;
+  transform: rotateY(180deg);
+}
+.deck-card-body[data-over] > .deck-card-back {
+  visibility: visible;
+}
+.deck-card-body[data-over] > :is(.deck-card-front, .deck-card-marks, .deck-seal),
+.deck-card-body[data-over] > .deck-card-front * {
+  visibility: hidden;
+}
+/* While a card moves, each part of it is a layer: the browser draws it one time. */
+[data-moving] :is(.deck-card-shadow, .deck-card-body) {
+  will-change: transform;
+}
+[data-moving] :is(.deck-card-contact, .deck-card-wide, .deck-card-dim, .deck-card-sheen) {
+  will-change: opacity;
 }
 .deck-card-edge {
   background: var(--deck-edge);
   transform: translateY(2px);
 }
 .deck-card-grain {
-  background: var(--deck-grain);
+  background: var(--deck-grain, none);
   opacity: 0.5;
   pointer-events: none;
 }
@@ -105,8 +124,29 @@
   opacity: var(--deck-shade, 0);
   pointer-events: none;
 }
+/* The light of the mouse on the paper. It is larger than the card and moves over it. */
 .deck-card-sheen {
-  display: none;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 200%;
+  height: 200%;
+  opacity: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    closest-side,
+    rgb(255 255 255 / 0.11),
+    rgb(255 255 255 / 0.05) 45%,
+    transparent
+  );
+}
+.deck-seal {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 184px;
+  height: 184px;
+  pointer-events: none;
 }
 .deck-card-marks {
   pointer-events: none;
@@ -150,6 +190,17 @@
   display: grid;
   place-items: center;
   border-radius: calc(9 * var(--card-u));
+}
+button.deck-card-suit {
+  outline: none;
+  transition: background-color 140ms;
+}
+button.deck-card-suit:hover {
+  background: color-mix(in oklab, var(--ds-fg) 14%, transparent);
+}
+:root button.deck-card-suit:focus-visible {
+  border-radius: calc(9 * var(--card-u));
+  box-shadow: 0 0 0 2px var(--ds-focus);
 }
 .deck-card-suit svg {
   width: calc(20 * var(--card-u));
@@ -342,4 +393,87 @@
   line-height: calc(16 * var(--card-u));
   letter-spacing: -0.01em;
   white-space: nowrap;
+}
+
+/* The back --------------------------------------------------------------------------------------- */
+/* The woven border takes 28 px of each side in each size, so the words start after it. */
+.deck-back-corner {
+  position: absolute;
+  top: calc(28px + 5 * var(--card-u));
+  left: calc(28px + 5 * var(--card-u));
+}
+.deck-back-corner + .deck-back-corner {
+  left: auto;
+  right: calc(28px + 5 * var(--card-u));
+}
+.deck-back-mark {
+  position: absolute;
+  width: calc(46 * var(--card-u));
+  transform: translate(-50%, -50%);
+}
+.deck-back-words {
+  position: absolute;
+  left: calc(28px + 18 * var(--card-u));
+  right: calc(28px + 18 * var(--card-u));
+  bottom: calc(28px + 7 * var(--card-u));
+  font-size: calc(13 * var(--card-u));
+  line-height: calc(18 * var(--card-u));
+}
+.deck-back-line {
+  display: flex;
+  align-items: baseline;
+}
+.deck-back-line .deck-card-name {
+  margin-left: 0;
+}
+.deck-back-line time {
+  flex: none;
+  margin-left: auto;
+  padding-left: calc(10 * var(--card-u));
+  font-size: inherit;
+  line-height: inherit;
+}
+.deck-back-reason {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  margin-top: calc(7 * var(--card-u));
+  font-weight: 600;
+  font-size: calc(20 * var(--card-u));
+  line-height: calc(26 * var(--card-u));
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.deck-back-reason[data-long] {
+  font-weight: 500;
+  font-size: calc(16 * var(--card-u));
+  line-height: calc(22 * var(--card-u));
+  letter-spacing: -0.02em;
+}
+.deck-back-facts {
+  margin-top: calc(15 * var(--card-u));
+}
+.deck-back-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: calc(16 * var(--card-u));
+  padding: calc(9 * var(--card-u)) 0;
+  border-top: 1px solid color-mix(in oklab, var(--ds-fg) 22%, transparent);
+}
+.deck-back-facts dt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ds-fg-muted);
+}
+.deck-back-facts dd {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
 }

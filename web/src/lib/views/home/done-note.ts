@@ -47,3 +47,10 @@ export function doneNote(
   const alert = card.effects.find((effect) => effect.entity.startsWith("alert:"));
   return { kind: "applied", word: alert ? ALERT_WORD[alert.change] : "Applied", ...base };
 }
+
+/** The note in one word, for the seal on the card: "Alert created" is "Created". */
+export function sealWord({ word }: Pick<DoneNote, "word">): string {
+  if (word === "Marked as read") return "Read";
+  const said = word.replace(/^Alert /, "").match(/^\w+/)?.[0] ?? word;
+  return said.charAt(0).toUpperCase() + said.slice(1);
+}

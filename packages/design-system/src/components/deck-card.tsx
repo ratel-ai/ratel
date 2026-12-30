@@ -47,6 +47,8 @@ export type DeckCardProps = Omit<ComponentProps<"article">, "children" | "title"
   picture?: (room: DeckCardRoom) => ReactNode;
   /** Over the picture; it can stand out of the card. */
   marks?: (room: DeckCardRoom) => ReactNode;
+  /** The other side. It is not there for a reader until the card is turned over (`data-over`). */
+  back?: ReactNode;
 };
 
 export function DeckCard({
@@ -57,6 +59,7 @@ export function DeckCard({
   actions,
   picture,
   marks,
+  back,
   className,
   ...article
 }: DeckCardProps) {
@@ -86,6 +89,13 @@ export function DeckCard({
           <div aria-hidden className="deck-card-dim" />
           <div aria-hidden className="deck-card-rim" />
         </div>
+        {back ? (
+          <div className="deck-card-back" data-paper={paper} style={paperStyle(paper)}>
+            <div aria-hidden className="deck-card-grain" />
+            {back}
+            <div aria-hidden className="deck-card-rim" />
+          </div>
+        ) : null}
         {marks && room ? (
           <div
             className="deck-card-marks"
@@ -104,16 +114,32 @@ export function DeckCard({
 export function DeckCardTopic({
   words,
   pictogram,
+  onTurn,
 }: {
   words: readonly string[];
   pictogram: readonly string[];
+  /** The sign is a button that turns the card over. */
+  onTurn?: () => void;
 }) {
   const [type, subject] = words;
   return (
     <>
-      <span className="deck-card-suit">
-        <Pictogram rows={pictogram} />
-      </span>
+      {onTurn ? (
+        <button
+          type="button"
+          className="deck-card-suit"
+          aria-label="Turn the card over"
+          title="Turn the card over"
+          data-turn=""
+          onClick={onTurn}
+        >
+          <Pictogram rows={pictogram} />
+        </button>
+      ) : (
+        <span className="deck-card-suit">
+          <Pictogram rows={pictogram} />
+        </span>
+      )}
       <p className="deck-card-name" title={words.join(" ")}>
         <b>{type}</b>
         {subject ? <span>{subject}</span> : null}
