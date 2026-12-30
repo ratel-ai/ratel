@@ -1,4 +1,3 @@
-import type { CardLook } from "@/lib/contracts/card-look";
 import type { MetricForm } from "@/lib/contracts/query";
 import type { MetricResult } from "@/lib/synthesis/metrics/query";
 import type { StepKind } from "@/lib/synthesis/traces/v2/span-kind";
@@ -12,8 +11,9 @@ import type { NeedsYouCard } from "./needs-you";
 
 /**
  * The evidence of a card: the right half, beside its message. `cardEvidence` picks what it shows
- * from what the card holds, the first of this order: a widget, a fix, trace ids, an eval, a call
- * that makes an alert, a scorer or a dashboard, the facts, the reason, any other call. Some of
+ * from what the card holds, the first of this order: an alert whose query can give a chart, a
+ * widget, a fix, trace ids, an eval, a call that makes any other alert, a scorer or a dashboard, the
+ * facts, the reason, any other call. Some of
  * them are read from the project (`reads`), after the message shows: `CardEvidenceData` is that
  * read's answer (`lib/agents/cards/evidence.ts`). A read that failed falls back to what the card
  * itself says. Pure, client-safe.
@@ -67,11 +67,11 @@ export type CardEvidenceData =
       changes: string[];
       more: number;
       /**
-       * The same lines for the deck: a long one cut around what changes in it, with the line before
+       * The same lines, a long one cut around what changes in it, with the line before
        * the change and the one after it. Null when the change is not a text.
        */
       excerpt: DiffRow[] | null;
-      /** One case that the fix changes, for the deck only; null with no test, or when it failed to read. */
+      /** One case that the fix changes, null with no test, or when it failed to read. */
       example: EvidenceExample | null;
     }
   | {
@@ -152,16 +152,9 @@ const RULES = new Set(["change_scorer", "change_dashboard"]);
 
 export function cardEvidence(
   card: CardEvidenceInput,
-  {
-    read = "wanted",
-    look = "plain",
-  }: {
-    read?: "wanted" | "failed";
-    /** In the `deck`, an alert whose query can give a chart comes before all the others. */
-    look?: CardLook;
-  } = {},
+  { read = "wanted" }: { read?: "wanted" | "failed" } = {},
 ): EvidencePlan | null {
-  const wanted = readBody(card, look);
+  const wanted = readBody(card);
   if (wanted && read === "wanted") return plan(card, wanted.body, wanted.title, true);
   if (card.action && RULES.has(card.action.operationId)) return change(card, card.action);
   if (card.evidence.length > 0) return plan(card, { kind: "facts" }, "What I found");
@@ -238,13 +231,11 @@ export function alertOf({ action }: Pick<CardEvidenceInput, "action">): {
   };
 }
 
-function readBody(
-  card: CardEvidenceInput,
-  look: CardLook,
-): { body: EvidenceBody; title: string } | null {
+function readBody(card: CardEvidenceInput): { body: EvidenceBody; title: string } | null {
   const alert = alertOf(card);
   const rule = { body: { kind: "alert" }, title: alert?.name ?? "Alert" } as const;
-  if (look === "deck" && alert?.measure) return rule;
+  // One whose query can give a chart comes before all the others.
+  if (alert?.measure) return rule;
   const of = <T extends NonNullable<NeedsYouCard["visual"]>[number]["type"]>(type: T) =>
     card.visual?.find(
       (item): item is Extract<NonNullable<NeedsYouCard["visual"]>[number], { type: T }> =>

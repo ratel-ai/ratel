@@ -3,7 +3,7 @@ import type { CardEvidenceData, EvidencePlan } from "@/lib/views/home/card-evide
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { traceHref } from "@/lib/views/scorers/paths";
 
-/** The words around the evidence of a card, in both looks: its title, one fact and its link. */
+/** The words around the evidence of a card: its title, one fact and its link. */
 
 /** The page that shows the evidence in full, when the evidence itself has no link to it. */
 export function linkOf(

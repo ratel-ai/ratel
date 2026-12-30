@@ -106,7 +106,7 @@ export function AffectedAnswer({ fix, example }: { fix: Fix; example: FixExample
 export function MetricStrip({ face }: { face: FixCardVisual }) {
   if (!face.live && !face.eval) return null;
   // The attention items are said once, in the verification note under it.
-  return <FixCardFace fix={{ ...face, attention: [] }} zero />;
+  return <FixCardFace fix={face} />;
 }
 
 /**

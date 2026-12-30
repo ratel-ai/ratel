@@ -1,4 +1,3 @@
-import type { CardLook } from "@/lib/contracts/card-look";
 import type { FixExample } from "@/lib/views/fix-tests/example";
 import type { FixTestView } from "@/lib/views/fix-tests/facts";
 import type { Fix } from "@/lib/views/fixes/types";
@@ -26,7 +25,7 @@ export interface CardEvidenceReads {
   chart(projectId: string, definition: unknown): Promise<Data<"chart"> | null>;
   /** An open fix of the project by its id or an alias. */
   fix(projectId: string, fixId: string): Promise<Fix | null>;
-  /** One case that the test of the fix changes. Only the deck asks for it. */
+  /** One case that the test of the fix changes. Only a reader that knows the member has it. */
   example?(projectId: string, fix: Fix): Promise<FixExample | null>;
   /** The runs of the project among these ids, in any order. */
   runs(projectId: string, traceIds: readonly string[]): Promise<EvidenceRun[]>;
@@ -38,7 +37,7 @@ export interface CardEvidenceReads {
 /** The changed lines of a fix that a card shows; the fix's panel has them all. */
 export const CHANGED_LINES = 4;
 const CHANGES = 2;
-/** The characters of a line, an ask and an answer that the deck shows. */
+/** The characters of a line, an ask and an answer that a card shows. */
 const EXCERPT_CHARS = 160;
 const ASK_CHARS = 160;
 const ANSWER_CHARS = 260;
@@ -50,11 +49,10 @@ export async function agentCardEvidence(
   raw: unknown,
   deps: CardActionDeps,
   reads: CardEvidenceReads,
-  look?: CardLook,
 ): Promise<{ ok: true; evidence: CardEvidenceData | null } | { ok: false; error: string }> {
   const read = await readAgentCard(raw, deps);
   if (!read.ok) return read;
-  const evidence = await readCardEvidence(read.card.projectId, read.card, reads, look);
+  const evidence = await readCardEvidence(read.card.projectId, read.card, reads);
   return { ok: true, evidence };
 }
 
@@ -66,10 +64,8 @@ export async function readCardEvidence(
   projectId: string,
   card: CardEvidenceInput,
   reads: CardEvidenceReads,
-  /** The look of the card: it says which body the card shows. */
-  look?: CardLook,
 ): Promise<CardEvidenceData | null> {
-  const body = cardEvidence(card, { look })?.body;
+  const body = cardEvidence(card)?.body;
   switch (body?.kind) {
     case "chart": {
       const widget = card.visual?.find((item) => item.type === "widget");
@@ -80,8 +76,7 @@ export async function readCardEvidence(
       const change = fix && changeOf(fix);
       if (!change) return null;
       // The example is one more look at the change: without it the card still shows the change.
-      const example =
-        look === "deck" ? await reads.example?.(projectId, fix).catch(() => null) : null;
+      const example = await reads.example?.(projectId, fix).catch(() => null);
       return { ...change, example: example ? exampleOf(example) : null };
     }
     case "run": {

@@ -4,8 +4,6 @@
  */
 import { Hero } from "@/components/console/agent/evidence/deck/frame";
 
-export const EvidenceBody = () => null;
-export const EvidencePreview = () => null;
 export const ReadBody = () => null;
 
 /** The card holds these figures itself: a view says them, and leaves out the chart under them. */
