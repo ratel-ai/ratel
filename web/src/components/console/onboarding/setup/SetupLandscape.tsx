@@ -25,6 +25,8 @@ export function SetupLandscape({
   const name = landscapeOf(pose, mood);
   const [names, setNames] = useState([name]);
   if (names.at(-1) !== name) setNames([...names.filter((other) => other !== name), name]);
+  /** The last picture that came. The one before it stays until then. */
+  const [came, setCame] = useState<string | null>(null);
   const size = landSize(width, height - top - foot);
   return (
     <div
@@ -37,7 +39,8 @@ export function SetupLandscape({
           key={shown}
           name={shown}
           foot={foot}
-          leaving={shown !== name}
+          leaving={shown !== name && came === name}
+          onHere={setCame}
           onGone={() => setNames((now) => now.filter((other) => other !== shown))}
         />
       ))}
@@ -81,20 +84,27 @@ function Picture({
   name,
   foot,
   leaving,
+  onHere,
   onGone,
 }: {
   name: string;
   foot: number;
   leaving: boolean;
+  onHere: (name: string) => void;
   onGone: () => void;
 }) {
   const [here, setHere] = useState(false);
+  const come = () => {
+    if (here) return;
+    setHere(true);
+    onHere(name);
+  };
   return (
     <picture>
       <source srcSet={`/landscapes/${name}.avif`} type="image/avif" />
       <img
         ref={(image) => {
-          if (image?.complete) setHere(true);
+          if (image?.complete) come();
         }}
         src={`/landscapes/${name}.webp`}
         alt=""
@@ -104,7 +114,7 @@ function Picture({
         draggable={false}
         style={{ bottom: foot }}
         data-here={here && !leaving ? "" : undefined}
-        onLoad={() => setHere(true)}
+        onLoad={come}
         onTransitionEnd={leaving ? onGone : undefined}
       />
     </picture>

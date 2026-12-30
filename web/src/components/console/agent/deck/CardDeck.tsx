@@ -6,6 +6,7 @@ import type { Paper } from "@ratel/design-system/paper";
 import {
   Fragment,
   type KeyboardEvent,
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -15,7 +16,7 @@ import {
 } from "react";
 import { pileWords } from "@/lib/views/home/agent-recap";
 import { cardPaper } from "@/lib/views/home/card-paper";
-import { PILE_SHOWN, type Point, SPREAD_MOST } from "@/lib/views/home/deck/places";
+import { PILE_SHOWN, type Point, SPREAD_MOST, seatOf } from "@/lib/views/home/deck/places";
 import { doneNote, sealWord } from "@/lib/views/home/done-note";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { SetupSeatProvider } from "../../onboarding/setup/seat";
@@ -221,14 +222,16 @@ export function CardDeck({
     if (isIdle) onLeaving?.(false);
   }, [isIdle, onLeaving]);
 
+  const adopt = useCallback(() => table.current?.adopt(), []);
   /** The seat of a setup card in front. */
   const seatInFront = useMemo(
     () => ({
       depth: 0,
       moved: stages.moved,
       onCover: (covered: boolean) => table.current?.cover(covered),
+      onDraw: adopt,
     }),
-    [stages.moved],
+    [stages.moved, adopt],
   );
   if (!open && isIdle) return null;
 
@@ -382,13 +385,21 @@ export function CardDeck({
             // A card of the setup draws its own seat and what stands beside it. Behind the front
             // only its face shows: the card itself would listen and count.
             const drawn = ownCard?.(card);
+            const lies = seatOf(depth, { spread: wide, aloft: aloft.includes(card.id) });
+            const onHold = wide ? () => table.current?.hold(depth) : undefined;
             return drawn ? (
               <Fragment key={card.id}>
                 {depth === 0 ? (
                   <SetupSeatProvider value={seatInFront}>{drawn.node}</SetupSeatProvider>
                 ) : (
                   <SetupSeatProvider
-                    value={{ depth: Math.max(1, depth), onShow: () => show(at + depth) }}
+                    value={{
+                      depth: Math.max(1, lies.depth),
+                      under: lies.under,
+                      onShow: () => show(at + depth),
+                      onHold,
+                      onDraw: adopt,
+                    }}
                   >
                     {drawn.face}
                   </SetupSeatProvider>
@@ -424,10 +435,9 @@ export function CardDeck({
                   <DeckSeat
                     projectId={projectId}
                     parts={parts}
-                    // A card that the list let go lies over the pile.
-                    depth={Math.max(0, Math.min(depth, PILE_SHOWN - 1))}
+                    depth={lies.depth}
                     gone={depth < 0}
-                    hidden={!wide && depth >= PILE_SHOWN && !aloft.includes(card.id)}
+                    hidden={lies.under}
                     stage={
                       card.id === staged
                         ? "front"
@@ -444,7 +454,7 @@ export function CardDeck({
                       setTurned((now) => (now === card.id ? null : card.id));
                     }}
                     onShow={() => show(at + depth)}
-                    onHold={wide ? () => table.current?.hold(depth) : undefined}
+                    onHold={onHold}
                     onStageGone={() => setStages((now) => ({ ...now, last: null }))}
                     onRead={() =>
                       setRead((now) => (now.includes(card.id) ? now : [...now, card.id]))

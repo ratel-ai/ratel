@@ -33,6 +33,21 @@ export function placeOf(depth: number, scale: number): Place {
   return { ...place, x: place.x * scale, y: place.y * scale };
 }
 
+/**
+ * How a card of this order lies: in the last place at most, and hidden when it is further back than
+ * the pile. In the spread and in the air each card shows. Below 0 the list let the card go: it lies
+ * over the pile.
+ */
+export function seatOf(
+  order: number,
+  { spread, aloft }: { spread: boolean; aloft: boolean },
+): { depth: number; under: boolean } {
+  return {
+    depth: Math.max(0, Math.min(order, PILE_SHOWN - 1)),
+    under: !spread && !aloft && order >= PILE_SHOWN,
+  };
+}
+
 /** A drag this long, or this fast, sends the card away. In px, and px per second. */
 const SEND_AFTER = 150;
 const FLICK = { speed: 620, least: 24 };

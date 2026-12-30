@@ -12,6 +12,12 @@ export type SetupSeat = {
   drops?: boolean;
   /** Brings the card to the front; absent for a card that a help card covers. */
   onShow?: () => void;
+  /** It lies further back than the pile shows. */
+  under?: boolean;
+  /** In the spread: the card with the focus stands up. */
+  onHold?: () => void;
+  /** Tells the deck that the card has a new element, such as when its data comes. */
+  onDraw?: () => void;
   /** Tells the deck that a help card lies on the card, or that it is gone. */
   onCover?: (covered: boolean) => void;
 };

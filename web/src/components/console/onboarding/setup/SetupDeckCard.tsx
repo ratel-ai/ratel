@@ -11,7 +11,7 @@ import {
   isLongTitle,
 } from "@ratel/design-system/deck-card";
 import { SplitCardStage } from "@ratel/design-system/split-card";
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { makeGrain } from "@/components/console/agent/deck/grain";
 import { landscapeOf } from "@/lib/console/onboarding/landscape";
 import { PICTOGRAMS, setupPaper } from "@/lib/views/home/card-paper";
@@ -51,7 +51,15 @@ export function SetupDeckCard({
   face?: boolean;
 }) {
   const { words, mood } = card;
-  const { depth, moved = false, drops = false, onShow } = useSetupSeat();
+  const {
+    depth,
+    moved = false,
+    drops = false,
+    under = false,
+    onShow,
+    onHold,
+    onDraw,
+  } = useSetupSeat();
   const front = depth === 0 && !face;
   const titleId = `${card.cardId}-title`;
   const toCome = front && card.place !== null && card.total !== null ? card.total - card.place : 0;
@@ -59,6 +67,7 @@ export function SetupDeckCard({
   usePreloadedLandscape(front ? landscapeOf(words.pose ?? null, mood) : null);
   const seat = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => onDraw?.(), [onDraw]);
   useSeatDrop(seat, drops);
   // The first run takes the place of the card that listened for it, with no movement: day comes.
   useSeatLeave(
@@ -75,6 +84,7 @@ export function SetupDeckCard({
         data-seat={card.cardId}
         data-depth={depth}
         data-front={front ? "" : undefined}
+        data-under={under ? "" : undefined}
         data-top={front ? "" : undefined}
       >
         <DeckCard
@@ -111,6 +121,7 @@ export function SetupDeckCard({
             className="card-deck-show"
             aria-label={`Show the card ${words.title}`}
             onClick={onShow}
+            onFocus={onHold}
           />
         ) : null}
       </div>

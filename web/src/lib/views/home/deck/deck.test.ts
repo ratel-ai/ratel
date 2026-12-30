@@ -2,7 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { NeedsYouSetup } from "@/lib/views/home/needs-you";
 import { inDeck } from "./in-deck";
-import { fanOf, isSent, nearestOf, placeOf, SPREAD_MOST, wayOut } from "./places";
+import {
+  fanOf,
+  isSent,
+  nearestOf,
+  PILE_SHOWN,
+  placeOf,
+  SPREAD_MOST,
+  seatOf,
+  wayOut,
+} from "./places";
 import { FEEL, spring } from "./spring";
 
 const run = (fps: number, seconds: number) => {
@@ -37,6 +46,18 @@ test("the front card lies straight, and a card further back than the pile lies o
   assert.deepEqual(placeOf(9, 1), placeOf(4, 1));
   assert.equal(placeOf(2, 0.5).x, placeOf(2, 1).x / 2);
   assert.equal(placeOf(2, 0.5).turn, placeOf(2, 1).turn);
+});
+
+test("a card further back than the pile hides under it, but not in the spread or in the air", () => {
+  const free = { spread: false, aloft: false };
+  assert.deepEqual(seatOf(0, free), { depth: 0, under: false });
+  for (const at of [PILE_SHOWN, SPREAD_MOST - 1]) {
+    assert.deepEqual(seatOf(at, free), { depth: PILE_SHOWN - 1, under: true });
+    assert.equal(seatOf(at, { ...free, spread: true }).under, false);
+    assert.equal(seatOf(at, { ...free, aloft: true }).under, false);
+  }
+  // A card that the list let go lies over the pile.
+  assert.deepEqual(seatOf(-1, free), { depth: 0, under: false });
 });
 
 test("a spread of any count stays in its box, in the order of the cards", () => {
