@@ -35,6 +35,7 @@ import {
 } from "./AgentCard";
 import { useCardLook } from "./CardLook";
 import type { DoneLately } from "./deck/done-lately";
+import { usePileHeight } from "./hud/pile-height";
 import { PileHeader } from "./PileHeader";
 import { PileNav } from "./PileNav";
 import { focusAfterRemoval, HEADING, usePile } from "./pile";
@@ -82,7 +83,6 @@ const AWAY_MS = 460;
 /** How far a drag of the front card brings the card under it, before the release: a hint. */
 const REVEAL_MAX = 0.25;
 const THROW = "hud-throw";
-const GROW = "hud-grow";
 /** Card edges drawn behind the top card. */
 const EDGES_BEHIND = 2;
 /** How much lower each card under the top one sits, in px. */
@@ -812,7 +812,7 @@ function HudDeck({
   const places = useRef(new Map<string, { card: NeedsYouCard; place: number }>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const deck = useRef<HTMLDivElement>(null);
-  useDeckHeight(deck, look === "deck", `${grown} ${cards[at]?.id}`);
+  usePileHeight(deck, look === "deck", `${grown} ${cards[at]?.id}`);
   // The places before this render, to tell a move to the next card or the last one from the rest.
   const before = useRef<{ at: number; key: string; shift: number } | null>(null);
   // A drag that sent its card away: where the card was let go.
@@ -1001,41 +1001,6 @@ function HudDeck({
       ))}
     </div>
   );
-}
-
-/** How long the pile takes from one height to another. */
-const GROW_MS = 340;
-
-/**
- * In the deck the pile goes from one height to the other when its front card opens, closes, or gives
- * its place to a taller one. It stands on its lower edge, so the actions keep their place.
- */
-function useDeckHeight(deck: RefObject<HTMLDivElement | null>, on: boolean, key: string) {
-  const last = useRef<{ key: string; height: number } | null>(null);
-  useLayoutEffect(() => {
-    const node = deck.current;
-    if (!on || !node) return;
-    // Its own height, also when the last movement still runs.
-    const now = node.offsetHeight;
-    for (const motion of node.getAnimations()) if (motion.id === GROW) motion.cancel();
-    const height = node.offsetHeight;
-    const before = last.current;
-    last.current = { key, height };
-    if (!before || before.key === key) return;
-    const from = now === height ? before.height : now;
-    if (Math.abs(from - height) < 1) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    node.dataset.sizing = "";
-    const motion = node.animate([{ height: `${from}px` }, { height: `${height}px` }], {
-      id: GROW,
-      duration: GROW_MS,
-      easing: DECK_EASE,
-    });
-    const done = () => {
-      if (!node.getAnimations().some(({ id }) => id === GROW)) delete node.dataset.sizing;
-    };
-    motion.finished.then(done, done);
-  });
 }
 
 /**

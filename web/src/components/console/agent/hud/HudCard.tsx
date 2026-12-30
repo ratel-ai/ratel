@@ -19,7 +19,7 @@ import { topicWords } from "@/lib/views/home/card-topic";
 import type { CardParts } from "../AgentCard";
 import { CardPointerProvider } from "../CardPointer";
 import { DeckWords } from "../deck/DeckWords";
-import { showsPicture } from "../picture/CardPicture";
+import { showsPicture, TestInWords } from "../picture/CardPicture";
 import { HudLandscape } from "./HudLandscape";
 
 /**
@@ -88,7 +88,9 @@ export function HudCard({
   }
   const isBare = useLate(bare);
   const said = severe || state || parts.version || age;
-  const label = grown ? "Close the card" : "Open the card";
+  // A card with nothing more can come to the front of an open pile: it closes the pile too.
+  const isOpen = grown || Boolean(growth?.grown);
+  const label = isOpen ? "Close the card" : "Open the card";
   return (
     <article
       {...article}
@@ -111,14 +113,14 @@ export function HudCard({
               {nav ? null : parts.age}
               {nav}
               {parts.menu}
-              {more ? (
+              {more || isOpen ? (
                 <IconButton
                   label={label}
                   size="icon-sm"
-                  aria-expanded={grown}
-                  aria-controls={id}
-                  icon={grown ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
-                  onClick={() => (growth?.onGrow ?? setOwn)(!grown)}
+                  aria-expanded={isOpen}
+                  aria-controls={grown ? id : undefined}
+                  icon={isOpen ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
+                  onClick={() => (growth?.onGrow ?? setOwn)(!isOpen)}
                   data-card-grow=""
                 />
               ) : null}
@@ -146,6 +148,7 @@ export function HudCard({
               </div>
             ) : null}
             <div className="hud-card-words">
+              {picture === "plate" ? <TestInWords card={card} /> : null}
               {said ? (
                 <div className="hud-card-over">
                   {severe ? severity : null}

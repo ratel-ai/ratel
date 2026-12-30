@@ -135,7 +135,8 @@ keys, without Base UI's menu (~90 KB).
 card reads from the project: a view reads neither, so a card has only the ring of a fix's test there.
 With the look `deck`, `card-plates.ts` has the engraved ring and no other plate, and `card-landscape.tsx`
 draws nothing: a view never gets a setup card. Inline, the cards are the pile of the floating agent with
-a short card (`data-short-cards`), so its actions show under the 260 px of the frame.
+a short card (`data-short-cards`), so its actions show under the 260 px of the frame. Open, or in a frame
+under 480 px, the card keeps that height: it has no picture there, and its words scroll.
 
 ## The show card
 

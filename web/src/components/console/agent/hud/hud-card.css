@@ -297,6 +297,14 @@
   /* The row stands where the hand expects it: at the foot of the card. */
   margin: 8px 18px 15px calc(var(--hud-picture) + var(--hud-pad));
 }
+/* Long actions take a second row in a narrow card. */
+.hud-card[data-narrow] .hud-card-actions {
+  height: auto;
+}
+.hud-card[data-narrow] .hud-card-actions > * {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
 
 /* In the frame of an MCP App, which a host folds past 270 px: one line for the title and the text. */
 [data-short-cards] .hud-card[data-form="rest"] {
@@ -306,8 +314,42 @@
 [data-short-cards] .hud-card-over ~ .hud-card-text {
   -webkit-line-clamp: 1;
 }
+/* Open, or in a narrow frame, it keeps that height: its words take the room of the picture and scroll. */
+[data-short-cards] .hud-card:is([data-form="open"], [data-form="narrow"]) {
+  min-height: 188px;
+  max-height: 188px;
+}
+[data-short-cards] .hud-card:is([data-form="open"], [data-form="narrow"]) .hud-card-picture {
+  display: none;
+}
+[data-short-cards] .hud-card:is([data-form="open"], [data-form="narrow"]) .hud-card-words {
+  padding-top: 42px;
+}
+[data-short-cards] .hud-card:is([data-form="open"], [data-form="narrow"]) .hud-card-title {
+  font-size: 16px;
+  line-height: 21px;
+  letter-spacing: -0.02em;
+}
+[data-short-cards] .hud-card:is([data-form="open"], [data-form="narrow"]) .hud-card-text {
+  margin-top: 2px;
+  max-width: none;
+}
+[data-short-cards] .hud-card[data-form="narrow"] .hud-card-scroll {
+  overflow-y: auto;
+}
+[data-short-cards] .hud-card[data-form="narrow"] :is(.hud-card-title, .hud-card-text) {
+  -webkit-line-clamp: 1;
+}
 [data-short-cards] .hud-card[data-form="open"] .hud-card-text {
   -webkit-line-clamp: none;
+}
+/* The start of the evidence shows under the text, so a person sees that there is more. */
+[data-short-cards] .hud-card[data-form="open"] .hud-card-evidence {
+  margin-top: -20px;
+}
+/* Two rows of actions leave room for two lines: they are the title. */
+[data-short-cards] .hud-card[data-form="open"][data-narrow] .hud-card-over {
+  display: none;
 }
 
 /* The pile -------------------------------------------------------------------------------------- */
