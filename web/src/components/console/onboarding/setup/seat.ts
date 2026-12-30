@@ -12,6 +12,8 @@ export type SetupSeat = {
   drops?: boolean;
   /** Brings the card to the front; absent for a card that a help card covers. */
   onShow?: () => void;
+  /** Tells the deck that a help card lies on the card, or that it is gone. */
+  onCover?: (covered: boolean) => void;
 };
 
 const SeatContext = createContext<SetupSeat>({ depth: 0 });

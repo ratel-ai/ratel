@@ -9,6 +9,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -43,10 +44,6 @@ import { DeckTable, type Move } from "./table";
 const READ_SEAL = 470;
 /** In the spread, the data of this many cards is read at a time. */
 const READS = 2;
-
-/** The seat of a setup card in front, on a new page and after a change. */
-const AT_REST = { depth: 0 };
-const MOVED = { depth: 0, moved: true };
 
 export function CardDeck({
   projectId,
@@ -206,6 +203,15 @@ export function CardDeck({
     if (isIdle) onLeaving?.(false);
   }, [isIdle, onLeaving]);
 
+  /** The seat of a setup card in front. */
+  const seatInFront = useMemo(
+    () => ({
+      depth: 0,
+      moved: stages.moved,
+      onCover: (covered: boolean) => table.current?.cover(covered),
+    }),
+    [stages.moved],
+  );
   if (!open && isIdle) return null;
 
   const leaves = (id: string) => setDeciding((now) => (now === id ? null : now));
@@ -362,9 +368,7 @@ export function CardDeck({
             return drawn ? (
               <Fragment key={card.id}>
                 {depth === 0 ? (
-                  <SetupSeatProvider value={stages.moved ? MOVED : AT_REST}>
-                    {drawn.node}
-                  </SetupSeatProvider>
+                  <SetupSeatProvider value={seatInFront}>{drawn.node}</SetupSeatProvider>
                 ) : (
                   <SetupSeatProvider
                     value={{ depth: Math.max(1, depth), onShow: () => show(at + depth) }}

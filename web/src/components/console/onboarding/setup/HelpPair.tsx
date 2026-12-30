@@ -5,6 +5,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -52,6 +53,12 @@ export function HelpPair({ card, help }: { card: ReactNode; help: ReactNode }) {
     shows?.focus({ preventScroll: true });
   }, [open]);
   const seat = useSetupSeat();
+  const { onCover } = seat;
+  useLayoutEffect(() => {
+    if (!open || !onCover) return;
+    onCover(true);
+    return () => onCover(false);
+  }, [open, onCover]);
   // It was opened one time: from then on what stands beside the cards comes up.
   const [moved, setMoved] = useState(false);
   if (open && !moved) setMoved(true);

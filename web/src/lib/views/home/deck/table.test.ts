@@ -129,6 +129,18 @@ test("a list that changes under the spread closes the gap, and a refused decisio
   deck.checkRest();
 });
 
+test("the front card goes under a help card and comes back, and it lies still in both places", () => {
+  const deck = open("ABC");
+  const at = () => Number(/translate3d\((.+?)px/.exec(deck.seat("A").style.transform ?? "")?.[1]);
+  for (const covered of [true, false]) {
+    deck.table.cover(covered);
+    run(60);
+    assert.ok(at() > 0 && at() < 7, "it is on its way");
+    run(5000);
+    deck.checkRest();
+  }
+});
+
 test("a drag ends when its card leaves the list, and it leaves no trace on the page", () => {
   const deck = open("ABC");
   deck.drag(60, false);

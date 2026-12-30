@@ -7,6 +7,8 @@ const LINES = 15;
 const POINTS = 80;
 const WIDTH = 800;
 const HEIGHT = 72;
+/** Over the ground, for the crest of the wave. */
+const ABOVE = 20;
 /** The time that the wave of the first run needs to cross the ground, in ms. */
 export const WAVE_MS = 1_150;
 
@@ -33,7 +35,7 @@ export function ListeningGround({ heard = false }: { heard?: boolean }) {
       aria-hidden="true"
       className="setup-ground"
       data-heard={heard ? "" : undefined}
-      viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+      viewBox={`0 ${-ABOVE} ${WIDTH} ${HEIGHT + ABOVE}`}
       preserveAspectRatio="none"
     >
       {STILL.map((d) => (

@@ -95,6 +95,8 @@ export class DeckTable {
   private fan: { places: Fan; up: number | null } | null = null;
   /** The cards on a way of their own: the pile does not place them. */
   private readonly flights = new Map<Seat, Flight>();
+  /** A help card that is not in the order lies on the front card. */
+  private covered = false;
   private held: Held | null = null;
   private dragged = false;
   private near: Seat | null = null;
@@ -182,6 +184,15 @@ export class DeckTable {
     seat.hit({ x: w * SEAL_AT.x, y: h * SEAL_AT.y }, this.slot);
     this.jolt(seat, 1.3);
     this.wake();
+  }
+
+  /** A help card lies on the front card, or was taken away: the front card goes under it, or comes back. */
+  cover(covered: boolean): void {
+    if (this.covered === covered) return;
+    this.covered = covered;
+    if (this.fan) return;
+    if (calm()) this.fade();
+    else this.arrange();
   }
 
   /** Stays over the pile while the server answers, also when the list has let it go. */
@@ -362,13 +373,19 @@ export class DeckTable {
     return placeOf(Math.max(0, depth), scaleOf(this.slot));
   }
 
+  /** How deep the card at this place of the order lies: a covered front card is the second one. */
+  private depthAt(index: number): number {
+    return index === 0 && this.covered ? 1 : index;
+  }
+
   private get front(): Seat | undefined {
     return this.seats.get(this.order[0] ?? "");
   }
 
   /** Each card that does not fly finds its new place. */
   private arrange(feel: Feel = FEEL.card): void {
-    this.order.forEach((id, depth) => {
+    this.order.forEach((id, index) => {
+      const depth = this.depthAt(index);
       const seat = this.seats.get(id);
       if (!seat || this.flights.has(seat)) return;
       seat.go(this.place(depth), feel);
@@ -741,7 +758,7 @@ export class DeckTable {
     if (seat.isClear || this.fan || this.flights.has(seat) || seat.over || this.held?.seat === seat)
       return;
     const depth = this.order.indexOf(seat.id);
-    if (depth < 0 || !seat.liesAt(this.place(depth))) return;
+    if (depth < 0 || !seat.liesAt(this.place(this.depthAt(depth)))) return;
     seat.clear();
     this.on.onSettled(seat.id);
   }
@@ -771,7 +788,8 @@ export class DeckTable {
     } else {
       this.order.forEach((id, depth) => {
         const seat = this.seats.get(id);
-        if (seat && !this.flights.has(seat) && !seat.isClear) seat.go(this.place(depth));
+        if (seat && !this.flights.has(seat) && !seat.isClear)
+          seat.go(this.place(this.depthAt(depth)));
       });
     }
     this.wake();
@@ -783,7 +801,7 @@ export class DeckTable {
       const seat = this.seats.get(id);
       if (!seat) return;
       this.cancel(seat);
-      seat.stand(this.place(depth));
+      seat.stand(this.place(this.depthAt(depth)));
       seat.clear();
       this.on.onSettled(id);
     });
