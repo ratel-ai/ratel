@@ -3,7 +3,9 @@
 import { ChevronDown, Maximize2, Minus } from "lucide-react";
 import {
   type ComponentProps,
+  createContext,
   type ReactNode,
+  useContext,
   useId,
   useLayoutEffect,
   useRef,
@@ -130,15 +132,19 @@ export function SplitCard({
               {head}
             </div>
           ) : null}
-          {picture && !band ? <div className="mt-1.5 shrink-0">{picture}</div> : null}
+          {picture && !band ? (
+            <div className={cn("shrink-0", head && "mt-1.5")}>{picture}</div>
+          ) : null}
           <div
             className={cn(
               "flex min-w-0 flex-1 flex-col",
               compact
-                ? "px-5 pt-2.5 pb-3"
+                ? cn("px-5 pb-3", head ? "pt-2.5" : "pt-4")
                 : cn(
-                    "px-5 pb-4 @min-[440px]/split:px-7",
-                    !head ? "pt-5 @min-[440px]/split:pt-6" : picture ? "pt-4" : "pt-7",
+                    "px-5 @min-[440px]/split:px-7",
+                    !head
+                      ? "pt-5 pb-5 @min-[440px]/split:pt-6"
+                      : cn("pb-4", picture ? "pt-4" : "pt-7"),
                   ),
             )}
           >
@@ -149,7 +155,7 @@ export function SplitCard({
           <div
             className={cn(
               compact
-                ? "sticky bottom-0 z-1 order-last bg-raised px-5 pb-2"
+                ? cn("sticky bottom-0 z-1 order-last bg-raised px-5", paper ? "pb-2" : "pb-3")
                 : "px-5 pb-1 @min-[440px]/split:px-7 @min-[870px]/split:col-start-1",
               paper && "transition-colors duration-500 motion-reduce:transition-none",
             )}
@@ -158,7 +164,7 @@ export function SplitCard({
             <div
               className={cn(
                 "flex items-center",
-                compact ? "min-h-11" : "min-h-16",
+                !compact ? "min-h-16" : paper ? "min-h-11" : "min-h-9",
                 !paper && !compact && "border-t border-line",
               )}
             >
@@ -173,10 +179,10 @@ export function SplitCard({
               compact
                 ? !paper && "mx-5 mb-3 border-y border-line"
                 : cn(
-                    EVIDENCE_SURFACE,
                     "@min-[870px]/split:col-start-2 @min-[870px]/split:row-span-2 @min-[870px]/split:row-start-1",
-                    !paper &&
-                      "border-t border-line @min-[870px]/split:border-t-0 @min-[870px]/split:border-l",
+                    paper
+                      ? EVIDENCE_SURFACE
+                      : "border-t border-line @min-[870px]/split:border-t-0 @min-[870px]/split:border-l",
                   ),
             )}
             data-split-evidence=""
@@ -196,7 +202,7 @@ export function SplitCard({
                     label={opened ? "Hide the evidence" : "Show the evidence"}
                     size="icon-sm"
                     variant={band && !opened ? "secondary" : "ghost"}
-                    className="rounded-full text-fg-muted"
+                    className={cn("text-fg-muted", paper && "rounded-full")}
                     icon={opened ? <Minus aria-hidden /> : <Maximize2 aria-hidden />}
                     aria-expanded={opened}
                     aria-controls={evidenceId}
@@ -254,7 +260,7 @@ export function SplitCard({
                   previewed && "[&_[data-split-evidence-head]]:pr-9",
                 )}
               >
-                {evidence}
+                <OnPaper value={paper !== undefined}>{evidence}</OnPaper>
               </div>
             </Fold>
           </div>
@@ -263,6 +269,9 @@ export function SplitCard({
     </article>
   );
 }
+
+/** Whether the message beside the evidence stands on a paper: the evidence is then level with it. */
+const OnPaper = createContext(false);
 
 /** The one place that says what the evidence stands on. */
 const EVIDENCE_SURFACE = "bg-raised";
@@ -303,11 +312,27 @@ export function SplitCardTopic({
         <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", dot)} />
       )}
       {label ? <span className="sr-only">{label}: </span> : null}
-      {/* One line of text: where the room is short, the subject gives way before the type. */}
-      <span className="min-w-0 truncate" title={words.join(" ")}>
-        <span className="font-medium text-fg">{first}</span>
-        {second ? <span className="ml-2">{second}</span> : null}
-      </span>
+      {pictogram ? (
+        // One line of text: where the room is short, the subject gives way before the type.
+        <span className="min-w-0 truncate" title={words.join(" ")}>
+          <span className="font-medium text-fg">{first}</span>
+          {second ? <span className="ml-2">{second}</span> : null}
+        </span>
+      ) : (
+        <>
+          <span className="shrink-0">{first}</span>
+          {second ? (
+            <>
+              <span aria-hidden className="text-fg-faint">
+                /
+              </span>
+              <span className="min-w-0 truncate" title={second}>
+                {second}
+              </span>
+            </>
+          ) : null}
+        </>
+      )}
     </p>
   );
 }
@@ -357,9 +382,9 @@ export function SplitCardText({
 }
 
 /**
- * The right half: what it is, one fact about it, its body, and a last line. The body starts at
- * one height on each card; the head and the last line keep their places, level with the message's
- * first line and its actions.
+ * The right half: what it is, one fact about it, its body, and a last line. The head and the last
+ * line keep their places, level with the message's first line and its actions. Beside a paper the
+ * body starts at one height on each card, else it stands in the middle of its room.
  */
 export function SplitCardEvidence({
   icon,
@@ -376,10 +401,14 @@ export function SplitCardEvidence({
   fact?: ReactNode;
   footer?: ReactNode;
 }) {
+  const onPaper = useContext(OnPaper);
   return (
     <section aria-label={title} className={cn("flex flex-1 flex-col", className)} {...section}>
       <header
-        className="mt-4 flex h-7 min-w-0 items-center gap-2.5 @min-[870px]/split:mt-5"
+        className={cn(
+          "mt-4 flex h-7 min-w-0 items-center gap-2.5",
+          onPaper ? "@min-[870px]/split:mt-5" : "@min-[870px]/split:mt-6",
+        )}
         data-split-evidence-head=""
       >
         {icon ? (
@@ -392,7 +421,15 @@ export function SplitCardEvidence({
         </h4>
         {fact ? <div className="shrink-0 text-xs text-fg-subtle tabular-nums">{fact}</div> : null}
       </header>
-      <div className={cn("flex flex-1 flex-col pt-4", footer ? "pb-4" : "pb-6")}>{children}</div>
+      <div
+        className={cn(
+          "flex flex-1 flex-col pt-4",
+          footer ? "pb-4" : "pb-6",
+          !onPaper && "justify-center",
+        )}
+      >
+        {children}
+      </div>
       {footer ? (
         <footer className="mb-1 flex min-h-12 items-center gap-2.5 border-t border-line text-ui text-fg-muted @min-[870px]/split:min-h-16">
           {footer}

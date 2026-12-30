@@ -116,6 +116,23 @@ A paper is the ground of the message of a card. It says what type of card it is.
 the same in both themes. The values are in `src/components/paper.ts`, and `paperStyle` gives the
 semantic tokens their values on a paper, so a button, a text or a focus ring needs no variant.
 
+Papers are part of the `deck` look of the cards, which the switch `cardDeck` turns on. Until the
+switch is on for every organization, the cards are in the `plain` look without it:
+
+| Part | `plain` (the switch is off) | `deck` (the switch is on) |
+|---|---|---|
+| Ground of the message | The surface of the card, with a thin divider to the evidence | A paper |
+| First line of a card of the agent | "Ratel agent" and the age. Under it, the topic with a dot in the color of the severity | A pictogram, the type and the subject, then the severity and the age |
+| Picture of the data | None. A card in one column has a small line of its evidence | A band in the message |
+| Edges of a pile | Plain, 10 px lower each | In the color of their paper, 12 px lower each |
+| Body of the evidence | In the middle of its room | At the top of its room |
+| Setup card, welcome card | The badger on an evergreen strip (`BadgerStrip`) | The badger on the paper (`BadgerScene`) |
+| Height of the setup cards | The height of the content | One height |
+
+The rest of this document describes the `deck` look where the two differ. The focus rings and the
+shadows are the same in both. A component reads the look with `useCardLook`
+(`web/src/components/console/agent/CardLook.tsx`), never the switch.
+
 | Paper | Color | Meaning | Cards |
 |---|---|---|---|
 | `coral` | `#ee5a2f` | Something is wrong now | An alert of a medium, high or critical severity. An update of a high or critical severity |

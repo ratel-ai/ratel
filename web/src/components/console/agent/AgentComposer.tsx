@@ -13,7 +13,7 @@ import type { CardTopic } from "@/lib/views/home/card-topic";
 import { TopicTag } from "./AgentCardTopic";
 
 /** The card the text box answers: its topic's tag and its title, shown above the text. */
-export type ReplyLink = { topic: CardTopic; paper: Paper; title: string };
+export type ReplyLink = { topic: CardTopic; paper?: Paper; title: string };
 
 /** A prompt the composer offers on an empty thread: a short title and the question it sends. */
 export type SuggestedPrompt = { title: string; prompt: string; icon: LucideIcon };

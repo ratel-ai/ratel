@@ -1,3 +1,4 @@
+import type { CardLook } from "@/lib/contracts/card-look";
 import type { FixExample } from "@/lib/views/fix-tests/example";
 import type { Fix } from "@/lib/views/fixes/types";
 import {
@@ -24,7 +25,7 @@ export interface CardEvidenceReads {
   chart(projectId: string, definition: unknown): Promise<Data<"chart"> | null>;
   /** An open fix of the project by its id or an alias. */
   fix(projectId: string, fixId: string): Promise<Fix | null>;
-  /** One case that the test of the fix changes. Absent, and null, where no card shows it. */
+  /** One case that the test of the fix changes. Only the deck asks for it. */
   example?(projectId: string, fix: Fix): Promise<FixExample | null>;
   /** The runs of the project among these ids, in any order. */
   runs(projectId: string, traceIds: readonly string[]): Promise<EvidenceRun[]>;
@@ -48,10 +49,12 @@ export async function agentCardEvidence(
   raw: unknown,
   deps: CardActionDeps,
   reads: CardEvidenceReads,
+  look?: CardLook,
 ): Promise<{ ok: true; evidence: CardEvidenceData | null } | { ok: false; error: string }> {
   const read = await readAgentCard(raw, deps);
   if (!read.ok) return read;
-  return { ok: true, evidence: await readCardEvidence(read.card.projectId, read.card, reads) };
+  const evidence = await readCardEvidence(read.card.projectId, read.card, reads, look);
+  return { ok: true, evidence };
 }
 
 /**
@@ -62,8 +65,10 @@ export async function readCardEvidence(
   projectId: string,
   card: CardEvidenceInput,
   reads: CardEvidenceReads,
+  /** The look of the card: it says which body the card shows. */
+  look?: CardLook,
 ): Promise<CardEvidenceData | null> {
-  const body = cardEvidence(card)?.body;
+  const body = cardEvidence(card, { look })?.body;
   switch (body?.kind) {
     case "chart": {
       const widget = card.visual?.find((item) => item.type === "widget");
@@ -74,7 +79,8 @@ export async function readCardEvidence(
       const change = fix && changeOf(fix);
       if (!change) return null;
       // The example is one more look at the change: without it the card still shows the change.
-      const example = await reads.example?.(projectId, fix).catch(() => null);
+      const example =
+        look === "deck" ? await reads.example?.(projectId, fix).catch(() => null) : null;
       return { ...change, example: example ? exampleOf(example) : null };
     }
     case "run": {
