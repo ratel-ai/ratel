@@ -54,6 +54,12 @@ const RECORDS: Record<string, Record<string, unknown>> = {
   "a job": { job: "nightly-export", state: "errored", error: "disk full", attempts: 3 },
   "a deployment": { name: "web", status: "ERROR", commit: "abc123", url: "https://example.test" },
   "a log entry with no status": { service: "api", error: "timeout", created_at: "2026-12-01" },
+  "a run that timed out": {
+    runId: "r-1",
+    status: "timed_out",
+    error: "60 s",
+    startedAt: "2026-12-01",
+  },
   "a call that says it worked": { ok: true, status: "failed", order: "ord_1" },
 };
 
@@ -83,6 +89,45 @@ const REPORTS: Record<string, [Record<string, unknown>, string]> = {
   ],
   "an error status with a message and the asked id": [
     { status: "error", message: "No such order", order_id: "ord_1" },
+    "result",
+  ],
+  "an error status with a message and the asked city": [
+    { status: "error", message: "City not found", city: "Atlantis" },
+    "result",
+  ],
+  "a failed status with a message and the asked id": [
+    { status: "failed", message: "No such order", order_id: "ord_1" },
+    "result",
+  ],
+  "an error status with an error text and facts about it": [
+    {
+      status: "error",
+      error: "unknown table",
+      available_tables: ["a"],
+      count: 0,
+      metadata: { a: 1 },
+    },
+    "result",
+  ],
+  "a status in words that is not a failure word": [
+    { error: "no such thing", status: "not_found", id: "A1" },
+    "result",
+  ],
+  "a state that is a place": [{ error: "No forecast", city: "Austin", state: "TX" }, "result"],
+  "a command with another word for its exit code": [
+    { status: "failed", return_code: 1, stderr: "x" },
+    "result",
+  ],
+  "an error with the asked dates": [
+    { error: "No flights found", start_date: "2026-12-01", end_date: "2026-12-05" },
+    "result",
+  ],
+  "an error with the asked times": [
+    { error: "The room is booked", startTime: "10:00", endTime: "11:00" },
+    "result",
+  ],
+  "an error with the time the call started": [
+    { error: "Connection refused", started_at: "2026-12-01T10:00:00Z" },
     "result",
   ],
   "an error beside an empty answer": [{ error: "timeout", query: "rooms", results: [] }, "result"],
