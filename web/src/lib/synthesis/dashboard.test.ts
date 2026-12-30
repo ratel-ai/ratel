@@ -354,6 +354,32 @@ test("a waste share needs 5% of the window's input tokens behind it", () => {
   assert.deepEqual(buildSuggestions(tools(5_000_000)), []);
 });
 
+test("an export that sends a call's text and its usage on two spans keeps its warnings", () => {
+  // The call's 2,000 input tokens count twice in the sources: as text, and as unattributed.
+  const split = (inputTokens: number) =>
+    buildDashboardModel(
+      [
+        historyRow({
+          spend: {
+            skills: 0,
+            tools: 150,
+            history: 0,
+            memory: 0,
+            user_input: 1_450,
+            unattributed: 2_000,
+          },
+          splits: { tools_used: 0, tools_unused: 150, history_cached: 0, history_uncached: 0 },
+          historyUncachedReported: 0,
+          inputTokens,
+        }),
+      ],
+      [DAY],
+    ).breakdown.toolsUnusedRate;
+  assert.equal(split(2_000), 1, "150 of 2,000 is 7.5%");
+  assert.equal(split(3_001), null, "150 of 3,001 is not 5%");
+  assert.equal(split(0), null, "with no usage at all, the sources are the total");
+});
+
 test("history that grows on a tiny sample raises no suggestion", () => {
   const days = ["2026-06-21", "2026-06-22", "2026-06-23", DAY];
   const rows = days.map((day, i) =>

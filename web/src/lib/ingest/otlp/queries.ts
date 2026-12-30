@@ -75,6 +75,11 @@ export type DailyAggregateRow = {
    * included. The rest is history of calls that did not say, so it is unknown, not uncached.
    */
   historyUncachedReported: number;
+  /**
+   * The input tokens that the calls reported. The sum of `spend` can pass it: an export with a
+   * call's text and its usage on two spans counts that call in both. Not with `accurate`.
+   */
+  inputTokens?: number;
   outputTokens: number;
   latencyMs: number;
   costUsd: number;
@@ -250,6 +255,7 @@ export async function getDailyAggregates(
       history_uncached_reported: sql<number>`coalesce(sum((${eventMetrics.splits} ->> 'history_uncached')::numeric) filter (where ${events.cachedTokens} is not null), 0)::float8`,
       tools_used: sumSrc(eventMetrics.splits, "tools_used"),
       tools_unused: sumSrc(eventMetrics.splits, "tools_unused"),
+      inputTokens: sql<number>`coalesce(sum(${eventMetrics.inputTokens}), 0)::float8`,
       outputTokens: sql<number>`coalesce(sum(${eventMetrics.outputTokens}), 0)::float8`,
       latencyMs: sql<number>`coalesce(sum(${eventMetrics.latencyMs}), 0)::float8`,
       costUsd: sql<number>`coalesce(sum(${eventMetrics.costUsd}), 0)::float8`,
@@ -301,7 +307,7 @@ export async function getDailyAggregates(
           tokenlessCalls: r.tokenlessCalls,
           isLowerBound: r.unpricedCalls > 0 || r.tokenlessCalls > 0,
         }
-      : {}),
+      : { inputTokens: r.inputTokens }),
   }));
 }
 

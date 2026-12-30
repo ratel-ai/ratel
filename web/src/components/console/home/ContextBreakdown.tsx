@@ -124,7 +124,9 @@ export function ContextBreakdown({
 function PromptCacheLine({ use }: { use: PromptCacheUse }) {
   if (use.kind === "not_reported") {
     return (
-      <p className="text-sm text-fg-muted">Your model calls do not report prompt cache use.</p>
+      <p className="text-sm text-fg-muted">
+        Your model calls do not report how many input tokens came from the prompt cache.
+      </p>
     );
   }
   return (

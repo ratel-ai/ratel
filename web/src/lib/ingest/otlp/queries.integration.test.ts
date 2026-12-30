@@ -151,6 +151,7 @@ test("daily aggregates sum each source and split per UTC day inside [since, unti
       spend: { skills: 11, tools: 20, history: 30, memory: 4, user_input: 6, unattributed: 0 },
       splits: { history_cached: 5, history_uncached: 2, tools_used: 7, tools_unused: 3 },
       historyUncachedReported: 0,
+      inputTokens: 200,
       outputTokens: 150,
       latencyMs: 1000,
       costUsd: 0.75,
@@ -161,6 +162,7 @@ test("daily aggregates sum each source and split per UTC day inside [since, unti
       spend: { skills: 0, tools: 9, history: 0, memory: 0, user_input: 0, unattributed: 0 },
       splits: { history_cached: 0, history_uncached: 0, tools_used: 0, tools_unused: 0 },
       historyUncachedReported: 0,
+      inputTokens: 100,
       outputTokens: 0,
       latencyMs: 0,
       costUsd: 0,
@@ -188,6 +190,8 @@ test("uncached history counts as reported only on calls that sent their cache us
     );
     assert.equal(day.splits.history_uncached, 745);
     assert.equal(day.historyUncachedReported, 45);
+    // The Overview reads it. get_cost_by_day sends its days as they are, so it stays out there.
+    assert.equal("inputTokens" in day, !accurate);
   }
 });
 

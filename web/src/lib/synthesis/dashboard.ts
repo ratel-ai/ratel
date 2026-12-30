@@ -489,7 +489,13 @@ export function buildDashboardModel(
   const categoryTrend = {} as DashboardModel["categoryTrend"];
   for (const c of CHART_CATEGORIES) categoryTrend[c] = trendOf(catSeries[c]);
 
-  const breakdown = buildBreakdownView(breakdownDays, spendTotal);
+  // The sources can count a call twice (see `inputTokens` of the row), so the reported input is
+  // the total when it is the smaller one. Without any usage, the sources are all there is.
+  const reportedInput = windowDays.reduce((sum, d) => sum + (byDay.get(d)?.inputTokens ?? 0), 0);
+  const breakdown = buildBreakdownView(
+    breakdownDays,
+    reportedInput > 0 ? Math.min(reportedInput, spendTotal) : spendTotal,
+  );
 
   return {
     runs,

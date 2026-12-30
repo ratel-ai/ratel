@@ -226,7 +226,10 @@ test("the context breakdown says when cache use is not reported, never 0%", () =
     renderToStaticMarkup(
       createElement(ContextBreakdown, { split: null, suggestions: [], promptCache }),
     );
-  assert.match(html({ kind: "not_reported" }), /Your model calls do not report prompt cache use\./);
+  assert.match(
+    html({ kind: "not_reported" }),
+    /Your model calls do not report how many input tokens came from the prompt cache\./,
+  );
   assert.match(
     html({ kind: "rate", rate: 0, partial: false }),
     />0%<\/span> of input served from the prompt cache/,
