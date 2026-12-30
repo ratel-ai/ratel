@@ -234,7 +234,7 @@ export function handleStartEvalRunByKey(
         mayCopyContent: mayCopyContent(policy),
         ...(name ? { name } : {}),
         changes: run,
-        requestDefaults,
+        ...(requestDefaults ? { requestDefaults } : {}),
       },
       engine,
     );
@@ -265,7 +265,7 @@ export function handleStartEachByKey(request: Request, deps: RunsApiDeps): Promi
         ...(evals ? { evals } : {}),
         ...(name ? { name } : {}),
         changes,
-        requestDefaults,
+        ...(requestDefaults ? { requestDefaults } : {}),
       },
       engine,
     );

@@ -36,7 +36,7 @@ import {
   versionNotReady,
 } from "./experiments";
 import type { NewRow } from "./ports/dataset-store";
-import { namedParams, type RequestDefaults, replacedNote } from "./request-defaults";
+import { matrixNote, namedParams, type RequestDefaults } from "./request-defaults";
 import { resolveScorers } from "./scorer-library";
 
 /**
@@ -56,7 +56,7 @@ export type StartEvalRun = {
   requestDefaults?: RequestDefaults;
 };
 
-/** `note` says which part of the request the run does not use. */
+/** `note` says what the run does with a value of the request that is also in the saved matrix. */
 export type StartedEvalRun =
   | (Extract<StartExperimentResult, { ok: true }> & { note: string | null })
   | Extract<StartExperimentResult, { ok: false }>;
@@ -127,11 +127,10 @@ export async function startEvalRun(
   if (problem) return refused("invalid_scorers", problem);
   const params = { ...version.params, ...changes.params };
   const askedParams = changes.params ?? {};
-  const named = requestDefaults
-    ? namedParams(askedParams, [...runtime.version.params, ...requestDefaults])
-    : askedParams;
+  const named = requestDefaults ? namedParams(askedParams, requestDefaults) : askedParams;
   const matrix = changes.matrix ?? savedMatrix(version.matrix, named);
-  const note = requestDefaults && !changes.matrix ? replacedNote(askedParams, matrix) : null;
+  const note =
+    requestDefaults && !changes.matrix ? matrixNote(askedParams, named, version.matrix) : null;
   const matrixName = changes.matrix ? "the matrix" : "the matrix of the eval";
   const variants = variantsOf(runtime.version, params, matrix, matrixName);
   if (!variants.ok) return variants;
