@@ -135,6 +135,8 @@ const FLAG_ENV = {
   fixRequests: "FF_FIX_REQUESTS",
   /** The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. */
   alertInvestigation: "FF_ALERT_INVESTIGATION",
+  /** The new look of the cards of the project agent and of the setup: a paper for each type and a picture of the data. */
+  cardDeck: "FF_CARD_DECK",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

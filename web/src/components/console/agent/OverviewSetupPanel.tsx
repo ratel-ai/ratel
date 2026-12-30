@@ -15,6 +15,7 @@ import { SetupProgress } from "@/components/console/onboarding/setup/SetupProgre
 import { withSetup } from "@/lib/agents/cards/list";
 import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/agents/cards/recent-work";
 import { AGENT_LAYOUT_CLIENT } from "@/lib/agents/overview/source";
+import type { CardLook } from "@/lib/contracts/card-look";
 import { pileWords } from "@/lib/views/home/agent-recap";
 import { type DoneNote, doneNote } from "@/lib/views/home/done-note";
 import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
@@ -23,6 +24,7 @@ import { type OverviewLayout, touchedItems } from "@/lib/views/overview-layout/d
 import { type AgentAsks, useAgentAsks } from "./AgentAsks";
 import { AgentDoneLine } from "./AgentDoneLine";
 import { AllQuiet } from "./AllQuiet";
+import { CardLookProvider } from "./CardLook";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { RecentWork } from "./OverviewBriefing";
 import { AskAgentButton } from "./PileHeader";
@@ -51,6 +53,7 @@ export function OverviewSetupPanel({
   unread = false,
   notice,
   recent = [],
+  look,
 }: {
   projectId: string;
   /** The cards the server read, shown until the page reads them itself. */
@@ -68,6 +71,8 @@ export function OverviewSetupPanel({
   recent?: readonly RecentWorkRow[];
   /** The agent's limit state, when a cap warns or refused. */
   notice?: ReactNode;
+  /** The look of the cards, as the server read it. */
+  look?: CardLook;
 }) {
   const asks = useAgentAsks();
   const setSetup = asks?.setOverviewSetup;
@@ -177,37 +182,39 @@ export function OverviewSetupPanel({
         // A card of the agent acts through the agent's state; one of the setup acts on its own.
         inert={!asks && !progress}
       >
-        <SetupStateContext.Provider value={state}>
-          <NeedsYouCards
-            // A card that arrives, or a card's next version, opens the stack again at the top.
-            key={top ?? "stack"}
-            projectId={projectId}
-            cards={cards}
-            front={asks?.pileFront}
-            onFront={asks?.setPileFront}
-            onAct={actAndSay}
-            onDismiss={asks?.dismiss ?? NO_DISMISS}
-            linkedId={null}
-            dismissErrors={asks?.dismissErrors}
-            title={progress ? GETTING_STARTED : words.title}
-            live={progress ? true : undefined}
-            ownCard={drawn}
-            notes={notes}
-            actions={ask}
-            empty={unread ? <SetupUnread /> : <AllQuiet>{ask}</AllQuiet>}
-            // Reply opens the HUD on this card: its box takes the reply, and the agent makes the
-            // card's next version.
-            onReply={(card) => {
-              if (!asks) return;
-              asks.linkReply(card);
-              openHud(asks);
-            }}
-            revisionFor={(card) => ({
-              revising: card.id in (revisions?.working ?? {}),
-              replaced: revisions?.replaced.includes(card.id) ?? false,
-            })}
-          />
-        </SetupStateContext.Provider>
+        <CardLookProvider look={look}>
+          <SetupStateContext.Provider value={state}>
+            <NeedsYouCards
+              // A card that arrives, or a card's next version, opens the stack again at the top.
+              key={top ?? "stack"}
+              projectId={projectId}
+              cards={cards}
+              front={asks?.pileFront}
+              onFront={asks?.setPileFront}
+              onAct={actAndSay}
+              onDismiss={asks?.dismiss ?? NO_DISMISS}
+              linkedId={null}
+              dismissErrors={asks?.dismissErrors}
+              title={progress ? GETTING_STARTED : words.title}
+              live={progress ? true : undefined}
+              ownCard={drawn}
+              notes={notes}
+              actions={ask}
+              empty={unread ? <SetupUnread /> : <AllQuiet>{ask}</AllQuiet>}
+              // Reply opens the HUD on this card: its box takes the reply, and the agent makes the
+              // card's next version.
+              onReply={(card) => {
+                if (!asks) return;
+                asks.linkReply(card);
+                openHud(asks);
+              }}
+              revisionFor={(card) => ({
+                revising: card.id in (revisions?.working ?? {}),
+                replaced: revisions?.replaced.includes(card.id) ?? false,
+              })}
+            />
+          </SetupStateContext.Provider>
+        </CardLookProvider>
       </div>
       <RecentWork rows={recent} className="mt-6" />
     </section>
