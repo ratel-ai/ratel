@@ -1,0 +1,131 @@
+"use client";
+
+import { useState } from "react";
+import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
+import { getMetric } from "@/lib/synthesis/metrics/catalog";
+import { chartModel, formatMetric } from "@/lib/views/dashboards/chart-model";
+import { aggregationLabel } from "@/lib/views/dashboards/widget";
+import type { CardEvidenceData } from "@/lib/views/home/card-evidence";
+import { chartNote, limitReading, wrongSideNote } from "@/lib/views/home/evidence-reading";
+import { overTime } from "@/lib/views/home/pictures/choose";
+import { Hero, TEXT } from "./frame";
+import { LineNames, TimeChart } from "./TimeChart";
+
+/** The evidence that is a chart: a widget of a dashboard, and an alert with its limit. */
+
+type Data<K extends CardEvidenceData["kind"]> = Extract<CardEvidenceData, { kind: K }>;
+
+/** This many names stand beside the number; more of them have a row of their own. */
+const NAMES_BESIDE = 3;
+const LONG_FIGURE = 7;
+
+export function ChartEvidence({ projectId, data }: { projectId: string; data: Data<"chart"> }) {
+  const [now] = useState(() => new Date());
+  const drawn = overTime(data);
+  const { query } = data.widget;
+  const measure = query.kind === "sql" ? query.form?.measures[0] : undefined;
+  if (!drawn || !measure) {
+    return (
+      <div className="min-h-70 flex-1">
+        <WidgetBody
+          projectId={projectId}
+          widget={data.widget}
+          result={data.result}
+          range={data.range}
+          filters={{}}
+          fill
+        />
+      </div>
+    );
+  }
+  const { result, unit } = drawn;
+  const model = chartModel(result, measure.aggregation, unit, "line");
+  const [first] = model.series;
+  const metric = getMetric(measure.measure)?.label ?? "The metric";
+  const what = whatOf(metric, measure.aggregation);
+  const named = model.series.length > 1;
+  const note = chartNote({
+    values: first?.values ?? [],
+    ...result,
+    unit,
+    // With more lines, the number is the one of the first.
+    what: named && first?.label ? `${what} of ${first.label}` : what,
+  });
+  const beside = model.series.length <= NAMES_BESIDE && (note?.figure.length ?? 0) <= LONG_FIGURE;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="flex shrink-0 items-start justify-between gap-6">
+        {note ? (
+          <Hero figure={note.figure} what={note.what} detail={note.change} />
+        ) : (
+          <Hero figure="–" what={what} detail="No reading in the last 7 days" />
+        )}
+        {named && beside ? (
+          <LineNames
+            series={model.series}
+            className="shrink-0 flex-col pt-2 @max-[540px]/evidence:hidden"
+          />
+        ) : null}
+      </div>
+      {named ? (
+        <LineNames
+          series={model.series}
+          className={beside ? "flex-wrap @min-[540px]/evidence:hidden" : "flex-wrap"}
+        />
+      ) : null}
+      <TimeChart
+        model={model}
+        result={result}
+        unit={unit}
+        label={`${metric} ${aggregationLabel(measure.aggregation)}`}
+        now={now}
+        className="h-65 @min-[540px]/evidence:h-auto @min-[540px]/evidence:flex-1"
+      />
+      {model.note ? <p className="shrink-0 text-xs text-fg-subtle">{model.note}</p> : null}
+    </div>
+  );
+}
+
+export function AlertEvidence({ data }: { data: Data<"alert"> }) {
+  const [now] = useState(() => new Date());
+  const { chart, rule, threshold, below } = data;
+  const measure = chart?.form.measures[0];
+  const rules = `${rule}.`;
+  if (!chart || !measure) {
+    return (
+      <p className="text-[21px] leading-[30px] tracking-[-0.02em] text-pretty text-fg">{rules}</p>
+    );
+  }
+  const { result } = chart;
+  const metric = getMetric(measure.measure);
+  const unit = metric?.unit ?? "count";
+  const model = chartModel(result, measure.aggregation, unit, "line");
+  const values = model.series[0]?.values ?? [];
+  const { wrongDays, extreme } = limitReading({ values, ...result, threshold, below });
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <p className={`shrink-0 text-pretty text-fg-muted ${TEXT}`}>{rules}</p>
+      {extreme ? (
+        <Hero
+          figure={String(wrongDays)}
+          what={wrongSideNote(wrongDays, below)}
+          detail={`${below ? "Lowest" : "Highest"}: ${formatMetric(extreme.value, unit)}, ${extreme.at}`}
+        />
+      ) : null}
+      <TimeChart
+        model={model}
+        result={result}
+        unit={unit}
+        label={`${metric?.label ?? "The metric"} ${aggregationLabel(measure.aggregation)}`}
+        limit={{ value: threshold, below }}
+        now={now}
+        className="h-65 @min-[540px]/evidence:h-auto @min-[540px]/evidence:flex-1"
+      />
+    </div>
+  );
+}
+
+/** "p95", or the name of the metric for a count, a total and an average. */
+function whatOf(metric: string, aggregation: Parameters<typeof aggregationLabel>[0]): string {
+  return aggregation === "p50" || aggregation === "p95" ? aggregationLabel(aggregation) : metric;
+}

@@ -130,6 +130,37 @@ export function bucketName(start: string, bucket: MetricResult["bucket"]): strin
   return bucket === "hour" ? `${day}, ${start.slice(11, 16)} UTC` : day;
 }
 
+/** One bucket of a chart in words, for a screen reader: its name, then each series. */
+export function bucketText(
+  { buckets, bucket }: Pick<MetricResult, "buckets" | "bucket">,
+  series: readonly Pick<ChartSeries, "label" | "values">[],
+  index: number,
+  unit: MetricUnit,
+): string {
+  const values = series.map(
+    (item) =>
+      `${item.label ? `${item.label} ` : ""}${formatMetric(item.values[index] ?? null, unit)}`,
+  );
+  return `${bucketName(buckets[index] ?? "", bucket)}: ${values.join(", ")}`;
+}
+
+/** The bucket that a key goes to from `cursor`: the arrows, Home and End; null for another key. */
+export function cursorAfter(key: string, cursor: number | null, last: number): number | null {
+  const at = cursor ?? last;
+  switch (key) {
+    case "ArrowLeft":
+      return Math.max(0, at - (cursor === null ? 0 : 1));
+    case "ArrowRight":
+      return Math.min(last, at + 1);
+    case "Home":
+      return 0;
+    case "End":
+      return last;
+    default:
+      return null;
+  }
+}
+
 /**
  * Where a time falls on the buckets: the index of its bucket plus its share of it, so 1.5 is the
  * middle of the second bucket. Null: before the first bucket or after the last one.
