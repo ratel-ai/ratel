@@ -103,8 +103,8 @@ export async function loadHarnessRunPage(
     loadRunResult(run, { arms, agentAnswers, readable }, db, proof),
     shipStatesOf(run, candidates, db),
   ]);
-  const shipments = [...ships.values()].flatMap(({ history }) => history);
-  const track = await loadLiveTrack(run, shipments, arms, tracks);
+  const times = [...ships.values()].flatMap(({ history }) => history);
+  const track = await loadLiveTrack(run, times, arms, tracks);
   return runPageModel({ run, candidates, texts, arms, agentAnswers, result, ships, track });
 }
 

@@ -55,6 +55,8 @@ export function ResultCard({
               allowed={canShip}
               proven={isProven}
               newRun={newRun}
+              before={prompt ? prompt.old : (playbook?.old?.markdown ?? "")}
+              isWorse={live?.verdict === "worse"}
             />
             {prompt && !prompt.inCatalog ? (
               <Link

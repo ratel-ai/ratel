@@ -7,6 +7,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  ne,
   notInArray,
   or,
   sql,
@@ -24,6 +25,7 @@ import {
   harnessArmResults,
   harnessCandidates,
   harnessEvaluations,
+  harnessLiveTexts,
   harnessRuns,
   harnessShipments,
   type NewHarnessRunRow,
@@ -62,7 +64,8 @@ export async function servedTexts(
   { projectId, promptId, baseText }: Pick<HarnessRunRow, "projectId" | "promptId" | "baseText">,
   db: HarnessDb = getDb(),
 ): Promise<string[]> {
-  if (!promptId) return [baseText];
+  const copied = await copiedPrompts(projectId, promptId, db);
+  if (!promptId) return [...new Set([baseText, ...copied])];
   const rows = await db
     .select({ text: promptVersions.text })
     .from(promptVersions)
@@ -73,11 +76,72 @@ export async function servedTexts(
         eq(promptVersions.status, "published"),
       ),
     );
-  return [...new Set([baseText, ...rows.map(({ text }) => text)])];
+  return [...new Set([baseText, ...rows.map(({ text }) => text), ...copied])];
 }
 
-/** The live playbook of a project, with the shipment that put it live. Null: there is none. */
+/** The texts that a person put live by hand, each with the one that it took the place of. */
+async function copiedPrompts(
+  projectId: string,
+  promptId: string | null,
+  db: HarnessDb,
+): Promise<string[]> {
+  const rows = await db
+    .select({
+      candidate: harnessCandidates,
+      baseText: harnessRuns.baseText,
+      editedText: harnessLiveTexts.editedText,
+    })
+    .from(harnessLiveTexts)
+    .innerJoin(harnessCandidates, eq(harnessCandidates.id, harnessLiveTexts.candidateId))
+    .innerJoin(harnessRuns, eq(harnessRuns.id, harnessLiveTexts.runId))
+    .where(
+      and(
+        eq(harnessLiveTexts.projectId, projectId),
+        eq(harnessLiveTexts.kind, "prompt"),
+        ne(harnessLiveTexts.how, "shipped"),
+        promptId === null
+          ? isNull(harnessLiveTexts.promptId)
+          : eq(harnessLiveTexts.promptId, promptId),
+      ),
+    );
+  const texts = await candidateTexts(
+    rows.map(({ candidate }) => candidate),
+    db,
+  );
+  return rows
+    .flatMap(({ candidate, baseText, editedText }) => [
+      baseText,
+      editedText ?? "",
+      texts.get(candidate.id) ?? "",
+    ])
+    .filter((text) => text.trim());
+}
+
+/** The playbook that the agent really has: shipped, or copied by a person. Null: there is none. */
 export async function livePlaybookOf(
+  projectId: string,
+  db: HarnessDb = getDb(),
+): Promise<{ id: string; version: number; playbook: Playbook } | null> {
+  const [row] = await db
+    .select({
+      id: harnessLiveTexts.id,
+      version: harnessLiveTexts.version,
+      playbook: harnessCandidates.playbook,
+    })
+    .from(harnessLiveTexts)
+    .innerJoin(harnessCandidates, eq(harnessCandidates.id, harnessLiveTexts.candidateId))
+    .where(
+      and(
+        eq(harnessLiveTexts.projectId, projectId),
+        eq(harnessLiveTexts.kind, "playbook"),
+        isNull(harnessLiveTexts.endedAt),
+      ),
+    );
+  return row?.playbook ? { ...row, version: row.version ?? 0, playbook: row.playbook } : null;
+}
+
+/** The playbook that Ratel serves to the SDKs, with the shipment that put it live. Null: there is none. */
+export async function servedPlaybookOf(
   projectId: string,
   db: HarnessDb = getDb(),
 ): Promise<{ id: string; version: number; playbook: Playbook } | null> {

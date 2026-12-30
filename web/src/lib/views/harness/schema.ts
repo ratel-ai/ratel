@@ -19,6 +19,7 @@ import { prompts, promptVersions } from "@/lib/catalog/agent-config/schema";
 import { projects } from "@/lib/platform/projects/schema";
 import type { EvalScorer } from "@/lib/views/evals/domain/eval";
 import type { DecisionCode, DecisionNumbers, DecisionOutcome } from "./decide";
+import type { Sides } from "./track";
 import type {
   ArmName,
   CandidateKind,
@@ -164,6 +165,9 @@ export const harnessCandidates = pgTable(
     promptText: text("prompt_text"),
     playbook: jsonb("playbook").$type<Playbook>(),
     summary: text("summary").notNull().default(""),
+    /** When Ratel last looked for a copy of the text in new traces, and the end of the last task that it read. */
+    lookedAt: timestamp("looked_at", { withTimezone: true }),
+    lookedUntil: timestamp("looked_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -504,6 +508,61 @@ export const harnessDecisions = pgTable(
   ],
 );
 
+/**
+ * Each time that a text of Harness was live in the agent: `shipped` by Ratel, `seen` in new traces after
+ * a person copied it, or `marked` as live by a person. A part has one open row (no `ended_at`). It keeps
+ * the comparison of live quality before and after, because the scores are deleted with their traces.
+ */
+export const harnessLiveTexts = pgTable(
+  "harness_live_texts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => harnessCandidates.id, { onDelete: "cascade" }),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<CandidateKind>().notNull(),
+    promptId: uuid("prompt_id").references(() => prompts.id, { onDelete: "cascade" }),
+    how: text("how").$type<LiveHow>().notNull(),
+    /** Whether the traces have the text as it is, or with small edits. Null: nobody compared it. */
+    match: text("match").$type<"exact" | "close">(),
+    /** The live version of the prompt, or the number of the playbook. Null: a prompt that Ratel does not publish. */
+    version: integer("version"),
+    /** The text that is really live, when a person edited the copy of a prompt. */
+    editedText: text("edited_text"),
+    liveAt: timestamp("live_at", { withTimezone: true }).notNull(),
+    liveBy: text("live_by"),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    endedHow: text("ended_how").$type<"replaced" | "gone" | "taken_back">(),
+    /** The live quality after it, against the days before. Null: not known yet. */
+    verdict: text("verdict").$type<"better" | "no_change" | "worse" | "not_enough_data">(),
+    sides: jsonb("sides").$type<Sides>(),
+    /** When the comparison ended. Null: it goes on. */
+    comparedAt: timestamp("compared_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("harness_live_texts_project_idx").on(t.projectId, t.liveAt),
+    index("harness_live_texts_candidate_idx").on(t.candidateId, t.liveAt),
+    uniqueIndex("harness_live_texts_open_idx")
+      .on(t.projectId, t.kind, sql`coalesce(${t.promptId}, '00000000-0000-0000-0000-000000000000')`)
+      .where(sql`${t.endedAt} is null`),
+    check("harness_live_texts_kind_check", sql`${t.kind} in ('prompt', 'playbook')`),
+    check("harness_live_texts_how_check", sql`${t.how} in ('shipped', 'seen', 'marked')`),
+    check("harness_live_texts_ended_check", sql`(${t.endedAt} is null) = (${t.endedHow} is null)`),
+    check(
+      "harness_live_texts_verdict_check",
+      sql`${t.verdict} in ('better', 'no_change', 'worse', 'not_enough_data')`,
+    ),
+  ],
+);
+
+export type LiveHow = "shipped" | "seen" | "marked";
+export type HarnessLiveTextRow = typeof harnessLiveTexts.$inferSelect;
 export type HarnessDecisionRow = typeof harnessDecisions.$inferSelect;
 export type HarnessShipmentRow = typeof harnessShipments.$inferSelect;
 export type HarnessRunRow = typeof harnessRuns.$inferSelect;

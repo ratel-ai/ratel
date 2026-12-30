@@ -41,3 +41,17 @@ export const NEW_TOOL_DAYS = 14;
 export const ROUND_EVERY_DAYS = 7;
 /** After this many rounds of a part with no gain, Ratel waits until something changes. */
 export const ROUNDS_WITHOUT_GAIN = 2;
+/** The days after a round in which Ratel looks for its text in new traces. */
+export const LOOK_DAYS = 60;
+/** The minutes between two looks for a copied text. */
+export const LOOK_EVERY_MINUTES = 10;
+/** A copied text is live when this many new tasks have it: one can be a test. */
+export const SEEN_TASKS = 3;
+/** A copied text is gone when this many of the newest tasks do not have it, and this many hours went by. */
+export const GONE_TASKS = 20;
+export const GONE_HOURS = 24;
+/** The newest tasks that one look reads, and the newest texts of a part that it looks for. */
+export const LOOK_TASKS = 30;
+export const LOOK_TEXTS = 3;
+/** The share of the words of a text that a close copy keeps, in their order. */
+export const CLOSE_KEPT = 0.9;

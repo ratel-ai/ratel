@@ -11,14 +11,16 @@ import { type LiveScoringResult, projectsWithPartOn, scoreLiveTasks } from "./li
 import { harnessSpendSince, listOpenHarnessRuns, markReported, unreportedRuns } from "./queries";
 import { ADVANCE_HARNESS_RUN_JOB, type AdvancePayload, queueHarnessRun } from "./queue";
 import { advanceHarnessRun } from "./run";
+import { lookAtLiveTexts, projectsToLookAt, type SightResult } from "./sight";
 import { tellRoundEnd, watchProject } from "./watch";
-import { liveHarnessDeps, liveScoringDeps, liveWatchDeps } from "./wiring";
+import { liveHarnessDeps, liveScoringDeps, liveSightDeps, liveWatchDeps } from "./wiring";
 
 /**
  * What the Harness optimizer contributes to the background machinery (ADR-0039): the job
  * `advance_harness_run`, a drain step that queues it again for each open run, because a run
  * waits for its eval runs between two jobs, one that gives the cost of the ended runs to the edition,
- * one that scores live tasks for the parts that are on, and one that looks at the quality once a day. Each reads the `harness` switch: off,
+ * one that scores live tasks for the parts that are on, one that looks at the quality once a day, and one that
+ * looks for copied texts in new traces and compares what went live. Each reads the `harness` switch: off,
  * nothing runs, and an open run stays where it is.
  */
 
@@ -40,6 +42,9 @@ export type HarnessRegistrationDeps = {
   scoreLive: (projectId: string) => Promise<LiveScoringResult>;
   /** Looks at the quality of a project, at most once a day. */
   watch: (projectId: string) => Promise<{ outcome: string } | null>;
+  /** The projects with a text that can be live. */
+  listToLookAt: () => Promise<string[]>;
+  lookAt: (projectId: string) => Promise<SightResult>;
   /** The ended runs whose cost the edition does not have yet. */
   listUnreported: () => ReturnType<typeof unreportedRuns>;
   report: HarnessTrainingPort["recordRound"];
@@ -125,6 +130,28 @@ export function createHarnessRegistration(deps: HarnessRegistrationDeps): Regist
         },
       },
       {
+        // Before the watch, which starts no round while a new text is compared.
+        name: "harness_live_texts",
+        phase: "after",
+        run: async () => {
+          const total = { harnessTextsSeen: 0, harnessTextsCompared: 0 };
+          if (deps.offForAll()) return total;
+          const deadline = Date.now() + LIVE_MS;
+          for (const projectId of await deps.listToLookAt()) {
+            if (Date.now() >= deadline) break;
+            try {
+              if (!(await deps.enabled(projectId))) continue;
+              const { seen, compared } = await deps.lookAt(projectId);
+              total.harnessTextsSeen += seen;
+              total.harnessTextsCompared += compared;
+            } catch (err) {
+              logger.error({ err, project_id: projectId }, "harness_live_texts_failed");
+            }
+          }
+          return total;
+        },
+      },
+      {
         name: "harness_watch",
         phase: "after",
         run: async () => {
@@ -164,6 +191,8 @@ export const harnessRegistration: Registration = createHarnessRegistration({
     return result;
   },
   watch: (projectId) => watchProject(projectId, liveWatchDeps()),
+  listToLookAt: () => projectsToLookAt(new Date(), LIMIT, getDb()),
+  lookAt: (projectId) => lookAtLiveTexts(projectId, liveSightDeps()),
   listOn: () => projectsWithPartOn(getDb()),
   scoreLive: (projectId) => scoreLiveTasks(projectId, liveScoringDeps()),
   listUnreported: () => unreportedRuns(LIMIT),

@@ -65,7 +65,7 @@ export function HarnessRunView({
       {live ? (
         <Section
           title="On live traffic"
-          description="Your own scorers, on the runs from the 7 days before and the 7 days after the ship."
+          description="Your own scorers, on the runs from the 7 days before and the 7 days after it went live."
         >
           <LiveResult live={live} />
         </Section>

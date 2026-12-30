@@ -15,32 +15,36 @@ import { wilsonInterval } from "@/lib/readings/stats";
 import { sandboxRuns } from "@/lib/views/sandboxes/schema";
 import { traceScorers } from "@/lib/views/scorers/schema";
 import type { HarnessDb } from "./queries";
-import type { HarnessArmResultRow, HarnessRunRow, HarnessShipmentRow } from "./schema";
+import type { HarnessArmResultRow, HarnessLiveTextRow, HarnessRunRow } from "./schema";
+import { SURE_Z } from "./thresholds";
 import type { ArmName, CandidateKind } from "./types";
 
 /**
- * What a run shipped, on live traffic (ADR-0039): the pass rate of the project's own scorers before
- * and after the ship, beside the pass rates that the arms predicted. It is computed on each read
+ * A text of Harness on live traffic (ADR-0039): the pass rate of the project's own scorers before
+ * and after it went live, beside the pass rates that the arms predicted. It is computed on each read
  * from the stored scores, so it calls no model and keeps nothing.
  */
 
-/** Enough runs after the ship, or this time, whichever comes first. */
+/** Enough runs after it went live, or this time, whichever comes first. */
 export const ENOUGH_RUNS = 20;
 const DAY_MS = 86_400_000;
 export const WINDOW_MS = 7 * DAY_MS;
 
 export type Tally = { runs: number; passed: number; passRate: number | null };
 export type Sides = { before: Tally; after: Tally };
-export type TrackVerdict = "better" | "worse" | "not_enough_data";
+/** `no_change`: there are enough tasks, and chance alone can make the difference. */
+export type TrackVerdict = "better" | "no_change" | "worse" | "not_enough_data";
+/** A time that a candidate was live, shipped or copied. */
+export type LiveTime = Pick<HarnessLiveTextRow, "kind" | "how" | "version" | "liveAt" | "endedAt">;
 
 export type LiveTrack = {
   /** What went live, as the arm that predicted it. */
   arm: CandidateKind;
-  /** From when the runs count as after the ship. */
-  shippedAt: Date;
+  /** From when the runs count as after. */
+  liveAt: Date;
   /** The pass rates of the eval. Null: the arm has no score. */
   predicted: { before: number | null; after: number | null };
-  /** The scored runs after the ship until now. */
+  /** The scored runs since then. */
   runs: number;
   /** Null until there are enough runs, or 7 days, and runs on both sides. */
   measured: Sides | null;
@@ -55,7 +59,7 @@ export type LiveScores = {
   /** A run passes when each scorer that scored it passed. */
   total: Sides;
   scorers: Array<{ id: string; name: string } & Sides>;
-  /** The scored runs after the ship, also with a scorer that has no result from before it. */
+  /** The scored runs after it, also with a scorer that has no result from before it. */
   afterAny: number;
 };
 
@@ -68,33 +72,38 @@ export type TrackPlan = {
   prompt: { name: string; before: number; after: number } | null;
 };
 
-/** `shipments`: each time that the candidate of the run went live. Null: it never did. */
+/** `times`: each time that the candidate of the run went live. Null: it never did. */
 export function trackPlan(
   run: Pick<HarnessRunRow, "promptName" | "baseVersion">,
-  shipments: readonly HarnessShipmentRow[],
+  times: readonly LiveTime[],
   now: Date,
 ): TrackPlan | null {
-  const all = shipments.toSorted((a, b) => a.shippedAt.getTime() - b.shippedAt.getTime());
+  const all = times.toSorted((a, b) => a.liveAt.getTime() - b.liveAt.getTime());
   const last = all.at(-1);
   if (!last) return null;
-  const { kind, shippedAt, endedAt } = last;
+  const { kind, how, version, liveAt, endedAt } = last;
   // The time that the same playbook was live earlier is not "before".
   const earlier = all.slice(0, -1).flatMap((one) => one.endedAt?.getTime() ?? []);
   return {
     arm: kind,
     before: {
-      from: new Date(Math.max(shippedAt.getTime() - WINDOW_MS, ...earlier)),
-      to: shippedAt,
+      from: new Date(Math.max(liveAt.getTime() - WINDOW_MS, ...earlier)),
+      to: liveAt,
     },
     after: {
-      from: shippedAt,
+      from: liveAt,
       to: new Date(
-        Math.min(now.getTime(), shippedAt.getTime() + WINDOW_MS, endedAt?.getTime() ?? Infinity),
+        Math.min(now.getTime(), liveAt.getTime() + WINDOW_MS, endedAt?.getTime() ?? Infinity),
       ),
     },
     prompt:
-      kind === "prompt" && run.promptName !== null && run.baseVersion !== null
-        ? { name: run.promptName, before: run.baseVersion, after: last.version }
+      // The agent does not read a copied prompt from the Catalog, so no trace names its version.
+      kind === "prompt" &&
+      how === "shipped" &&
+      run.promptName !== null &&
+      run.baseVersion !== null &&
+      version !== null
+        ? { name: run.promptName, before: run.baseVersion, after: version }
         : null,
   };
 }
@@ -110,7 +119,7 @@ export function trackOf(
   const rateOf = (arm: ArmName) => arms.find((one) => one.arm === arm)?.passRate ?? null;
   const base = {
     arm: plan.arm,
-    shippedAt: plan.after.from,
+    liveAt: plan.after.from,
     predicted: { before: rateOf("baseline"), after: rateOf(plan.arm) },
     runs: after.runs,
   };
@@ -126,25 +135,26 @@ export function trackOf(
   const named = plan.prompt ? " that name the version of this prompt" : "";
   if (after.runs === 0 && scores.afterAny > 0) {
     return waiting(
-      `No scorer has a pass or a fail from the 7 days before the ship${named ? `, on runs${named}` : ""}.`,
+      `No scorer has a pass or a fail from the 7 days before it went live${named ? `, on runs${named}` : ""}.`,
     );
   }
   if (after.runs < ENOUGH_RUNS && !over) {
     return waiting(
-      `${after.runs} of ${ENOUGH_RUNS} scored runs${named} since the ship. The result comes with ${ENOUGH_RUNS} runs or after 7 days.`,
+      `${after.runs} of ${ENOUGH_RUNS} scored runs${named} since it went live. The result comes with ${ENOUGH_RUNS} runs or after 7 days.`,
     );
   }
   if (after.runs === 0)
-    return waiting(`There are no scored runs${named} from the time after the ship.`);
-  const verdict = compared(before, after);
+    return waiting(`There are no scored runs${named} from the time after it went live.`);
+  // Each look before the end is one more chance to be wrong, so it needs a clearer difference.
+  const verdict = compared(before, after, over ? undefined : SURE_Z);
   return {
     ...base,
     measured: scores.total,
     verdict,
     message:
-      verdict === "not_enough_data"
-        ? "Not enough data to tell better from worse. Chance alone can make this difference."
-        : `${verdict === "better" ? "Better" : "Worse"} on live traffic than before the ship.`,
+      verdict === "better" || verdict === "worse"
+        ? `${verdict === "better" ? "Better" : "Worse"} on live traffic than before it went live.`
+        : "No clear change on live traffic. Chance alone can make this difference.",
     scorers: scores.scorers,
   };
 }
@@ -161,7 +171,7 @@ export function compared(before: Tally, after: Tally, z?: number): TrackVerdict 
   const change = to - from;
   if (change - Math.hypot(to - b.low, a.high - from) > 0) return "better";
   if (change + Math.hypot(b.high - to, from - a.low) < 0) return "worse";
-  return "not_enough_data";
+  return "no_change";
 }
 
 export type TrackDeps = {
@@ -182,17 +192,17 @@ export function liveTrackDeps(db: HarnessDb = getDb()): TrackDeps {
 const logger = getLogger("harness/track");
 
 /**
- * The track of a run. Null: it shipped nothing. `unavailable`: the scores could not be read, which
+ * The track of a run. Null: nothing of it went live. `unavailable`: the scores could not be read, which
  * must not hide the results of the run.
  */
 export async function loadLiveTrack(
   run: HarnessRunRow,
-  shipments: readonly HarnessShipmentRow[],
+  times: readonly LiveTime[],
   arms: readonly HarnessArmResultRow[],
   deps: TrackDeps,
 ): Promise<LiveTrack | "unavailable" | null> {
   const now = deps.now();
-  const plan = trackPlan(run, shipments, now);
+  const plan = trackPlan(run, times, now);
   if (!plan) return null;
   try {
     return trackOf(plan, arms, await deps.scores(run.projectId, plan), now);

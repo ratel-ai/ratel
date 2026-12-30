@@ -313,6 +313,8 @@ test("a start that cannot run says why, and with the switch off nothing answers"
     ["get_harness_run", { runId: run.id }],
     ["approve_harness_candidate", { candidateId: run.id }],
     ["withdraw_harness_playbook", { candidateId: run.id }],
+    ["mark_harness_live", { candidateId: run.id }],
+    ["take_back_harness_text", { candidateId: run.id }],
   ] as const) {
     assert.equal((await errorOf(off.call(id, params))).error, "forbidden", id);
   }
@@ -438,7 +440,7 @@ test("a candidate is approved and shipped over MCP, but not by the project agent
   const after = await t.read("get_harness_run", { runId: second.id });
   assert.equal(after.candidates[0].ship.state, "live");
   assert.deepEqual(
-    [after.live.arm, after.live.verdict, after.live.predicted, after.live.runsAfterShip],
+    [after.live.arm, after.live.verdict, after.live.predicted, after.live.runsAfter],
     ["playbook", "better", { before: 0, after: 1 }, 30],
   );
   assert.deepEqual(
@@ -455,6 +457,20 @@ test("a candidate is approved and shipped over MCP, but not by the project agent
   assert.equal(again.error, "conflict");
   const { ship } = await candidateOf(second.id);
   assert.deepEqual([ship.state, ship.endedAt], ["ended", withdrawn.endedAt]);
+
+  // A person copies the playbook, and puts the text from before back.
+  const act = { candidateId: playbook.id };
+  for (const id of ["mark_harness_live", "take_back_harness_text"]) {
+    const refusedAgent = await t.call(id, act, agent);
+    assert.ok(!refusedAgent.ok && refusedAgent.error === "forbidden", id);
+  }
+  assert.equal((await t.read("mark_harness_live", act)).already, false);
+  const marked = (await candidateOf(second.id)).ship;
+  assert.deepEqual([marked.state, marked.live.how, marked.live.endedAt], ["live", "marked", null]);
+  const back = await t.read("take_back_harness_text", act);
+  assert.deepEqual([back.how, back.version], ["marked", null]);
+  const backPrompt = await t.read("take_back_harness_text", { candidateId: prompt.id });
+  assert.deepEqual([backPrompt.kind, backPrompt.version], ["prompt", t.prompt.version + 2]);
   const missing = await t.call("approve_harness_candidate", { candidateId: run.id });
   assert.ok(!missing.ok);
   assert.equal(missing.error, "not_found");

@@ -13,7 +13,7 @@ import { playbookSection } from "./playbook";
 import { proofOf, type RunProof, rulesOf } from "./proof";
 import type { AgentAnswers } from "./queries";
 import { partOfRun } from "./run-part";
-import type { HarnessArmResultRow, HarnessCandidateRow, HarnessRunRow } from "./schema";
+import type { HarnessArmResultRow, HarnessCandidateRow, HarnessRunRow, LiveHow } from "./schema";
 import { neededToProve, type Separation, separation } from "./separation";
 import type { ShipState } from "./ship";
 import type { LiveTrack, Tally } from "./track";
@@ -162,8 +162,9 @@ export type LiveRow = {
 export type LiveRate = { rate: number | null; runs: number | null };
 export type LiveView = {
   /** Null: the scores could not be read. */
-  shippedAt: string | null;
+  liveAt: string | null;
   what: string | null;
+  verdict: LiveTrack["verdict"] | null;
   tone: StateTone;
   message: string;
   /** The prediction and, when there is enough data, the measure and each scorer in it. */
@@ -175,6 +176,7 @@ export type ShipView = {
   kind: CandidateKind;
   state: ShipState["state"];
   canShip: boolean;
+  canMark: boolean;
   reason: string | null;
   /** The part that changed after the run started, so the scores are about an older agent. */
   changed: CandidateKind | null;
@@ -183,6 +185,14 @@ export type ShipView = {
   shippedAt: string | null;
   /** When a playbook stopped being live. */
   endedAt: string | null;
+  /** The newest time that it was live, shipped or copied. Null: Ratel saw none. */
+  live: {
+    how: LiveHow;
+    /** "close": the traces have it with small edits. */
+    match: "exact" | "close" | null;
+    since: string;
+    until: string | null;
+  } | null;
 };
 
 export type StandInView = {
@@ -386,6 +396,7 @@ function playbookView(
 
 const VERDICT_TONES: Record<LiveTrack["verdict"], StateTone> = {
   better: "success",
+  no_change: "neutral",
   worse: "danger",
   not_enough_data: "neutral",
 };
@@ -393,8 +404,9 @@ const VERDICT_TONES: Record<LiveTrack["verdict"], StateTone> = {
 function liveView(track: LiveTrack | "unavailable"): LiveView {
   if (track === "unavailable") {
     return {
-      shippedAt: null,
+      liveAt: null,
       what: null,
+      verdict: null,
       tone: "warning",
       message: "The live scores could not be read. Load the page again.",
       rows: [],
@@ -405,7 +417,8 @@ function liveView(track: LiveTrack | "unavailable"): LiveView {
   const live = ({ passRate, runs }: Tally): LiveRate => ({ rate: passRate, runs });
   return {
     tone: VERDICT_TONES[verdict],
-    shippedAt: track.shippedAt.toISOString(),
+    verdict,
+    liveAt: track.liveAt.toISOString(),
     what: ARMS[track.arm].what,
     message: track.message,
     rows: [
@@ -441,16 +454,26 @@ function shipView(
   ships: ReadonlyMap<string, ShipState>,
 ): ShipView {
   const ship = ships.get(id);
+  const newest = ship?.history[0];
   return {
     candidateId: id,
     kind,
     state: ship?.state ?? "closed",
     canShip: ship?.canShip ?? false,
+    canMark: ship?.canMark ?? false,
     reason: ship?.reason ?? null,
     changed: ship?.changed ?? null,
     version: ship?.shipment?.version ?? null,
     shippedAt: ship?.shipment?.shippedAt.toISOString() ?? null,
     endedAt: ship?.shipment?.endedAt?.toISOString() ?? null,
+    live: newest
+      ? {
+          how: newest.how,
+          match: newest.match,
+          since: newest.liveAt.toISOString(),
+          until: newest.endedAt?.toISOString() ?? null,
+        }
+      : null,
   };
 }
 

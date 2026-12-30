@@ -20,16 +20,16 @@ const COLUMNS: readonly Column<LiveRow>[] = [
   { id: "after", header: "After", align: "right", cell: ({ after }) => rateCell(after) },
 ];
 
-/** What the candidate does after its ship, beside what the eval predicted. */
+/** What the candidate does after it went live, beside what the eval predicted. */
 export function LiveResult({ live }: { live: LiveView }) {
   return (
     <>
       <p className="text-ui" data-live={live.tone}>
         <StatusDot tone={live.tone} label={live.message} />
       </p>
-      {live.shippedAt ? (
+      {live.liveAt ? (
         <p className="text-ui text-fg-muted">
-          {live.what}, live since {formatTimestamp(live.shippedAt)}
+          {live.what}, live since {formatTimestamp(live.liveAt)}
         </p>
       ) : null}
       {live.rows.length > 0 ? (

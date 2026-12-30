@@ -36,8 +36,10 @@ import type { HarnessDeps } from "./run";
 import { promptBase } from "./run-part";
 import type { SettingsDeps } from "./settings";
 import type { ShipDeps } from "./ship";
+import type { SightDeps } from "./sight";
 import type { StartHarnessDeps } from "./start";
 import { MIN_RULES } from "./thresholds";
+import { liveTrackDeps } from "./track";
 import type { WatchDeps } from "./watch";
 
 /** The newest turns that show if the traces share a prompt. */
@@ -130,6 +132,29 @@ export function liveWatchDeps(): WatchDeps {
   };
 }
 
+async function recordedSystems(projectId: string, turnIds: readonly string[], db: HarnessDb) {
+  const recordings = await loadRecordings(projectId, turnIds, db);
+  return new Map(
+    [...recordings].map(([turnId, { run, calls }]) => [
+      turnId,
+      {
+        startedAt: new Date(run.startedAt),
+        system: readRecording(run, calls)?.system ?? null,
+      },
+    ]),
+  );
+}
+
+export function liveSightDeps(): SightDeps {
+  const db = getDb();
+  return {
+    ...liveTrackDeps(db),
+    readContent: contentOptIn,
+    systems: (projectId, turnIds) => recordedSystems(projectId, turnIds, db),
+    tell: (notice) => addNotice(notice, db),
+  };
+}
+
 export function liveSettingsDeps(): SettingsDeps {
   const db = getDb();
   return {
@@ -139,14 +164,12 @@ export function liveSettingsDeps(): SettingsDeps {
     async tracesSharePrompt(projectId) {
       if (!(await contentOptIn(projectId))) return false;
       const turns = await recentTurns(projectId, db, SHARED_PROMPT_TURNS);
-      const recordings = await loadRecordings(
+      const recorded = await recordedSystems(
         projectId,
         turns.map(({ id }) => id),
         db,
       );
-      const systems = [...recordings.values()].map(
-        ({ run, calls }) => readRecording(run, calls)?.system ?? null,
-      );
+      const systems = [...recorded.values()].map(({ system }) => system);
       return promptBase("prompt", null, systems).ok;
     },
   };

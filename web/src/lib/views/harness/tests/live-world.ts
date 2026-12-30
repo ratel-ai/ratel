@@ -22,6 +22,8 @@ export type Traffic = {
   tool?: (index: number) => string;
   toolFails?: (index: number) => boolean;
   model?: (index: number) => string;
+  /** The version of the Catalog prompt "support" that the tasks name. */
+  promptVersion?: number;
 };
 
 /** Every nth task, so a rate is exact. */
@@ -32,7 +34,7 @@ let traces = 0;
 /** Closed turns with their traces and a score of each rule. Returns the trace ids. */
 export async function seedTraffic(
   { db, projectId, now, rules }: { db: HarnessDb; projectId: string; now: Date; rules: string[] },
-  { days, tasks, fails, topic, tool, toolFails, model }: Traffic,
+  { days, tasks, fails, topic, tool, toolFails, model, promptVersion }: Traffic,
 ): Promise<string[]> {
   const [first, last] = days;
   const step = ((first - last) * DAY_MS) / (tasks + 1);
@@ -92,7 +94,9 @@ export async function seedTraffic(
           endedAt: at,
           durationMs: 1,
           statusCode: toolFails?.(index) ? 2 : 0,
-          attributes: {},
+          attributes: promptVersion
+            ? { "ratel.prompt.name": "support", "ratel.prompt.version": String(promptVersion) }
+            : {},
         }) as NewOtelSpan & { projectId: string },
     ),
   );

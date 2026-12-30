@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { getPrompt, listPrompts } from "@/lib/catalog/agent-config/queries";
 import { promptVersions } from "@/lib/catalog/agent-config/schema";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
+import { copiedPromptOf } from "./live-texts";
 import { checkFunds, type RoundFunds } from "./month-budget";
 import {
   getHarnessRun,
@@ -102,11 +103,17 @@ export async function startHarnessRun(
     );
   }
   const playbook = await livePlaybookOf(projectId, deps.db);
+  const copied = await copiedPromptOf(
+    projectId,
+    base && { id: base.promptId, version: base.baseVersion },
+    deps.db,
+  );
   const run = await insertHarnessRun(
     {
       projectId,
       organizationId,
       ...(base ?? { baseText: "" }),
+      ...(copied ? { baseText: copied.text } : {}),
       part,
       methods: [methodOf(part)],
       basePlaybook: playbook?.playbook ?? null,

@@ -25,7 +25,7 @@ export type PartChoice = {
 type Result = Pick<LearnedResult, "candidate"> & {
   run: Pick<LearnedResult["run"], "id" | "promptId" | "outcomeCode">;
   arms: readonly Pick<LearnedResult["arms"][number], "arm" | "passRate" | "caseResults">[];
-  ship: Pick<LearnedResult["ship"], "state" | "shipment" | "changed">;
+  ship: Pick<LearnedResult["ship"], "state" | "shipment" | "history" | "changed">;
 };
 
 /**
@@ -39,7 +39,7 @@ export function waitingRuns(newestFirst: readonly Result[]): Map<CandidateKind, 
   for (const { run, candidate, arms, ship } of newestFirst) {
     const subject = candidate.kind === "playbook" ? "playbook" : `prompt:${run.promptId}`;
     if (settled.has(subject)) continue;
-    if (ship.shipment) {
+    if (ship.shipment || ship.history.length > 0) {
       settled.add(subject);
       continue;
     }
@@ -132,7 +132,7 @@ function resultState(
   if (verdict === "worse") return { label: "Worse than before", tone: "danger" };
   if (verdict === "close") return { label: "No clear gain", tone: "neutral" };
   if (ship.changed) return { label: "Out of date", tone: "warning" };
-  if (ship.shipment) return { label: "Not live now", tone: "neutral" };
+  if (ship.history.length > 0) return { label: "Not live now", tone: "neutral" };
   return { label: "Ready to copy", tone: "success" };
 }
 

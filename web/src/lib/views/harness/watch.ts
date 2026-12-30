@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, lt } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNull, lt, or } from "drizzle-orm";
 import { listPrompts } from "@/lib/catalog/agent-config/queries";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import type { ProjectNotice } from "@/lib/views/alerts/notices";
@@ -23,10 +23,11 @@ import { type ApprovedRule, approvedRules } from "./rules";
 import { partOfRun } from "./run-part";
 import {
   type HarnessDecisionRow,
+  type HarnessLiveTextRow,
   type HarnessRunRow,
   harnessDecisions,
+  harnessLiveTexts,
   harnessRuns,
-  harnessShipments,
 } from "./schema";
 import { settingsOf } from "./settings";
 import { openRunText, type StartHarnessDeps, startHarnessRun } from "./start";
@@ -335,11 +336,18 @@ async function brakeOf(
       message: `A tested version of the ${waiting} waits for you. Ratel starts no round before you decide.`,
     };
   }
-  const live = await comparingNow(projectId, now, db);
-  if (live) {
+  const live = await newestLiveText(projectId, now, db);
+  const newPart = live && PART_TITLES[live.kind].toLowerCase();
+  if (live?.verdict === "worse") {
+    return {
+      code: "worse_live",
+      message: `The new ${newPart} is worse on live traffic. Decide about it first: put the version before back, or start a round by hand.`,
+    };
+  }
+  if (live && now.getTime() - live.liveAt.getTime() < RECENT_DAYS * DAY_MS) {
     return {
       code: "comparing",
-      message: `The new ${live} is live for less than ${RECENT_DAYS} days, and Ratel still compares it.`,
+      message: `The new ${newPart} is live for less than ${RECENT_DAYS} days, and Ratel still compares it.`,
     };
   }
   const rounds = (
@@ -386,10 +394,25 @@ async function changedSinceRound(
   db: HarnessDb,
 ): Promise<boolean> {
   if (!run) return false;
-  const [prompts, playbook] = await Promise.all([
+  const [prompts, playbook, moved] = await Promise.all([
     listPrompts(run.projectId, { status: "published" }, db),
     livePlaybookOf(run.projectId, db),
+    db
+      .select({ id: harnessLiveTexts.id })
+      .from(harnessLiveTexts)
+      .where(
+        and(
+          eq(harnessLiveTexts.projectId, run.projectId),
+          or(
+            gte(harnessLiveTexts.liveAt, run.createdAt),
+            gte(harnessLiveTexts.endedAt, run.createdAt),
+          ),
+        ),
+      )
+      .limit(1),
   ]);
+  // A copied prompt changes no version.
+  if (moved.length > 0) return true;
   const live = prompts.find(({ id }) => id === run.promptId);
   if ((live?.version ?? null) !== run.baseVersion) return true;
   if ((playbook?.version ?? null) !== run.basePlaybookVersion) return true;
@@ -398,21 +421,25 @@ async function changedSinceRound(
   return run.rules !== null && textOf(run.rules) !== textOf(approved.map(({ asEval }) => asEval));
 }
 
-/** The part that went live a short time ago, so its effect is not known yet. */
-async function comparingNow(projectId: string, now: Date, db: HarnessDb): Promise<string | null> {
+/** The text that went live last and still is, while its effect counts for the decision. */
+async function newestLiveText(
+  projectId: string,
+  now: Date,
+  db: HarnessDb,
+): Promise<Pick<HarnessLiveTextRow, "kind" | "verdict" | "liveAt"> | null> {
   const [newest] = await db
-    .select({ kind: harnessShipments.kind })
-    .from(harnessShipments)
+    .select()
+    .from(harnessLiveTexts)
     .where(
       and(
-        eq(harnessShipments.projectId, projectId),
-        isNull(harnessShipments.endedAt),
-        gt(harnessShipments.shippedAt, new Date(now.getTime() - RECENT_DAYS * DAY_MS)),
+        eq(harnessLiveTexts.projectId, projectId),
+        isNull(harnessLiveTexts.endedAt),
+        gt(harnessLiveTexts.liveAt, new Date(now.getTime() - NORMAL_DAYS * DAY_MS)),
       ),
     )
-    .orderBy(desc(harnessShipments.shippedAt))
+    .orderBy(desc(harnessLiveTexts.liveAt))
     .limit(1);
-  return newest ? PART_TITLES[newest.kind].toLowerCase() : null;
+  return newest ?? null;
 }
 
 /** Tells the people that a round that Ratel started has a tested version for them, or that it has none. */

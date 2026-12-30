@@ -33,6 +33,7 @@ export type DecisionCode =
   | "many_prompts"
   | "open_round"
   | "result_waits"
+  | "worse_live"
   | "comparing"
   | "round_this_week"
   | "no_gain_twice"

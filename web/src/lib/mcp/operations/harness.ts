@@ -75,6 +75,7 @@ import {
   type TrackDeps,
 } from "@/lib/views/harness/track";
 import { listDecisions } from "@/lib/views/harness/watch";
+import { markLive, takeBack } from "@/lib/views/harness/way-back";
 import { liveSettingsDeps, liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
 
 /**
@@ -364,6 +365,68 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       },
     }),
     defineOperation({
+      id: "mark_harness_live",
+      domain: "writes",
+      title: "Say that a copied harness text is live",
+      description:
+        "Keep that a person copied a candidate into the agent's own code and that it is live from now. Ratel sees a copied text by itself when the traces hold the system prompt: use this when they do not. Ratel then compares live quality before and after, and the next run starts from this text. It changes nothing in the agent. Call it only after a person said that the text is live.",
+      keywords: ["copied prompt", "copied playbook", "i put it live", "went live"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        candidateId: uuidParam().describe("The candidate id, from get_harness_run."),
+      }),
+      async execute(ctx, { candidateId }) {
+        await requireEnabled(deps, ctx);
+        requirePerson(ctx, "say that a text is live");
+        const marked = await markLive(
+          { projectId: ctx.projectId, candidateId, actor: requester(ctx.auth) },
+          deps.ship(),
+        );
+        if (!marked.ok) throw shipRefusal(marked);
+        const { live, already } = marked;
+        return {
+          data: { candidateId, kind: live.kind, liveAt: live.liveAt.toISOString(), already },
+          hint: "get_harness_run has the comparison of live quality.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "take_back_harness_text",
+      domain: "writes",
+      title: "Put the version before a harness text back",
+      description:
+        "Take back a candidate that is live. Shipped: the text from before goes live again as a new version, a prompt in the Catalog and a playbook in GET /v1/agent-config. Copied: Ratel cannot change the agent's code, so this keeps that the person put the old text back; baseText or basePlaybook of get_harness_run has it. The cases that got worse guard the next run. It changes what the live agent reads: call it only after a person said yes.",
+      keywords: ["roll back", "restore prompt", "worse on live traffic", "undo harness"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        candidateId: uuidParam().describe("The candidate that is live, from get_harness_run."),
+      }),
+      async execute(ctx, { candidateId }) {
+        await requireEnabled(deps, ctx);
+        requirePerson(ctx, "put a version back");
+        const back = await takeBack(
+          { projectId: ctx.projectId, candidateId, actor: requester(ctx.auth) },
+          deps.ship(),
+        );
+        if (!back.ok) throw shipRefusal(back);
+        const { live, version } = back;
+        return {
+          data: {
+            candidateId,
+            kind: live.kind,
+            how: live.how,
+            // The new version that has the text from before. Null: nothing is in its place.
+            version,
+            endedAt: live.endedAt?.toISOString() ?? null,
+          },
+        };
+      },
+    }),
+    defineOperation({
       id: "get_harness_shares",
       domain: "improvement",
       title: "Get what each harness part adds",
@@ -418,7 +481,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "Get a harness run",
       description:
-        "One harness run: its candidate with the full new prompt or playbook; result, the pass rate before and after, if the test proves the gain, how it was trained, and the changed cases with question, both answers and verdicts; the arms (baseline, and prompt or playbook). After a ship, live compares the prediction with the live scorers: better, worse or not_enough_data.",
+        "One harness run: its candidate with the full new prompt or playbook; result, the pass rate before and after, if the test proves the gain, how it was trained, and the changed cases with question, both answers and verdicts; the arms (baseline, and prompt or playbook). Once a candidate is live (shipped, seen in new traces, or marked by a person), live compares the prediction with the live scorers: better, no_change, worse or not_enough_data.",
       keywords: ["harness results", "before and after", "proof", "live result", "prompt candidate"],
       scope: "project",
       mutates: false,
@@ -449,8 +512,8 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
           (a, b) => Number(b.arm === "baseline") - Number(a.arm === "baseline"),
         );
         const [method] = run.methods;
-        const shipments = [...ships.values()].flatMap(({ history }) => history);
-        const live = await loadLiveTrack(run, shipments, rows, deps.track());
+        const times = [...ships.values()].flatMap(({ history }) => history);
+        const live = await loadLiveTrack(run, times, rows, deps.track());
         return {
           data: {
             run: {
@@ -465,7 +528,12 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
                   }
                 : null,
             },
-            ...(readable ? { baseText: run.baseText || null } : { contentWithheld: true }),
+            ...(readable
+              ? {
+                  baseText: run.baseText || null,
+                  basePlaybook: playbookSection(run.basePlaybook),
+                }
+              : { contentWithheld: true }),
             candidates: candidates.map((one) =>
               candidateView(one, texts, readable, ships.get(one.id)),
             ),
@@ -617,6 +685,15 @@ function candidateView(
       version: ship.shipment?.version ?? null,
       shippedAt: ship.shipment?.shippedAt.toISOString() ?? null,
       endedAt: ship.shipment?.endedAt?.toISOString() ?? null,
+      // The newest time that it was live: shipped by Ratel, seen in the traces, or marked by a person.
+      live: ship.history[0]
+        ? {
+            how: ship.history[0].how,
+            match: ship.history[0].match,
+            liveAt: ship.history[0].liveAt.toISOString(),
+            endedAt: ship.history[0].endedAt?.toISOString() ?? null,
+          }
+        : null,
       canShip: ship.canShip,
       // The part that changed since, so the scores are about an older agent.
       changed: ship.changed,
@@ -723,10 +800,10 @@ function liveTrackView(track: LiveTrack) {
   });
   return {
     arm: track.arm,
-    shippedAt: track.shippedAt.toISOString(),
+    liveAt: track.liveAt.toISOString(),
     verdict: track.verdict,
     message: track.message,
-    runsAfterShip: track.runs,
+    runsAfter: track.runs,
     predicted: { before: round(track.predicted.before), after: round(track.predicted.after) },
     measured: track.measured && sides(track.measured),
     scorers: track.scorers.map((one) => ({ id: one.id, name: one.name, ...sides(one) })),

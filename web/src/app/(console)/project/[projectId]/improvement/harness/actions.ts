@@ -11,9 +11,11 @@ import {
   changeSettingsAsMember,
 } from "@/lib/views/harness/settings-as-member";
 import {
+  markLiveAsMember,
   type ShipCandidateAnswer,
   type ShipCandidateInput,
   shipCandidateAsMember,
+  takeBackAsMember,
   withdrawPlaybookAsMember,
 } from "@/lib/views/harness/ship-as-member";
 import {
@@ -121,5 +123,41 @@ export async function withdrawHarnessPlaybookAction(
   } catch (err) {
     logger.error({ err, project_id: input?.projectId }, "harness_withdraw_failed");
     return { ok: false, message: "The playbook is still live. Try again." };
+  }
+}
+
+/** Keeps that a person put a copied text live, as `mark_harness_live`. */
+export async function markHarnessLiveAction(
+  input: ShipCandidateInput,
+): Promise<ShipCandidateAnswer> {
+  try {
+    const answer = await markLiveAsMember(input, {
+      findScope: memberScope,
+      isRestricted: isRestrictedBySupportSession,
+      ship: liveShipDeps,
+    });
+    if (answer.ok) revalidatePath(harnessHref(input.projectId), "layout");
+    return answer;
+  } catch (err) {
+    logger.error({ err, project_id: input?.projectId }, "harness_mark_live_failed");
+    return { ok: false, message: "Ratel did not keep it. Try again." };
+  }
+}
+
+/** Puts the version before back, as `take_back_harness_text`. */
+export async function takeBackHarnessTextAction(
+  input: ShipCandidateInput,
+): Promise<ShipCandidateAnswer> {
+  try {
+    const answer = await takeBackAsMember(input, {
+      findScope: memberScope,
+      isRestricted: isRestrictedBySupportSession,
+      ship: liveShipDeps,
+    });
+    if (answer.ok) revalidatePath(harnessHref(input.projectId), "layout");
+    return answer;
+  } catch (err) {
+    logger.error({ err, project_id: input?.projectId }, "harness_take_back_failed");
+    return { ok: false, message: "Nothing was changed. Try again." };
   }
 }

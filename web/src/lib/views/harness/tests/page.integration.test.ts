@@ -448,7 +448,7 @@ test("a candidate has Approve and ship until it is live, and a support session h
   assert.match(text, /Predicted by the eval 33% 42%/);
   assert.doesNotMatch(text, /Measured on live traffic/);
   const measured = await t.view(runId, liveScores([20, 50], [6, 40]));
-  assert.match(measured.text, /Worse on live traffic than before the ship/);
+  assert.match(measured.text, /Worse on live traffic than before it went live/);
   assert.match(measured.text, /Measured on live traffic 40% of 50 runs 15% of 40 runs/);
 
   assert.doesNotMatch(before.text, /Withdraw/);

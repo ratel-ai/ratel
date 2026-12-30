@@ -90,7 +90,7 @@ function improvedOf(
 
 /** It passed more cases than the agent as it was, nothing changed since, and it did not go live yet. */
 function isWaiting({ run, ship, arms }: LearnedResult): boolean {
-  if (ship.changed || ship.shipment || run.outcomeCode === "unreliable") return false;
+  if (ship.changed || ship.history.length > 0 || run.outcomeCode === "unreliable") return false;
   const before = arms.find(({ arm }) => arm === "baseline")?.passRate ?? null;
   const after = arms.find(({ arm }) => arm !== "baseline")?.passRate ?? null;
   return before !== null && after !== null && after > before;
@@ -110,9 +110,10 @@ function originalOf(improved: LearnedResult, results: readonly LearnedResult[]):
         (one) =>
           one.candidate.kind === "prompt" &&
           one.run.promptId === promptId &&
+          one.run.createdAt < run.createdAt &&
           one.ship.history.some(({ version }) => version === baseVersion),
       );
-    if (!earlier || earlier.run.id === run.id) return run.baseText;
+    if (!earlier) return run.baseText;
     run = earlier.run;
   }
 }

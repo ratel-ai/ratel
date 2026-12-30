@@ -52,7 +52,9 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
       }
       const part = partOfRun(run);
       if (!part) throw new Error("the harness run has no part");
-      const base = promptBase(part, run.promptName, systems);
+      // A text that a person put live is known: older traces can still have the one before it.
+      const known = run.promptName ?? (run.baseText ? "the copied prompt" : null);
+      const base = promptBase(part, known, systems);
       if (!base.ok) return base;
       const { baseText, note } = base;
       if (note) notes.push(note);
