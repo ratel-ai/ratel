@@ -15,9 +15,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useActionState, useEffect, useId, useState, useTransition } from "react";
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
-import { BadgerScene } from "@/components/console/badgers/BadgerScene";
 import { HowIWork } from "@/components/console/onboarding/setup/HowIWork";
-import { QuietButton, SetupCardHead } from "@/components/console/onboarding/setup/SetupCardFrame";
+import { useSetupLook } from "@/components/console/onboarding/setup/look";
+import { QuietButton } from "@/components/console/onboarding/setup/SetupCardFrame";
 import { projectRoot } from "@/lib/console/navigation";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
@@ -79,6 +79,27 @@ export function WelcomeCard({
   // Until the Overview is there the card stays as it is, its button busy.
   const busy = pending || created !== null;
   const first = organization?.isFirstProject ?? true;
+  const look = useSetupLook({
+    topic: first ? words.topic : ["New project"],
+    pose: words.pose,
+    className: "h-40",
+    close:
+      first || !organization
+        ? undefined
+        : (className) => (
+            <Link
+              href={`/org/${encodeURIComponent(organization.slug)}`}
+              aria-label="Close"
+              className={cn(
+                buttonVariants({ size: "icon-sm", variant: "ghost" }),
+                "-mr-1.5 ml-auto rounded-full",
+                className,
+              )}
+            >
+              <X aria-hidden />
+            </Link>
+          ),
+  });
 
   return (
     <form
@@ -97,24 +118,7 @@ export function WelcomeCard({
         aria-labelledby={title}
         className="card-enter"
         foldable={false}
-        paper="evergreen"
-        head={
-          <SetupCardHead words={first ? words.topic : ["New project"]}>
-            {first || !organization ? null : (
-              <Link
-                href={`/org/${encodeURIComponent(organization.slug)}`}
-                aria-label="Close"
-                className={cn(
-                  buttonVariants({ size: "icon-sm", variant: "ghost" }),
-                  "-mr-1.5 ml-auto rounded-full",
-                )}
-              >
-                <X aria-hidden />
-              </Link>
-            )}
-          </SetupCardHead>
-        }
-        picture={<BadgerScene pose={words.pose ?? undefined} className="h-40" />}
+        {...look.card}
         evidence={how ? <HowIWork /> : undefined}
         actions={
           <div className="flex w-full items-center justify-between gap-2 py-2">
@@ -129,10 +133,11 @@ export function WelcomeCard({
           </div>
         }
       >
-        <SplitCardTitle id={title} aria-level={1}>
+        {look.lead}
+        <SplitCardTitle id={title} aria-level={1} className={look.under.title}>
           {words.title}
         </SplitCardTitle>
-        <SplitCardText className="mt-2.5">{words.text}</SplitCardText>
+        <SplitCardText className={look.under.text}>{words.text}</SplitCardText>
         <div className="mt-6 flex flex-col gap-5">
           <Field label="Name your project">
             {(id) => (

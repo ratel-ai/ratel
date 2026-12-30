@@ -10,6 +10,16 @@ import { type FeatureFlagDeps, featureEnabled } from "@/lib/platform/experimenta
  */
 export const CARD_DECK_FLAG = "cardDeck" as const satisfies CoreFlag;
 
+/** `cardLook` for a member of a project; `plain` for a person with no scope of it. */
+export async function memberCardLook(
+  projectId: string,
+  scope: { organization: { id: string }; user: { externalId: string } } | null,
+): Promise<CardLook> {
+  if (!scope) return "plain";
+  const { organization, user } = scope;
+  return cardLook({ organizationId: organization.id, projectId, actor: user.externalId });
+}
+
 export async function cardLook(
   subject: FlagSubject,
   deps: Partial<FeatureFlagDeps> = {},

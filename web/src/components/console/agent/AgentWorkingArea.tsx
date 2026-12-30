@@ -3,11 +3,11 @@
 import { cn } from "@ratel/design-system/cn";
 import type { Ref } from "react";
 import { dockLead } from "@/lib/views/agent-widget/minimize";
-import { cardPaper } from "@/lib/views/home/card-paper";
 import type { CardTopic } from "@/lib/views/home/card-topic";
 import { cardTopic } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { TOPIC_TINT, TopicTag } from "./AgentCardTopic";
+import { useCardLook, usePaperOf } from "./CardLook";
 
 /**
  * What the agent works on in the background, in the Overview's panel: a tray that belongs to the
@@ -109,11 +109,13 @@ export function AgentWorkingArea({
 
 /** What a mini card says: the card's tag and title, then the first words of the reply. */
 export function MiniCardContent({ card, text }: { card: NeedsYouCard | null; text: string }) {
+  const deck = useCardLook() === "deck";
+  const paperOf = usePaperOf();
   return (
     <>
       <TopicTag
         topic={card ? cardTopic(card) : QUESTION}
-        paper={card ? cardPaper(card) : QUESTION_PAPER}
+        paper={card ? paperOf(card) : deck ? QUESTION_PAPER : undefined}
       />
       {card ? (
         <span className="max-w-64 min-w-0 truncate text-ui font-medium text-fg" data-mini-title>

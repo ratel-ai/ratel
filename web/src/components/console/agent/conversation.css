@@ -54,13 +54,17 @@
   --ds-lift-tint: 0%;
   --ds-lift-tint-strong: 0%;
 }
-/* The cards under the open one: edges in the color of their paper, which follow the deck. */
+/* The cards under the open one: edges, which follow the deck. With papers, in their color. */
 [data-deck] > [data-pile] {
   transition:
     transform var(--deck-ms, 220ms) cubic-bezier(0.32, 0.72, 0, 1),
+    border-color 150ms ease-out,
     filter 150ms ease-out;
 }
-[data-deck] > [data-pile]:hover {
+[data-deck][data-card-look="plain"] > [data-pile]:hover {
+  border-color: var(--ds-line-strong);
+}
+[data-deck][data-card-look="deck"] > [data-pile]:hover {
   filter: brightness(1.08);
 }
 /*
@@ -91,7 +95,7 @@
  * step higher and smaller for each place back, as the toasts that join it in front. A new place
  * moves it from where it is, so presses as fast as they come keep the pile moving. Only the front
  * card shows its words; the open card behind toasts shows them dimmed; the others are bare
- * surfaces in the color of their paper.
+ * surfaces, in the color of their paper, or darker further back in the `plain` look.
  */
 [data-hud-deck] > [data-hud-card] {
   /* Where it stands now: its place, less what a drag of the front card has lifted the pile. */
@@ -111,8 +115,20 @@
   --at: max(0, calc(var(--place) - var(--reveal, 0)));
 }
 [data-hud-deck][data-dragging] > [data-hud-card],
+[data-hud-deck][data-dragging] > [data-hud-card]::after,
 [data-hud-deck][data-dragging] > [data-hud-card] [data-card] > * {
   transition: none;
+}
+[data-hud-deck][data-card-look="plain"] > [data-hud-card]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: 1.25rem;
+  background: var(--ds-shadow-ink);
+  opacity: calc(var(--shown) * 0.14);
+  pointer-events: none;
+  transition: opacity 300ms ease-out;
 }
 [data-hud-deck] > [data-hud-card] [data-card] > * {
   transition: opacity 200ms ease-out;
@@ -147,6 +163,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   [data-hud-deck] > [data-hud-card],
+  [data-hud-deck][data-card-look="plain"] > [data-hud-card]::after,
   [data-hud-deck] > [data-hud-card] [data-card] > * {
     transition: opacity 150ms ease-out;
   }

@@ -32,12 +32,13 @@ import {
   type CardRevision,
   type StackSize,
 } from "./AgentCard";
+import { useCardLook } from "./CardLook";
 import { PileHeader } from "./PileHeader";
 
 /**
  * The cards of Needs you as a pile: a header row (`PileHeader`) with how many cards wait and the
  * arrows, the open card on top, and the edges of up to two more under it, each in the
- * color of its paper. A click on an edge, the
+ * color of its paper when the cards have one. A click on an edge, the
  * Previous and Next buttons, or the arrow keys while the stack itself has the focus bring a card
  * forward. The open card is tracked by its id: it stays open while the list changes around it (a
  * new card, a poll). A card that leaves (accepted, acked, put off, dismissed) goes down, toward
@@ -79,7 +80,7 @@ const THROW = "hud-throw";
 /** Card edges drawn behind the top card. */
 const EDGES_BEHIND = 2;
 /** How much lower each card under the top one sits, in px. */
-const EDGE_STEP_PX = 12;
+const EDGE_STEP_PX = { deck: 12, plain: 10 };
 /** How long a card that left the page's pile takes to go, and the next one to come. */
 const GONE_MS = 260;
 /** Where the focus goes when the last card leaves: the stack's heading, or what stands for it. */
@@ -173,6 +174,7 @@ export function NeedsYouCards({
   ) => { node: ReactNode; face: ReactNode; wide: boolean; paper: Paper } | null;
 }) {
   // The open card by id, and its place: when it leaves the list, its place holds the next one.
+  const look = useCardLook();
   const [shown, setShown] = useState<{ id: string | null; index: number }>(() => ({
     id: front ?? null,
     index: 0,
@@ -215,7 +217,7 @@ export function NeedsYouCards({
     lift: (p: number, ms: number | null) => void;
   } | null>(null);
   const pile = useRef<HTMLDivElement>(null);
-  usePileMotion(pile, bare, cards, frontNow);
+  usePileMotion(pile, bare, cards, frontNow, EDGE_STEP_PX[look]);
   if (cards.length === 0) {
     return (
       <div
@@ -494,7 +496,7 @@ export function NeedsYouCards({
     else return;
     event.preventDefault();
   };
-  const stepPx = EDGE_STEP_PX;
+  const stepPx = EDGE_STEP_PX[look];
   const isNarrow = (card: NeedsYouCard) => {
     const own = ownCard?.(card);
     return own ? !own.wide : narrow(card);
@@ -595,6 +597,7 @@ export function NeedsYouCards({
           className={cn("relative isolate w-full touch-pan-x", isNarrow(open) && SPLIT_CARD_NARROW)}
           style={{ marginBottom: behind.length * stepPx }}
           data-deck=""
+          data-card-look={look}
           onPointerDown={onPointerDown}
           onClickCapture={onClickCapture}
         >
@@ -644,12 +647,13 @@ export function NeedsYouCards({
               className="surface-split absolute inset-0 origin-bottom overflow-hidden motion-reduce:transition-none"
               style={{
                 zIndex: -step,
-                ...edgeOf(ownCard?.(card)?.paper ?? cardPaper(card)),
+                ...(look === "deck" ? edgeOf(ownCard?.(card)?.paper ?? cardPaper(card)) : {}),
                 // On the page the deck's lift (`--p`) brings each card a step up.
                 transform: `translateY(calc((${step} - var(--p, 0)) * ${stepPx}px)) scale(calc(1 - (${step} - var(--p, 0)) * 0.045))`,
               }}
             >
-              {step === 1 ? (
+              {/* In the `plain` look a setup card behind the open one is its edge alone. */}
+              {step === 1 && (look === "deck" || !ownCard?.(card)) ? (
                 // The next card's words, there already as the open card goes off: they show as the
                 // deck lifts. Only a picture of it: the card itself takes the open place.
                 <div
@@ -699,6 +703,7 @@ function usePileMotion(
   off: boolean,
   cards: readonly NeedsYouCard[],
   front: string | undefined,
+  stepPx: number,
 ) {
   const seen = useRef<{ id: string; node: HTMLElement; size: Size } | null>(null);
   useLayoutEffect(() => {
@@ -735,13 +740,10 @@ function usePileMotion(
     );
     const done = () => copy.remove();
     gone.finished.then(done, done);
-    node.animate(
-      [{ transform: `translateY(${EDGE_STEP_PX}px) scale(0.955)` }, { transform: "none" }],
-      {
-        duration: GONE_MS,
-        easing: DECK_EASE,
-      },
-    );
+    node.animate([{ transform: `translateY(${stepPx}px) scale(0.955)` }, { transform: "none" }], {
+      duration: GONE_MS,
+      easing: DECK_EASE,
+    });
   });
 }
 
@@ -800,6 +802,7 @@ function HudDeck({
   onNext: () => void;
   onShowCard?: () => void;
 }) {
+  const look = useCardLook();
   const count = cards.length;
   // The drawn cards in the list's order, so a change of places never moves one in the page.
   const drawn = Array.from({ length: Math.min(count, HUD_CARDS) }, (_, index) => {
@@ -931,6 +934,7 @@ function HudDeck({
         } as CSSProperties
       }
       data-hud-deck=""
+      data-card-look={look}
     >
       {drawn.map(({ index, position, card }) => {
         const place = index + shift;

@@ -36,7 +36,7 @@ import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
 import { setupPrompt } from "@/lib/views/sandboxes/setup-prompt";
 import { justArrived } from "./arrival";
 import { useKept } from "./hold";
-import { SETUP_BODY } from "./parts";
+import { useSetupBody } from "./parts";
 import {
   QuietButton,
   SetupCardActions,
@@ -91,6 +91,7 @@ export function TracesCard({
   /** The edition's importer of past runs; null without one. */
   importer: ReactNode;
 }) {
+  const room = useSetupBody();
   const asked = useSearchParams().get(IMPORT_PARAM) === IMPORT_VALUE;
   const [importing, setImporting] = useKept("traces.importing", asked && importer !== null);
   const [way, setWay] = useKept<Way>("traces.way", "agent");
@@ -162,7 +163,7 @@ export function TracesCard({
             />
           }
         >
-          <div className={cn("flex flex-col gap-4", SETUP_BODY)}>
+          <div className={cn("flex flex-col gap-4", room.centered)}>
             {importing ? (
               importer
             ) : (

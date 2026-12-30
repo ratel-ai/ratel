@@ -1,5 +1,6 @@
 "use client";
 
+import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { Button, IconButton } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
@@ -28,10 +29,11 @@ import { GitHubLogo } from "@/components/console/onboarding/setup/brand-logos";
 import { cardPrompt } from "@/lib/agents/cards/prompt";
 import { fixHref } from "@/lib/views/fixes/href";
 import { type CardBadgeTone, cardFace, resolutionWord } from "@/lib/views/home/card-buttons";
-import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
+import { cardPictogram } from "@/lib/views/home/card-paper";
 import { cardTopic, topicWords } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard, NeedsYouSetup } from "@/lib/views/home/needs-you";
 import { AgentCardDetails, cardFixId, hasMore } from "./AgentCardDetails";
+import { useCardLook, usePaperOf } from "./CardLook";
 import { CardEvidence, CardEvidencePreview, useEvidenceView } from "./evidence/CardEvidence";
 import { FIX_STAGE_TONE } from "./FixCardFace";
 import { CardPicture, showsPicture } from "./picture/CardPicture";
@@ -41,7 +43,9 @@ import { CardPicture, showsPicture } from "./picture/CardPicture";
  * `CardEvidence`). The message stands on the paper of its type (`cardPaper`). Its first line says what
  * it is about (a pictogram, the type and the subject), how severe it is when that is high, its state
  * and its age. Under it is a picture of the card's own data (`CardPicture`), then the conclusion,
- * why, and the actions: Not now (it opens its
+ * why, and the actions. In the `plain` look (`useCardLook`) the message has no paper and no picture:
+ * it says who speaks and when (`PlainHead`), and its topic has a dot in the color of its severity.
+ * The actions: Not now (it opens its
  * presets), Reply and one primary button (`cardFace`), which is what says that a card needs a
  * decision. The menu has the rest: Copy prompt (the card's one line for Claude Code, `cardPrompt`,
  * the same line as on the Slack message) and Dismiss, at once and with no reason asked. Reply links
@@ -206,6 +210,8 @@ export function AgentCard({
   const fixFace = !preview ? card.fix : null;
   const error = actError ?? dismissError ?? null;
   const large = size === "large";
+  const deck = useCardLook() === "deck";
+  const paper = usePaperOf()(card);
   const action = large ? "md" : "sm";
 
   async function act(input: CardActInput) {
@@ -257,17 +263,22 @@ export function AgentCard({
       disabled={still}
     />
   );
-  const picture = showsPicture(card, evidence) ? (
-    <CardPicture card={card} view={evidence} compact={!large} />
-  ) : null;
+  const picture =
+    deck && showsPicture(card, evidence) ? (
+      <CardPicture card={card} view={evidence} compact={!large} />
+    ) : null;
   // On a phone the severity and the state take the room of the age.
-  const said = linked || revising || Boolean(fixFace) || SEVERITY[card.severity].shown;
+  const said = !deck
+    ? false
+    : linked || revising || Boolean(fixFace) || SEVERITY[card.severity].shown;
   const age = card.setup ? null : (
     <Age
       at={card.origin?.at ?? card.createdAt}
       className={said ? "@max-[440px]/split:hidden" : undefined}
     />
   );
+
+  const under = UNDER[deck ? "deck" : "plain"][size];
 
   return (
     <SplitCard
@@ -284,7 +295,7 @@ export function AgentCard({
       actions={actions()}
       away={!front}
       tall={evidence?.plan.reads}
-      paper={cardPaper(card)}
+      paper={paper}
       picture={picture}
       preview={
         evidence && !large && !picture ? (
@@ -292,16 +303,18 @@ export function AgentCard({
         ) : undefined
       }
       head={
-        <header className="flex min-h-7 min-w-0 items-center gap-3">
-          <CardTopicLine card={card} />
-          <div className="ml-auto flex shrink-0 items-center gap-3">
-            <SeverityWord card={card} />
-            {state}
-            {age}
-            {nav}
-            {menu}
-          </div>
-        </header>
+        deck ? (
+          <header className="flex min-h-7 min-w-0 items-center gap-3">
+            <CardTopicLine card={card} />
+            <div className="ml-auto flex shrink-0 items-center gap-3">
+              <SeverityWord card={card} />
+              {state}
+              {age}
+              {nav}
+              {menu}
+            </div>
+          </header>
+        ) : undefined
       }
       evidence={
         evidence ? (
@@ -320,21 +333,29 @@ export function AgentCard({
         ) : undefined
       }
     >
-      {revision?.replaced ? <VersionLine /> : null}
-      <SplitCardTitle ref={title} id={`${summaryId}-title`} compact={!large} title={card.title}>
+      {deck ? null : (
+        <PlainHead card={card} large={large} age={age}>
+          {state}
+          {nav}
+          {menu}
+        </PlainHead>
+      )}
+      {revision?.replaced ? <VersionLine className={deck ? "mb-1.5" : "mt-2"} /> : null}
+      <SplitCardTitle
+        ref={title}
+        id={`${summaryId}-title`}
+        compact={!large}
+        className={under.title}
+        title={card.title}
+      >
         <span data-card-words>{card.title}</span>
       </SplitCardTitle>
       {evidence || !details ? (
-        <SplitCardText
-          ref={summary}
-          id={summaryId}
-          compact={!large}
-          className={large ? "mt-2.5" : "mt-1"}
-        >
+        <SplitCardText ref={summary} id={summaryId} compact={!large} className={under.text}>
           <span data-card-words>{card.summary}</span>
         </SplitCardText>
       ) : (
-        <div className={large ? "mt-2.5" : "mt-1"}>
+        <div className={under.text}>
           <AgentCardDetails
             id={detailsId}
             projectId={projectId}
@@ -686,11 +707,67 @@ function CardMenu({
   );
 }
 
-/** What the card is about: its type as a shape and a word, then its subject. */
+/** The space over the title and over the text. */
+const UNDER = {
+  deck: { large: { title: "", text: "mt-2.5" }, compact: { title: "", text: "mt-1" } },
+  plain: {
+    large: { title: "mt-2", text: "mt-3" },
+    compact: { title: "mt-1.5", text: "mt-1.5" },
+  },
+} as const;
+
+/** The first lines in the `plain` look: who speaks and when, then what the card is about. */
+function PlainHead({
+  card,
+  large,
+  age,
+  children,
+}: {
+  card: NeedsYouCard;
+  large: boolean;
+  age: ReactNode;
+  /** At the end of the first line. */
+  children: ReactNode;
+}) {
+  const topic = <CardTopicLine card={card} />;
+  return (
+    <>
+      <header className="flex min-h-7 min-w-0 items-center gap-2.5">
+        {large ? (
+          <p className="flex min-w-0 items-center gap-2 text-ui">
+            <BadgerMark className="h-3 w-auto shrink-0 text-brand-cream" />
+            <span className="truncate font-medium text-fg">
+              {card.setup ? "Ratel" : "Ratel agent"}
+            </span>
+            {age}
+          </p>
+        ) : (
+          <div className="flex min-w-0 items-center gap-2">
+            {topic}
+            {age}
+          </div>
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-1 empty:hidden">{children}</div>
+      </header>
+      {large ? <div className="mt-5">{topic}</div> : null}
+    </>
+  );
+}
+
+/**
+ * What the card is about: its type as a shape and a word, then its subject. In the `plain` look the
+ * shape is a dot in the color of the card's severity.
+ */
 export function CardTopicLine({ card }: { card: NeedsYouCard }) {
+  const look = useCardLook();
+  const severity = card.setup ? null : SEVERITY[card.severity];
+  const sign =
+    look === "deck"
+      ? { pictogram: cardPictogram(card) }
+      : { dot: severity?.dot, label: severity ? severityLabel(severity) : undefined };
   return (
     <span className="flex min-w-0" data-card-topic={cardTopic(card).id}>
-      <SplitCardTopic words={topicWords(card)} pictogram={cardPictogram(card)} />
+      <SplitCardTopic words={topicWords(card, look)} {...sign} />
     </span>
   );
 }
@@ -709,18 +786,25 @@ function SeverityWord({ card }: { card: NeedsYouCard }) {
   );
 }
 
-const SEVERITY: Record<NeedsYouCard["severity"], { word: string; shown?: true }> = {
-  info: { word: "For information" },
-  low: { word: "Low severity" },
-  medium: { word: "Medium severity" },
-  high: { word: "High", shown: true },
-  critical: { word: "Critical", shown: true },
+type Severity = { word: string; shown?: true; dot: string };
+
+const SEVERITY: Record<NeedsYouCard["severity"], Severity> = {
+  info: { word: "For information", dot: "bg-fg-faint" },
+  low: { word: "Low severity", dot: "bg-info" },
+  medium: { word: "Medium severity", dot: "bg-warning" },
+  high: { word: "High", shown: true, dot: "bg-accent-mark" },
+  critical: { word: "Critical", shown: true, dot: "bg-danger" },
 };
 
+const severityLabel = ({ word, shown }: Severity) => (shown ? `${word} severity` : word);
+
 /** The line of a card that took the place of the one the member edited. */
-function VersionLine() {
+function VersionLine({ className }: { className: string }) {
   return (
-    <p className="mb-1.5 flex min-w-0 items-center gap-1.5 text-xs text-fg-muted" data-card-version>
+    <p
+      className={cn("flex min-w-0 items-center gap-1.5 text-xs text-fg-muted", className)}
+      data-card-version
+    >
       <span className="shrink-0 font-medium text-fg">New version</span>
       <span className="min-w-0 truncate">· from your edit, in place of the card before</span>
     </p>
@@ -784,13 +868,17 @@ function StateWord({
   label: string;
   badge: { label: string; tone: CardBadgeTone };
 }) {
+  const end = useCardLook() === "plain" && "pr-1";
   if (linked) {
-    return <p className="shrink-0 text-xs font-medium text-fg">{label}</p>;
+    return <p className={cn("shrink-0 text-xs font-medium text-fg", end)}>{label}</p>;
   }
   // A decision is said by the primary button; nothing to decide says nothing.
   if (badge.tone === "decide" || badge.label === "Nothing to decide.") return null;
   return (
-    <p className="flex shrink-0 items-center gap-1.5 text-xs text-fg-muted" data-card-state>
+    <p
+      className={cn("flex shrink-0 items-center gap-1.5 text-xs text-fg-muted", end)}
+      data-card-state
+    >
       <span aria-hidden className={cn("size-1.5 rounded-full", STATE_DOT[badge.tone])} />
       {badge.label.replace(/\.$/, "")}
     </p>

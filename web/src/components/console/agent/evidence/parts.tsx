@@ -1,21 +1,39 @@
 import { cn } from "@ratel/design-system/cn";
 import type { ReactNode } from "react";
-import type { CardEvidenceData } from "@/lib/views/home/card-evidence";
+import { KIND_DOT } from "@/components/console/traces/kind";
+import type { CardLook } from "@/lib/contracts/card-look";
+import type { CardEvidenceData, EvidenceStep } from "@/lib/views/home/card-evidence";
+import { useCardLook } from "../CardLook";
 
 /** What the evidence of a card is built from, for the bodies that are read and the ones that are not. */
 
-/** The height of a body that is read, and of its skeleton: the longest form of each body fits. */
-export const EVIDENCE_HEIGHT = "h-66";
-/** The least height after a failed read, so the card keeps its place: a body and its facts. */
-export const HELD_HEIGHT = "min-h-66";
-/** The height of a fix's change, and of its skeleton: four lines, or two sentences, and the rest. */
-export const CHANGE_HEIGHT = "h-30";
+/**
+ * How tall each part is, by the look of the card. In the `deck` a body starts at the top of its
+ * room, in the `plain` look it stands in the middle.
+ */
+const ROOM = {
+  deck: { body: "h-66", held: "min-h-66", change: "h-30", lines: "pt-2" },
+  plain: {
+    body: "h-60 *:justify-center",
+    held: "min-h-60 justify-center",
+    change: "h-32",
+    lines: "justify-center",
+  },
+} as const satisfies Record<CardLook, Record<string, string>>;
+
+/**
+ * - `body`: a body that is read, and its skeleton. The longest form of each body fits.
+ * - `held`: the least height after a failed read, so the card keeps its place: a body and its facts.
+ * - `change`: a fix's change, and its skeleton: four lines, or two sentences, and the rest.
+ */
+export const useEvidenceRoom = () => ROOM[useCardLook()];
 
 /** A fix's change: the lines that move, removed and added, or what to change in sentences. */
 export function ChangedLines({ change }: { change: Extract<CardEvidenceData, { kind: "fix" }> }) {
   const { lines, changes, more } = change;
+  const room = useEvidenceRoom();
   return (
-    <div className={cn("flex flex-col gap-1.5 pt-2", CHANGE_HEIGHT)}>
+    <div className={cn("flex flex-col gap-1.5", room.change, room.lines)}>
       {lines ? (
         <ul
           aria-label="Changed lines"
@@ -80,21 +98,48 @@ export function FactRows({
   );
 }
 
-/** One small line for a card in one column: a label over a figure or some words. */
+/** One small line for a card in one column: a label over a figure or some words, and a picture. */
 export function PreviewLine({
   label,
   figure,
   text,
+  wide = false,
+  children,
 }: {
   label: string;
   figure?: ReactNode;
   text?: string;
+  /** The picture takes the line, under its label. */
+  wide?: boolean;
+  children?: ReactNode;
 }) {
   return (
-    <div className="flex h-13 min-w-0 flex-col justify-center gap-0.5">
-      <p className="truncate text-xs text-fg-subtle">{label}</p>
-      {figure ? <p className="numeral text-fg">{figure}</p> : null}
-      {text ? <p className="line-clamp-1 text-sm text-fg">{text}</p> : null}
+    <div
+      className={cn("flex h-13 min-w-0", wide ? "flex-col justify-between" : "items-center gap-6")}
+    >
+      <div className={cn("flex min-w-0 flex-col gap-0.5", children && !wide && "shrink-0")}>
+        <p className="truncate text-xs text-fg-subtle">{label}</p>
+        {figure ? <p className="numeral text-fg">{figure}</p> : null}
+        {text ? <p className="line-clamp-1 text-sm text-fg">{text}</p> : null}
+      </div>
+      {children ? <div className="min-w-0 flex-1">{children}</div> : null}
     </div>
+  );
+}
+
+/** A step of a run, at its place in the time of the run. */
+export function Bar({ step, className }: { step: EvidenceStep; className?: string }) {
+  const left = Math.min(100, Math.max(0, step.offsetRatio * 100));
+  const width = Math.min(100 - left, Math.max(0, step.durationRatio * 100));
+  return (
+    <span aria-hidden className={cn("relative block rounded-[2px] bg-mark-track/50", className)}>
+      <span
+        className={cn(
+          "absolute inset-y-0 rounded-[2px]",
+          step.failed ? "bg-danger" : KIND_DOT[step.kind],
+        )}
+        style={{ left: `${left}%`, width: `max(3px, ${width}%)` }}
+      />
+    </span>
   );
 }

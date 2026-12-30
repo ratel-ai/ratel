@@ -39,7 +39,6 @@ import {
   pillPhase,
   pillText,
 } from "@/lib/views/agent-widget/machine";
-import { cardPaper } from "@/lib/views/home/card-paper";
 import { cardTopic, topicWords } from "@/lib/views/home/card-topic";
 import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
@@ -49,6 +48,7 @@ import { AgentComposer, useIsMac, useModKey } from "./AgentComposer";
 import { AgentEdge } from "./AgentEdge";
 import { CardToast, ContextHint } from "./AgentEdgeNotes";
 import { AgentSmallChat } from "./AgentSmallChat";
+import { useCardLook, usePaperOf } from "./CardLook";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { useToastDock } from "./toast-dock";
 import { useEdgeNotes } from "./useEdgeNotes";
@@ -74,6 +74,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const modKey = useModKey();
   const pathname = usePathname();
   const asks = useAgentAsks();
+  const look = useCardLook();
+  const paperOf = usePaperOf();
   const root = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLButtonElement>(null);
   const view = asks?.state.view ?? "closed";
@@ -249,8 +251,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     replyTo: asks.replyTo
       ? {
           // The words of the card it answers.
-          topic: { ...cardTopic(asks.replyTo), label: topicWords(asks.replyTo)[0] },
-          paper: cardPaper(asks.replyTo),
+          topic: { ...cardTopic(asks.replyTo), label: topicWords(asks.replyTo, look)[0] },
+          paper: paperOf(asks.replyTo),
           title: asks.replyTo.title,
         }
       : null,
