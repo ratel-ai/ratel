@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PAPERS } from "../src/components/paper";
+import { PAPERS, type Paper, paperStyle } from "../src/components/paper";
 
 const TEXT = 4.5;
 const MARK = 3;
@@ -44,6 +44,15 @@ for (const [name, c] of Object.entries(PAPERS)) {
     }
   });
 }
+
+test("a paper has no shadow that takes the focus ring away", () => {
+  // Tailwind writes `box-shadow: <ring>, <shadow>`. `none` in a list makes the whole list invalid.
+  for (const paper of Object.keys(PAPERS) as Paper[]) {
+    for (const [name, value] of Object.entries(paperStyle(paper))) {
+      if (name.includes("shadow")) assert.notEqual(value, "none", `${paper}: ${name}`);
+    }
+  }
+});
 
 /** WCAG 2.2 contrast of two `#rrggbb` colors. */
 function contrast(a: string, b: string): number {

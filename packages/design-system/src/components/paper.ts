@@ -231,6 +231,7 @@ export function paperStyle(paper: Paper): CSSProperties {
     "--ds-danger-subtle": subtle(c.danger),
     "--ds-info": c.info,
     "--ds-info-subtle": subtle(c.info),
-    "--ds-shadow-control": "none",
+    // Never `none`: it stands in a list with the focus ring, and would make the list invalid.
+    "--ds-shadow-control": "0 0 #0000",
   } as CSSProperties;
 }

@@ -534,6 +534,15 @@ button:not(:disabled),
   color-scheme: light;
 }
 /*
+ * Its border and its soft ring can have the color of the field or of the paper. So its focus is the
+ * ring of the buttons, two px off the field.
+ */
+[data-paper] .bg-field:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--ds-app),
+    0 0 0 4px var(--ds-focus);
+}
+/*
  * A card that reads as a card by depth and color, with no border: the agent's cards. Its surface
  * is its own color with a share of a tint (`tint-*`, the page's ink without one), lit softly from
  * above, over a contact, a key and an ambient shadow. It rises a little on hover, with the focus
