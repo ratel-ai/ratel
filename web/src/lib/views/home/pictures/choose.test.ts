@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { CardEvidenceData } from "../card-evidence";
 import type { NeedsYouCard } from "../needs-you";
 import { cardPicture } from "./choose";
+import { moonOfCase, ringOf } from "./fix-ring";
 
 type Input = Parameters<typeof cardPicture>[0];
 const card = (over: Partial<NeedsYouCard> = {}): Input => ({
@@ -235,4 +236,34 @@ test("an eval counts the cases with a result, and a failed read is a plain", () 
   });
   assert.deepEqual(cardPicture(one, null), { kind: "plain", limit: null });
   assert.equal(cardPicture(card({ why: "Because" }), null), null);
+});
+
+type Cells = NonNullable<NonNullable<NeedsYouCard["fix"]>["eval"]>["cells"];
+
+test("the moon of a case: a cell that regressed is first in the cells and after the passes in the ring", () => {
+  const states = ["regressed", "fixed", "fixed", "pass", "pass", "fail", "invalid"] as const;
+  const cells: Cells = states.map((state, index) => ({ name: `case ${index}`, state }));
+  const result = { after: 4, total: 7, fixed: 2, cells };
+  assert.deepEqual(
+    cells.map((_, index) => moonOfCase(result, index)),
+    [4, 0, 1, 2, 3, 5, 6],
+  );
+  const ring = ringOf({ passed: 4, total: 7, fixed: 2 });
+  const shown = { regressed: "fail", fixed: "fixed", pass: "pass", fail: "fail", invalid: "fail" };
+  cells.forEach(({ state }, index) => {
+    assert.equal(ring?.cases[moonOfCase(result, index) ?? -1], shown[state]);
+  });
+});
+
+test("the moon of a case: none for a case that the card does not have, or with no moon of its own", () => {
+  const cells: Cells = [
+    { name: "a", state: "fixed" },
+    { name: "b", state: "pass" },
+  ];
+  // The card has the first cells only: the moons are those of all the cases.
+  assert.equal(moonOfCase({ after: 100, total: 110, fixed: 30, cells }, 1), 30);
+  assert.equal(moonOfCase({ after: 100, total: 110, fixed: 30, cells }, 2), null);
+  assert.equal(moonOfCase({ after: 100, total: 110, fixed: 30, cells }, -1), null);
+  assert.equal(moonOfCase({ after: 100, total: 121, fixed: 30, cells }, 1), null);
+  assert.equal(moonOfCase({ after: 1, total: 2, fixed: null, cells: [] }, 0), null);
 });

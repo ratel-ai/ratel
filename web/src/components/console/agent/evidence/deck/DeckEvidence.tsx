@@ -9,8 +9,11 @@ import { AgentCardDetails, hasMore } from "../../AgentCardDetails";
 import type { CardEvidenceProps } from "../CardEvidence";
 import { factOf, linkOf, titleOf } from "../words";
 import { AlertEvidence, ChartEvidence } from "./ChartEvidence";
+import { EvalEvidence } from "./EvalEvidence";
+import { FactsEvidence, Reason } from "./FactsEvidence";
 import { FixEvidence } from "./FixEvidence";
-import { EvidenceFrame } from "./frame";
+import { EvidenceFrame, TEXT } from "./frame";
+import { RunEvidence, RunsEvidence } from "./RunEvidence";
 
 /**
  * The evidence of a card in the deck (`cardDeck`): what `CardEvidence` shows beside a plain card,
@@ -28,7 +31,7 @@ export function DeckEvidence(props: CardEvidenceProps) {
   const data = read?.state === "read" ? read.data : null;
   const more = cut || titleCut || hasMore(card, plan);
   const link = preview ? null : linkOf(projectId, data);
-  const line = acceptLine(card) ?? link?.note;
+  const line = acceptLine(card);
   return (
     <EvidenceFrame
       title={plan.body.kind === "fix" ? "What changes" : titleOf(plan, data)}
@@ -40,7 +43,7 @@ export function DeckEvidence(props: CardEvidenceProps) {
       footer={
         line || more || link ? (
           <>
-            {line ? <p className="line-clamp-2 min-w-0 flex-1 text-pretty">{line}</p> : null}
+            {line ? <p className="line-clamp-2 min-w-52 flex-1 text-pretty">{line}</p> : null}
             {link ? (
               <Link href={link.href} className={ACTION}>
                 {link.label}
@@ -87,7 +90,7 @@ export function DeckEvidence(props: CardEvidenceProps) {
 }
 
 function Body({ projectId, card, view }: CardEvidenceProps): ReactNode {
-  const { plan, read, reader } = view;
+  const { plan, read } = view;
   const data = read?.state === "read" ? read.data : null;
   if (plan.body.kind === "fix") {
     return (
@@ -98,24 +101,74 @@ function Body({ projectId, card, view }: CardEvidenceProps): ReactNode {
       />
     );
   }
-  if (data?.kind === "chart") return <ChartEvidence projectId={projectId} data={data} />;
-  if (data?.kind === "alert") return <AlertEvidence data={data} />;
-  if (data && reader) return <reader.reader.Body projectId={projectId} data={data} />;
-  return <ReadingChart />;
+  switch (data?.kind) {
+    case "chart":
+      return <ChartEvidence projectId={projectId} data={data} />;
+    case "alert":
+      return <AlertEvidence data={data} facts={plan.facts} />;
+    case "run":
+      return <RunEvidence data={data} />;
+    case "runs":
+      return <RunsEvidence projectId={projectId} runs={data.runs} />;
+    case "eval":
+      return <EvalEvidence data={data} />;
+  }
+  if (plan.reads) {
+    const { kind } = plan.body;
+    return kind === "chart" || kind === "alert" ? <ReadingChart /> : <ReadingRows />;
+  }
+  switch (plan.body.kind) {
+    case "facts":
+      return <FactsEvidence facts={plan.facts} why={card.why} />;
+    case "change":
+      return <FactsEvidence facts={plan.body.rows} why={card.why} />;
+    case "reason":
+      return <Reason text={card.why ?? ""} />;
+    default:
+      return (
+        <p className={cn("text-fg-subtle", TEXT)}>
+          {view.elsewhere
+            ? "The console draws this from the project's data."
+            : "This cannot be read now. Try again later."}
+        </p>
+      );
+  }
 }
 
 /** The places of the number, its note and the chart. */
 function ReadingChart() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="flex h-16 items-center gap-4.5">
-        <Skeleton className="h-14 w-32" />
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-3.5 w-24" />
-          <Skeleton className="h-3.5 w-40" />
-        </div>
-      </div>
+      <ReadingHero />
       <Skeleton className="h-65 w-full @min-[540px]/evidence:h-auto @min-[540px]/evidence:flex-1" />
+    </div>
+  );
+}
+
+/** The places of the number, its note and five rows. */
+function ReadingRows() {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-6">
+      <ReadingHero />
+      <div className="flex flex-col divide-y divide-line">
+        {["w-3/5", "w-4/5", "w-2/5", "w-3/4", "w-1/2"].map((width) => (
+          <div key={width} className="flex h-13 items-center">
+            <Skeleton className={cn("h-3.5", width)} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ReadingHero() {
+  return (
+    <div className="flex h-16 shrink-0 items-center gap-4.5">
+      <Skeleton className="h-14 w-32" />
+      <div className="flex flex-col gap-2">
+        <Skeleton className="h-3.5 w-24" />
+        <Skeleton className="h-3.5 w-40" />
+      </div>
     </div>
   );
 }

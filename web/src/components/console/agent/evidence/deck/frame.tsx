@@ -11,6 +11,7 @@ import { figureParts } from "@/lib/views/home/evidence-reading";
 /** The sizes of the words: a sentence, a line of a list, a small label. */
 export const TEXT = "text-[15px] leading-[23px] tracking-[-0.012em]";
 export const LINE_TEXT = "text-[17px] leading-7 tracking-[-0.014em]";
+export const PARAGRAPH = "text-[21px] leading-[30px] tracking-[-0.02em]";
 export const LABEL = "text-ui font-medium text-fg-subtle";
 
 export function EvidenceFrame({
@@ -38,7 +39,12 @@ export function EvidenceFrame({
           </header>
           <div className="flex min-h-0 flex-1 flex-col">{children}</div>
           {footer ? (
-            <footer className={cn("flex shrink-0 items-baseline gap-5 text-fg-muted", TEXT)}>
+            <footer
+              className={cn(
+                "flex shrink-0 flex-wrap items-baseline gap-x-5 gap-y-2 text-fg-muted",
+                TEXT,
+              )}
+            >
               {footer}
             </footer>
           ) : null}

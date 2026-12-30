@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   chartNote,
+  factFigure,
   figureParts,
   gridUpTo,
   limitReading,
@@ -29,6 +30,31 @@ test("a figure is its number and its unit, and a sign or a suffix stays on the n
   ]);
   assert.deepEqual(parts("$3.20"), [["$3.20", null]]);
   assert.deepEqual(parts("12.4K"), [["12.4K", null]]);
+});
+
+test("a fact that is a short figure is told apart from words", () => {
+  const parts = (text: string) => {
+    const figure = factFigure(text);
+    return figure && [figure.value, figure.unit];
+  };
+  assert.deepEqual(parts("18"), ["18", null]);
+  assert.deepEqual(parts("0 calls"), ["0", "calls"]);
+  assert.deepEqual(parts("1,284"), ["1,284", null]);
+  assert.deepEqual(parts("-3.4%"), ["-3.4%", null]);
+  assert.deepEqual(parts("$26.42"), ["$26.42", null]);
+  assert.deepEqual(parts("2.6\u00a0s"), ["2.6", "s"]);
+  assert.deepEqual(parts("12.4K tokens"), ["12.4K", "tokens"]);
+  for (const words of [
+    "Monday",
+    "3 of 14",
+    "1.2 s to 3.8 s",
+    "2026-12-30",
+    "gpt-4o",
+    "4 people asked for a refund twice",
+    "",
+  ]) {
+    assert.equal(factFigure(words), null, words);
+  }
 });
 
 test("the note says the last reading, and its change from the first one of the chart", () => {

@@ -25,8 +25,8 @@ export type RingForm = {
   /** Many cases: a mark is a thin tick, not a moon. */
   isTicks: boolean;
   markAt: (index: number) => Spot & { turn: number };
-  /** The mark of a case, by its place in the cases; null when there is no such case. */
-  markOf: (index: number) => number | null;
+  /** Is there a mark at this place, for one case and no other? */
+  isMark: (index: number) => boolean;
 };
 
 export type SeriesForm = {
@@ -78,16 +78,7 @@ export function ringForm({ cases }: Pick<RingPicture, "cases">, frame: PlateFram
         turn,
       };
     },
-    markOf(index) {
-      const state = cases[index];
-      if (!state) return null;
-      if (marks.length === cases.length) return index;
-      // A mark is an equal share of the cases with one state: the case takes its part of them.
-      const order = cases.slice(0, index).filter((one) => one === state).length;
-      const of = cases.filter((one) => one === state).length;
-      const share = marks.filter((one) => one === state).length;
-      return marks.indexOf(state) + Math.min(share - 1, Math.floor((order / of) * share));
-    },
+    isMark: (index) => marks.length === cases.length && index >= 0 && index < marks.length,
   };
 }
 

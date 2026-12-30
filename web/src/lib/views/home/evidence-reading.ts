@@ -93,6 +93,15 @@ export function figureParts(text: string): { value: string; unit: string | null 
   });
 }
 
+/** A number with its sign, its currency and its suffix, then at most one short word. */
+const FIGURE = /^([<>~≈]?[+\-−]?[$€£]?\d[\d,]*(?:\.\d+)?[KMB%]?)(?:[ \u00a0]([\p{L}%]{1,10}))?$/u;
+
+/** The value of a fact when it is a short figure ("18", "0 calls", "$26.42"); null for words. */
+export function factFigure(text: string): { value: string; unit: string | null } | null {
+  const [, value, unit] = FIGURE.exec(text.trim()) ?? [];
+  return value ? { value, unit: unit ?? null } : null;
+}
+
 /** The lines of the grid, from zero: as many as have a label of their own. */
 export function valueTicks(max: number, unit: MetricUnit): { value: number; label: string }[] {
   const upTo = (step: number) =>

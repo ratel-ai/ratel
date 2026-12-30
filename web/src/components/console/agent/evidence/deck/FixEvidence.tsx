@@ -2,15 +2,7 @@
 
 import { cn } from "@ratel/design-system/cn";
 import { Skeleton } from "@ratel/design-system/states";
-import {
-  type CSSProperties,
-  type KeyboardEvent,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { type CSSProperties, type KeyboardEvent, useEffect, useId, useState } from "react";
 import { chartModel, cursorAfter } from "@/lib/views/dashboards/chart-model";
 import {
   type FixCardCellState,
@@ -23,6 +15,7 @@ import type { CardEvidenceData, EvidenceExample } from "@/lib/views/home/card-ev
 import { usePointAt } from "../../CardPointer";
 import { Hero, LABEL, LINE_TEXT, Swell, TEXT } from "./frame";
 import { TimeChart } from "./TimeChart";
+import { useRowsThatFit } from "./useRowsThatFit";
 
 /**
  * The evidence of a fix: the lines that change, one ask with its answer now and with the fix, and
@@ -36,8 +29,6 @@ const PLACES = 20;
 const COLUMNS = 4;
 /** The least height of a row, in px: a lower place shows fewer rows, and counts more. */
 const ROW = 22;
-/** The width of `@min-[540px]/evidence`. */
-const WIDE = 540;
 
 const CASE: Record<FixCardCellState, { dot: string; words: string; label: string }> = {
   regressed: {
@@ -301,28 +292,14 @@ function Test({ test, withheld, airy }: { test: FixEvalResult; withheld: boolean
  * stands out here and on the picture of the card.
  */
 function Cases({ cells, total, airy }: Pick<FixEvalResult, "cells" | "total"> & { airy: boolean }) {
-  const list = useRef<HTMLDivElement>(null);
-  const [places, setPlaces] = useState(PLACES);
+  const { ref: list, fits } = useRowsThatFit<HTMLDivElement>(ROW);
+  // In a narrow place all of them show, in two columns.
+  const places = fits === null ? PLACES : Math.min(PLACES, fits * COLUMNS);
   const [hover, setHover] = useState<number | null>(null);
   const [cursor, setCursor] = useState<number | null>(null);
   const id = useId();
   const pointAt = usePointAt();
   const rows = Math.ceil(Math.min(total, PLACES) / COLUMNS);
-  useLayoutEffect(() => {
-    const box = list.current;
-    if (!box) return;
-    // Its height is the one of all its rows, or less in a low place. It never follows from `places`.
-    const measure = () =>
-      setPlaces(
-        box.clientWidth < WIDE
-          ? PLACES
-          : Math.min(PLACES, Math.max(1, Math.floor((box.clientHeight + 1) / ROW)) * COLUMNS),
-      );
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, []);
   const shown = cells.slice(0, total > places ? places - 1 : places);
   const rest = total - shown.length;
   const active = hover ?? cursor;

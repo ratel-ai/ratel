@@ -62,11 +62,10 @@ export function ringPlate(picture: RingPicture, frame: PlateFrame): Plate {
       return found ?? null;
     },
     near(index) {
-      const mark = form.markOf(index);
-      return mark === null ? null : { ...form.markAt(mark), r: form.r * 1.2 + LIT + 8 };
+      return !form.isMark(index) ? null : { ...form.markAt(index), r: form.r * 1.2 + LIT + 8 };
     },
     layers({ filled, pointed: at }) {
-      const pointed = at === null ? null : form.markOf(at);
+      const pointed = at !== null && form.isMark(at) ? at : null;
       const state = { filled, pointed };
       const phases = phasesOf(form.marks, state.filled);
       lightSky(sky, phases, state.pointed);
