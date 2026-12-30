@@ -214,6 +214,7 @@ export function costByDay(days: number, seed = 5) {
         tools_used: runs * 900,
         tools_unused: runs * 1_500,
       },
+      historyUncachedReported: runs * 2_100,
       outputTokens: runs * 640,
       latencyMs: runs * 4_100,
       costUsd: Math.round(runs * 0.031 * 100) / 100,
