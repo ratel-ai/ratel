@@ -66,11 +66,6 @@ export function fixesCrumbs(projectId?: string, fixHref?: string | null): NavCru
   return [fixHref && projectId ? { ...group, href: fixHref } : group];
 }
 
-/** One harness run: above it, Harness and its group. */
-export function harnessCrumbs(projectId?: string): NavCrumb[] {
-  return [...fixesCrumbs(projectId), crumb("Harness", projectId, "/improvement/harness")];
-}
-
 /** Insights: above Self-corrections, Hallucinations and Sentiment; the group opens on Tasks. */
 export function insightsCrumbs(projectId?: string): NavCrumb[] {
   return [crumb("Insights", projectId, "/tasks")];

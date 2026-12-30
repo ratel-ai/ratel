@@ -6,8 +6,7 @@ import { type DiffRow, diffLines } from "@/lib/views/prompt-edits/domain/edit";
 import type { PartAdvice, RunAdvice } from "./advice";
 import type { ArmAnswers } from "./arm-answers";
 import { changedCases } from "./changed-cases";
-import { PART_TITLES } from "./parts";
-import { harnessPartHref, harnessRunHref } from "./paths";
+import { harnessRunHref } from "./paths";
 import { playbookSection } from "./playbook";
 import { proofOf, type RunProof, rulesOf } from "./proof";
 import type { AgentAnswers } from "./queries";
@@ -193,9 +192,6 @@ export type StandInView = {
 };
 
 export type PartAdviceView = {
-  part: CandidateKind;
-  title: string;
-  href: string;
   reason: string;
   tone: "neutral" | "success";
   label: string;
@@ -211,11 +207,8 @@ const ADVICE: Record<PartAdvice["state"], Pick<PartAdviceView, "tone" | "label">
   wait: { tone: "neutral", label: "Nothing new, wait" },
 };
 
-export function adviceView(projectId: string, { parts, maxCostUsd, cost }: RunAdvice): AdviceView {
+export function adviceView({ parts, maxCostUsd, cost }: RunAdvice): AdviceView {
   const view = (part: CandidateKind): PartAdviceView => ({
-    part,
-    title: PART_TITLES[part],
-    href: harnessPartHref(projectId, part),
     reason: parts[part].reason,
     ...ADVICE[parts[part].state],
   });
@@ -250,11 +243,11 @@ export function runListRow(run: HarnessRunRow): RunListRow {
   };
 }
 
-export function runPageModel(input: {
+/** What a run found and how: the page and `get_harness_run` read the same one. */
+export type RunResult = Pick<RunPageModel, "arms" | "gain" | "proof" | "training" | "tried">;
+
+export function runResult(input: {
   run: HarnessRunRow;
-  candidates: readonly HarnessCandidateRow[];
-  /** The text of each prompt candidate, by its id. */
-  texts: ReadonlyMap<string, string>;
   arms: readonly HarnessArmResultRow[];
   agentAnswers: AgentAnswers;
   /** What the person asked in each test case, when the project keeps captured text. */
@@ -265,15 +258,9 @@ export function runPageModel(input: {
   readable: boolean;
   /** The eval rules of the run, when no answer names them. */
   defaultRules: readonly string[];
-  /** Where each candidate is on its way to the agent, by its id. */
-  ships: ReadonlyMap<string, ShipState>;
-  track: LiveTrack | "unavailable" | null;
-}): RunPageModel {
-  const { run, candidates, texts, arms, agentAnswers, questions, ships, track } = input;
+}): RunResult {
+  const { run, arms, agentAnswers, questions, answers, readable, defaultRules } = input;
   const unreliable = run.outcomeCode === "unreliable";
-  const gepa = candidates.find(({ kind }) => kind === "prompt");
-  const text = gepa && texts.get(gepa.id);
-  const ace = candidates.find(({ kind }) => kind === "playbook");
   const [method] = run.methods;
   const views =
     arms.length === 0
@@ -282,7 +269,43 @@ export function runPageModel(input: {
           .toSorted((a, b) => Number(b.arm === "baseline") - Number(a.arm === "baseline"))
           .map((row) => armView(row, { run, arms, unreliable }));
   const tried = triedOf(method && run.progress[method]);
-  const rules = rulesOf(input.answers);
+  const rules = rulesOf(answers);
+  return {
+    arms: views,
+    tried,
+    gain: views && gainOf(run, views),
+    proof: proofOf({
+      arms: arms.filter(({ status }) => status === "completed"),
+      answers,
+      questions,
+      readable,
+      hrefOf: (id) => turnHref(run.projectId, id),
+    }),
+    training: trainingOf(run, {
+      tried,
+      agentAnswers,
+      rules: rules.length > 0 ? rules : defaultRules,
+    }),
+  };
+}
+
+export function runPageModel(input: {
+  run: HarnessRunRow;
+  candidates: readonly HarnessCandidateRow[];
+  /** The text of each prompt candidate, by its id. */
+  texts: ReadonlyMap<string, string>;
+  arms: readonly HarnessArmResultRow[];
+  agentAnswers: AgentAnswers;
+  result: RunResult;
+  /** Where each candidate is on its way to the agent, by its id. */
+  ships: ReadonlyMap<string, ShipState>;
+  track: LiveTrack | "unavailable" | null;
+}): RunPageModel {
+  const { run, candidates, texts, arms, agentAnswers, result, ships, track } = input;
+  const gepa = candidates.find(({ kind }) => kind === "prompt");
+  const text = gepa && texts.get(gepa.id);
+  const ace = candidates.find(({ kind }) => kind === "playbook");
+  const [method] = run.methods;
   return {
     id: run.id,
     name: runName(run),
@@ -308,22 +331,8 @@ export function runPageModel(input: {
           message: run.progress[method]?.message ?? null,
         }
       : null,
-    now: runNow(run, tried, agentAnswers),
-    tried,
-    arms: views,
-    gain: views && gainOf(run, views),
-    proof: proofOf({
-      arms: arms.filter(({ status }) => status === "completed"),
-      answers: input.answers,
-      questions,
-      readable: input.readable,
-      hrefOf: (id) => turnHref(run.projectId, id),
-    }),
-    training: trainingOf(run, {
-      tried,
-      agentAnswers,
-      rules: rules.length > 0 ? rules : input.defaultRules,
-    }),
+    now: runNow(run, result.tried, agentAnswers),
+    ...result,
     evaluator: run.evaluator,
     standIn: standInOf(arms),
     live: track && liveView(track),

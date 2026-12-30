@@ -12,10 +12,13 @@ import {
   adviceView,
   type RunListRow,
   type RunPageModel,
+  type RunResult,
   runListRow,
   runPageModel,
+  runResult,
 } from "./page-model";
 import {
+  type AgentAnswers,
   agentAnswersOf,
   armResultsOf,
   candidatesOf,
@@ -24,7 +27,7 @@ import {
   type HarnessDb,
   listHarnessRuns,
 } from "./queries";
-import type { HarnessRunRow } from "./schema";
+import type { HarnessArmResultRow, HarnessRunRow } from "./schema";
 import { shipStatesOf } from "./ship";
 import { liveTrackDeps, loadLiveTrack, type TrackDeps } from "./track";
 import type { CandidateKind } from "./types";
@@ -74,7 +77,7 @@ export async function loadHarnessHome(
     waiting,
     promptBlocked: blocked,
     hasTraces: turns.length > 0,
-    advice: adviceView(projectId, advice),
+    advice: adviceView(advice),
     prompts: prompts.map(({ id, name }) => ({ id, name })),
   };
 }
@@ -95,30 +98,35 @@ export async function loadHarnessRunPage(
     agentAnswersOf(run.id, db),
     proof.readContent(projectId),
   ]);
-  const [texts, questions, answers, ships] = await Promise.all([
+  const [texts, result, ships] = await Promise.all([
     candidateTexts(candidates, db),
-    readable && arms.length > 0 ? questionsOf(run, db) : new Map<string, string>(),
-    loadArmAnswers(run, arms, readable, proof),
+    loadRunResult(run, { arms, agentAnswers, readable }, db, proof),
     shipStatesOf(run, candidates, db),
   ]);
   const shipments = [...ships.values()].flatMap(({ history }) => history);
   const track = await loadLiveTrack(run, shipments, arms, tracks);
+  return runPageModel({ run, candidates, texts, arms, agentAnswers, result, ships, track });
+}
+
+/** The before and after, each test case and how the part was trained. */
+export async function loadRunResult(
+  run: HarnessRunRow,
+  {
+    arms,
+    agentAnswers,
+    readable,
+  }: { arms: HarnessArmResultRow[]; agentAnswers: AgentAnswers; readable: boolean },
+  db: HarnessDb = getDb(),
+  answersFrom: Pick<AnswersDeps, "experiments"> = liveAnswersDeps(db),
+): Promise<RunResult> {
+  const [questions, answers] = await Promise.all([
+    readable && arms.length > 0 ? questionsOf(run, db) : new Map<string, string>(),
+    loadArmAnswers(run, arms, readable, answersFrom),
+  ]);
   // A stand-in run with no eval has one rule, also when an older run did not keep its verdicts.
   const defaultRules =
     run.evaluator === "stand-in" && !run.evalId ? DEFAULT_SCORERS.map(({ name }) => name) : [];
-  return runPageModel({
-    run,
-    candidates,
-    texts,
-    arms,
-    agentAnswers,
-    questions,
-    answers,
-    readable,
-    defaultRules,
-    ships,
-    track,
-  });
+  return runResult({ run, arms, agentAnswers, questions, answers, readable, defaultRules });
 }
 
 /** What the person asked in each test case. A project that keeps no captured text has none. */
