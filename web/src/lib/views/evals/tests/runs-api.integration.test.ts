@@ -227,6 +227,100 @@ test("a key starts a run of one eval with a matrix, and reads it with its eval, 
   );
 });
 
+test("a run with no matrix in the request has one variant for each combination of the matrix of its eval", async () => {
+  const { deps, experiments } = await setup();
+  await json(
+    handleCreateDatasetByKey(
+      post({ name: "Asks", rows: [{ kind: "values", name: "a", values: { x: 1 } }] }),
+      deps(),
+    ),
+  );
+  const made = await json(
+    handleCreateEvalByKey(
+      post({
+        name: "Refunds",
+        dataset: "Asks",
+        sandboxName: "support-demo",
+        matrix: { depth: [1, 2], model: ["small", "large"] },
+        trials: 1,
+        scorers: [NO_REFUND],
+      }),
+      deps(),
+    ),
+  );
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const variantsOf = async (experimentId: string) => {
+    const run = await experiments.get(PROJECT_ID, experimentId);
+    assert.ok(run);
+    return run.variants.map(({ params }) => params);
+  };
+  const one = async (body: object) => {
+    const started = await json(handleStartEvalRunByKey(post(body), "Refunds", deps()));
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    return variantsOf(started.body.experimentId);
+  };
+  const each = async (body: object) => {
+    const started = await json(handleStartEachByKey(post(body), deps()));
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    return variantsOf(started.body.runs[0].experimentId);
+  };
+  const saved = [
+    { depth: 1, model: "small" },
+    { depth: 1, model: "large" },
+    { depth: 2, model: "small" },
+    { depth: 2, model: "large" },
+  ];
+  // The body of `ratel eval run`, with one eval named and with none.
+  const cli = { sandboxVersion: "latest", sandbox: "support-demo" };
+  for (const start of [one, each]) {
+    assert.deepEqual(await start({}), saved);
+    assert.deepEqual(await start(cli), saved);
+    assert.deepEqual(await start({ ...cli, matrix: { depth: [3, 4] } }), [
+      { depth: 3 },
+      { depth: 4 },
+    ]);
+    assert.deepEqual(await start({ ...cli, matrix: {} }), []);
+
+    // `depth` has the default 1. The CLI sends each default of `ratel.yaml` as a param, with or
+    // without `--param`, so a default does not change the matrix. `model` has no default.
+    assert.deepEqual(await start({ ...cli, params: { depth: 1 } }), saved);
+    assert.deepEqual(await start({ ...cli, params: { depth: 2 } }), [
+      { model: "small" },
+      { model: "large" },
+    ]);
+    assert.deepEqual(await start({ ...cli, params: { depth: 1, model: "small" } }), [
+      { depth: 1 },
+      { depth: 2 },
+    ]);
+    assert.deepEqual(await start({ ...cli, params: { depth: 3, model: "small" } }), []);
+    // The matrix of the request stays as it is.
+    assert.deepEqual(await start({ ...cli, params: { depth: 2 }, matrix: { depth: [3, 4] } }), [
+      { depth: 3 },
+      { depth: 4 },
+    ]);
+  }
+
+  // 21 rows, 12 combinations and 20 trials are over the limit of one run.
+  const over = await json(
+    handleStartEvalRunByKey(
+      post({
+        rows: Array.from({ length: 20 }, (_, n) => ({
+          kind: "values",
+          name: `row ${n}`,
+          values: { x: n },
+        })),
+        matrix: { depth: Array.from({ length: 12 }, (_, n) => n) },
+        trials: 20,
+      }),
+      "Refunds",
+      deps(),
+    ),
+  );
+  assert.deepEqual([over.status, over.body.error], [413, "too_many_trials"]);
+  assert.match(over.body.message, /5040 trials: 21 rows × 12 variants × 20 trials/);
+  assert.match(over.body.message, /at most 5000.*fewer trials.*fewer rows.*smaller matrix/);
+});
+
 test("a start of each eval gives one part for each eval, and a version of another sandbox does not apply", async () => {
   const { deps } = await setup();
   await json(

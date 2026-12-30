@@ -840,9 +840,13 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
           .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
           .default({})
           .describe(
-            "Values for the params of the runtime. They go over the defaults of each eval.",
+            "Values for the params of the runtime. They go over the defaults of each eval. A value that is not the default of the runtime also takes its param out of the matrix of the eval.",
           ),
-        matrix: matrixParam.optional(),
+        matrix: matrixParam
+          .optional()
+          .describe(
+            "For each param, the values to try, at most 12 combinations. Omit it to use the matrix of each eval. {} starts a run with no matrix.",
+          ),
         rows: z
           .discriminatedUnion("kind", [
             z.object({ kind: z.literal("turns"), turnIds: z.array(uuidParam()).min(1).max(100) }),

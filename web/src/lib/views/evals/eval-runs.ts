@@ -64,7 +64,10 @@ export type EvalRunChanges = {
   sandboxVersion?: string;
   /** The sandbox of `latest` when the eval names none. */
   sandbox?: string;
-  /** They go over the default params of the eval. */
+  /**
+   * They go over the default params of the eval. A value that is not the default of the runtime also
+   * takes its param out of the matrix of the eval (`savedMatrix`).
+   */
   params?: Record<string, unknown>;
   /** Replaces the matrix of the eval. `{}`: no matrix. */
   matrix?: ParamMatrix;
@@ -115,7 +118,8 @@ export async function startEvalRun(
   const problem = runProblem({ scorers: scorers.scorers });
   if (problem) return refused("invalid_scorers", problem);
   const params = { ...version.params, ...changes.params };
-  const matrix = changes.matrix ?? version.matrix;
+  const matrix =
+    changes.matrix ?? savedMatrix(version.matrix, runtime.version.params, changes.params);
   const variants = variantsOf(runtime.version, params, matrix);
   if (!variants.ok) return variants;
   const datasetId =
@@ -138,12 +142,13 @@ export async function startEvalRun(
     return refused("no_content_access", NO_TRACE_CONSENT);
   }
   const trials = changes.trials ?? version.trials;
-  const count = (rows.rows.length + added.length) * Math.max(1, variants.variants.length) * trials;
-  if (rows.rows.length + added.length === 0) {
+  const rowCount = rows.rows.length + added.length;
+  const count = rowCount * Math.max(1, variants.variants.length) * trials;
+  if (rowCount === 0) {
     return refused("no_cases", "The dataset of the run has no row. Add a row first.");
   }
   if (count > MAX_EXPERIMENT_TRIALS) {
-    return refused("too_many_trials", `An experiment has at most ${MAX_EXPERIMENT_TRIALS} trials.`);
+    return refused("too_many_trials", tooManyTrials(rowCount, variants.variants.length, trials));
   }
   const extra =
     added.length === 0
@@ -321,6 +326,24 @@ async function findRuntime(
   return { ok: true, version: found };
 }
 
+/**
+ * The matrix of the eval, without each param that the run sets itself. A value that is the declared
+ * default does not count: the CLI sends the defaults of `ratel.yaml` with each run, so such a value
+ * does not show that a person chose it.
+ */
+function savedMatrix(
+  matrix: ParamMatrix,
+  declared: SandboxVersionSummary["params"],
+  asked: Record<string, unknown> = {},
+): ParamMatrix {
+  const isSet = (name: string) => {
+    if (asked[name] === undefined) return false;
+    const fallback = declared.find((param) => param.name === name)?.default ?? null;
+    return fallback === null || asked[name] !== fallback;
+  };
+  return Object.fromEntries(Object.entries(matrix).filter(([name]) => !isSet(name)));
+}
+
 /** One variant for each combination, each checked against the declared params of the runtime. */
 function variantsOf(
   runtime: SandboxVersionSummary,
@@ -397,6 +420,14 @@ async function findDatasetId(
 ): Promise<string | null> {
   const byId = z.uuid().safeParse(wanted).success ? await datasets.get(projectId, wanted) : null;
   return (byId ?? (await datasets.getByName(projectId, wanted)))?.id ?? null;
+}
+
+/** The size of the run that is over the limit, and what makes it smaller. */
+function tooManyTrials(rows: number, variants: number, trials: number): string {
+  const count = rows * Math.max(1, variants) * trials;
+  const size = `${rows} rows${variants > 0 ? ` × ${variants} variants` : ""} × ${trials} trials`;
+  const smaller = `Use fewer trials${variants > 0 ? ", fewer rows or a smaller matrix" : " or fewer rows"}.`;
+  return `The run has ${count} trials: ${size}. A run has at most ${MAX_EXPERIMENT_TRIALS}. ${smaller}`;
 }
 
 /** What the run changed, as a record: no captured text. */

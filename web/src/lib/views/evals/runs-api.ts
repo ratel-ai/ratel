@@ -17,6 +17,7 @@ import {
   evalScorerSchema,
   MAX_EVAL_TRIALS,
   matrixSchema,
+  matrixValueSchema,
   scorerRefSchema,
 } from "./domain/eval";
 import type { Experiment } from "./domain/experiment";
@@ -77,7 +78,8 @@ const changesSchema = z.object({
   sandbox: z.string().trim().min(1).max(200).optional(),
   dataset: z.string().trim().min(1).max(200).optional(),
   params: z.record(z.string(), paramValue).optional(),
-  matrix: matrixSchema.optional(),
+  /** No default: a request with no matrix runs the matrix of the eval, and `{}` runs none. */
+  matrix: matrixValueSchema.optional(),
   trials: z.number().int().min(1).max(MAX_EVAL_TRIALS).optional(),
   name: z.string().trim().min(1).max(200).optional(),
 });

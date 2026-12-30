@@ -16,6 +16,7 @@ import {
   evalDetailsSchema,
   MAX_EVAL_TRIALS,
   matrixSchema,
+  matrixValueSchema,
   scorerRefSchema,
 } from "./domain/eval";
 import type { Experiment } from "./domain/experiment";
@@ -117,7 +118,8 @@ export const runBodySchema = z.object({
   scorers: z.array(scorerBodySchema).min(1).max(50).optional(),
   sandboxVersion: z.union([z.literal("latest"), z.uuid()]).optional(),
   params: z.record(z.string(), paramValue).optional(),
-  matrix: matrixSchema.optional(),
+  /** No default: a request with no matrix runs the matrix of the eval, and `{}` runs none. */
+  matrix: matrixValueSchema.optional(),
   trials: z.number().int().min(1).max(MAX_EVAL_TRIALS).optional(),
 });
 export type RunBody = z.infer<typeof runBodySchema>;
