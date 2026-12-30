@@ -1,7 +1,8 @@
 /**
  * Seeds one card of the project agent for each kind of evidence, on the seeded project of a verify
  * run: a chart, a fix (a prompt edit with its sandbox test), one run, more runs, an eval, an alert
- * proposal, a list of facts, only a reason, and only text. All synthetic. Prints one JSON line
+ * proposal, a change of the code with the run behind it, a decision with its facts, a list of facts,
+ * only a reason, and only text. All synthetic. Prints one JSON line
  * with the card ids by kind. Refuses a database that is not on this machine.
  *
  *   cd web && pnpm exec tsx ../.claude/skills/verify/seed-cards.mts <project-slug> [--clear] [kind ...]
@@ -157,6 +158,28 @@ async function cardsOf(projectId: string): Promise<Record<string, Card>> {
           },
         },
       },
+    },
+    code: {
+      kind: "proposal",
+      severity: "medium",
+      title: "Stop asking the same tool again",
+      summary: "The tool timed out and the agent called it one more time. The change belongs in the code of the agent.",
+      evidence: [],
+      visual: [{ type: "traces", traceIds: [failed[0]?.traceId ?? ""] }],
+      action: { operationId: "code_agent_update", params: { codeAgentId: randomUUID(), changes: { name: "Site Copilot" } } },
+    },
+    question: {
+      kind: "proposal",
+      severity: "medium",
+      title: "Is a late delivery an issue?",
+      summary: "People ask for the date of a delivery that is late. The agent answers them well.",
+      evidence: [
+        { label: "Asks in 7 days", value: "18" },
+        { label: "Answered", value: "18" },
+        { label: "Asked again", value: "2" },
+        { label: "Gave a wrong date", value: "0" },
+      ],
+      action: { operationId: "set_issue_archived", params: { issueId: "late-delivery", archived: true } },
     },
     facts: {
       kind: "notification",
