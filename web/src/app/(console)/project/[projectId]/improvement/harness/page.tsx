@@ -2,17 +2,18 @@ import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Skeleton } from "@ratel/design-system/states";
 import { Suspense } from "react";
 import { HARNESS_DESCRIPTION } from "@/components/console/harness/copy";
-import { HarnessListSkeleton } from "@/components/console/harness/HarnessSkeletons";
+import { HarnessMapSkeleton } from "@/components/console/harness/HarnessSkeletons";
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { fixesCrumbs } from "@/lib/console/crumbs";
-import { HarnessActions, HarnessListBody } from "./harness-parts";
+import { HarnessActions, HarnessHistory, HarnessMapBody } from "./harness-parts";
 
 export const metadata = { title: "Harness" };
 
 type HarnessPageProps = { params: Promise<{ projectId: string }> };
 
 /**
- * Improvements › Harness: the runs of the Harness optimizer, and "Start a run". Not found unless
+ * Improvements › Harness: the agent as a map of its parts with the suggestions on each, "Start a
+ * run", and the earlier runs under it. Not found unless
  * `harness` (`FF_HARNESS`) is on for the project.
  *
  * Synchronous: the page draws its header, then the action and the body each in a Suspense.
@@ -33,9 +34,14 @@ export default function HarnessPage({ params }: HarnessPageProps) {
         }
       />
       <PageBody wide>
-        <Suspense fallback={<HarnessListSkeleton />}>
+        <Suspense fallback={<HarnessMapSkeleton />}>
           {params.then(({ projectId }) => (
-            <HarnessListBody projectId={projectId} />
+            <HarnessMapBody projectId={projectId} />
+          ))}
+        </Suspense>
+        <Suspense fallback={<Skeleton className="h-8 w-24" />}>
+          {params.then(({ projectId }) => (
+            <HarnessHistory projectId={projectId} />
           ))}
         </Suspense>
       </PageBody>

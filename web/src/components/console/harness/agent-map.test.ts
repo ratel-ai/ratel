@@ -1,0 +1,153 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { createElement } from "react";
+import {
+  type AgentMap as AgentMapModel,
+  type MapPart,
+  PART_IDS,
+  PART_TITLES,
+  type PartId,
+  type Suggestion,
+} from "@/lib/views/harness/map-model";
+import { render, visibleText } from "@/lib/views/tasks/test-support";
+import { HarnessHome } from "./HarnessHome";
+import { stepsOf } from "./map-layout";
+import { PartView } from "./PartView";
+
+const suggestion = (id: string, over: Partial<Suggestion> = {}): Suggestion => ({
+  id,
+  source: "fix",
+  title: `Do ${id}`,
+  text: "Seen in 14 tasks.",
+  href: `/fixes/${id}`,
+  runId: null,
+  candidateId: null,
+  ...over,
+});
+
+function mapOf(
+  parts: Partial<Record<PartId, Partial<MapPart>>> = {},
+  over: Partial<AgentMapModel> = {},
+): AgentMapModel {
+  return {
+    hasTraces: true,
+    user: "49 tasks in 7 days",
+    answer: "No scorer has a result",
+    parts: PART_IDS.map((id) => ({
+      id,
+      title: PART_TITLES[id],
+      href: `/harness/parts/${id}`,
+      name: null,
+      fact: `fact of ${id}`,
+      known: true,
+      facts: [{ label: "Seen", value: `value of ${id}` }],
+      suggestions: [],
+      work: null,
+      ...parts[id],
+    })),
+    ready: null,
+    fixesComplete: true,
+    ...over,
+  };
+}
+
+const ADVICE = {
+  tone: "neutral" as const,
+  label: "No run yet",
+  reason: "No run has finished yet.",
+  maxCostUsd: 4.26,
+};
+const home = (map: AgentMapModel) =>
+  render(createElement(HarnessHome, { map, advice: ADVICE as never }));
+
+test("each part is a link with its fact, and its name includes its suggestions", () => {
+  const html = home(
+    mapOf({
+      tools: { suggestions: ["a", "b", "c"].map((id) => suggestion(id)) },
+      calls: { suggestions: [suggestion("d")] },
+    }),
+  );
+  const links = [...html.matchAll(/<a [^>]*href="\/harness\/parts\/(\w+)"[^>]*>(.*?)<\/a>/g)];
+  assert.deepEqual(
+    links.map(([, id]) => id),
+    ["prompt", "playbook", "skills", "llm", "tools", "calls"],
+  );
+  assert.match(html, /data-count="3"/);
+  assert.match(html, /, 3 suggestions/);
+  assert.match(html, /, 1 suggestion</);
+  const text = visibleText(html);
+  for (const id of PART_IDS) assert.match(text, new RegExp(`fact of ${id}`));
+  assert.match(text, /No run has finished yet\. The agent answers of a run cost about \$4\.26/);
+  assert.doesNotMatch(text, /No suggestions/);
+});
+
+test("the message is the newest ready result and opens it", () => {
+  const ready = suggestion("r", { title: "New prompt is ready", href: "/harness/run-1" });
+  const html = home(mapOf({ prompt: { suggestions: [ready] } }, { ready }));
+  assert.match(html, /<a [^>]*data-ready=""[^>]*href="\/harness\/run-1"/);
+  assert.match(visibleText(html), /New prompt is ready/);
+});
+
+test("no traces, no suggestions and unread fixes each have their own text", () => {
+  const none = visibleText(home(mapOf({}, { hasTraces: false })));
+  assert.match(none, /No traces in the last 30 days/);
+  assert.match(none, /No suggestions yet\. They come from your traces/);
+  assert.match(visibleText(home(mapOf())), /No suggestions now\. A run can find a better prompt/);
+  assert.match(
+    visibleText(home(mapOf({}, { fixesComplete: false }))),
+    /Some fixes could not be read/,
+  );
+});
+
+test("a part that a run trains shows how far it is", () => {
+  const work = { label: "Learning", text: "30 of at most 120 answers", share: 0.25, href: "/r" };
+  const html = home(mapOf({ prompt: { work } }));
+  assert.match(visibleText(html), /Learning: 30 of at most 120 answers/);
+  assert.match(html, /width:25%/);
+});
+
+test("the steps of a run skip the parts that the traces do not show", () => {
+  assert.deepEqual(
+    stepsOf(mapOf()).map(({ text }) => text),
+    [
+      "The user asks",
+      "The system prompt, playbook and skills give the instructions",
+      "The model sees which tools it can use",
+      "It calls a tool",
+      "It reads the result, and repeats if needed",
+      "It answers the user",
+    ],
+  );
+  const missing = { known: false };
+  assert.deepEqual(
+    stepsOf(mapOf({ playbook: missing, skills: missing, tools: missing, calls: missing })).map(
+      ({ text }) => text,
+    ),
+    ["The user asks", "The system prompt gives the instructions", "It answers the user"],
+  );
+});
+
+test("before a light runs, and with reduced motion, the whole run is written and nothing is lit", () => {
+  const html = home(mapOf());
+  assert.doesNotMatch(html, /data-lit/);
+  assert.match(visibleText(html), /The user asks\. .*It answers the user\./);
+  // Each animation and transition of the map is inside the media query that asks for motion.
+  const css = readFileSync(new URL("./harness-map.css", import.meta.url), "utf8");
+  const [still = "", moving = ""] = css.split("@media (prefers-reduced-motion: no-preference)");
+  assert.doesNotMatch(still, /animation|transition/);
+  assert.match(moving, /animation/);
+});
+
+test("an open part shows its facts and its fixes, or says that there are none", () => {
+  const view = (part: Partial<MapPart>) => {
+    const found = mapOf({ tools: part }).parts.find(({ id }) => id === "tools");
+    assert.ok(found);
+    return render(createElement(PartView, { part: found, fixesComplete: true }));
+  };
+  const html = view({ suggestions: [suggestion("a")] });
+  assert.match(visibleText(html), /Seen value of tools/);
+  assert.match(visibleText(html), /Do a .*Seen in 14 tasks/);
+  assert.match(html, /href="\/fixes\/a"/);
+  assert.match(visibleText(view({})), /No suggestions for this part now/);
+});

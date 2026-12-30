@@ -1,2 +1,2 @@
 export const HARNESS_DESCRIPTION =
-  "Learns a better prompt, or a playbook of lessons, from your traces, and scores it against the agent you have.";
+  "Your agent, built from its traces. Open a part to see how to improve it.";

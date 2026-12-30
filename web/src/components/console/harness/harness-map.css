@@ -1,0 +1,130 @@
+/*
+ * The agent map of the Harness page: on a narrow place its parts are a plain list, and on a wide
+ * one a picture of 1080 by 520 with the lines of a run between them. The page places each part with
+ * `--x` and `--y` (`map-layout.ts`).
+ */
+.harness-map {
+  container-type: inline-size;
+}
+.harness-map-wires,
+.harness-map-loop,
+.harness-map-caption {
+  display: none;
+}
+.harness-map-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding: 1rem;
+}
+.harness-map-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+.harness-part {
+  position: relative;
+}
+
+@container (min-width: 54rem) {
+  .harness-map-stage {
+    position: relative;
+    display: block;
+    width: 100%;
+    max-width: 78rem;
+    aspect-ratio: 1080 / 520;
+    margin-inline: auto;
+    padding: 0;
+  }
+  .harness-map-wires {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  .harness-map-loop {
+    position: absolute;
+    top: 34.2%;
+    left: 30.6%;
+    display: block;
+    width: 40.7%;
+    height: 62.6%;
+  }
+  .harness-map-caption {
+    position: absolute;
+    bottom: 0.75rem;
+    left: 1rem;
+    display: flex;
+    max-width: 26%;
+  }
+  .harness-map-ready {
+    position: absolute;
+    top: 1rem;
+    left: 1rem;
+    width: 26%;
+  }
+  .harness-part {
+    position: absolute;
+    top: calc(var(--y) / 520 * 100%);
+    left: calc(var(--x) / 1080 * 100%);
+    width: calc(var(--w) / 1080 * 100%);
+    height: calc(var(--h) / 520 * 100%);
+  }
+  .harness-part > * {
+    height: 100%;
+  }
+  .harness-part[data-lit] > * {
+    border-color: var(--color-accent-mark);
+    box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-accent-mark) 14%, transparent);
+  }
+}
+
+.harness-wire {
+  fill: none;
+  stroke: var(--color-line-active);
+  stroke-width: 1.6;
+}
+.harness-wire[data-lit] {
+  stroke: var(--color-accent-mark);
+  stroke-width: 2;
+}
+.harness-light {
+  fill: var(--color-accent-mark);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .harness-part > * {
+    transition:
+      border-color 200ms var(--ease-enter),
+      box-shadow 200ms var(--ease-enter);
+  }
+  .harness-light[data-lit] {
+    animation: harness-light 1.25s ease-in-out both;
+  }
+  .harness-ready-enter {
+    animation: harness-ready 0.4s 0.3s var(--ease-enter) backwards;
+  }
+}
+
+@keyframes harness-light {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  12%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+@keyframes harness-ready {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}

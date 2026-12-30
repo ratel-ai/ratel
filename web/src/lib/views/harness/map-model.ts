@@ -136,6 +136,8 @@ export type MapPart = {
   id: PartId;
   title: string;
   href: string;
+  /** The name of the model. Null for each other part: its fact has the name. */
+  name: string | null;
   /** One short fact, or in words that the traces do not show it. */
   fact: string;
   /** False: `fact` says what is missing. */
@@ -188,6 +190,7 @@ export function agentMap(input: {
       id,
       title: PART_TITLES[id],
       href: harnessPartHref(projectId, id),
+      name: null,
       ...about[id],
       suggestions: [
         ...learned.filter(({ part }) => part === id).map(({ suggestion }) => suggestion),
@@ -292,7 +295,7 @@ function workOf(run: OpenRun): { part: PartId; work: PartWork } | null {
   };
 }
 
-type About = Pick<MapPart, "fact" | "known" | "facts">;
+type About = Pick<MapPart, "fact" | "known" | "facts"> & { name?: string };
 
 const PROMPT_IN_TRACES: Record<NonNullable<AgentFacts["promptInTraces"]>, string> = {
   shared: "In your traces, not in the Catalog",
@@ -340,6 +343,7 @@ function partFacts(facts: AgentFacts): Record<PartId, About> {
         ? missing("The traces could not be read")
         : llm?.models[0]
           ? {
+              name: llm.models[0],
               fact: llmFact(llm),
               known: true,
               facts: [

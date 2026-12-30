@@ -356,9 +356,10 @@ test("the list has each run with its state, methods and date, and an open run it
     prompts.map(({ name }) => name),
     ["support"],
   );
-  const text = visibleText(render(createElement(HarnessRuns, { runs, advice, canStart: true })));
+  const text = visibleText(render(createElement(HarnessRuns, { runs, canStart: true })));
   assert.match(text, /support Waiting Not chosen/);
-  assert.match(text, /Nothing new, wait A run goes on now/);
+  assert.match(advice.label, /Nothing new, wait/);
+  assert.match(advice.reason, /A run goes on now/);
   assert.match(text, /UTC/);
   assert.equal((await t.view(runId)).model.progress, null);
   await updateHarnessRun(runId, { status: "training", methods: ["gepa"] }, t.db);
