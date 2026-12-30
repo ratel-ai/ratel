@@ -1,10 +1,13 @@
 /* The deck with no card left (`DeckQuiet`): the sleeping badger, the words and the finished cards. */
-.deck-quiet {
+.deck-quiet,
+.card-deck-space::before {
   /* The line of the deck, its space, the card and the pile under it (`deck.css`). */
-  --quiet-h: calc(32px + 24px + clamp(470px, 100svh - 320px, 720px) + 14px);
+  --deck-room: calc(32px + 24px + clamp(470px, 100svh - 320px, 720px) + 14px);
+}
+.deck-quiet {
   position: relative;
   isolation: isolate;
-  height: var(--quiet-h);
+  height: var(--deck-room);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -130,8 +133,9 @@
 }
 
 @container deck (max-width: 899px) {
-  .deck-quiet {
-    --quiet-h: calc(32px + 24px + min(100cqw, 440px) * 1.42 + 14px);
+  .deck-quiet,
+  .card-deck-space::before {
+    --deck-room: calc(32px + 24px + min(100cqw, 440px) * 1.42 + 14px);
   }
 }
 @container deck (max-width: 479px) {

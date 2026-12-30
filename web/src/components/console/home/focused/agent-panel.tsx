@@ -1,20 +1,38 @@
+import dynamic from "next/dynamic";
 import { type ReactElement, Suspense } from "react";
 import { OverviewSetupPanel } from "@/components/console/agent/OverviewSetupPanel";
+import type { CardLook } from "@/lib/contracts/card-look";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 
 type Panel = ReactElement | null;
+
+/** The styles of the deck, for the look `deck` only. */
+const DeckStyles = dynamic(() =>
+  import("@/components/console/agent/deck/DeckStyles").then((module) => module.DeckStyles),
+);
 
 /** How long the widgets under the agent's panel wait for it. */
 export const PANEL_WAIT_MS = 1_000;
 
 /**
  * The agent's panel for the widgets that come with it. One that is not read in time does not hold
- * them: it then comes on its own, and moves them.
+ * them: it then comes on its own. In the look `deck` each of its states has the same height, so its
+ * room stays free and the widgets do not move; in the look `plain` it moves them.
  */
-export function panelInTime(panel: Promise<Panel>): Promise<Panel> {
+export function panelInTime(panel: Promise<Panel>, look: Promise<CardLook>): Promise<Panel> {
   let timer: NodeJS.Timeout | undefined;
+  let known: CardLook = "plain";
+  look.then(
+    (read) => {
+      known = read;
+    },
+    () => {},
+  );
   const late = new Promise<Panel>((resolve) => {
-    timer = setTimeout(() => resolve(<Suspense fallback={null}>{panel}</Suspense>), PANEL_WAIT_MS);
+    timer = setTimeout(() => {
+      const alone = <Suspense fallback={null}>{panel}</Suspense>;
+      resolve(known === "deck" ? <DeckKept>{alone}</DeckKept> : alone);
+    }, PANEL_WAIT_MS);
   });
   return Promise.race([panel, late]).finally(() => clearTimeout(timer));
 }
@@ -27,4 +45,15 @@ export function readPanel(projectId: string, load: () => Promise<Panel>): Promis
     fallback: <OverviewSetupPanel projectId={projectId} initial={[]} unread />,
     load,
   });
+}
+
+/** The room of the deck, free until the deck is there (`.card-deck-kept` in `deck.css`). */
+function DeckKept({ children }: { children: ReactElement }) {
+  return (
+    <div className="card-deck-kept" data-deck-kept="">
+      <DeckStyles />
+      <div aria-hidden className="card-deck-space" />
+      {children}
+    </div>
+  );
 }

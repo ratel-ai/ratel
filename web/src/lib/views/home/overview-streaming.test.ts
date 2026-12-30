@@ -17,6 +17,7 @@ import { OverviewGrid } from "@/components/console/home/focused/OverviewGrid";
 import type { LayoutActions } from "@/components/console/home/focused/OverviewLayout";
 import type { WidgetBodies } from "@/components/console/home/focused/widget-bodies";
 import { OverviewStatusSkeleton } from "@/components/console/home/OverviewSkeleton";
+import type { CardLook } from "@/lib/contracts/card-look";
 import type { FocusedOverviewData } from "@/lib/views/home/focused-load";
 import {
   DEFAULT_LAYOUT,
@@ -91,17 +92,18 @@ test("the widgets under the agent's panel come with it: they never move when it 
 });
 
 const PANEL = createElement("p", null, "PANEL");
+const PLAIN = Promise.resolve<CardLook>("plain");
 
 test("a panel that is read in time comes together with the widgets, and leaves no timer", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const panel = Promise.withResolvers<ReactElement>();
-  const inTime = panelInTime(panel.promise);
+  const inTime = panelInTime(panel.promise, PLAIN);
   t.mock.timers.tick(PANEL_WAIT_MS - 1);
   panel.resolve(PANEL);
   const shown = await inTime;
   assert.equal(shown, PANEL);
   const cleared = t.mock.method(globalThis, "clearTimeout");
-  await panelInTime(Promise.resolve(PANEL));
+  await panelInTime(Promise.resolve(PANEL), PLAIN);
   assert.equal(cleared.mock.callCount(), 1);
   assert.match(sections(shown), /PANEL\s*WIDGETS/);
 });
@@ -109,7 +111,7 @@ test("a panel that is read in time comes together with the widgets, and leaves n
 test("a slow panel holds the widgets for one second, then comes on its own", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let shown: ReactNode = "WAITING";
-  const inTime = panelInTime(new Promise<never>(() => {})).then((node) => {
+  const inTime = panelInTime(new Promise<never>(() => {}), PLAIN).then((node) => {
     shown = node;
   });
   t.mock.timers.tick(PANEL_WAIT_MS - 1);
@@ -122,10 +124,27 @@ test("a slow panel holds the widgets for one second, then comes on its own", asy
   assert.doesNotMatch(text, /PANEL|Loading page/);
 });
 
+test("a slow panel in the look of the deck keeps the room of the deck: nothing moves when it comes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const late = async (look: Promise<CardLook>, panel: Promise<ReactElement>) => {
+    const inTime = panelInTime(panel, look);
+    await Promise.resolve();
+    t.mock.timers.tick(PANEL_WAIT_MS);
+    return render(createElement("div", null, await inTime));
+  };
+  const never = new Promise<never>(() => {});
+  const room = "data-deck-kept";
+  assert.ok((await late(Promise.resolve("deck"), never)).includes(room));
+  assert.ok(!(await late(Promise.resolve("plain"), never)).includes(room));
+  // A look that is as late as the panel holds nothing.
+  assert.ok(!(await late(never, never)).includes(room));
+  assert.ok(!(await late(Promise.reject(new Error("no flag")), never)).includes(room));
+});
+
 test("a panel that fails does not hold the widgets: it says so in its place", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const failed = readPanel(PROJECT_ID, () => Promise.reject(new Error("no database")));
-  const text = sections(await panelInTime(failed));
+  const text = sections(await panelInTime(failed, PLAIN));
   assert.match(text, /could not be read.*WIDGETS/);
 });
 
@@ -140,7 +159,7 @@ test("the Overview page reads only the layout before its frame; the sections awa
   for (const name of ["StatusSection", "BodySection", "ContextSection", "WidgetSection"])
     assert.match(page, new RegExp(`<Suspense[^>]*fallback=[\\s\\S]{0,200}?<${name}\\b`), name);
   // On top of the grid, or above it, the widgets wait for the agent's panel, for a limited time.
-  assert.match(page, /inGrid && !leads \? [\s\S]{0,90}? : \(?\s*panelInTime\(agentPanel\)/);
+  assert.match(page, /inGrid && !leads \? [\s\S]{0,90}? : \(?\s*panelInTime\(agentPanel, look\)/);
   assert.match(page, /const \[agent, [^\]]*\] = await Promise\.all\(\[\s*agentBlock,/);
   // Each widget calls its own reads, never the whole Overview's.
   assert.doesNotMatch(page, /loadFocusedOverview/);
