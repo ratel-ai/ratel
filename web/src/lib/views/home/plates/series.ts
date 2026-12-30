@@ -3,8 +3,10 @@ import { clamp, mix, smooth } from "./noise";
 
 /**
  * The line of a chart in a picture. It passes through each reading and never goes over one or under
- * one. Readings with no room between them share one point: the highest of them, or the lowest. A time with no reading is not a value: the line comes down to the ground beside it (`fall`), or
- * it stops at the last reading (`stop`) and a thin straight line goes on to the next one.
+ * one. Readings with no room between them share one point: the highest of them, or the lowest.
+ *
+ * A time with no reading is not a value: the line comes down to the ground beside it (`fall`), or it
+ * stops at the last reading (`stop`) and a thin straight line goes on to the next one.
  */
 
 export type Spot = { x: number; y: number };

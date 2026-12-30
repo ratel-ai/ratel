@@ -295,6 +295,20 @@ test("each picture leaves the place of the words free, and a third of its paper 
   }
 });
 
+test("ring: one or two moons give the sky no more light than three", () => {
+  const brightest = (count: number) => {
+    const [sky] = plateOf(ringOf(many("pass", count)), CARD).layers({ pointed: null, filled: 0 });
+    assert.ok(sky);
+    const lights = Array.from({ length: sky.list.at(-1)?.to ?? 0 }, (_, i) => at(sky.points, i, 3));
+    return Math.max(
+      ...lights.filter((_, i) =>
+        sky.list.some((line) => line.mode === "tone" && i >= line.from && i < line.to),
+      ),
+    );
+  };
+  for (const count of [1, 2]) assert.ok(brightest(count) <= brightest(3) + 0.05);
+});
+
 test("each picture is whole with edge data", () => {
   const edges = [[5], [0, 0], [null, 3, null], [-4, 9]].flatMap((values) => [
     hillsOf(values, { gaps: "stop" }),

@@ -341,9 +341,10 @@ function drawOrbit({ centre, radius, r, marks, isTicks }: RingForm): Lines {
   for (let index = 0; index < marks.length; index++) {
     const from = -Math.PI / 2 + index * apart + clear;
     const long = apart - clear * 2;
+    const steps = Math.max(24, Math.ceil((long * radius) / 4));
     lines.begin("rule", "ink", { hold: 1 });
-    for (let i = 0; i <= 40; i++) {
-      const s = i / 40;
+    for (let i = 0; i <= steps; i++) {
+      const s = i / steps;
       const turn = from + long * s;
       lines.add(
         centre.x + Math.cos(turn) * radius,

@@ -7,9 +7,9 @@ import { dot, drawLimit, type Plate, STILL } from "./plate";
 import { type Spot, slopeAt } from "./series";
 
 /**
- * The metric of an alert as a rolling sea. The crest is the line of the chart (`series.ts`). The lines of the water keep
- * an equal distance from it, and with depth they become calm and level. The steep side of a wave is
- * dark.
+ * The metric of an alert as a rolling sea. The crest is the line of the chart (`series.ts`). The lines
+ * of the water keep an equal distance from it, and with depth they become calm and level. The steep
+ * side of a wave is dark.
  *
  * The limit is a straight line. Foam stands only where the value is on its wrong side: in the wave over
  * a limit from above, and between the water and the line over it for a limit from below.

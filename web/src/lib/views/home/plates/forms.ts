@@ -159,7 +159,7 @@ export function tunnelsForm({ steps }: TunnelPicture, frame: PlateFrame): Tunnel
 
 /** The least room between two reeds, in px, when there is enough for all of them. */
 const APART = 15;
-/** A run of no time still shows as a shoot, this high in px. */
+/** A run that is very short beside the longest one still shows, as a shoot of this height in px. */
 const SHOOT = 8;
 
 /** Each reed stands at the time of its run, or as near to it as the reeds beside it let it. */
