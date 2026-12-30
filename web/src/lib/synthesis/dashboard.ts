@@ -321,7 +321,8 @@ function trendOf(daily: number[]): "up" | "flat" | "down" {
   const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
   const a = avg(first);
   const b = avg(second);
-  if (a === 0) return b > 0 ? "up" : "flat";
+  // Without a baseline there is no growth to claim, as in `halfDelta`.
+  if (a === 0) return "flat";
   const change = (b - a) / a;
   if (change > 0.15) return "up";
   if (change < -0.15) return "down";
