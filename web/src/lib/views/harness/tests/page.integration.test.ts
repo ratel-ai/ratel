@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { eq } from "drizzle-orm";
 import { createElement } from "react";
 import { HarnessRuns } from "@/components/console/harness/HarnessRuns";
 import { HarnessRunView } from "@/components/console/harness/HarnessRunView";
@@ -8,11 +7,9 @@ import { resolveConfig } from "@/config";
 import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
 import { render, visibleText } from "@/lib/views/tasks/test-support";
-import { contributionOf } from "../contribution";
 import { harnessEnabledForProject, harnessOrganizationIds } from "../gate";
-import { HARNESS_METHODS } from "../methods";
 import { loadHarnessList, loadHarnessRunPage } from "../page-load";
-import { armResultsOf, getHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
+import { getHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
 import { harnessArmResults, harnessRuns } from "../schema";
 import {
   type ShipAsMemberDeps,
@@ -57,16 +54,12 @@ async function setup(over: Partial<StartAsMemberDeps> = {}, enabled = true) {
     start: () => ({
       db,
       enabled: async () => enabled,
-      methods: HARNESS_METHODS,
       queue: async () => undefined,
     }),
     ...over,
   };
   const start = (input: object = {}) =>
-    startHarnessRunAsMember(
-      { projectId: PROJECT_ID, methods: ["gepa", "ace"], promptId: prompt.id, ...input },
-      deps,
-    );
+    startHarnessRunAsMember({ projectId: PROJECT_ID, promptId: prompt.id, ...input }, deps);
   const started = async (input?: object) => {
     const answer = await start(input);
     assert.ok(answer.ok, JSON.stringify(answer));
@@ -144,6 +137,7 @@ async function finish(
     runId,
     {
       status: "scoring",
+      methods: [arms.playbook ? "ace" : "gepa"],
       datasetId: dataset.id,
       evaluator: standIn ? "stand-in" : "sandbox",
       split: { seed: "s", train: [], validation: [], test: testCases },
@@ -178,8 +172,8 @@ async function finish(
       projectId: PROJECT_ID,
       runId,
       arm,
-      promptCandidateId: arm === "prompt" || arm === "both" ? prompt?.id : null,
-      playbookCandidateId: arm === "playbook" || arm === "both" ? playbook?.id : null,
+      promptCandidateId: arm === "prompt" ? prompt?.id : null,
+      playbookCandidateId: arm === "playbook" ? playbook?.id : null,
       status: "completed",
       evaluator: standIn ? "stand-in" : "sandbox",
       cases: letters.length,
@@ -196,32 +190,27 @@ async function finish(
   await updateHarnessRun(runId, { status: "completed", finishedAt: new Date(), ...outcome }, db);
 }
 
-const FOUR = {
-  baseline: "ffffffffpppp",
-  prompt: "ppppppppfppp",
-  playbook: "pfffffffpppp",
-  both: "ppppppppppii",
-};
+const NEW_PROMPT = { baseline: "ffffffffpppp", prompt: "ppppppppfpii" };
+const PLAYBOOK = { baseline: "ffffffffpppp", playbook: "pfffffffpppp" };
 
-test("a finished run shows four arms with interval, cost, time, and the cases that changed", async () => {
+test("a finished run shows both arms with interval, cost, time, and the cases that changed", async () => {
   const t = await setup();
   const runId = await t.started();
-  await finish(t, runId, FOUR);
+  await finish(t, runId, NEW_PROMPT);
   const { model, html, text } = await t.view(runId);
   assert.deepEqual(
     model.arms?.map(({ arm, passed, scored, invalid }) => [arm, passed, scored, invalid]),
     [
       ["baseline", 4, 12, 0],
-      ["prompt", 11, 12, 0],
-      ["playbook", 5, 12, 0],
-      ["both", 10, 10, 2],
+      ["prompt", 9, 10, 2],
     ],
   );
-  assert.equal(html.match(/data-interval/g)?.length, 4);
+  assert.equal(html.match(/data-interval/g)?.length, 2);
   assert.match(text, /95% interval: 14% to 61%/);
   assert.match(text, /\$0\.00077/);
   assert.match(text, /5\.2\s?s/);
-  const [baseline, prompt, playbook] = model.arms ?? [];
+  assert.match(text, /Method: GEPA/);
+  const [baseline, prompt] = model.arms ?? [];
   assert.equal(baseline?.verdict, null);
   assert.equal(prompt?.verdict?.kind, "better");
   assert.deepEqual(
@@ -230,100 +219,50 @@ test("a finished run shows four arms with interval, cost, time, and the cases th
   );
   assert.equal(prompt?.better.length, 8);
   assert.match(html, new RegExp(`/project/${PROJECT_ID}/traces/turns/${prompt?.worse[0]?.id}`));
-  assert.equal(playbook?.verdict?.kind, "close");
-  assert.match(text, /Too close to the baseline to separate: 1 case improved and 0 regressed/);
-  assert.match(text, /Prompt and Both are too close to separate\./);
+
+  const other = await t.started({ promptId: null });
+  await finish(t, other, PLAYBOOK);
+  const close = await t.view(other);
+  assert.equal(close.model.arms?.[1]?.verdict?.kind, "close");
+  assert.match(
+    close.text,
+    /Too close to the baseline to separate: 1 case improved and 0 regressed/,
+  );
 });
 
-test("a run with four arms shows the share of each candidate, as get_harness_run gives it", async () => {
+test("a new prompt that is not in the Catalog is copied, not shipped", async () => {
   const t = await setup();
-  const runId = await t.started();
-  await finish(t, runId, FOUR);
+  const runId = await t.started({ promptId: null });
+  await finish(t, runId, NEW_PROMPT);
   const { model, html, text } = await t.view(runId);
-  const run = await getHarnessRun(PROJECT_ID, runId, t.db);
-  // What the MCP operation returns: the same function, on the same rows, with the same seed.
-  const mcp = contributionOf(await armResultsOf(runId, t.db), run?.seed ?? "");
-  assert.ok(mcp && model.gain?.state === "shares");
-  assert.equal(model.gain.cases, 10);
-  assert.deepEqual(
-    model.gain.rows.map(({ share, low, high }) => ({ share, low, high })),
-    [mcp.prompt, mcp.playbook],
-  );
-  assert.match(html, /data-gain="shares"/);
-  // The ten valid cases: baseline 2, prompt 9, playbook 3, both 10.
-  assert.match(text, /Prompt from GEPA \+70 points \+\d+ to \+\d+/);
-  assert.match(text, /Playbook from ACE \+10 points -?\d+ to \+\d+/);
-  assert.match(text, /on the 10 cases with a result in all four arms/);
-});
-
-test("the page says in words what the playbook adds to the new prompt", async () => {
-  const words = async (prompt: string, both: string) => {
-    const t = await setup();
-    const runId = await t.started();
-    await finish(t, runId, { baseline: "ffffffff", prompt, playbook: "ppffffff", both });
-    return (await t.view(runId)).text;
-  };
-  assert.match(
-    await words("pppppppf", "pppppppf"),
-    /the playbook adds nothing: no case has another result/,
-  );
-  assert.match(
-    await words("ppppppff", "pppppfpf"),
-    /does not show that the playbook adds anything: 1 case improved and 1 regressed/,
-  );
-  assert.match(
-    await words("ppffffff", "pppppppp"),
-    /the playbook still helps: 6 cases improved and 0 regressed/,
-  );
-  assert.match(
-    await words("pppppppp", "ppffffff"),
-    /the playbook does harm: 0 cases improved and 6 regressed/,
-  );
-});
-
-test("a run without four scored arms shows no share and says why", async () => {
-  const t = await setup();
-  const runId = await t.started();
-  await finish(t, runId, { baseline: "ff", prompt: "pp" });
-  const { model, html, text } = await t.view(runId);
-  assert.equal(model.gain?.state, "none");
-  assert.match(
-    text,
-    /No share: a share needs the score of all four arms\. ACE gave no candidate\./,
-  );
-  assert.doesNotMatch(html, /Share of the gain/);
-
-  const failed = await setup();
-  const other = await failed.started();
-  await finish(failed, other, FOUR);
-  const both = eq(harnessArmResults.arm, "both");
-  await failed.db
-    .update(harnessArmResults)
-    .set({ status: "pending", caseResults: null })
-    .where(both);
-  assert.match((await failed.view(other)).text, /all four arms\. The scoring goes on\./);
-  await failed.db.update(harnessArmResults).set({ status: "failed" }).where(both);
-  assert.match((await failed.view(other)).text, /all four arms\. Both could not be scored\./);
+  assert.equal(model.prompt?.inCatalog, false);
+  assert.match(model.prompt?.text ?? "", /Look up the order first\./);
+  assert.match(text, /Copy the text into your agent, or add the prompt to the Catalog/);
+  assert.match(html, /Copy the new prompt/);
+  assert.match(html, /catalogs\/prompts\?new=1/);
+  assert.doesNotMatch(text, /Approve and ship/);
 });
 
 test("the learned text is with the score, under a note that a person must read it", async () => {
   const t = await setup();
   const runId = await t.started();
-  await finish(t, runId, FOUR);
+  await finish(t, runId, NEW_PROMPT);
   const { html, text } = await t.view(runId);
   assert.match(html, /data-diff-row="add"[^>]*>.*?Look up the order first\./);
   assert.match(html, /data-diff-row="same"[^>]*>.*?You are a support agent\./);
-  assert.match(text, /Say the delivery date\. 16 3/);
+  const other = await t.started({ promptId: null });
+  await finish(t, other, PLAYBOOK);
+  assert.match((await t.view(other)).text, /Say the delivery date\. 16 3/);
   assert.match(text, /A person must read this text before it goes live/);
   assert.match(text, /learned to hide/);
 });
 
-test("each candidate has Approve and ship until it is live, and a support session has no button", async () => {
+test("a candidate has Approve and ship until it is live, and a support session has no button", async () => {
   const t = await setup();
   const runId = await t.started();
-  await finish(t, runId, FOUR);
+  await finish(t, runId, PLAYBOOK);
   const before = await t.view(runId);
-  assert.equal(before.text.match(/Approve and ship/g)?.length, 2);
+  assert.equal(before.text.match(/Approve and ship/g)?.length, 1);
   assert.match(before.html, /Copy as Markdown/);
   assert.ok(before.html.includes(CONFIG_URL));
   const locked = visibleText(
@@ -378,13 +317,13 @@ test("each candidate has Approve and ship until it is live, and a support sessio
   const away = await t.view(runId);
   assert.match(away.text, /Not live now: version 1, shipped .*, ended .*Ship again/);
   assert.doesNotMatch(away.text, /Withdraw/);
-  assert.equal(text.match(/Approve and ship/g)?.length, 1);
+  assert.doesNotMatch(text, /Approve and ship/);
 });
 
 test("a stand-in agent is named with its fidelity, and unreliable scores name no winner", async () => {
   const t = await setup();
   const runId = await t.started();
-  await finish(t, runId, FOUR, {
+  await finish(t, runId, NEW_PROMPT, {
     standIn: STAND_IN,
     outcome: {
       outcomeCode: "unreliable",
@@ -397,22 +336,6 @@ test("a stand-in agent is named with its fidelity, and unreliable scores name no
   assert.match(text, /made up 45% of the tool answers/);
   assert.match(text, /The scores are not reliable/);
   assert.ok(model.arms?.every(({ verdict }) => verdict === null));
-  assert.equal(model.comparison, null);
-  assert.equal(model.gain?.state, "none");
-  assert.match(text, /No share: the scores of this run are not reliable\./);
-});
-
-test("an arm without a candidate says why it has no score", async () => {
-  const t = await setup();
-  const runId = await t.started({ methods: ["ace"] });
-  await finish(t, runId, { baseline: "ff", playbook: "pp" });
-  const { model, text } = await t.view(runId);
-  assert.deepEqual(
-    model.arms?.map(({ state }) => state),
-    ["scored", "missing", "scored", "missing"],
-  );
-  assert.match(text, /No share: .* GEPA was not in this run\./);
-  assert.equal(model.comparison, null);
 });
 
 test("the list has each run with its state, methods and date, and an open run its progress", async () => {
@@ -424,8 +347,10 @@ test("the list has each run with its state, methods and date, and an open run it
     ["support"],
   );
   const text = visibleText(render(createElement(HarnessRuns, { runs, canStart: true })));
-  assert.match(text, /support Waiting GEPA and ACE/);
+  assert.match(text, /support Waiting Not chosen/);
   assert.match(text, /UTC/);
+  assert.equal((await t.view(runId)).model.progress, null);
+  await updateHarnessRun(runId, { status: "training", methods: ["gepa"] }, t.db);
   assert.match((await t.view(runId)).text, /GEPA Waiting, 0 steps/);
   assert.equal(await loadHarnessRunPage(ORGANIZATION_ID, runId, t.db), null);
 });
@@ -433,10 +358,9 @@ test("the list has each run with its state, methods and date, and an open run it
 test("a member starts a run; a stranger, a support session and a project without the switch do not", async () => {
   const t = await setup();
   const run = await getHarnessRun(PROJECT_ID, await t.started(), t.db);
-  assert.deepEqual([run?.startedBy, run?.methods], ["user-1", ["gepa", "ace"]]);
+  assert.deepEqual([run?.startedBy, run?.methods], ["user-1", []]);
   for (const [refused, why] of [
     [await t.start(), /goes on/],
-    [await t.start({ methods: [] }), /Choose a method/],
     [await t.start({ projectId: ORGANIZATION_ID }), /no such project/],
     [await (await setup({ isRestricted: async () => true })).start(), /support session/],
     [await (await setup({}, false)).start(), /not on/],

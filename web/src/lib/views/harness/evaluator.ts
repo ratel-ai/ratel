@@ -33,11 +33,11 @@ export interface HarnessEvaluator {
   sandboxRuns(cases: number): number;
   /**
    * Reads the cases before the training, when the evaluator depends on what the traces have.
-   * `promptRecorded` false: no arm with a prompt candidate can run.
+   * `systems`: the recorded system prompt of each case that can run, null for a case with none.
    */
   inspect?(
     split: StoredSplit,
-  ): Promise<{ ok: true; promptRecorded: boolean; notes: string[] } | HarnessRefusal>;
+  ): Promise<{ ok: true; systems: Array<string | null>; notes: string[] } | HarnessRefusal>;
   /**
    * Starts the scoring, or reads it when `ref` names one that started. `name` is unique in the run:
    * a start that repeats after a process stopped finds the first one.
@@ -123,7 +123,7 @@ export async function chooseEvaluator(
   const why = !sandboxesOn
     ? "sandboxes are not on for this project"
     : promptName === null
-      ? "the run has no Catalog prompt, and your own agent can read a playbook only through one"
+      ? "the run has no Catalog prompt, and your own agent can read a new text only through one"
       : `no sandbox eval is known to use the prompt ${promptName}. To score with your own agent, run an eval whose agent reads it with the Ratel SDK, or name the eval`;
   const note = `A stand-in agent of Ratel ran the cases, because ${why}.`;
   return { ok: true, evaluator: "stand-in", evalId: asked?.id ?? null, notes: [note] };

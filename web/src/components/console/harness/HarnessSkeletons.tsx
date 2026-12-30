@@ -16,8 +16,8 @@ export function HarnessRunSkeleton() {
   return (
     <div aria-hidden className="flex flex-col gap-8">
       <Skeleton className="h-5 w-96 max-w-full" />
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        {["baseline", "prompt", "playbook", "both"].map((arm) => (
+      <div className="grid gap-4 md:grid-cols-2">
+        {["baseline", "candidate"].map((arm) => (
           <Skeleton key={arm} className="h-72 w-full" />
         ))}
       </div>

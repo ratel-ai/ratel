@@ -26,7 +26,7 @@ const COLUMNS: readonly Column<RunListRow>[] = [
     width: "15rem",
     cell: (row) => <StatusDot tone={row.state.tone} label={row.state.label} />,
   },
-  { id: "methods", header: "Method", width: "9rem", cell: (row) => row.methods },
+  { id: "method", header: "Method", width: "9rem", cell: (row) => row.method },
   {
     id: "cases",
     header: "Test cases",

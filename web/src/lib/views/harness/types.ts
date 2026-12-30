@@ -5,7 +5,8 @@ import type { CaseContent } from "@/lib/views/evals/domain/case";
 /** `gepa` rewrites the prompt. `ace` builds a playbook of lessons. */
 export type HarnessMethodId = "gepa" | "ace";
 export type CandidateKind = "prompt" | "playbook";
-export type ArmName = "baseline" | "prompt" | "playbook" | "both";
+/** The agent as it is, and the candidate of the run, named by its kind. */
+export type ArmName = "baseline" | CandidateKind;
 /**
  * What scores a variant. `sandbox`: the project's own agent. `stand-in`: Ratel's agent, with the
  * prompt, the tools and the model of the traces.
@@ -110,7 +111,7 @@ export type StandInCase = {
     tookRecordedPath: boolean;
     toolAnswers: number;
     madeUpAnswers: number;
-    /** The recorded prompt does not have the text of the Catalog prompt: the candidate took its whole place. */
+    /** The recorded prompt does not have the base prompt of the run: the candidate took its whole place. */
     replacedWholePrompt: boolean;
   } | null;
 };

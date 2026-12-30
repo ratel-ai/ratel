@@ -71,7 +71,8 @@ export function createStandInEvaluator(
     sandboxRuns: () => 0,
 
     async inspect(split) {
-      const seen = { usable: 0, tests: 0, noTools: 0, prompts: 0 };
+      const seen = { tests: 0, noTools: 0 };
+      const systems: Array<string | null> = [];
       const tests = new Set(split.test.map(({ id }) => id));
       const ids = [...split.train, ...split.validation, ...split.test].map(({ id }) => id);
       for (let at = 0; at < ids.length; at += READ_AT_ONCE) {
@@ -83,9 +84,8 @@ export function createStandInEvaluator(
             seen.noTools += 1;
             continue;
           }
-          seen.usable += 1;
           if (tests.has(id)) seen.tests += 1;
-          if (recording.system?.trim()) seen.prompts += 1;
+          systems.push(recording.system ?? null);
         }
       }
       if (seen.tests === 0) {
@@ -104,10 +104,12 @@ export function createStandInEvaluator(
             };
       }
       const notes =
-        seen.usable < ids.length
-          ? [`${ids.length - seen.usable} of ${ids.length} cases cannot run on the stand-in agent.`]
+        systems.length < ids.length
+          ? [
+              `${ids.length - systems.length} of ${ids.length} cases cannot run on the stand-in agent.`,
+            ]
           : [];
-      return { ok: true, promptRecorded: seen.prompts > 0, notes };
+      return { ok: true, systems, notes };
     },
 
     async evaluate({ cases, variant, ref }) {
@@ -315,7 +317,7 @@ function scoreOf(
         : ["The agent ran without its real system prompt: the traces do not have it."]),
       ...(whole > 0
         ? [
-            `In ${whole} of ${replays.length} cases the recorded system prompt does not have the text of the Catalog prompt, so the candidate took the place of all of it.`,
+            `In ${whole} of ${replays.length} cases the recorded system prompt does not have the prompt that the run improves, so the candidate took the place of all of it.`,
           ]
         : []),
     ],

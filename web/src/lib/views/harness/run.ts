@@ -12,40 +12,34 @@ import {
   updateHarnessRun,
 } from "./queries";
 import type { HarnessCandidateRow, HarnessRunRow, NewHarnessRunRow } from "./schema";
-import type {
-  HarnessTrainer,
-  TrainerContext,
-  TrainerEvaluation,
-  TrainerReply,
-  TrainerStep,
-} from "./trainer";
+import type { TrainerContext, TrainerEvaluation, TrainerReply, TrainerStep } from "./trainer";
 import type { HarnessCase, HarnessMethodId, HarnessVariant, MethodProgress } from "./types";
 
 /**
- * The pipeline of a harness run (ADR-0039), the same for each method: prepare the cases, train
- * each method, keep its candidate, score the candidates in arms. A job takes the run as far as it
+ * The pipeline of a harness run (ADR-0039), the same for each method: prepare the cases and
+ * choose the method, train it, keep its candidate, score it beside the baseline. A job takes the run as far as it
  * can go in a short time, and saves after each step, so the next job goes on from there.
  */
 
 export type HarnessRefusal = { ok: false; code: string; message: string };
 
-/** The cases that the methods learn from and the ones that score them. */
+/** The cases that the method learns from and the ones that score its candidate. */
 export type HarnessCases = Record<"train" | "validation" | "test", HarnessCase[]>;
 
 export type HarnessDeps = {
   db: HarnessDb;
   now: () => Date;
   methods: Readonly<Record<HarnessMethodId, HarnessMethod>>;
-  /** The evaluator, the frozen cases and their split, or why the run cannot start. */
+  /** The evaluator, the frozen cases, their split and the method, or why the run cannot start. */
   prepare(run: HarnessRunRow): Promise<
     | {
         ok: true;
         change: Partial<
           Pick<
             NewHarnessRunRow,
-            "evaluator" | "evalId" | "datasetId" | "split" | "methods" | "notes" | "promptRecorded"
+            "evaluator" | "evalId" | "datasetId" | "split" | "baseText" | "notes" | "promptRecorded"
           >
-        >;
+        > & { methods: [HarnessMethodId] };
       }
     | HarnessRefusal
   >;
@@ -61,10 +55,10 @@ export type HarnessDeps = {
     feature: HarnessFeatureId,
     request: TextRequest,
   ): Promise<TrainerReply>;
-  /** Starts the arms, and reads the ones that ended. `unreliable`: why no arm can be the winner. */
+  /** Starts both arms, and reads the ones that ended. `unreliable`: why no arm can be the winner. */
   scoreArms(
     run: HarnessRunRow,
-    candidates: readonly HarnessCandidateRow[],
+    candidate: HarnessCandidateRow,
     cases: readonly HarnessCase[],
   ): Promise<{ ok: true; done: boolean; unreliable?: string } | HarnessRefusal>;
 };
@@ -117,50 +111,41 @@ async function train(
   deps: HarnessDeps,
 ): Promise<HarnessRunRow> {
   const cases = await deps.loadCases(open);
+  const [method] = open.methods;
+  if (!method) throw new Error("the harness run has no method");
   let run = open;
-  const save = async (method: HarnessMethodId, progress: MethodProgress) => {
-    run = await updateHarnessRun(
-      run.id,
-      { progress: { ...run.progress, [method]: progress } },
-      deps.db,
-    );
+  const save = async (progress: MethodProgress) => {
+    run = await updateHarnessRun(run.id, { progress: { [method]: progress } }, deps.db);
   };
-  for (const method of run.methods) await trainMethod(run, method, cases, deadline, save, deps);
+  await trainMethod(run, method, cases, deadline, save, deps);
 
-  const phases = run.methods.map((method) => run.progress[method]?.phase);
-  if (phases.some((phase) => phase !== "done" && phase !== "failed")) return run;
-  if (phases.every((phase) => phase === "failed")) {
-    const why = run.methods.map((method) => `${method}: ${run.progress[method]?.message}`);
-    return end(run, "failed", "training_failed", why.join(" "), deps);
-  }
+  const { phase, message = "" } = run.progress[method] ?? {};
+  if (phase === "failed") return end(run, "failed", "training_failed", message, deps);
+  if (phase !== "done") return run;
   if ((await candidatesOf(run.id, deps.db)).length === 0) {
-    const why = run.methods.flatMap((method) => {
-      const message = run.progress[method]?.message;
-      return message ? [`${method}: ${message}`] : [];
-    });
-    const message = "No method found something better than the prompt that the agent has.";
-    return end(run, "completed", "no_candidate", [message, ...why].join(" "), deps);
+    const why = `The run found nothing better than the agent as it is. ${message}`.trim();
+    return end(run, "completed", "no_candidate", why, deps);
   }
   return updateHarnessRun(run.id, { status: "scoring" }, deps.db);
 }
 
-/** Steps one method until it ends, waits for an evaluation, or the job has no more time. */
+/** Steps the method until it ends, waits for an evaluation, or the job has no more time. */
 async function trainMethod(
   run: HarnessRunRow,
   id: HarnessMethodId,
   cases: HarnessCases,
   deadline: number,
-  save: (method: HarnessMethodId, progress: MethodProgress) => Promise<void>,
+  save: (progress: MethodProgress) => Promise<void>,
   deps: HarnessDeps,
 ): Promise<void> {
   let progress: MethodProgress = run.progress[id] ?? { phase: "training", steps: 0 };
   if (progress.phase !== "training") return;
   try {
-    const trainer = trainerOf(id, deps);
+    const trainer = deps.methods[id].trainer();
     const context = contextOf(run, cases, deps);
     if (progress.state === undefined) {
       progress = { ...progress, state: (await trainer.setup(context)) ?? null, errors: 0 };
-      await save(id, progress);
+      await save(progress);
     }
     for (;;) {
       if (deps.now().getTime() > deadline) return;
@@ -175,13 +160,13 @@ async function trainMethod(
         }
         const candidate = draft ? await storeCandidate(run, id, draft, deps.db) : null;
         const done = { phase: "done" as const, steps: progress.steps, state: step.state };
-        await save(id, !candidate && step.reason ? { ...done, message: step.reason } : done);
+        await save(!candidate && step.reason ? { ...done, message: step.reason } : done);
         return;
       }
       // A step that waits runs again: it is not one more step.
       const steps = progress.steps + (step.next === "wait" ? 0 : 1);
       progress = { phase: "training", steps, state: step.state };
-      await save(id, progress);
+      await save(progress);
       if (step.next === "wait") return;
     }
   } catch (err) {
@@ -193,7 +178,6 @@ async function trainMethod(
     // Only the kind: the text of an error can quote a trace.
     const kind = err instanceof Error ? err.constructor.name : typeof err;
     await save(
-      id,
       errors < MAX_ERRORS
         ? { ...progress, errors }
         : {
@@ -204,12 +188,6 @@ async function trainMethod(
           },
     );
   }
-}
-
-function trainerOf(id: HarnessMethodId, deps: HarnessDeps): HarnessTrainer {
-  const trainer = deps.methods[id].trainer?.();
-  if (!trainer) throw new Error(`the method ${id} has no trainer`);
-  return trainer;
 }
 
 /** What a method sees. The test cases are not in it. */
@@ -239,7 +217,9 @@ function contextOf(
 
 async function score(run: HarnessRunRow, deps: HarnessDeps): Promise<HarnessRunRow> {
   const { test } = await deps.loadCases(run);
-  const arms = await deps.scoreArms(run, await candidatesOf(run.id, deps.db), test);
+  const [candidate] = await candidatesOf(run.id, deps.db);
+  if (!candidate) throw new Error("the harness run has no candidate");
+  const arms = await deps.scoreArms(run, candidate, test);
   if (!arms.ok) return end(run, "refused", arms.code, arms.message, deps);
   if (!arms.done) return run;
   const { unreliable } = arms;

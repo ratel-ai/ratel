@@ -30,12 +30,7 @@ export function ArmCard({ arm }: { arm: ArmView }) {
 }
 
 function NoScore({ arm }: { arm: ArmView }) {
-  const word =
-    arm.state === "running"
-      ? "Scoring"
-      : arm.state === "failed"
-        ? "Could not be scored"
-        : "No score";
+  const word = arm.state === "running" ? "Scoring" : "Could not be scored";
   return (
     <div className="flex flex-col gap-1">
       <StatusDot tone={arm.state === "failed" ? "danger" : "neutral"} label={word} />

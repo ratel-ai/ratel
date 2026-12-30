@@ -8,28 +8,37 @@ Accepted 2026-12-29. `web/src/lib/views/harness/`, behind the `harness` switch (
 
 Fixes (ADR-0030) repair one failure pattern at a time. A team also wants the agent to get better as
 a whole: a stronger prompt, or lessons from past runs. Two known methods do this from traces, and
-nobody knows in advance which one helps a given agent. So Ratel must run both on the same data and
-compare them with the same measure.
+the first test ([harness-first-run.md](../harness-first-run.md)) ran both on the same data.
+With the new prompt in place, the playbook added nothing, and the run paid for two methods.
 
 ## Decision
 
 1. **One module, L6.** `views/harness` calls the evals (`views/evals`) and makes versions of Catalog
    prompts, so it cannot be in L5 `synthesis/`. Its first version learns prompts and playbooks only:
    no tool descriptions and no skills.
-2. **One pipeline, many methods.** A method implements `HarnessTrainer` (`trainer.ts`), in the shape
-   of Hermit's Evolver: `setup`, `step`, `finalize`. The registry (`methods/index.ts`) names the
+2. **One pipeline, one method for each run.** A method implements `HarnessTrainer`
+   (`trainer.ts`), in the shape of Hermit's Evolver: `setup`, `step`, `finalize`. The registry (`methods/index.ts`) names the
    methods. The split, the candidates, the budget and the arms are the pipeline's and are the same
    for each method.
    - **GEPA** (`gepa`) rewrites the prompt: a model reads scored cases and proposes a new text.
    - **ACE** (`ace`) builds a playbook: one call reads runs and writes lessons (reflect), one call
      puts them in the playbook (curate).
-3. **Two kinds of candidate, at most one for each method of a run.** `prompt` points at an
-   unpublished `prompt_versions` row (`source = proposal`), so a person publishes it as any other
-   candidate. `playbook` holds items with an id, a text, and a helpful and a harmful counter.
-4. **Four arms on the same test cases.** `baseline` (the prompt as it is), `prompt` (the prompt
-   candidate), `playbook` (the baseline with the playbook) and `both`. An arm with no candidate is
-   not run. With no candidate at all, no arm runs. Each arm keeps its pass rate, its cost and its
-   latency; what nothing measured is null, never 0.
+   `chooseMethod` (`choose-method.ts`) decides which method runs, and nobody else does: not the page
+   and not the MCP caller. The run keeps a note that says which method ran and why.
+   - A Catalog prompt gives GEPA.
+   - With no Catalog prompt, Ratel reads the system prompts of the traces. When one text is in at
+     least 80% of the cases that can run, that text is the base text and the method is GEPA. With
+     less, a candidate would take the place of whole prompts and lose the values in them.
+   - Otherwise ACE. ACE also runs when the traces have no system prompt at all: nothing can then
+     score a new prompt against the old one.
+3. **Two kinds of candidate, at most one for each run.** `prompt` points at an unpublished
+   `prompt_versions` row (`source = proposal`), so a person publishes it as any other candidate. With
+   no Catalog prompt it keeps its text itself (`prompt_text`, migration 0175). `playbook` holds items
+   with an id, a text, and a helpful and a harmful counter.
+4. **Two arms on the same test cases.** `baseline` (the agent as it is) and the candidate: `prompt` (the
+   new prompt) or `playbook` (the baseline with the playbook). With no candidate, no arm runs. Each
+   arm keeps its pass rate, its cost, its latency and the result of each case (`case_results`,
+   migration 0173); what nothing measured is null, never 0.
    A playbook is one fixed section at the end of the system prompt, so both kinds of candidate are a
    text that the agent reads.
 5. **One evaluator for the training and the arms.** `HarnessEvaluator` scores a variant on cases,
@@ -58,13 +67,13 @@ compare them with the same measure.
    budget (`evalGateSeams.spendSince`). Sandbox runs count in `sandbox_runs_per_day`: a run whose
    arms do not fit is refused before any sandbox run starts, and a scoring of the training is refused
    when it would take the runs of the arms.
-9. **New tables only** (migrations 0170 to 0173): `harness_runs`, `harness_candidates`,
+9. **New tables only** (migrations 0170 to 0175): `harness_runs`, `harness_candidates`,
    `harness_evaluations` (the scorings that a training asked for) and `harness_arm_results`.
 10. **A stand-in agent for a project that sends only traces.** Ratel's own agent runs the cases on
     the replay loop of the eval gate (`eval-gate/replay.ts`), with the conversation, the system
-    prompt, the tools and the model of the trace. A candidate replaces the text of the Catalog prompt
-    in the recorded system prompt, and keeps the variable values and the text around it. When that
-    text is not there, the candidate takes the place of the whole prompt, and the result says so.
+    prompt, the tools and the model of the trace. A candidate replaces the base text of
+    the run in the recorded system prompt, and keeps the variable values and the text around it. When
+    that text is not there, the candidate takes the place of the whole prompt, and the result says so.
     Nothing calls the project's agent or its tools: the recording answers a tool call that it has,
     and a model makes up the other answers.
     - Both evaluators score with `scoreRecord` (`views/evals`). A named eval gives its scorers. With
@@ -74,34 +83,28 @@ compare them with the same measure.
     - Each result keeps the models, the share of made-up tool answers and the fidelity: how often the
       baseline took the recorded path. Under the eval gate's limit (`MIN_REPLAY_FIDELITY`, half of
       the cases), the run ends as `unreliable` and names no winner.
-    - With no recorded system prompt, a method that rewrites the prompt does not run. The baseline
-      and the playbook run, and the run says why. A project whose traces have no messages, or have
-      tool calls and no tool definitions, is refused.
+    - A project whose traces have no messages, or have tool calls and no tool definitions, is refused.
     - The model calls count in the daily model budget, at most 1 USD for each case. With the budget
       used, the run waits and goes on when there is room.
-11. **A run without a Catalog prompt learns a playbook only.** The prompt columns of the run are null
-    and its base text is empty (migration 0172). GEPA is refused at the start, with the advice to add
-    the prompt to the Catalog.
+11. **A run without a Catalog prompt.** The prompt columns of the run are null (migration 0172). Its base
+    text is the prompt that the traces share, or empty when they share none (decision 2).
     - The stand-in agent always scores such a run, also when the project has sandboxes: a sandbox
       gets a text only as a version of a Catalog prompt. A named eval still gives its scorers.
-    - The baseline is the system prompt of each trace, unchanged. The playbook goes at its end. When
+    - The baseline is the system prompt of each trace, unchanged. A playbook goes at its end. When
       the traces have no system prompt, the playbook is the whole prompt and the result says that the
       agent ran without its real one.
     - One such run is open at a time in a project. A run of a Catalog prompt can be open beside it.
-12. **The share of each candidate.** With pass rates A (baseline), B (prompt), C (playbook) and D
-    (both), the share of the prompt is half of (B - A) + (D - C) and the share of the playbook is half
-    of (C - A) + (D - B), over the cases that are valid in all four arms, with a paired bootstrap
-    interval. The two add up to D - A. With an arm missing there are no shares. Each arm keeps the
-    result of each case (`case_results`, migration 0173) for this and for the list of cases that got
-    worse.
+12. **No share of the gain.** A run has one candidate, so its gain is the difference between the two arms.
+    The first version trained both methods, scored a fourth arm `both`, and split the gain between
+    the candidates. It cost twice as much and changed no decision.
 13. **MCP operations** `start_harness_run`, `list_harness_runs` and `get_harness_run`, listed only with
     the switch on. The text of a candidate is learned from captured text, so a caller that may not
     read captured text gets the numbers without it.
 14. **Approve and ship is one act of a person**, on the page and as `approve_harness_candidate`. The
     project agent cannot do it. `harness_shipments` (migration 0174) keeps each one.
     - A prompt candidate is published with `publishPromptVersion`, as a proposed prompt edit is
-      (ADR-0030), and only on the version that the run improved. A prompt in code has no prompt
-      candidate (decision 11), so there is no pull request.
+      (ADR-0030), and only on the version that the run improved. A prompt that is not in the Catalog
+      cannot ship from here: a person copies the text, or adds the prompt to the Catalog.
     - A project has one live playbook. `GET /v1/agent-config` returns it as `playbook: { version,
       text }`, where `text` is the section to add at the end of the system prompt. The field is absent
       when there is none. A new approval replaces the live one, and one that ended can be approved again.
@@ -115,13 +118,12 @@ compare them with the same measure.
     before and the 7 days after the ship. A run passes when each scorer that scored it passed.
     - A prompt counts only the runs that name its version: by the SDK, or by the text that ingest
       matched (ADR-0030). A playbook counts all runs from the ship time. Sandbox runs never count.
-    - With both candidates of a run live, they are one change against the arm `both`.
     - The result comes after 20 scored runs or 7 days. It is `better` or `worse` only when the 95%
       interval of the difference (Newcombe) does not hold 0. Else it is `not_enough_data`.
 
 ## Consequences
 
-- A new method is one file and its model rows. It needs no change of the pipeline or the tables.
-- A prompt that lives only in code cannot be rewritten: a prompt candidate is a version of a Catalog
-  prompt. Such a project can learn a playbook (decision 11).
+- A new method is one folder, its model rows and a rule in `chooseMethod`.
+- A prompt that lives only in code can be rewritten when the traces share it, but Ratel cannot put
+  the new text live (decision 14).
 - With the switch off, no job runs and an open run stays where it is.

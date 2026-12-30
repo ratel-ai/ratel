@@ -10,8 +10,6 @@ const RUN = { promptName: "support", baseVersion: 3 };
 const ARMS = [
   { arm: "baseline" as const, passRate: 0.4 },
   { arm: "prompt" as const, passRate: 0.7 },
-  { arm: "playbook" as const, passRate: 0.5 },
-  { arm: "both" as const, passRate: 0.8 },
 ];
 
 function shipment(
@@ -96,17 +94,6 @@ test("the plan compares 7 days on each side, by prompt version only for a prompt
   });
   const playbook = trackPlan(RUN, [shipment("playbook", 0, { endedAt: later(2) })], later(30));
   assert.deepEqual([playbook?.prompt, playbook?.after.to], [null, later(2)]);
-});
-
-test("both candidates of a run live are one change, but not a playbook that ended first", () => {
-  const both = trackPlan(RUN, [shipment("playbook", 1), shipment("prompt")], later(3));
-  assert.deepEqual(
-    [both?.arm, both?.before.to, both?.after.from, both?.after.to],
-    ["both", SHIPPED, later(1), later(3)],
-  );
-  const replaced = shipment("playbook", 0, { endedAt: later(1) });
-  const alone = trackPlan(RUN, [replaced, shipment("prompt", 2)], later(3));
-  assert.deepEqual([alone?.arm, alone?.before.to], ["prompt", later(2)]);
 });
 
 test("a playbook that is approved again compares with the time that it was away", () => {

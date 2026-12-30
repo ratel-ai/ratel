@@ -5,12 +5,12 @@ import { CodeBlock, CopyButton } from "@ratel/design-system/code";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { useRefreshWhile } from "@/components/console/evals/use-refresh-while";
 import { fmtCost } from "@/lib/platform/format";
 import { formatPercent, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
 import type {
-  GainView,
   LiveRate,
   LiveRow,
   LiveView,
@@ -23,7 +23,7 @@ import { playbookSnippets } from "./playbook-snippets";
 import { ShipCandidate } from "./ShipCandidate";
 
 /**
- * One run: the arms side by side on the same cases, and under them what the methods learned, so a
+ * One run: the two arms side by side on the same cases, and under them what the method learned, so a
  * person reads the text and the regressed cases with the score.
  */
 export function HarnessRunView({
@@ -53,23 +53,17 @@ export function HarnessRunView({
       {model.arms ? (
         <Section
           title="Score"
-          description={`Each arm ran the same ${model.cases ? `${model.cases.test} test cases` : "test cases"}. No method saw them while it learned.`}
+          description={`Both arms ran the same ${model.cases ? `${model.cases.test} test cases` : "test cases"}. The method did not see them while it learned.`}
         >
           {model.standIn ? <StandIn standIn={model.standIn} /> : null}
           {model.evaluator === "sandbox" ? (
             <p className="text-ui text-fg-muted">Your own agent ran the cases in a sandbox.</p>
           ) : null}
-          {model.comparison ? (
-            <p className="text-ui text-fg" data-comparison="">
-              {model.comparison}
-            </p>
-          ) : null}
-          <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid items-start gap-4 md:grid-cols-2">
             {model.arms.map((arm) => (
               <ArmCard key={arm.arm} arm={arm} />
             ))}
           </div>
-          {model.gain ? <Gain gain={model.gain} /> : null}
         </Section>
       ) : null}
       {model.live ? <Live live={model.live} /> : null}
@@ -77,27 +71,28 @@ export function HarnessRunView({
         <Section title="What it learned">
           <Callout tone="warning" title="A person must read this text before it goes live">
             Read it together with the regressed cases above. The score shows only what your eval
-            checks. In the first test of Harness, the methods learned to hide the agent's earlier
+            checks. In the first test of Harness, the method learned to hide the agent's earlier
             mistakes from the customer, and the score did not show it.
           </Callout>
-          <div className="grid items-start gap-6 xl:grid-cols-2">
-            {model.prompt ? (
-              <PromptDiff {...model.prompt}>
-                <ShipCandidate projectId={projectId} ship={model.prompt.ship} allowed={canShip} />
-              </PromptDiff>
-            ) : null}
-            {model.playbook ? (
-              <Lessons {...model.playbook}>
-                <ShipCandidate projectId={projectId} ship={model.playbook.ship} allowed={canShip} />
-                <h4 className="mt-2 text-sm font-medium text-fg">Read it in your agent</h4>
-                <p className="text-ui text-fg-muted">
-                  The code adds the live playbook to the system prompt. With no live playbook, the
-                  prompt stays as it is. Put a key of this project in RATEL_API_KEY.
-                </p>
-                <CodeBlock samples={playbookSnippets(configUrl)} />
-              </Lessons>
-            ) : null}
-          </div>
+          {model.prompt ? (
+            <PromptDiff
+              {...model.prompt}
+              catalogHref={`/project/${projectId}/catalogs/prompts?new=1`}
+            >
+              <ShipCandidate projectId={projectId} ship={model.prompt.ship} allowed={canShip} />
+            </PromptDiff>
+          ) : null}
+          {model.playbook ? (
+            <Lessons {...model.playbook}>
+              <ShipCandidate projectId={projectId} ship={model.playbook.ship} allowed={canShip} />
+              <h4 className="mt-2 text-sm font-medium text-fg">Read it in your agent</h4>
+              <p className="text-ui text-fg-muted">
+                The code adds the live playbook to the system prompt. With no live playbook, the
+                prompt stays as it is. Put a key of this project in RATEL_API_KEY.
+              </p>
+              <CodeBlock samples={playbookSnippets(configUrl)} />
+            </Lessons>
+          ) : null}
         </Section>
       ) : null}
       {model.notes.length > 0 ? (
@@ -117,7 +112,7 @@ function Facts({ model }: { model: RunPageModel }) {
   return (
     <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui text-fg-muted">
       <StatusDot tone={model.state.tone} label={model.state.label} />
-      <span>{model.methods}</span>
+      <span>Method: {model.method}</span>
       <span>Started {formatTimestamp(model.createdAt)}</span>
       {model.finishedAt ? <span>Ended {formatTimestamp(model.finishedAt)}</span> : null}
       {model.cases ? (
@@ -132,19 +127,18 @@ function Facts({ model }: { model: RunPageModel }) {
 }
 
 function Progress({ model }: { model: RunPageModel }) {
+  const { progress } = model;
+  if (!progress) return null;
+  const { method, phase, steps, message } = progress;
   return (
     <Section title="Progress">
-      <ul className="flex flex-col gap-2 text-ui">
-        {model.progress.map(({ method, phase, steps, message }) => (
-          <li key={method}>
-            <span className="font-medium text-fg">{method}</span>{" "}
-            <span className="text-fg-muted">
-              {phase}, {steps === 1 ? "1 step" : `${steps} steps`}
-            </span>
-            {message ? <p className="text-xs text-fg-subtle">{message}</p> : null}
-          </li>
-        ))}
-      </ul>
+      <div className="text-ui">
+        <span className="font-medium text-fg">{method}</span>{" "}
+        <span className="text-fg-muted">
+          {phase}, {steps === 1 ? "1 step" : `${steps} steps`}
+        </span>
+        {message ? <p className="text-xs text-fg-subtle">{message}</p> : null}
+      </div>
     </Section>
   );
 }
@@ -167,61 +161,6 @@ function StandIn({ standIn }: { standIn: StandInView }) {
         <p key={warning}>{warning}</p>
       ))}
     </Callout>
-  );
-}
-
-/** A change of the pass rate, in points: "+13", "-2", "0". */
-function points(change: number): string {
-  const rounded = Math.round(change * 100);
-  return rounded > 0 ? `+${rounded}` : `${rounded || 0}`;
-}
-
-type GainRow = Extract<GainView, { state: "shares" }>["rows"][number];
-
-const GAIN_COLUMNS: readonly Column<GainRow>[] = [
-  { id: "name", header: "Candidate", cell: ({ name }) => <span className="text-fg">{name}</span> },
-  {
-    id: "share",
-    header: "Share of the gain",
-    align: "right",
-    cell: ({ share }) => <span className="tabular-nums">{points(share)} points</span>,
-  },
-  {
-    id: "interval",
-    header: "95% interval",
-    align: "right",
-    cell: ({ low, high }) => (
-      <span className="tabular-nums">
-        {points(low)} to {points(high)}
-      </span>
-    ),
-  },
-];
-
-/** What each candidate brings, and what the playbook adds to the new prompt. */
-function Gain({ gain }: { gain: GainView }) {
-  return (
-    <div className="flex flex-col gap-2" data-gain={gain.state}>
-      <h3 className="text-sm font-medium text-fg">What each candidate adds</h3>
-      {gain.state === "none" ? (
-        <p className="text-ui text-fg-muted">{gain.reason}</p>
-      ) : (
-        <>
-          {gain.onTop ? <p className="text-ui text-fg">{gain.onTop}</p> : null}
-          <DataTable
-            caption="Share of the gain of each candidate"
-            columns={GAIN_COLUMNS}
-            rows={gain.rows}
-            rowKey={({ kind }) => kind}
-          />
-          <p className="text-xs text-fg-subtle">
-            A share is the mean of what a candidate adds alone and what it adds to the other one.
-            The two shares add up to the gain of Both over the baseline, on the{" "}
-            {gain.cases === 1 ? "1 case" : `${gain.cases} cases`} with a result in all four arms.
-          </p>
-        </>
-      )}
-    </div>
   );
 }
 
@@ -271,12 +210,21 @@ function Live({ live }: { live: LiveView }) {
 
 function PromptDiff({
   summary,
+  text,
   diff,
+  inCatalog,
+  catalogHref,
   children,
-}: Pick<NonNullable<RunPageModel["prompt"]>, "summary" | "diff"> & { children: ReactNode }) {
+}: Omit<NonNullable<RunPageModel["prompt"]>, "ship"> & {
+  catalogHref: string;
+  children: ReactNode;
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <h3 className="text-sm font-medium text-fg">New prompt from GEPA</h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-medium text-fg">New prompt from GEPA</h3>
+        <CopyButton text={text} label="Copy the new prompt" />
+      </div>
       {summary ? <p className="text-ui text-fg-muted">{summary}</p> : null}
       <pre
         className="max-h-[36rem] overflow-auto rounded-lg border border-line bg-raised px-3 py-2 text-xs leading-5 whitespace-pre-wrap"
@@ -303,6 +251,14 @@ function PromptDiff({
         ))}
       </pre>
       {children}
+      {inCatalog ? null : (
+        <Link
+          href={catalogHref}
+          className="self-start rounded-md text-ui text-fg-muted outline-none hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-focus"
+        >
+          Add a prompt to the Catalog
+        </Link>
+      )}
     </div>
   );
 }

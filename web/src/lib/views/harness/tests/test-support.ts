@@ -59,13 +59,19 @@ export function dummyTrainer(
   };
 }
 
-/** The registry with these trainers in place of the ones that are not built. */
+/** The registry with these trainers. A method without one must not run in the test. */
 export function methodsWith(
   trainers: Partial<Record<HarnessMethodId, HarnessTrainer>>,
 ): Record<HarnessMethodId, HarnessMethod> {
   const method = (id: HarnessMethodId): HarnessMethod => {
     const trainer = trainers[id];
-    return { ...HARNESS_METHODS[id], trainer: trainer ? () => trainer : null };
+    return {
+      ...HARNESS_METHODS[id],
+      trainer: () => {
+        if (!trainer) throw new Error(`the test has no ${id}`);
+        return trainer;
+      },
+    };
   };
   return { gepa: method("gepa"), ace: method("ace") };
 }

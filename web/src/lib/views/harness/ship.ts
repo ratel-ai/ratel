@@ -17,11 +17,18 @@ import {
 /**
  * "Approve and ship" of a candidate (ADR-0039): one act of a person, the same from the page and over
  * MCP. A prompt candidate becomes the next live version of its Catalog prompt, through the publish
- * that the proposed prompt edits use, and only on the version that the run improved. A playbook
- * becomes the one live playbook of the project, which `GET /v1/agent-config` serves.
+ * that the proposed prompt edits use, and only on the version that the run improved. A prompt
+ * that is not in the Catalog is never published: a person copies it. A playbook becomes the one live playbook of the project, which `GET /v1/agent-config` serves.
  */
 
-export type ShipRefusal = "off" | "not_found" | "not_finished" | "stale" | "conflict" | "not_live";
+export type ShipRefusal =
+  | "off"
+  | "not_found"
+  | "not_in_catalog"
+  | "not_finished"
+  | "stale"
+  | "conflict"
+  | "not_live";
 export type ShipResult =
   | { ok: true; shipment: HarnessShipmentRow; already: boolean }
   | { ok: false; code: ShipRefusal; message: string };
@@ -37,6 +44,9 @@ export type ShipDeps = {
 
 const STALE =
   "The live prompt changed after this run started, so the scores are not about it. Nothing was published. Start a new run on the live version.";
+
+const NOT_IN_CATALOG =
+  "This prompt is not in the Catalog, so Ratel cannot publish it. Copy the text into your agent, or add the prompt to the Catalog.";
 
 export async function shipHarnessCandidate(
   input: { projectId: string; candidateId: string; actor: string },
@@ -127,7 +137,7 @@ async function shipPrompt(
   tx: HarnessDb,
 ): Promise<ShipResult> {
   const prompt = promptOf(run);
-  if (!prompt || !promptVersionId) return refuse("not_found", "This candidate has no prompt.");
+  if (!prompt || !promptVersionId) return refuse("not_in_catalog", NOT_IN_CATALOG);
   const published = await publishPromptVersion(
     run.projectId,
     prompt.id,
@@ -225,6 +235,7 @@ export async function shipStatesOf(
       if (run.status !== "completed") {
         return state("closed", { reason: "You can approve it when the run is done." });
       }
+      if (kind === "prompt" && !run.promptId) return state("closed", { reason: NOT_IN_CATALOG });
       if (kind === "prompt" && live !== run.baseVersion) {
         return state("closed", {
           reason: "The live prompt changed after this run started. Start a new run on it.",

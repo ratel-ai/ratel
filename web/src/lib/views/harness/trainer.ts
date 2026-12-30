@@ -46,7 +46,7 @@ export type TrainerContext = {
   projectId: string;
   /** The same seed gives the same random choices. */
   seed: string;
-  /** With no Catalog prompt the name is null and the text is empty: the agent has a prompt in its code. */
+  /** With no Catalog prompt the name is null. The text is then the one that the traces share, or empty. */
   baseline: { promptName: string | null; text: string };
   train: readonly HarnessCase[];
   validation: readonly HarnessCase[];

@@ -8,14 +8,13 @@ import { completeWithinBudget } from "../../model";
 import { candidatesOf, getHarnessRun } from "../../queries";
 import { advanceHarnessRun, type HarnessDeps } from "../../run";
 import { startHarnessRun } from "../../start";
-import { harnessTraces, seedPrompt, seedTurns } from "../../tests/test-support";
+import { harnessTraces, seedTurns } from "../../tests/test-support";
 import { HARNESS_METHODS } from "../index";
 
 const LESSON = "Look up the order before you answer.";
 
 test("a run with ACE stores one playbook candidate, on frozen cases and the real cost limits", async () => {
   const { db } = await createEvalsDb();
-  const prompt = await seedPrompt(db);
   await seedTurns(
     db,
     Array.from({ length: 24 }, (_, minute) => ({ session: `s${Math.floor(minute / 2)}`, minute })),
@@ -41,7 +40,7 @@ test("a run with ACE stores one playbook candidate, on frozen cases and the real
       const cases = await prepareCases(run, { db, datasets, traces: harnessTraces() });
       if (!cases.ok) return cases;
       const { datasetId, split } = cases;
-      return { ok: true, change: { evaluator: "sandbox", datasetId, split } };
+      return { ok: true, change: { evaluator: "stand-in", methods: ["ace"], datasetId, split } };
     },
     loadCases: (run) => loadHarnessCases(run, { datasets }),
     evaluate: async (_run, cases, { playbook }) => {
@@ -78,11 +77,9 @@ test("a run with ACE stores one playbook candidate, on frozen cases and the real
   const started = await startHarnessRun(
     {
       subject: { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID },
-      promptId: prompt.id,
-      methods: ["ace"],
       startedBy: "user_1",
     },
-    { db, enabled: async () => true, methods: HARNESS_METHODS, queue: async () => {} },
+    { db, enabled: async () => true, queue: async () => {} },
   );
   assert.ok(started.ok, JSON.stringify(started));
   assert.deepEqual(await advanceHarnessRun(PROJECT_ID, started.run.id, deps), {
