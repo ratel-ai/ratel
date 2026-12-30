@@ -1,5 +1,12 @@
 import type { ClickHouseClient } from "@clickhouse/client";
-import { ch, chRows, fromChDateTime, raw } from "@/lib/platform/clickhouse/read-sql";
+import {
+  type ChSql,
+  ch,
+  chRows,
+  fromChDateTime,
+  param,
+  raw,
+} from "@/lib/platform/clickhouse/read-sql";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
 import type { getDb } from "@/lib/platform/db/client";
 import type { StepSpan } from "@/lib/readings/trace-signals/run-steps/fold";
@@ -9,18 +16,22 @@ import type { StepSpan } from "@/lib/readings/trace-signals/run-steps/fold";
  * ClickHouse, newest first up to {@link MAX_STEP_SPANS}. Only the columns
  * a step's name needs are read, and of `attributes` only the three keys `step-kind.ts` reads.
  *
- * The table is sorted by project and day, not by time, so one query for the newest spans reads the
- * whole window first. The read goes back from the window's end in slices of 1, 2, 4... days and
- * stops when it has enough spans: a busy project reads its last day only.
+ * The table is sorted by project and day, not by time, so one query for the newest spans holds the
+ * wide columns of far more spans than it returns. Two queries avoid that: a light one finds the time
+ * where the newest spans start, and the full one reads from there.
  */
 
 /** Spans one reading reads at most; a busier window reads its newest. */
 export const MAX_STEP_SPANS = 50_000;
 
-/** Memory one slice may use in ClickHouse. A larger read fails alone, not the server. */
-export const STEP_SPANS_MAX_MEMORY_BYTES = 2 * 1024 ** 3;
-
-const DAY_MS = 86_400_000;
+/**
+ * The limits of each query. A larger read fails alone, not the server; few threads keep it small,
+ * because each thread holds its own rows of the wide columns.
+ */
+const STEP_SPANS_SETTINGS = {
+  max_memory_usage: String(2 * 1024 ** 3),
+  max_threads: 2,
+} as const;
 
 export type StepsDb = Pick<ReturnType<typeof getDb>, "select">;
 
@@ -40,25 +51,34 @@ export async function loadStepSpans(
   return readNewestStepSpans(await telemetryReadClient(), projectId, window, limit);
 }
 
-/** The window's newest `limit` spans, newest first, read in growing slices from its end. */
+/** The window's newest `limit` spans, newest first. */
 export async function readNewestStepSpans(
   client: ClickHouseClient,
   projectId: string,
   window: { start: Date; end: Date },
   limit: number,
 ): Promise<FlowSpansPage> {
-  // One more than the limit, to know that the window has more.
-  const wanted = Math.trunc(limit) + 1;
-  let rows: StepSpanRow[] = [];
-  let to = window.end;
-  for (let days = 1; to > window.start && rows.length < wanted; days *= 2) {
-    const from = new Date(Math.max(window.start.getTime(), to.getTime() - days * DAY_MS));
-    rows = rows.concat(await readSlice(client, projectId, { from, to }, wanted - rows.length));
-    to = from;
-  }
+  const kept = Math.trunc(limit);
+  const inWindow = ch`project_id = ${projectId} AND started_at >= ${window.start}
+              AND started_at < ${window.end}`;
+  // The first span past the limit: with one, the window has more spans than are read.
+  const [cutoff] = await chRows<{ started: string }>(
+    client,
+    ch`SELECT toString(started_at) AS started
+            FROM spans FINAL
+            WHERE ${inWindow}
+            ORDER BY started_at DESC
+            LIMIT 1 OFFSET ${raw(String(kept))}`,
+    STEP_SPANS_SETTINGS,
+  );
+  // As ClickHouse wrote it: a Date would drop its microseconds.
+  const from = cutoff
+    ? ch`project_id = ${projectId} AND started_at >= ${param(cutoff.started, "DateTime64(6, 'UTC')")}
+              AND started_at < ${window.end}`
+    : inWindow;
+  const rows = await readStepSpans(client, from, kept);
 
-  const truncated = rows.length > limit;
-  const spans = rows.slice(0, limit).map(
+  const spans = rows.map(
     ({ toolName, agentName, operation, started, ...row }): StepSpan => ({
       ...row,
       startedAt: fromChDateTime(started),
@@ -69,7 +89,7 @@ export async function readNewestStepSpans(
       },
     }),
   );
-  return { spans, truncated };
+  return { spans, truncated: cutoff !== undefined };
 }
 
 type StepSpanRow = {
@@ -91,11 +111,10 @@ type StepSpanRow = {
   statusCode: number;
 };
 
-/** The newest `limit` spans of one slice: `from` is in it, `to` is not. */
-function readSlice(
+/** The newest `limit` spans that match `where`, with the columns of a step. */
+function readStepSpans(
   client: ClickHouseClient,
-  projectId: string,
-  { from, to }: { from: Date; to: Date },
+  where: ChSql,
   limit: number,
 ): Promise<StepSpanRow[]> {
   return chRows<StepSpanRow>(
@@ -109,10 +128,9 @@ function readSlice(
               if(mapContains(attributes, 'gen_ai.operation.name'), attributes['gen_ai.operation.name'], NULL) AS operation,
               toString(started_at) AS started, duration_ms AS durationMs, status_code AS statusCode
             FROM spans FINAL
-            WHERE project_id = ${projectId} AND started_at >= ${from}
-              AND started_at < ${to}
+            WHERE ${where}
             ORDER BY started_at DESC
-            LIMIT ${raw(String(Math.trunc(limit)))}`,
-    { max_memory_usage: String(STEP_SPANS_MAX_MEMORY_BYTES) },
+            LIMIT ${raw(String(limit))}`,
+    STEP_SPANS_SETTINGS,
   );
 }

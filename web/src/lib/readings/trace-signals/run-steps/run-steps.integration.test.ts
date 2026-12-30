@@ -170,14 +170,11 @@ test("a quiet window reads back to its start", async () => {
   assert.equal(page.truncated, false, "exactly the limit is not a cut window");
 });
 
-test("a span on the edge of a slice is read once, and the window keeps its bounds", async () => {
+test("the window's start is in it and its end is not", async () => {
   await setupDb();
-  // The slices end 1, 3, 7 and 15 days before the window's end.
   const edges = {
     end: "2026-09-02T00:00:00Z",
-    "minus 1 day": "2026-09-01T00:00:00Z",
-    "minus 3 days": "2026-08-30T00:00:00Z",
-    "minus 7 days": "2026-08-26T00:00:00Z",
+    inside: "2026-08-30T00:00:00Z",
     start: "2026-08-01T00:00:00Z",
     "before start": "2026-07-31T23:59:59.999Z",
   };
@@ -187,9 +184,40 @@ test("a span on the edge of a slice is read once, and the window keeps its bound
   const page = await loadStepSpans(PROJECT_ID, WINDOW);
   assert.deepEqual(
     page.spans.map((span) => span.name),
-    ["minus 1 day", "minus 3 days", "minus 7 days", "start"],
+    ["inside", "start"],
   );
   assert.equal(page.truncated, false);
+});
+
+test("a project that stopped days ago reads its newest spans", async () => {
+  await setupDb();
+  for (const day of ["08-20", "08-21", "08-22", "08-23", "08-24"]) {
+    await insertSpan({ traceId: `idle-${day}`, name: day, at: `2026-${day}T06:00:00Z` });
+  }
+  const page = await loadStepSpans(PROJECT_ID, WINDOW, undefined, 3);
+  assert.deepEqual(
+    page.spans.map((span) => span.name),
+    ["08-24", "08-23", "08-22"],
+  );
+  assert.equal(page.truncated, true);
+});
+
+test("spans that start together where the read is cut never pass the limit", async () => {
+  await setupDb();
+  const together = "2026-08-20T06:00:00Z";
+  for (const name of ["a", "b", "c", "d"]) {
+    await insertSpan({ traceId: `tie-${name}`, name, at: together });
+  }
+  await insertSpan({ traceId: "tie-new", name: "new", at: "2026-08-21T06:00:00Z" });
+  await insertSpan({ traceId: "tie-old", name: "old", at: "2026-08-19T06:00:00Z" });
+  const page = await loadStepSpans(PROJECT_ID, WINDOW, undefined, 3);
+  assert.equal(page.spans.length, 3);
+  assert.equal(page.spans[0]?.name, "new");
+  assert.deepEqual(
+    page.spans.slice(1).map((span) => span.startedAt),
+    [new Date(together), new Date(together)],
+  );
+  assert.equal(page.truncated, true);
 });
 
 test("the signal run stores step sequences", async () => {

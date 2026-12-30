@@ -1,97 +1,76 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClickHouseClient } from "@clickhouse/client";
-import { chDateTime, fromChDateTime } from "@/lib/platform/clickhouse/read-sql";
-import {
-  readNewestStepSpans,
-  STEP_SPANS_MAX_MEMORY_BYTES,
-} from "@/lib/readings/trace-signals/run-steps/query";
+import { chDateTime } from "@/lib/platform/clickhouse/read-sql";
+import { readNewestStepSpans } from "@/lib/readings/trace-signals/run-steps/query";
 
 /**
- * How the newest spans are read (ADR-0020): in slices that grow, from the end of the window, so
- * ClickHouse reads only the days it needs. The result itself is in `run-steps.integration.test.ts`.
+ * How the newest spans are read (ADR-0020): one light query finds where they start, then one read
+ * takes them from there. The result itself is in `run-steps.integration.test.ts`.
  */
 
-const DAY_MS = 86_400_000;
-const END = new Date("2026-09-02T00:00:00Z");
-const daysBack = (days: number) => new Date(END.getTime() - days * DAY_MS);
+const WINDOW = { start: new Date("2026-06-04T00:00:00Z"), end: new Date("2026-09-02T00:00:00Z") };
+const CUTOFF = "2026-08-20 10:00:00.123456";
 
-type Slice = { from: number; to: number; limit: number; memory: unknown };
+type Request = {
+  query: string;
+  query_params: Record<string, unknown>;
+  clickhouse_settings: Record<string, unknown>;
+};
 
-/** A client over spans of these ages in days. It answers a slice's query and keeps the slice. */
-function fakeClient(ages: number[]): { client: ClickHouseClient; slices: Slice[] } {
-  const slices: Slice[] = [];
+/** A client that answers the first query with `cutoff`, the second with no rows, and keeps both. */
+function fakeClient(cutoff: string | null): { client: ClickHouseClient; requests: Request[] } {
+  const requests: Request[] = [];
   const client = {
-    query: async (request: {
-      query: string;
-      query_params: Record<string, unknown>;
-      clickhouse_settings: Record<string, unknown>;
-    }) => {
-      const [, from, to] = Object.values(request.query_params).map(String);
-      const slice = {
-        from: (END.getTime() - fromChDateTime(from ?? "").getTime()) / DAY_MS,
-        to: (END.getTime() - fromChDateTime(to ?? "").getTime()) / DAY_MS,
-        limit: Number(/LIMIT (\d+)/.exec(request.query)?.[1]),
-        memory: request.clickhouse_settings.max_memory_usage,
-      };
-      slices.push(slice);
-      const rows = ages
-        .filter((age) => age <= slice.from && age > slice.to)
-        .sort((a, b) => a - b)
-        .slice(0, slice.limit)
-        .map((age) => ({ name: `${age}`, started: chDateTime(daysBack(age)) }));
+    query: async (request: Request) => {
+      requests.push(request);
+      const rows = requests.length === 1 && cutoff ? [{ started: cutoff }] : [];
       return { json: async () => rows };
     },
   } as unknown as ClickHouseClient;
-  return { client, slices };
+  return { client, requests };
 }
 
-const bounds = (slices: Slice[]) => slices.map((slice) => [slice.from, slice.to]);
+const sends = (request: Request | undefined, value: string) =>
+  Object.values(request?.query_params ?? {}).includes(value);
 
-test("a busy project reads its last day only", async () => {
-  const { client, slices } = fakeClient([0.1, 0.2, 0.3, 0.4, 5, 40]);
-  const page = await readNewestStepSpans(client, "p", { start: daysBack(90), end: END }, 3);
-  assert.deepEqual(bounds(slices), [[1, 0]]);
-  assert.equal(page.spans.length, 3);
-  assert.equal(page.truncated, true);
+test("the full read starts where the newest spans start, to the microsecond", async () => {
+  const { client, requests } = fakeClient(CUTOFF);
+  await readNewestStepSpans(client, "p", WINDOW, 3);
+  const [find, read] = requests;
+  assert.equal(requests.length, 2);
+  assert.doesNotMatch(find?.query ?? "", /attributes/, "the wide column is not read to find it");
+  assert.ok(sends(find, chDateTime(WINDOW.start)));
+  assert.match(read?.query ?? "", /attributes/);
+  assert.ok(sends(read, CUTOFF));
+  assert.ok(!sends(read, chDateTime(WINDOW.start)));
+  assert.ok(sends(read, chDateTime(WINDOW.end)));
 });
 
-test("a quiet project reads back in growing slices to the window's start", async () => {
-  const { client, slices } = fakeClient([0.5, 50]);
-  const page = await readNewestStepSpans(client, "p", { start: daysBack(90), end: END }, 3);
-  assert.deepEqual(bounds(slices), [
-    [1, 0],
-    [3, 1],
-    [7, 3],
-    [15, 7],
-    [31, 15],
-    [63, 31],
-    [90, 63],
-  ]);
-  assert.deepEqual(
-    page.spans.map((span) => span.name),
-    ["0.5", "50"],
-  );
+test("a window with no more spans than the limit is read from its start", async () => {
+  const { client, requests } = fakeClient(null);
+  const page = await readNewestStepSpans(client, "p", WINDOW, 3);
+  assert.ok(sends(requests[1], chDateTime(WINDOW.start)));
   assert.equal(page.truncated, false);
 });
 
-test("a slice asks only for the spans still missing, and the read stops when it has them", async () => {
-  const { client, slices } = fakeClient([0.5, 2, 2.5, 5, 6, 20]);
-  const page = await readNewestStepSpans(client, "p", { start: daysBack(90), end: END }, 3);
-  assert.deepEqual(
-    slices.map((slice) => slice.limit),
-    [4, 3, 1],
-  );
-  assert.deepEqual(
-    page.spans.map((span) => span.name),
-    ["0.5", "2", "2.5"],
-  );
-  assert.equal(page.truncated, true);
+test("a window with a start for its newest spans is cut, whatever the second read finds", async () => {
+  const { client } = fakeClient(CUTOFF);
+  assert.equal((await readNewestStepSpans(client, "p", WINDOW, 3)).truncated, true);
 });
 
-test("each slice has its own memory limit", async () => {
-  const { client, slices } = fakeClient([]);
-  await readNewestStepSpans(client, "p", { start: daysBack(3), end: END }, 3);
-  assert.equal(slices.length, 2);
-  for (const slice of slices) assert.equal(slice.memory, String(STEP_SPANS_MAX_MEMORY_BYTES));
+test("both queries have a memory limit and few threads", async () => {
+  const { client, requests } = fakeClient(CUTOFF);
+  await readNewestStepSpans(client, "p", WINDOW, 3);
+  assert.equal(requests.length, 2);
+  for (const { clickhouse_settings: settings } of requests) {
+    assert.equal(settings.max_memory_usage, String(2 * 1024 ** 3));
+    assert.equal(settings.max_threads, 2);
+  }
+});
+
+test("an invalid window is an error, not an empty page", async () => {
+  const { client } = fakeClient(null);
+  const window = { start: WINDOW.start, end: new Date("not a date") };
+  await assert.rejects(readNewestStepSpans(client, "p", window, 3), RangeError);
 });
