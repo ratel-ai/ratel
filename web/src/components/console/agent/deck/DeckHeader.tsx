@@ -7,7 +7,7 @@ import { GalleryHorizontalEnd } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { RecentWork } from "../OverviewBriefing";
 import { PileNav } from "../PileNav";
-import type { DoneLately } from "./in-deck";
+import type { DoneLately } from "./done-lately";
 
 /** The finished cards that show beside their count. */
 const PAPERS_SHOWN = 3;

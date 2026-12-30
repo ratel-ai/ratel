@@ -23,6 +23,7 @@ import { flushSync } from "react-dom";
 import { pileWords } from "@/lib/views/home/agent-recap";
 import { cardEvidence } from "@/lib/views/home/card-evidence";
 import { cardPaper } from "@/lib/views/home/card-paper";
+import { inDeck } from "@/lib/views/home/deck/in-deck";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import {
   AgentCard,
@@ -33,7 +34,7 @@ import {
   type StackSize,
 } from "./AgentCard";
 import { useCardLook } from "./CardLook";
-import { type DoneLately, inDeck } from "./deck/in-deck";
+import type { DoneLately } from "./deck/done-lately";
 import { PileHeader } from "./PileHeader";
 import { PileNav } from "./PileNav";
 import { focusAfterRemoval, HEADING, usePile } from "./pile";

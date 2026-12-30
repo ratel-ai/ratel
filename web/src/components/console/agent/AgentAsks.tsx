@@ -42,6 +42,7 @@ import {
   type WidgetState,
   widgetReducer,
 } from "@/lib/views/agent-widget/machine";
+import { AFTER_SEAL } from "@/lib/views/home/deck/in-deck";
 import { type DismissItem, dismissStore } from "@/lib/views/home/dismiss-storage";
 import { doneNote } from "@/lib/views/home/done-note";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
@@ -49,7 +50,6 @@ import { createDismissQueue, type DismissSnapshot } from "@/lib/views/home/pendi
 import { AgentCardMinimize, type CardMinimizePath, workSpot } from "./AgentCardMinimize";
 import type { WorkItem } from "./AgentWorkingArea";
 import { CardLookProvider } from "./CardLook";
-import { AFTER_SEAL } from "./deck/in-deck";
 import { CardEvidenceProvider } from "./evidence/reader";
 import type { CardActInput, CardActResult, CardDismissAction } from "./NeedsYouCards";
 import { useAgentPageContext, usePageCommandRunner } from "./PageContext";

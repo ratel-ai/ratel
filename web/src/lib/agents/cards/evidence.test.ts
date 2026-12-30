@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { CardLook } from "@/lib/contracts/card-look";
 import type { Fix } from "@/lib/views/fixes/types";
 import type { CardEvidenceInput, EvidenceStep } from "@/lib/views/home/card-evidence";
-import { type CardEvidenceReads, changeOf, readCardEvidence } from "./evidence";
+import { type CardEvidenceReads, changeOf, fixExample, readCardEvidence } from "./evidence";
 
 const card = (visual: CardEvidenceInput["visual"]): CardEvidenceInput => ({
   status: "open",
@@ -178,7 +178,12 @@ test("a tested fix has one ask with its two answers, cut, and a failed read cost
     withheld: false,
   };
   const reading = (found: CardEvidenceReads["example"]) =>
-    read([{ type: "fix", fixId: "f" }], { fix: async () => fix(detail), example: found });
+    readCardEvidence(
+      "p",
+      card([{ type: "fix", fixId: "f" }]),
+      { ...nothing, fix: async () => fix(detail), example: found },
+      "deck",
+    );
   const whole = await reading(async () => example);
   assert.ok(whole?.kind === "fix" && whole.example);
   assert.equal(whole.example.input, example.input);
@@ -193,6 +198,33 @@ test("a tested fix has one ask with its two answers, cut, and a failed read cost
     withheld: true,
   }));
   assert.ok(hidden?.kind === "fix" && hidden.example?.withheld);
+  const half = await reading(async () => ({ ...example, current: null }));
+  assert.ok(half?.kind === "fix" && half.example?.current === null && half.example.candidate);
+  const silent = await reading(async () => ({ ...example, current: null, candidate: null }));
+  assert.ok(silent?.kind === "fix" && silent.example === null, "two empty answers say nothing");
   const failed = await reading(async () => Promise.reject(new Error("no answer")));
   assert.ok(failed?.kind === "fix" && failed.example === null && failed.lines?.length === 2);
+  const plain = await read([{ type: "fix", fixId: "f" }], {
+    fix: async () => fix(detail),
+    example: async () => assert.fail("a plain card shows no example"),
+  });
+  assert.ok(plain?.kind === "fix" && plain.example === null);
+});
+
+test("the example of a fix is read only for a tested prompt edit, behind the switch of its panel", async () => {
+  const asked: string[] = [];
+  const example = (source: string, { on = true, test = {} as object | null } = {}) =>
+    fixExample("p", fix({ source }), {
+      enabled: async () => on,
+      test: async () => test as never,
+      example: async () => {
+        asked.push(source);
+        return { caseName: "Day 45" } as never;
+      },
+    });
+  assert.equal(await example("craft"), null);
+  assert.equal(await example("prompt", { on: false }), null);
+  assert.equal(await example("prompt", { test: null }), null);
+  assert.deepEqual(asked, []);
+  assert.equal((await example("prompt"))?.caseName, "Day 45");
 });

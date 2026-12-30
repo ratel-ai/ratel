@@ -35,10 +35,9 @@ async function handleGet(
     async () => null,
   );
   try {
-    const reads = cardEvidenceReadsFor(
-      async () => (await getSessionContext())?.user.externalId ?? null,
-    );
-    const look = await memberCardLook(projectId, await findProjectScope(projectId));
+    const scope = await findProjectScope(projectId);
+    const look = await memberCardLook(projectId, scope);
+    const reads = cardEvidenceReadsFor(scope);
     const read = await agentCardEvidence({ projectId, cardId }, deps, reads, look);
     if (!read.ok) return Response.json({ ok: false }, { status: 404 });
     setRequestLogContext(request, { project_id: projectId });

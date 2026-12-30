@@ -8,12 +8,10 @@ import { acceptLine } from "@/lib/views/home/card-evidence";
 import { AgentCardDetails, hasMore } from "../../AgentCardDetails";
 import type { CardEvidenceProps } from "../CardEvidence";
 import { factOf, linkOf, titleOf } from "../words";
-import { AlertEvidence, ChartEvidence } from "./ChartEvidence";
-import { EvalEvidence } from "./EvalEvidence";
+import { ReadBody } from "./bodies";
 import { FactsEvidence, Reason } from "./FactsEvidence";
 import { FixEvidence } from "./FixEvidence";
 import { EvidenceFrame, TEXT } from "./frame";
-import { RunEvidence, RunsEvidence } from "./RunEvidence";
 
 /**
  * The evidence of a card in the deck (`cardDeck`): what `CardEvidence` shows beside a plain card,
@@ -37,7 +35,12 @@ export function DeckEvidence(props: CardEvidenceProps) {
       title={plan.body.kind === "fix" ? "What changes" : titleOf(plan, data)}
       // The number of an alert says its days itself.
       fact={details || data?.kind === "alert" ? null : factOf(data)}
-      className={cn("transition-opacity duration-200", updating && "opacity-40")}
+      className={cn(
+        "transition-opacity duration-200",
+        // In a split card (the floating agent) it stands in a surface, not on the page.
+        "in-data-split-evidence:py-6",
+        updating && "opacity-40",
+      )}
       aria-busy={read?.state === "reading" || updating || undefined}
       data-card-evidence={plan.body.kind}
       footer={
@@ -83,7 +86,10 @@ export function DeckEvidence(props: CardEvidenceProps) {
           />
         </section>
       ) : (
-        <Body {...props} />
+        <>
+          <Body {...props} />
+          <FactsUnder {...props} />
+        </>
       )}
     </EvidenceFrame>
   );
@@ -101,18 +107,7 @@ function Body({ projectId, card, view }: CardEvidenceProps): ReactNode {
       />
     );
   }
-  switch (data?.kind) {
-    case "chart":
-      return <ChartEvidence projectId={projectId} data={data} />;
-    case "alert":
-      return <AlertEvidence data={data} facts={plan.facts} />;
-    case "run":
-      return <RunEvidence data={data} />;
-    case "runs":
-      return <RunsEvidence projectId={projectId} runs={data.runs} />;
-    case "eval":
-      return <EvalEvidence data={data} />;
-  }
+  if (data) return <ReadBody projectId={projectId} data={data} facts={plan.facts} />;
   if (plan.reads) {
     const { kind } = plan.body;
     return kind === "chart" || kind === "alert" ? <ReadingChart /> : <ReadingRows />;
@@ -133,6 +128,24 @@ function Body({ projectId, card, view }: CardEvidenceProps): ReactNode {
         </p>
       );
   }
+}
+
+/** What the card found itself, on one line under a body that has its own drawing. */
+function FactsUnder({ view: { plan, read } }: CardEvidenceProps): ReactNode {
+  const data = read?.state === "read" ? read.data : null;
+  // An alert with no chart shows them as rows.
+  if (!plan.reads || plan.facts.length === 0 || (data?.kind === "alert" && !data.chart))
+    return null;
+  return (
+    <ul aria-label="Facts" className="mt-4 flex shrink-0 flex-wrap gap-x-6 gap-y-1 text-ui">
+      {plan.facts.map((fact) => (
+        <li key={JSON.stringify(fact)} className="text-fg-subtle [overflow-wrap:anywhere]">
+          {fact.label}
+          {fact.value ? <span className="ml-2 font-medium text-fg">{fact.value}</span> : null}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** The places of the number, its note and the chart. */

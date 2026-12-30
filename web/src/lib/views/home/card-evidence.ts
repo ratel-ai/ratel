@@ -2,6 +2,7 @@ import type { CardLook } from "@/lib/contracts/card-look";
 import type { MetricForm } from "@/lib/contracts/query";
 import type { MetricResult } from "@/lib/synthesis/metrics/query";
 import type { StepKind } from "@/lib/synthesis/traces/v2/span-kind";
+import type { AlertWindow } from "@/lib/views/alerts/types";
 import type { DashboardRange } from "@/lib/views/dashboards/links";
 import type { WidgetInput, WidgetResult } from "@/lib/views/dashboards/types";
 import type { FixExample } from "@/lib/views/fix-tests/example";
@@ -103,6 +104,8 @@ export type CardEvidenceData =
       threshold: number;
       /** The alert fires under the threshold, not over it. */
       below: boolean;
+      /** The time that one check of the alert reads. */
+      windowMinutes: AlertWindow;
       /** Its metric over the last 7 days; null for a query with no chart, or one that failed. */
       chart: { form: MetricForm; result: MetricResult } | null;
     };

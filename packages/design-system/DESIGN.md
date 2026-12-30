@@ -348,6 +348,21 @@ and the footer says what Accept does. The body starts at the same height on each
 a `Skeleton` holds the height of the body. A read that fails, or finds nothing, shows the card's own
 facts, never an empty chart.
 
+**Evidence in the deck** (the switch `cardDeck`). The evidence stands on the ground of the page beside
+a tall card: no box, no icon, no line around it. From 540 px of its own width it fills the height of
+its place, and nothing scrolls but Details. Under that it is one column with its own height.
+
+- A title (21/28), one quiet fact, the body, then one sentence (15/23) with the links and Details.
+  `Swell`, a thin line that swells in the middle, separates two parts.
+- The main number is in the pixel font at 72 px, with its unit smaller and a note of two lines: what
+  it is and when, then the change between two readings that the chart shows.
+- A chart is a curve through each reading, never over one, and a day has a small mark. The first line
+  is coral with a soft area. The others have a chart color and no area.
+- Readings with no neighbor, as the hours of an agent with few runs, are needles: a dot on a thin line
+  from the limit, or from zero (`chartForm`). A time with no reading is a gap, never a zero.
+- An alert has a neutral line, coral on the wrong side of the limit, and the limit in a cream pill.
+- What does not fit is counted ("and 12 more"), never cut in silence.
+
 **Setup cards.** The setup of a project is a pile of split cards on the Overview, one in front at a
 time, under "Getting started", its place ("2 of 4") and one small segment for each card. Green is
 done, a quiet grey is skipped, cream is now. The message is on evergreen paper before the first run

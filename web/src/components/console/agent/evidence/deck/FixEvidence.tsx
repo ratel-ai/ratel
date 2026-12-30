@@ -3,7 +3,7 @@
 import { cn } from "@ratel/design-system/cn";
 import { Skeleton } from "@ratel/design-system/states";
 import { type CSSProperties, type KeyboardEvent, useEffect, useId, useState } from "react";
-import { chartModel, cursorAfter } from "@/lib/views/dashboards/chart-model";
+import { cursorAfter } from "@/lib/views/dashboards/chart-model";
 import {
   type FixCardCellState,
   type FixCardVisual,
@@ -13,8 +13,8 @@ import {
 } from "@/lib/views/fix-requests/card-visual";
 import type { CardEvidenceData, EvidenceExample } from "@/lib/views/home/card-evidence";
 import { usePointAt } from "../../CardPointer";
-import { Hero, LABEL, LINE_TEXT, Swell, TEXT } from "./frame";
-import { TimeChart } from "./TimeChart";
+import { LiveRuns } from "./bodies";
+import { LABEL, LINE_TEXT, Swell, TEXT } from "./frame";
 import { useRowsThatFit } from "./useRowsThatFit";
 
 /**
@@ -68,7 +68,14 @@ export function FixEvidence({
   const live = fix ? liveShown(fix) : null;
   const example = change?.example?.withheld ? null : change?.example;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-7 @min-[540px]/evidence:justify-between @min-[540px]/evidence:gap-5">
+    <div
+      className={cn(
+        "flex min-h-0 flex-1 flex-col gap-7",
+        // The parts share the height; only words under the change stay beside it.
+        (test || live?.points) &&
+          "@min-[540px]/evidence:justify-between @min-[540px]/evidence:gap-5",
+      )}
+    >
       {change ? (
         <>
           <Lines change={change} />
@@ -99,7 +106,7 @@ export function FixEvidence({
               airy={change !== null && !example}
             />
           ) : (
-            <NotTested live={live} />
+            <NotTested live={live} stage={fix.stage.code} told={fix.attention.length > 0} />
           )}
           <Attention fix={fix} />
         </div>
@@ -136,8 +143,9 @@ function Lines({ change: { excerpt, changes, more } }: { change: Change }) {
               )}
               <span
                 className={cn(
-                  line.type !== "same" && "line-clamp-2",
-                  excerpt.length > 4 && "line-clamp-1",
+                  // A narrow place has its own height, so a line is whole there.
+                  line.type !== "same" && "line-clamp-5 @min-[540px]/evidence:line-clamp-2",
+                  excerpt.length > 4 && "@min-[540px]/evidence:line-clamp-1",
                   line.type === "del" && "line-through decoration-fg-subtle/70",
                 )}
                 title={line.text}
@@ -232,7 +240,7 @@ function Answer({
           after ? "text-fg" : "text-fg-subtle",
         )}
       >
-        {text ?? "No answer."}
+        {text ?? "No answer"}
       </dd>
     </div>
   );
@@ -254,7 +262,7 @@ function Test({ test, withheld, airy }: { test: FixEvalResult; withheld: boolean
       </p>
       {withheld ? (
         <p className="shrink-0 text-ui text-fg-subtle">
-          Their asks and answers come from runs whose text this project keeps private.
+          The example of this test comes from a run, and this project keeps its text private.
         </p>
       ) : null}
       {cells.length > 0 ? (
@@ -302,7 +310,9 @@ function Cases({ cells, total, airy }: Pick<FixEvalResult, "cells" | "total"> & 
   const rows = Math.ceil(Math.min(total, PLACES) / COLUMNS);
   const shown = cells.slice(0, total > places ? places - 1 : places);
   const rest = total - shown.length;
-  const active = hover ?? cursor;
+  const at = hover ?? cursor;
+  // A lower place shows fewer cases: one that went away is not read any more.
+  const active = at !== null && at < shown.length ? at : null;
   useEffect(() => {
     pointAt(active === null ? null : { case: active });
   }, [active, pointAt]);
@@ -325,7 +335,9 @@ function Cases({ cells, total, airy }: Pick<FixEvalResult, "cells" | "total"> & 
       tabIndex={0}
       aria-readonly
       aria-label="Each case"
-      aria-activedescendant={cursor === null ? undefined : `${id}-${cursor}`}
+      aria-activedescendant={
+        cursor === null || cursor >= shown.length ? undefined : `${id}-${cursor}`
+      }
       onKeyDown={onKeyDown}
       onBlur={() => setCursor(null)}
       onPointerLeave={() => setHover(null)}
@@ -373,36 +385,30 @@ function Cases({ cells, total, airy }: Pick<FixEvalResult, "cells" | "total"> & 
   );
 }
 
-/** A fix with no test: the runs that fail now, day by day. */
-function NotTested({ live }: { live: FixLiveMetric | null }) {
-  const [now] = useState(() => new Date());
-  if (!live) return <p className={LABEL}>No test of this fix yet</p>;
-  if (!live.points) {
-    return (
-      <p className={cn("text-fg-muted", TEXT)}>
-        {live.label}: <span className="font-medium text-fg">{live.display}</span>
-      </p>
-    );
+/** A fix with no result: the runs that fail now, day by day, or the figure of its issue. */
+function NotTested({
+  live,
+  stage,
+  told,
+}: {
+  live: FixLiveMetric | null;
+  stage: string;
+  told: boolean;
+}) {
+  const state = stage === "testing" ? "The test runs now" : "No test result yet";
+  if (live?.points) {
+    return <LiveRuns label={live.label} total={live.display} points={live.points} state={state} />;
   }
-  const values = live.points.map(({ value }) => value);
-  const result = {
-    kind: "metric" as const,
-    bucket: "day" as const,
-    buckets: live.points.map(({ day }) => `${day}T00:00:00.000Z`),
-    series: [{ groups: [], total: null, samples: 1, values }],
-  };
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <Hero figure={live.display} what={live.label} detail="In the last 7 days. No test yet" />
-      <TimeChart
-        model={chartModel(result, "count", "count", "line")}
-        result={result}
-        unit="count"
-        label={live.label}
-        now={now}
-        className="h-50 min-h-30 @min-[540px]/evidence:h-auto @min-[540px]/evidence:flex-1"
-      />
-    </div>
+    <>
+      {/* What needs a person says it already. */}
+      {told ? null : <p className={cn("mb-2", LABEL)}>{state}</p>}
+      {live ? (
+        <p className={cn("text-fg-muted", TEXT)}>
+          {live.label}: <span className="font-medium text-fg">{live.display}</span>
+        </p>
+      ) : null}
+    </>
   );
 }
 

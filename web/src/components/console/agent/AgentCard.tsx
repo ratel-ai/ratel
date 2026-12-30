@@ -872,7 +872,7 @@ const SEVERITY: Record<NeedsYouCard["severity"], Severity> = {
 const severityLabel = ({ word, shown }: Severity) => (shown ? `${word} severity` : word);
 
 /** The line of a card that took the place of the one the member edited. */
-function VersionLine({ className }: { className: string }) {
+function VersionLine({ className }: { className?: string }) {
   return (
     <p
       className={cn("flex min-w-0 items-center gap-1.5 text-xs text-fg-muted", className)}
