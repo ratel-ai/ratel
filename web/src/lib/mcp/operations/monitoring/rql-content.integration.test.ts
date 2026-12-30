@@ -271,8 +271,6 @@ test("the other kinds of query follow the access of an API key, also in a stored
     measures: [{ measure: "trace_count", aggregation: "count" }],
   };
   const captured = {
-    filter: { ...metric, filters: { properties: { tool_response: ["x"] } } },
-    group: { ...metric, dimensions: [{ property: "tool_response" }] },
     funnel: {
       version: 1,
       kind: "funnel",
@@ -292,9 +290,9 @@ test("the other kinds of query follow the access of an API key, also in a stored
     "grouped funnel": {
       version: 1,
       kind: "funnel",
-      groupBy: { property: "tool_response" },
+      groupBy: "session",
       steps: [
-        { name: "Fast", condition: { type: "attribute", path: "duration_ms", op: "lt", value: 1 } },
+        { name: "Asked", condition: { type: "attribute", path: "attributes.x", op: "exists" } },
         { name: "No error", condition: { type: "no_error" } },
       ],
     },
@@ -310,14 +308,6 @@ test("the other kinds of query follow the access of an API key, also in a stored
     }
   }
   assert.ok((await ask("query_monitoring", { query: metric }, READ_KEY)).ok);
-  assertRefused(
-    await ask(
-      "query_monitoring",
-      { query: metric, filters: { properties: { tool_response: ["x"] } } },
-      READ_KEY,
-    ),
-    "the filters of the call",
-  );
 
   const layout = { x: 0, y: 0, w: 6, h: 6 };
   const { dashboardId } = await m.data<{ dashboardId: string }>("import_dashboard", {

@@ -118,7 +118,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
             timeoutMs: ATTRIBUTE_KEY_LIMITS.timeoutMs,
           },
         );
-        const found = (await withheldFromKey(ctx, deps)) ? withoutCapturedValues(read) : read;
+        const found = (await withheldFromKey(ctx, deps)) ? withoutValues(read) : read;
         return {
           data: {
             summary: attributeKeysSummary(found),
@@ -244,14 +244,12 @@ function rqlAttribute(key: string): string {
   return `attributes['${key.replaceAll("'", "''")}']`;
 }
 
-/** The keys without the values of those that can hold captured text. */
-function withoutCapturedValues(found: AttributeKeys): AttributeKeys {
+/** The keys and their counts. A value of any key can be captured text. */
+function withoutValues(found: AttributeKeys): AttributeKeys {
   return {
     ...found,
-    keys: found.keys.map((row) => {
-      if (!row.values || !holdsCapturedText(row.key)) return row;
-      const { values: _, ...rest } = row;
-      return { ...rest, valuesWithheld: "content" };
-    }),
+    keys: found.keys.map(({ values, ...row }) =>
+      values ? { ...row, valuesWithheld: "content" } : row,
+    ),
   };
 }

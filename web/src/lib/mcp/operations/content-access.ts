@@ -6,7 +6,6 @@ import {
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
 import { getLogger } from "@/lib/platform/logger";
-import { holdsCapturedText } from "@/lib/synthesis/rql/domain/captured-keys";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 
 /**
@@ -167,9 +166,41 @@ export async function mayCopyContent(
 /** The experiment attribute carrying the search an end user ran (`selection-view.ts` reads it). */
 export const EXPERIMENT_QUERY_ATTRIBUTE = "ratel.experiment.query";
 
+/** The experiment attributes that hold an id, an arm, a role or a measure. Any other can hold text. */
+const EXPERIMENT_FACTS: ReadonlySet<string> = new Set(
+  [
+    "agreement.exact_order",
+    "agreement.jaccard_at_k",
+    "agreement.k",
+    "agreement.overlap_count",
+    "agreement.top",
+    "arm",
+    "effective_arm",
+    "fallback.effective_arm",
+    "id",
+    "invocation.age_ms",
+    "invocation.attributed",
+    "invocation.rank",
+    "invocation.tool_id",
+    "iteration",
+    "name",
+    "outcome.score",
+    "result_ids",
+    "result_scores",
+    "role",
+    "selection_id",
+    "served.arm",
+    "served.duration_ms",
+    "served.hit_count",
+    "shadow.arm",
+    "shadow.duration_ms",
+    "shadow.hit_count",
+  ].map((name) => `ratel.experiment.${name}`),
+);
+
 /**
  * Experiment attributes as a caller may read them, when `content` is what `mayReadContent` said: an
- * API key with no access reads no key of captured text, the project's agent every key but the query.
+ * API key with no access reads the facts above, the project's agent every key but the query.
  */
 export function experimentAttributesFor(
   attributes: Readonly<Record<string, unknown>>,
@@ -177,11 +208,9 @@ export function experimentAttributesFor(
   auth: OperationContext["auth"],
 ): Readonly<Record<string, unknown>> {
   if (content) return attributes;
-  const withheld =
-    auth.kind === "api-key"
-      ? holdsCapturedText
-      : (key: string) => key === EXPERIMENT_QUERY_ATTRIBUTE;
-  return Object.fromEntries(Object.entries(attributes).filter(([key]) => !withheld(key)));
+  const reads = (key: string) =>
+    auth.kind === "api-key" ? EXPERIMENT_FACTS.has(key) : key !== EXPERIMENT_QUERY_ATTRIBUTE;
+  return Object.fromEntries(Object.entries(attributes).filter(([key]) => reads(key)));
 }
 
 /** The marker a withheld result carries; nothing when the text was returned. */

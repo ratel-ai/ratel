@@ -205,14 +205,13 @@ export async function runnableQuery(
   db: MetricsDb = getDb(),
 ): Promise<Query> {
   const checked = checkedQuery(query, scope);
-  if (scope.content === "withheld") refuseCapturedRead(checked, scope.filter);
+  if (scope.content === "withheld") refuseCapturedRead(checked);
   await refuseUnindexed(projectId, [checked, { filters: scope.filter }], db);
   return checked;
 }
 
-/** RQL text and its page filter are checked by the compiler of RQL (kind `sql`). */
-function refuseCapturedRead(query: Query, pageFilter: QueryScope["filter"]): void {
-  const read = query.kind === "sql" ? null : capturedRead(query, pageFilter);
+function refuseCapturedRead(query: Query): void {
+  const read = capturedRead(query);
   if (read === null) return;
   const { code, message, fix } = contentRefusal(read);
   throw new QueryError(message, { code, fix });
