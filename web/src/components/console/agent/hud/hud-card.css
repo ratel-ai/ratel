@@ -205,11 +205,21 @@
   object-fit: cover;
   object-position: 50% 100%;
 }
+/*
+ * In a low band the land is small, so each badger is whole between the first line and the title, with
+ * its moon or its sun behind it. The ground goes out softly in the space over the title.
+ */
 .hud-card[data-form="narrow"] .hud-card-landscape {
-  mask: linear-gradient(transparent 26px, #000 60px, #000 calc(100% - 34px), transparent);
+  bottom: -14px;
+  mask: linear-gradient(transparent 24px, #000 44px, #000 calc(100% - 12px), transparent);
 }
 .hud-card[data-form="narrow"] .hud-card-landscape img {
-  object-position: 50% 80%;
+  position: absolute;
+  left: calc(50% - 92px);
+  bottom: -2px;
+  width: 184px;
+  height: auto;
+  mask: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
 }
 
 /* A card that closes has its small form at its foot, and the sheet over it goes. */
