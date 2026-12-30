@@ -163,6 +163,16 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
       matched (ADR-0030). A playbook counts all runs from the ship time. Sandbox runs never count.
     - The result comes after 20 scored runs or 7 days. It is `better` or `worse` only when the 95%
       interval of the difference (Newcombe) does not hold 0. Else it is `not_enough_data`.
+16. **The page is a map of the agent** (`map-model.ts`): system prompt, playbook, skills, LLM, tool
+    catalog and tool calls, each with one fact from the traces and a count of its suggestions.
+    - A suggestion is a candidate that is proven better and waits for a person, or an open fix. The
+      map ships nothing for a fix: it links to the Fixes page. `get_harness_map` gives the same map.
+    - The prompt and the playbook open with the run that waits, else the newest one, in the order of
+      a decision: the gain, then the text with the cases that got worse and Approve and ship, then
+      closed, how the test ran. After a ship, the live result takes the place of the text.
+    - A gain that the test does not prove is never green, and an unreliable result says so first.
+    - The light that runs through the map stops with reduced motion, and says nothing that the text
+      does not.
 
 ## Consequences
 

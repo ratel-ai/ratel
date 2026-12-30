@@ -92,6 +92,23 @@ export async function listOpenHarnessRuns(
     .limit(limit);
 }
 
+/** The open runs of one project, the newest first. */
+export async function listOpenRunsOf(
+  projectId: string,
+  db: HarnessDb = getDb(),
+): Promise<HarnessRunRow[]> {
+  return db
+    .select()
+    .from(harnessRuns)
+    .where(
+      and(
+        eq(harnessRuns.projectId, projectId),
+        inArray(harnessRuns.status, [...OPEN_RUN_STATUSES]),
+      ),
+    )
+    .orderBy(desc(harnessRuns.createdAt), desc(harnessRuns.id));
+}
+
 /** Takes an open run for one job. Null: it ended, or another job works on it. */
 export async function claimHarnessRun(
   projectId: string,

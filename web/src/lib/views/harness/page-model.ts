@@ -4,10 +4,12 @@ import { experimentHref, turnHref } from "@/lib/views/evals/paths";
 import { type DiffRow, diffLines } from "@/lib/views/prompt-edits/domain/edit";
 import type { RunAdvice } from "./advice";
 import { changedCases } from "./changed-cases";
+import { type PartId, partOfRun, type Suggestion } from "./map-model";
 import { harnessRunHref } from "./paths";
 import { playbookSection } from "./playbook";
 import type { AgentAnswers } from "./queries";
 import type { HarnessArmResultRow, HarnessCandidateRow, HarnessRunRow } from "./schema";
+import { neededToProve, type Separation, separation } from "./separation";
 import type { ShipState } from "./ship";
 import type { LiveTrack, Tally } from "./track";
 import type {
@@ -31,6 +33,8 @@ export type RunListRow = {
   /** What it improves: the prompt, or the agent when its prompt is only in its code. */
   name: string;
   method: string;
+  /** The part of the agent that it improves. Null: the run did not choose its method yet. */
+  part: PartId | null;
   state: RunState;
   createdAt: string;
   testCases: number | null;
@@ -62,8 +66,17 @@ export type ArmView = {
   evalRunHref: string | null;
 };
 
-/** The score of one arm against another: `close` is not a tie, it is "this test cannot tell". */
-export type Separation = "better" | "worse" | "close";
+/** What the candidate gained in the test, against the agent as it is. */
+export type GainView = {
+  /** `unreliable`: the numbers are no result, so nothing says which one is better. */
+  kind: Separation | "unreliable";
+  /** The difference in points, with whether the test proves it. */
+  headline: string;
+  /** What proves it, or what is missing. */
+  text: string;
+  before: ArmView;
+  after: ArmView;
+};
 
 export type RunPageModel = {
   id: string;
@@ -81,8 +94,12 @@ export type RunPageModel = {
   notes: string[];
   /** Null: the run did not choose its method yet. */
   progress: { method: string; phase: string; steps: number; message: string | null } | null;
+  /** The candidates that the method made and scored. Null: it did not start. */
+  tried: number | null;
   /** Null: no arm started. */
   arms: ArmView[] | null;
+  /** Null: the two arms have no score yet. */
+  gain: GainView | null;
   evaluator: EvaluatorKind | null;
   standIn: StandInView | null;
   /** What it shipped, on live traffic. Null: nothing went live. */
@@ -161,9 +178,9 @@ export function adviceView({ state, reason, maxCostUsd, cost }: RunAdvice): Advi
 const METHOD_NAMES: Record<HarnessMethodId, string> = { gepa: "GEPA", ace: "ACE" };
 
 const ARMS: Record<ArmName, { title: string; what: string }> = {
-  baseline: { title: "Baseline", what: "The agent as it is" },
+  baseline: { title: "Agent as it is", what: "The agent as it is" },
   prompt: { title: "New prompt", what: "The new prompt from GEPA" },
-  playbook: { title: "Playbook", what: "The lessons from ACE" },
+  playbook: { title: "With the playbook", what: "The lessons from ACE" },
 };
 
 const PHASES: Record<MethodProgress["phase"] | "waiting", string> = {
@@ -179,6 +196,7 @@ export function runListRow(run: HarnessRunRow): RunListRow {
     href: harnessRunHref(run.projectId, run.id),
     name: runName(run),
     method: methodText(run),
+    part: partOfRun(run),
     state: runState(run),
     createdAt: run.createdAt.toISOString(),
     testCases: run.split?.test.length ?? null,
@@ -209,6 +227,12 @@ export function runPageModel(input: {
   const text = gepa && texts.get(gepa.id);
   const ace = candidates.find(({ kind }) => kind === "playbook");
   const [method] = run.methods;
+  const views =
+    arms.length === 0
+      ? null
+      : arms
+          .toSorted((a, b) => Number(b.arm === "baseline") - Number(a.arm === "baseline"))
+          .map((row) => armView(row, { run, arms, unreliable, caseLink }));
   return {
     id: run.id,
     name: runName(run),
@@ -233,12 +257,9 @@ export function runPageModel(input: {
           message: run.progress[method]?.message ?? null,
         }
       : null,
-    arms:
-      arms.length === 0
-        ? null
-        : arms
-            .toSorted((a, b) => Number(b.arm === "baseline") - Number(a.arm === "baseline"))
-            .map((row) => armView(row, { run, arms, unreliable, caseLink })),
+    tried: triedOf(method && run.progress[method]),
+    arms: views,
+    gain: views && gainOf(views),
     evaluator: run.evaluator,
     standIn: standInOf(arms),
     live: track && liveView(track),
@@ -422,32 +443,58 @@ function armView(
   };
 }
 
-/** Below this, a difference is more than chance: the usual 5%. */
-const CHANCE = 0.05;
-
-/**
- * Whether two arms on the same cases can be told apart. Only the cases with another result count:
- * the exact sign test over them. It says `close` for a few changed cases, where an interval drawn
- * again from the same few cases would look sure.
- */
-export function separation(better: number, worse: number): Separation {
-  const changed = better + worse;
-  if (changed === 0 || better === worse) return "close";
-  let ways = 1;
-  let tail = 0;
-  for (let count = 0; count <= Math.min(better, worse); count += 1) {
-    tail += ways / 2 ** changed;
-    ways = (ways * (changed - count)) / (count + 1);
-  }
-  if (2 * tail >= CHANCE) return "close";
-  return better > worse ? "better" : "worse";
+/** The state is the plan of `train.ts`, which keeps each candidate that it scores. */
+function triedOf(progress: MethodProgress | undefined): number | null {
+  const state = progress?.state as { proposals?: unknown } | undefined;
+  return Array.isArray(state?.proposals) ? state.proposals.length : null;
 }
 
-/** The fewest improved cases that prove a gain when this many regressed. */
-export function neededToProve(worse: number): number {
-  let better = worse + 1;
-  while (separation(better, worse) !== "better") better += 1;
-  return better;
+function gainOf(arms: readonly ArmView[]): GainView | null {
+  const before = arms.find(({ arm }) => arm === "baseline");
+  const after = arms.find(({ arm }) => arm !== "baseline");
+  if (before?.passRate == null || after?.passRate == null) return null;
+  const pair = { before, after };
+  if (!after.verdict) {
+    return {
+      ...pair,
+      kind: "unreliable",
+      headline: "Not a result",
+      text: "The scores are not reliable, so they do not say which one is better.",
+    };
+  }
+  const { kind, text } = after.verdict;
+  // From the rates as the page shows them, so that the three numbers agree.
+  const points = Math.round(after.passRate * 100) - Math.round(before.passRate * 100);
+  const size = `${Math.abs(points)} ${Math.abs(points) === 1 ? "point" : "points"}`;
+  const difference = points === 0 ? "No difference" : `${points > 0 ? "+" : "\u2212"}${size}`;
+  const than = after.arm === "prompt" ? "than the old prompt" : "than without the playbook";
+  const proof = kind === "close" ? "not proven" : `${kind} ${than}`;
+  return { ...pair, kind, headline: `${difference}, ${proof}`, text };
+}
+
+/**
+ * The run that a part of the agent opens with: the one that waits for a person, else the newest
+ * one. Pure.
+ */
+export function runsOfPart(
+  part: PartId,
+  runs: readonly RunListRow[],
+  suggestions: readonly Suggestion[],
+): { runId: string | null; earlier: RunListRow[] } {
+  const own = runs.filter((run) => run.part === part);
+  const runId = suggestions.find((one) => one.runId)?.runId ?? own[0]?.id ?? null;
+  return { runId, earlier: own.filter(({ id }) => id !== runId) };
+}
+
+/** Why a part that a run can improve has no result of its own. */
+export function noRunText(part: PartId, runs: readonly RunListRow[]): string {
+  const other = part === "playbook" ? "prompt" : "playbook";
+  if (!runs.some((run) => run.part === other)) {
+    return "No run has finished yet. Start a run to look for a better prompt or a playbook.";
+  }
+  return part === "playbook"
+    ? "The playbook was not trained. A run pays for one method, and this agent has a prompt that GEPA can rewrite, so the run improved the prompt. ACE builds a playbook when there is no such prompt."
+    : "The prompt was not trained. A run pays for one method, and it found no one prompt that it can rewrite, so ACE built a playbook.";
 }
 
 function verdictOf(
@@ -456,11 +503,11 @@ function verdictOf(
   scored: number,
 ): { kind: Separation; text: string } {
   const kind = separation(better, worse);
-  if (better + worse === 0) return { kind, text: "No case has another result than the baseline." };
+  if (better + worse === 0) return { kind, text: "No case has another result than before." };
   const counts = `${cases(better)} improved and ${worse} regressed`;
-  if (kind === "better") return { kind, text: `Better than the baseline: ${counts}.` };
-  if (kind === "worse") return { kind, text: `Worse than the baseline: ${counts}.` };
-  const close = `Too close to the baseline to separate: ${counts}. Chance alone can do that.`;
+  if (kind === "better") return { kind, text: `The test proves it: ${counts}.` };
+  if (kind === "worse") return { kind, text: `The test proves it: ${counts}.` };
+  const close = `Too close to separate: ${counts}. Chance alone can do that.`;
   if (better <= worse) return { kind, text: close };
   const tooSmall = `This test of ${cases(scored)} is too small to prove a gain of this size: with ${worse} regressed, at least ${neededToProve(worse)} must improve.`;
   return { kind, text: `${close} ${tooSmall}` };

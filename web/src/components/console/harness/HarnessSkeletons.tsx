@@ -2,26 +2,22 @@ import { Skeleton } from "@ratel/design-system/states";
 
 /** The bodies of the Harness pages while they load. The page draws its header itself. */
 
-export function HarnessListSkeleton() {
+/** The advice, and the place of the agent map. */
+export function HarnessMapSkeleton() {
   return (
-    <div aria-hidden className="flex flex-col gap-2">
-      {[1, 2, 3, 4, 5, 6].map((row) => (
-        <Skeleton key={row} className="h-10 w-full" />
-      ))}
+    <div aria-hidden className="flex flex-col gap-4">
+      <Skeleton className="h-5 w-96 max-w-full" />
+      <Skeleton className="aspect-[1080/520] min-h-[36rem] w-full lg:min-h-0" />
     </div>
   );
 }
 
-export function HarnessRunSkeleton() {
+/** The summary, and what to ship below it. A part and a run open with the same view. */
+export function HarnessResultSkeleton() {
   return (
-    <div aria-hidden className="flex flex-col gap-8">
-      <Skeleton className="h-5 w-96 max-w-full" />
-      <div className="grid gap-4 md:grid-cols-2">
-        {["baseline", "candidate"].map((arm) => (
-          <Skeleton key={arm} className="h-72 w-full" />
-        ))}
-      </div>
-      <Skeleton className="h-64 w-full" />
+    <div aria-hidden className="flex flex-col gap-6">
+      <Skeleton className="h-52 w-full" />
+      <Skeleton className="h-80 w-full" />
     </div>
   );
 }

@@ -1,30 +1,16 @@
 "use client";
 
-import { StatusDot } from "@ratel/design-system/badge";
-import { CodeBlock, CopyButton } from "@ratel/design-system/code";
-import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { Section } from "@ratel/design-system/section";
 import { Callout } from "@ratel/design-system/states";
-import Link from "next/link";
-import type { ReactNode } from "react";
 import { useRefreshWhile } from "@/components/console/evals/use-refresh-while";
-import { fmtCost } from "@/lib/platform/format";
-import { formatPercent, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
-import type {
-  LiveRate,
-  LiveRow,
-  LiveView,
-  RunPageModel,
-  StandInView,
-} from "@/lib/views/harness/page-model";
-import type { PlaybookItem } from "@/lib/views/harness/types";
-import { ArmCard } from "./ArmCard";
-import { playbookSnippets } from "./playbook-snippets";
-import { ShipCandidate } from "./ShipCandidate";
+import type { RunPageModel } from "@/lib/views/harness/page-model";
+import { GainSummary } from "./GainSummary";
+import { RunDetails } from "./RunDetails";
+import { WhatToShip } from "./WhatToShip";
 
 /**
- * One run: the two arms side by side on the same cases, and under them what the method learned, so a
- * person reads the text and the regressed cases with the score.
+ * One run, from the top: what it gained, what to ship, and closed, how the test ran. The page of a
+ * run and the prompt and playbook parts of the agent show the same view.
  */
 export function HarnessRunView({
   model,
@@ -40,98 +26,23 @@ export function HarnessRunView({
   configUrl: string;
 }) {
   useRefreshWhile(model.state.open);
-  const learned = model.prompt || model.playbook;
   return (
     <>
-      <Facts model={model} />
       {model.outcome ? (
         <Callout tone={model.outcome.tone} title={model.outcome.title}>
           {model.outcome.text}
         </Callout>
       ) : null}
-      {model.state.open || !model.arms ? <Progress model={model} /> : null}
-      {model.arms ? (
-        <Section
-          title="Score"
-          description={`Both arms ran the same ${model.cases ? `${model.cases.test} test cases` : "test cases"}. The method did not see them while it learned.`}
-        >
-          {model.standIn ? <StandIn standIn={model.standIn} /> : null}
-          {model.evaluator === "sandbox" ? (
-            <p className="text-ui text-fg-muted">Your own agent ran the cases in a sandbox.</p>
-          ) : null}
-          <div className="grid items-start gap-4 md:grid-cols-2">
-            {model.arms.map((arm) => (
-              <ArmCard key={arm.arm} arm={arm} />
-            ))}
-          </div>
-        </Section>
-      ) : null}
-      {model.live ? <Live live={model.live} /> : null}
-      {learned ? (
-        <Section title="What it learned">
-          <Callout tone="warning" title="A person must read this text before it goes live">
-            Read it together with the regressed cases above. The score shows only what your eval
-            checks. In the first test of Harness, the method learned to hide the agent's earlier
-            mistakes from the customer, and the score did not show it.
-          </Callout>
-          {model.prompt ? (
-            <PromptDiff
-              {...model.prompt}
-              catalogHref={`/project/${projectId}/catalogs/prompts?new=1`}
-            >
-              <ShipCandidate projectId={projectId} ship={model.prompt.ship} allowed={canShip} />
-            </PromptDiff>
-          ) : null}
-          {model.playbook ? (
-            <Lessons {...model.playbook}>
-              <ShipCandidate projectId={projectId} ship={model.playbook.ship} allowed={canShip} />
-              <h4 className="mt-2 text-sm font-medium text-fg">Read it in your agent</h4>
-              <p className="text-ui text-fg-muted">
-                The code adds the live playbook to the system prompt. With no live playbook, the
-                prompt stays as it is. Put a key of this project in RATEL_API_KEY.
-              </p>
-              <CodeBlock samples={playbookSnippets(configUrl)} />
-            </Lessons>
-          ) : null}
-        </Section>
-      ) : null}
-      {model.notes.length > 0 ? (
-        <Section title="Notes">
-          <ul className="flex list-disc flex-col gap-1 pl-4 text-ui text-fg-muted">
-            {model.notes.map((note) => (
-              <li key={note}>{note}</li>
-            ))}
-          </ul>
-        </Section>
-      ) : null}
+      {model.state.open ? <Progress model={model} /> : null}
+      <GainSummary model={model} />
+      <WhatToShip model={model} projectId={projectId} canShip={canShip} />
+      <RunDetails model={model} configUrl={configUrl} />
     </>
   );
 }
 
-function Facts({ model }: { model: RunPageModel }) {
-  return (
-    <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-ui text-fg-muted">
-      <StatusDot tone={model.state.tone} label={model.state.label} />
-      <span>Method: {model.method}</span>
-      <span>Started {formatTimestamp(model.createdAt)}</span>
-      {model.finishedAt ? <span>Ended {formatTimestamp(model.finishedAt)}</span> : null}
-      {model.cases ? (
-        <span>
-          {model.cases.train} cases to learn, {model.cases.validation} to validate,{" "}
-          {model.cases.test} to test
-        </span>
-      ) : null}
-      <span data-agent-answers="">
-        Agent answers: {model.agentAnswers.training} to learn, {model.agentAnswers.test} to test
-      </span>
-      <span>Learning cost {fmtCost(model.spendUsd)}</span>
-    </p>
-  );
-}
-
-function Progress({ model }: { model: RunPageModel }) {
-  const { progress } = model;
-  if (!progress) return null;
+function Progress({ model: { progress, state } }: { model: RunPageModel }) {
+  if (!progress) return <p className="text-ui text-fg-muted">{state.label}</p>;
   const { method, phase, steps, message } = progress;
   return (
     <Section title="Progress">
@@ -143,150 +54,5 @@ function Progress({ model }: { model: RunPageModel }) {
         {message ? <p className="text-xs text-fg-subtle">{message}</p> : null}
       </div>
     </Section>
-  );
-}
-
-/** Who made the scores, when it was not the project's own agent, and how far to trust them. */
-function StandIn({ standIn }: { standIn: StandInView }) {
-  const { summary, oneStep, warnings } = standIn;
-  return (
-    <Callout title="A stand-in agent made these scores, not your own agent">
-      <p data-fidelity="">{summary}</p>
-      {oneStep ? <p data-one-step="">{oneStep.text}</p> : null}
-      {warnings.map((warning) => (
-        <p key={warning}>{warning}</p>
-      ))}
-    </Callout>
-  );
-}
-
-function rateCell({ rate, runs }: LiveRate) {
-  return (
-    <span className="tabular-nums">
-      {rate === null ? "Not known" : formatPercent(rate)}
-      {runs === null ? null : (
-        <span className="text-fg-subtle"> of {runs === 1 ? "1 run" : `${runs} runs`}</span>
-      )}
-    </span>
-  );
-}
-
-const LIVE_COLUMNS: readonly Column<LiveRow>[] = [
-  { id: "name", header: "Pass rate", cell: ({ name }) => <span className="text-fg">{name}</span> },
-  { id: "before", header: "Before", align: "right", cell: ({ before }) => rateCell(before) },
-  { id: "after", header: "After", align: "right", cell: ({ after }) => rateCell(after) },
-];
-
-/** What the candidate does after its ship, beside what the eval predicted. */
-function Live({ live }: { live: LiveView }) {
-  return (
-    <Section
-      title="On live traffic"
-      description="Your own scorers, on the runs from the 7 days before and the 7 days after the ship."
-    >
-      <p className="text-ui" data-live={live.tone}>
-        <StatusDot tone={live.tone} label={live.message} />
-      </p>
-      {live.shippedAt ? (
-        <p className="text-ui text-fg-muted">
-          {live.what}, live since {formatTimestamp(live.shippedAt)}
-        </p>
-      ) : null}
-      {live.rows.length > 0 ? (
-        <DataTable
-          caption="Predicted and measured pass rate"
-          columns={LIVE_COLUMNS}
-          rows={live.rows}
-          rowKey={({ id }) => id}
-        />
-      ) : null}
-    </Section>
-  );
-}
-
-function PromptDiff({
-  summary,
-  text,
-  diff,
-  inCatalog,
-  catalogHref,
-  children,
-}: Omit<NonNullable<RunPageModel["prompt"]>, "ship"> & {
-  catalogHref: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium text-fg">New prompt from GEPA</h3>
-        <CopyButton text={text} label="Copy the new prompt" />
-      </div>
-      {summary ? <p className="text-ui text-fg-muted">{summary}</p> : null}
-      <pre
-        className="max-h-[36rem] overflow-auto rounded-lg border border-line bg-raised px-3 py-2 text-xs leading-5 whitespace-pre-wrap"
-        data-prompt-diff=""
-      >
-        {diff.map((row, index) => (
-          <div
-            // biome-ignore lint/suspicious/noArrayIndexKey: the rows are a fixed list.
-            key={index}
-            data-diff-row={row.type}
-            className={
-              row.type === "add"
-                ? "bg-success-subtle text-fg"
-                : row.type === "del"
-                  ? "bg-danger-subtle text-fg-muted line-through"
-                  : "text-fg-muted"
-            }
-          >
-            <span aria-hidden className="mr-2 text-fg-subtle select-none">
-              {row.type === "add" ? "+" : row.type === "del" ? "−" : " "}
-            </span>
-            {row.text || " "}
-          </div>
-        ))}
-      </pre>
-      {children}
-      {inCatalog ? null : (
-        <Link
-          href={catalogHref}
-          className="self-start rounded-md text-ui text-fg-muted outline-none hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-focus"
-        >
-          Add a prompt to the Catalog
-        </Link>
-      )}
-    </div>
-  );
-}
-
-const LESSON_COLUMNS: readonly Column<PlaybookItem>[] = [
-  {
-    id: "lesson",
-    header: "Lesson",
-    cell: ({ text }) => <span className="block py-2 whitespace-normal text-fg">{text}</span>,
-  },
-];
-
-function Lessons({
-  summary,
-  items,
-  markdown,
-  children,
-}: Omit<NonNullable<RunPageModel["playbook"]>, "ship"> & { children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-2" data-playbook="">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium text-fg">Playbook from ACE</h3>
-        <CopyButton text={markdown} label="Copy as Markdown" />
-      </div>
-      {summary ? <p className="text-ui text-fg-muted">{summary}</p> : null}
-      <DataTable
-        caption="Lessons of the playbook"
-        columns={LESSON_COLUMNS}
-        rows={items}
-        rowKey={({ id }) => id}
-      />
-      {children}
-    </div>
   );
 }

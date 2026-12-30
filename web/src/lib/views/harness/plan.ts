@@ -13,9 +13,10 @@ export const HARD_CASES = 10;
 export const MAX_CANDIDATES = 8;
 /** The candidates that the validation cases score. */
 export const FINALISTS = 2;
-/** What one run asks the agent for at most: to train, and then to test the baseline and the candidate. */
-export const MAX_AGENT_ANSWERS =
-  MAX_CANDIDATES * HARD_CASES + FINALISTS * MAX_VALIDATION_CASES + 2 * MAX_TEST_CASES;
+/** What one training asks the agent for at most. */
+export const MAX_TRAINING_ANSWERS = MAX_CANDIDATES * HARD_CASES + FINALISTS * MAX_VALIDATION_CASES;
+/** The same for one run: to train, and then to test the baseline and the candidate. */
+export const MAX_AGENT_ANSWERS = MAX_TRAINING_ANSWERS + 2 * MAX_TEST_CASES;
 /** What the model calls of a method may cost in one training. */
 export const MODEL_CAP_USD = 5;
 

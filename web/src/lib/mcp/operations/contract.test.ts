@@ -201,6 +201,7 @@ const EXPECTED_CONTRACT: ReadonlyArray<[string, boolean]> = [
   ["start_harness_run", true],
   ["approve_harness_candidate", true],
   ["withdraw_harness_playbook", true],
+  ["get_harness_map", false],
   ["list_harness_runs", false],
   ["get_harness_run", false],
   ["list_description_rewrites", false],
@@ -412,6 +413,7 @@ test("the operation contract matches the reviewed snapshot", () => {
  */
 const EXPECTED_API_KEY_SCOPES: Readonly<Record<string, string>> = {
   start_harness_run: "evals:write",
+  get_harness_map: "evals:read",
   list_harness_runs: "evals:read",
   get_harness_run: "evals:read",
   sandbox_list: "sandboxes:read",

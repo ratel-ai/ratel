@@ -6,6 +6,7 @@ import { harnessOperations } from "@/lib/mcp/operations/harness";
 import { buildRegistry } from "@/lib/mcp/registry";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
 import { type AdviceDeps, loadRunAdvice } from "@/lib/views/harness/advice";
+import { loadAgentMap, type MapDeps } from "@/lib/views/harness/map-load";
 import { storeCandidate, updateHarnessRun } from "@/lib/views/harness/queries";
 import { harnessArmResults, harnessRuns } from "@/lib/views/harness/schema";
 import { BASE_TEXT, seedPrompt, seedTurns } from "@/lib/views/harness/tests/test-support";
@@ -25,10 +26,20 @@ async function setup({ enabled = true, optIn = true } = {}) {
   const { db } = await createEvalsDb();
   const prompt = await seedPrompt(db);
   const queued: string[] = [];
+  const mayReads: boolean[] = [];
   const adviceDeps: AdviceDeps = {
     db,
     costs: async (_projectId, ids) =>
       new Map(ids.map((id) => [id, { costUsd: 0.02, tokens: 10, priced: true, source: "events" }])),
+  };
+  const mapDeps: MapDeps = {
+    db,
+    now: () => new Date(),
+    telemetry: async () => ({ traces: [], scored: null }),
+    fixes: async (_projectId, mayRead) => {
+      mayReads.push(mayRead);
+      return null;
+    },
   };
   const registry = buildRegistry(
     harnessOperations({
@@ -41,6 +52,7 @@ async function setup({ enabled = true, optIn = true } = {}) {
       }),
       track: () => ({ db, now: () => new Date(), scores: async () => LIVE }),
       advice: () => adviceDeps,
+      map: () => mapDeps,
       ship: () => ({ db, enabled: async () => enabled, now: () => new Date() }),
       organizationIdOf: async () => ORGANIZATION_ID,
       contentOptIn: async () => optIn,
@@ -61,7 +73,7 @@ async function setup({ enabled = true, optIn = true } = {}) {
     // biome-ignore lint/suspicious/noExplicitAny: the JSON that a client reads
     return answer.data as any;
   };
-  return { db, prompt, queued, adviceDeps, call, read };
+  return { db, prompt, queued, adviceDeps, mapDeps, mayReads, call, read };
 }
 
 type T = Awaited<ReturnType<typeof setup>>;
@@ -188,6 +200,7 @@ test("a start that cannot run says why, and with the switch off nothing answers"
   for (const [id, params] of [
     ["start_harness_run", {}],
     ["list_harness_runs", {}],
+    ["get_harness_map", {}],
     ["get_harness_run", { runId: run.id }],
     ["approve_harness_candidate", { candidateId: run.id }],
     ["withdraw_harness_playbook", { candidateId: run.id }],
@@ -212,6 +225,37 @@ test("the list says if a new run is worth its cost, as the page does", async () 
   assert.equal(open.state, "wait");
   assert.equal(open.maxCostUsd?.toFixed(2), "4.80");
   assert.equal(t.queued.length, 1, "to read the advice starts nothing");
+});
+
+test("the map has the parts and suggestions of the page, until the candidate ships", async () => {
+  const t = await setup();
+  const { run } = await t.read("start_harness_run", { promptId: t.prompt.id });
+  await finish(t, run.id, { baseline: "ffffffpp", prompt: "pppppppp" });
+  const map = await t.read("get_harness_map");
+  assert.deepEqual(map, await loadAgentMap(PROJECT_ID, { mayRead: true }, t.mapDeps));
+  const { ready } = map;
+  assert.ok(ready);
+  assert.equal(ready.runId, run.id);
+  assert.deepEqual(
+    map.parts.map((one: { id: string; suggestions: unknown[] }) => [
+      one.id,
+      one.suggestions.length,
+    ]),
+    [
+      ["prompt", 1],
+      ["playbook", 0],
+      ["skills", 0],
+      ["llm", 0],
+      ["tools", 0],
+      ["calls", 0],
+    ],
+  );
+  await t.read("approve_harness_candidate", { candidateId: ready.candidateId });
+  assert.equal((await t.read("get_harness_map")).ready, null);
+
+  const closed = await setup({ optIn: false });
+  await closed.read("get_harness_map");
+  assert.deepEqual(closed.mayReads, [false], "names from captured text follow the consent");
 });
 
 test("a candidate is approved and shipped over MCP, but not by the project agent", async () => {

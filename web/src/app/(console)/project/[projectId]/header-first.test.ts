@@ -39,6 +39,7 @@ import * as fixEvalPage from "@/app/(console)/project/[projectId]/improvement/fi
 import * as fixesPage from "@/app/(console)/project/[projectId]/improvement/fixes/page";
 import * as harnessRunPage from "@/app/(console)/project/[projectId]/improvement/harness/[runId]/page";
 import * as harnessPage from "@/app/(console)/project/[projectId]/improvement/harness/page";
+import * as harnessPartPage from "@/app/(console)/project/[projectId]/improvement/harness/parts/[part]/page";
 import * as improvementPage from "@/app/(console)/project/[projectId]/improvement/page";
 import * as flowsPage from "@/app/(console)/project/[projectId]/intents/flows/page";
 import * as mapPage from "@/app/(console)/project/[projectId]/intents/map/page";
@@ -93,8 +94,8 @@ import { ExploreSkeleton } from "@/components/console/explore/ExploreSkeleton";
 import { FixesSkeleton } from "@/components/console/fixes/FixesSkeleton";
 import { HallucinationsSkeleton } from "@/components/console/hallucinations/HallucinationsSkeleton";
 import {
-  HarnessListSkeleton,
-  HarnessRunSkeleton,
+  HarnessMapSkeleton,
+  HarnessResultSkeleton,
 } from "@/components/console/harness/HarnessSkeletons";
 import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
 import { OverviewSkeleton } from "@/components/console/home/OverviewSkeleton";
@@ -178,8 +179,9 @@ const HEADER_PAGES: readonly [string, Page, (props: never) => ReactNode, object?
   ["Quality, Descriptions", qualityDescriptionsPage, QualitySkeleton],
   ["Improvements (to Fixes)", improvementPage, FixesSkeleton],
   ["Fixes", fixesPage, FixesSkeleton],
-  ["Harness", harnessPage, HarnessListSkeleton],
-  ["Harness run", harnessRunPage, HarnessRunSkeleton],
+  ["Harness", harnessPage, HarnessMapSkeleton],
+  ["Harness part", harnessPartPage, HarnessResultSkeleton],
+  ["Harness run", harnessRunPage, HarnessResultSkeleton],
   ["Fix eval gate", fixEvalPage, FixEvalSkeleton],
   ["Adaptive ranking", rankingPage, RankingSkeleton],
   ["Intent graph", rankingGraphPage, RankingSkeleton],

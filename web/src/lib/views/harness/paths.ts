@@ -7,3 +7,8 @@ export function harnessHref(projectId: string): string {
 export function harnessRunHref(projectId: string, runId: string): string {
   return `${harnessHref(projectId)}/${runId}`;
 }
+
+/** One part of the agent: `part` is a `PartId`. */
+export function harnessPartHref(projectId: string, part: string): string {
+  return `${harnessHref(projectId)}/parts/${part}`;
+}
