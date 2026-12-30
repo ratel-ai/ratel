@@ -20,6 +20,7 @@ function item(id: string, content: string, confidence = 0.7): MemoryItem {
     sourceThreadId: null,
     findingKey: null,
     signal: null,
+    cardType: null,
     confidence,
     authorId: "ana",
     authorName: "Ana",

@@ -54,13 +54,18 @@ export type ModelCallGate = (call: {
  * The triage of a routine's run (spec 6.3): facts computed before any model call, an answer
  * that ends the run with no model call when all is well, and the cheap model's instructions. The
  * cheap model answers `NO_ACTION` (the run ends with its reason) or `INVESTIGATE` (the strong
- * model goes on with the tools). Its call counts in the run's budget.
+ * model goes on with the tools). Its call counts in the run's budget. A triage whose code already
+ * decided to look (`investigate`) calls no cheap model.
  */
 export type RunTriage = {
   /** Facts for the triage and the run, as one more message. */
   context?: string;
   /** Set: all is well; the run writes this and ends without a model call. */
   quiet?: string;
+  /** Set: what the strong model looks at; the cheap model is not asked. */
+  investigate?: string;
+  /** What the strong model must follow at the end, with the last word over the instructions. */
+  rules?: string;
   /** The cheap model's instructions. */
   system: string;
 };
@@ -292,8 +297,9 @@ class Run {
   }
 
   /**
-   * The triage: the quiet answer, or one call of the cheap model without tools. Returns the run's
-   * end, or null to go on with the strong model (the triage's reason joins the conversation).
+   * The triage: the quiet answer, what the code decided to look at, or one call of the cheap model
+   * without tools. Returns the run's end, or null to go on with the strong model (the triage's
+   * reason joins the conversation).
    */
   private async triage(
     triage: RunTriage,
@@ -301,6 +307,7 @@ class Run {
   ): Promise<RunSummary | null> {
     if (triage.context) conversation.push({ role: "user", content: triage.context });
     if (triage.quiet) return this.endQuietly(triage.quiet);
+    if (triage.investigate) return this.investigate(triage.investigate, triage, conversation);
     const stop = await this.mayCall(this.deps.models.cheap, {
       inputTokens: worstTokens(triage.system, conversation),
       outputTokens: STEP_MAX_OUTPUT_TOKENS,
@@ -322,10 +329,18 @@ class Run {
     const reason = text.toUpperCase().startsWith(INVESTIGATE)
       ? text.slice(INVESTIGATE.length).replace(/^[\s:.-]+/, "")
       : text;
+    return this.investigate(reason, triage, conversation);
+  }
+
+  /** Go on with the strong model: what to look at, then the rules of the run. */
+  private investigate(reason: string, { rules }: RunTriage, conversation: ModelMessage[]): null {
     conversation.push({ role: "assistant", content: `Triage: ${reason}` });
     conversation.push({
       role: "user",
-      content: "Investigate now with your tools, as the triage said, and finish the instructions.",
+      content: [
+        "Investigate now with your tools, as the triage said, and finish the instructions.",
+        ...(rules ? [rules] : []),
+      ].join("\n"),
     });
     return null;
   }

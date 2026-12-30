@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { CardType } from "@/lib/agents/cards/domain";
 
 /**
  * What the agents remember (spec section 7, D23), as the code sees it. A `project` item belongs
@@ -25,6 +26,8 @@ export type MemoryItem = {
   sourceThreadId: string | null;
   findingKey: string | null;
   signal: MemorySignal | null;
+  /** The type of the card that the feedback is about; null without a card, or when it is gone. */
+  cardType: CardType | null;
   confidence: number;
   authorId: string;
   authorName: string | null;
@@ -33,7 +36,10 @@ export type MemoryItem = {
   updatedAt: Date;
 };
 
-export type NewMemoryItem = Omit<MemoryItem, "id" | "sourceThreadId" | "createdAt" | "updatedAt">;
+export type NewMemoryItem = Omit<
+  MemoryItem,
+  "id" | "sourceThreadId" | "cardType" | "createdAt" | "updatedAt"
+>;
 
 export const MAX_MEMORY_LENGTH = 1_000;
 

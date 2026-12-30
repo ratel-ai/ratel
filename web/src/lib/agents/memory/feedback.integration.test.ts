@@ -17,6 +17,7 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import { defineOperation } from "@/lib/mcp/registry";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { memoryPromptBlock } from "./domain";
 import { learnFromCard } from "./feedback";
 import { recallMemory } from "./recall";
 import { createDrizzleMemoryStore, type MemoryStore } from "./store";
@@ -104,7 +105,7 @@ function cardDeps(user: "ana" | "ben"): CardActionDeps {
   };
 }
 
-async function proposal(): Promise<Card> {
+async function proposal(operationId = "change_scorer"): Promise<Card> {
   const result = await cards.recordFinding(
     {
       projectId: PROJECT,
@@ -116,7 +117,7 @@ async function proposal(): Promise<Card> {
       title: "Add a refunds scorer",
       summary: "Refund answers are not scored.",
       evidence: [],
-      action: { operationId: "change_scorer", params: { name: "refunds" } },
+      action: { operationId, params: { name: "refunds" } },
       dedupeKey: FINDING,
     },
     { dailyCap: 50, minSeverity: "low", dayStart: new Date(0) },
@@ -292,7 +293,7 @@ test("an accept on the same finding contradicts the reject, which expires", asyn
     { store: memory, audit, surface: "ui" },
   );
 
-  assert.equal(await memory.rejectedFinding(PROJECT, FINDING, later), null);
+  assert.equal(await memory.rejectedFinding(PROJECT, FINDING, "scorer", later), null);
   const live = await memory.list(PROJECT, null, later);
   assert.deepEqual(
     live.map((item) => item.signal),
@@ -314,4 +315,48 @@ test("a skip is a weak item of the member's own, which nobody else sees", async 
     [{ scope: "user", signal: "skip", confidence: 0.3 }],
   );
   assert.deepEqual(await memory.list(PROJECT, "ana", NOW), []);
+});
+
+const rejectAs = (card: Card, feedback?: string) =>
+  actOnAgentCard(
+    { projectId: PROJECT, cardId: card.id, action: "reject", feedback },
+    cardDeps("ana"),
+  );
+
+test("a rejected alert stops the alert, not a fix of the same finding", async () => {
+  await rejectAs(await proposal("change_alert"));
+  const stops = async (next: Parameters<MemoryStore["rejectedFinding"]>[2]) =>
+    (await memory.rejectedFinding(PROJECT, FINDING, next, NOW)) !== null;
+  assert.equal(await stops("alert"), true);
+  assert.equal(await stops("scorer"), true, "one more way to watch it");
+  assert.equal(await stops("fix"), false);
+  assert.equal(await stops("notice"), false, "a fix in the team's code");
+  const [item] = await memory.list(PROJECT, null, NOW);
+  assert.equal(item?.cardType, "alert");
+  assert.match(
+    memoryPromptBlock(item ? [item] : []),
+    /confidence 0\.6, card type alert, finding scorer:refunds-missing\) Ana rejected/,
+  );
+});
+
+test("a rejected fix stops every card of the finding, and an alert reject before it stays", async () => {
+  await rejectAs(await proposal("change_alert"));
+  await rejectAs(await proposal("edit_prompt"));
+  for (const next of ["fix", "notice", "alert"] as const) {
+    assert.ok(await memory.rejectedFinding(PROJECT, FINDING, next, NOW), next);
+  }
+  // The team accepts the fix later: the fix is wanted, the alert still is not.
+  const fix = await proposal("edit_prompt");
+  await learnFromCard(
+    { card: fix, signal: "accept", actor: { id: "ana", name: "Ana" }, now: NOW },
+    { store: memory, audit, surface: "ui" },
+  );
+  assert.equal(await memory.rejectedFinding(PROJECT, FINDING, "fix", NOW), null);
+  assert.ok(await memory.rejectedFinding(PROJECT, FINDING, "alert", NOW));
+});
+
+test("a reject whose card is gone stops every card of the finding", async () => {
+  await rejectAs(await proposal("change_alert"));
+  await client.exec("delete from agent_cards");
+  assert.ok(await memory.rejectedFinding(PROJECT, FINDING, "fix", NOW));
 });

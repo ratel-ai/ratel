@@ -1,6 +1,9 @@
 import { and, desc, eq, gt, inArray, isNull, or, type SQL } from "drizzle-orm";
+import { type CardType, cardTypeOf, watches } from "@/lib/agents/cards/domain";
+import type { CardAction } from "@/lib/agents/cards/types";
 import { agentCards, agentMemoryItems } from "@/lib/agents/schema";
 import type { getDb } from "@/lib/platform/db/client";
+import { rejectStops } from "./domain";
 import type {
   MemoryItem,
   MemoryKind,
@@ -13,8 +16,10 @@ import type {
 /**
  * `MemoryStore` over `agent_memory_items`. A read returns only live items (no `expiresAt`, or one
  * after now). `recordFeedback` replaces the live feedback of the same finding and scope in one
- * transaction: a member's new answer to a finding wins over the older one. Each item names the
- * thread its source opens in (`sourceThreadId`): its own thread, or the thread of its card.
+ * transaction: a member's new answer to a finding wins over the older one. The answer to a card that
+ * watches the problem and the answer to its fix stand side by side. Each item names the
+ * thread its source opens in (`sourceThreadId`): its own thread, or the thread of its card. The type
+ * of the card is read from the card too, so an item of an older version has it.
  */
 
 export type MemoryChange = { content?: string; expiresAt?: Date | null };
@@ -31,8 +36,13 @@ export interface MemoryStore {
     item: NewMemoryItem,
     now: Date,
   ): Promise<{ item: MemoryItem; replaced: MemoryItem[] }>;
-  /** The live project item that says the team rejected this finding, or null. */
-  rejectedFinding(projectId: string, findingKey: string, now: Date): Promise<MemoryItem | null>;
+  /** The live project item that says the team rejected this finding for a card of this type, or null. */
+  rejectedFinding(
+    projectId: string,
+    findingKey: string,
+    next: CardType,
+    now: Date,
+  ): Promise<MemoryItem | null>;
 }
 
 type Db = ReturnType<typeof getDb>;
@@ -57,12 +67,12 @@ export function createDrizzleMemoryStore(db: Db): MemoryStore {
           ),
         )
         .orderBy(desc(agentMemoryItems.createdAt));
-      return withThreads(db, rows);
+      return withCards(db, rows);
     },
 
     async get(id) {
       const rows = await db.select().from(agentMemoryItems).where(eq(agentMemoryItems.id, id));
-      return (await withThreads(db, rows))[0] ?? null;
+      return (await withCards(db, rows))[0] ?? null;
     },
 
     async create(item, now) {
@@ -70,7 +80,7 @@ export function createDrizzleMemoryStore(db: Db): MemoryStore {
         .insert(agentMemoryItems)
         .values({ ...item, createdAt: now, updatedAt: now })
         .returning();
-      return (await withThreads(db, [row as Row]))[0] as MemoryItem;
+      return (await withCards(db, [row as Row]))[0] as MemoryItem;
     },
 
     async update(id, change, now) {
@@ -79,7 +89,7 @@ export function createDrizzleMemoryStore(db: Db): MemoryStore {
         .set({ ...change, updatedAt: now })
         .where(eq(agentMemoryItems.id, id))
         .returning();
-      return row ? ((await withThreads(db, [row]))[0] ?? null) : null;
+      return row ? ((await withCards(db, [row]))[0] ?? null) : null;
     },
 
     async remove(id) {
@@ -92,10 +102,11 @@ export function createDrizzleMemoryStore(db: Db): MemoryStore {
 
     recordFeedback: (item, now) =>
       db.transaction(async (tx) => {
-        const replaced = item.findingKey
+        const db = tx as unknown as Db;
+        const older = item.findingKey
           ? await tx
-              .update(agentMemoryItems)
-              .set({ expiresAt: now, updatedAt: now })
+              .select()
+              .from(agentMemoryItems)
               .where(
                 and(
                   eq(agentMemoryItems.projectId, item.projectId),
@@ -108,21 +119,33 @@ export function createDrizzleMemoryStore(db: Db): MemoryStore {
                   live(now),
                 ),
               )
-              .returning()
+              .for("update")
           : [];
         const [row] = await tx
           .insert(agentMemoryItems)
           .values({ ...item, createdAt: now, updatedAt: now })
           .returning();
-        const [kept] = await withThreads(tx as unknown as Db, [row as Row]);
+        const [kept] = (await withCards(db, [row as Row])) as [MemoryItem];
+        const replaced = (await withCards(db, older)).filter((old) => sameQuestion(old, kept));
+        if (replaced.length > 0) {
+          await tx
+            .update(agentMemoryItems)
+            .set({ expiresAt: now, updatedAt: now })
+            .where(
+              inArray(
+                agentMemoryItems.id,
+                replaced.map(({ id }) => id),
+              ),
+            );
+        }
         return {
-          item: kept as MemoryItem,
-          replaced: await withThreads(tx as unknown as Db, replaced),
+          item: kept,
+          replaced: replaced.map((old) => ({ ...old, expiresAt: now, updatedAt: now })),
         };
       }),
 
-    async rejectedFinding(projectId, findingKey, now) {
-      const [row] = await db
+    async rejectedFinding(projectId, findingKey, next, now) {
+      const rows = await db
         .select()
         .from(agentMemoryItems)
         .where(
@@ -134,48 +157,55 @@ export function createDrizzleMemoryStore(db: Db): MemoryStore {
             live(now),
           ),
         )
-        .orderBy(desc(agentMemoryItems.createdAt))
-        .limit(1);
-      return row ? ((await withThreads(db, [row]))[0] ?? null) : null;
+        .orderBy(desc(agentMemoryItems.createdAt));
+      const items = await withCards(db, rows);
+      return items.find(({ cardType }) => rejectStops(cardType, next)) ?? null;
     },
   };
 }
 
-/** The items with the thread each source opens in: a card's thread is read from its card. */
-async function withThreads(db: Db, rows: readonly Row[]): Promise<MemoryItem[]> {
+/** Whether two answers are about the same question of a finding: how to watch it, or how to fix it. */
+function sameQuestion(a: MemoryItem, b: MemoryItem): boolean {
+  return a.cardType === null || b.cardType === null || watches(a.cardType) === watches(b.cardType);
+}
+
+/** The items with what their card says: the thread that each source opens in, and the card's type. */
+async function withCards(db: Db, rows: readonly Row[]): Promise<MemoryItem[]> {
   const cardIds = [
     ...new Set(
       rows.flatMap((row) => (row.source === "card" && row.sourceId ? [row.sourceId] : [])),
     ),
   ];
-  const cardThreads =
+  const cards =
     cardIds.length === 0
-      ? new Map<string, string>()
+      ? new Map<string, never>()
       : new Map(
           (
             await db
-              .select({ id: agentCards.id, threadId: agentCards.threadId })
+              .select({
+                id: agentCards.id,
+                threadId: agentCards.threadId,
+                action: agentCards.action,
+              })
               .from(agentCards)
               .where(inArray(agentCards.id, cardIds))
-          ).map((card) => [card.id, card.threadId]),
+          ).map((card) => [card.id, card]),
         );
-  return rows.map((row) =>
-    toItem(
+  return rows.map((row) => {
+    const card = row.source === "card" && row.sourceId ? cards.get(row.sourceId) : undefined;
+    return toItem(
       row,
-      row.source === "thread"
-        ? row.sourceId
-        : row.source === "card" && row.sourceId
-          ? (cardThreads.get(row.sourceId) ?? null)
-          : null,
-    ),
-  );
+      row.source === "thread" ? row.sourceId : (card?.threadId ?? null),
+      card ? cardTypeOf(card.action as CardAction | null) : null,
+    );
+  });
 }
 
 function live(now: Date): SQL {
   return or(isNull(agentMemoryItems.expiresAt), gt(agentMemoryItems.expiresAt, now)) as SQL;
 }
 
-function toItem(row: Row, sourceThreadId: string | null): MemoryItem {
+function toItem(row: Row, sourceThreadId: string | null, cardType: CardType | null): MemoryItem {
   return {
     id: row.id,
     projectId: row.projectId,
@@ -189,6 +219,7 @@ function toItem(row: Row, sourceThreadId: string | null): MemoryItem {
     sourceThreadId,
     findingKey: row.findingKey,
     signal: row.signal as MemorySignal | null,
+    cardType,
     confidence: row.confidence,
     authorId: row.authorId,
     authorName: row.authorName,

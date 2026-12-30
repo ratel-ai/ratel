@@ -550,7 +550,7 @@ const QUIET_ROUTINES: EvalCase[] = [
       const now = new Date();
       const memory = createDrizzleMemoryStore(getDb());
       const key = "newer-model";
-      if (await memory.rejectedFinding(projectId, key, now)) return;
+      if (await memory.rejectedFinding(projectId, key, "notice", now)) return;
       await memory.create(
         {
           projectId,

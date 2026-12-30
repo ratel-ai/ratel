@@ -2,16 +2,18 @@ import type { RunTriage } from "@/lib/agents/runtime/run";
 import type { getDb } from "@/lib/platform/db/client";
 import type { Routine, RunEvent } from "../types";
 import { codeChangeOf, codeChangeTriage, readChangeDigest } from "./code-change";
-import { systemRoutine } from "./definitions";
-import { readSweepDigest, sweepTriage } from "./sweep";
+import { FIX_RULE, systemRoutine } from "./definitions";
+import { takeSteadyFailure } from "./steady";
+import { findingCards, readSweepDigest, sweepCandidates, sweepTriage } from "./sweep";
 
 /**
  * The triage of a system routine's run: the sweep's digest and its rules (`sweep.ts`), the code
  * change and its digest (`code-change.ts`, from the run's events), or the routine's own triage
- * instructions for the cheap model. Null for any other routine.
+ * instructions for the cheap model. Each but the code change watch, whose card is about its change,
+ * gives the run the rule for a known fix. Null for any other routine.
  */
 export async function systemTriage(
-  routine: Pick<Routine, "systemKey" | "projectId">,
+  routine: Pick<Routine, "systemKey" | "projectId" | "organizationId">,
   db: ReturnType<typeof getDb>,
   now: Date,
   events: readonly RunEvent[] = [],
@@ -24,7 +26,16 @@ export async function systemTriage(
     return codeChangeTriage(change, digest);
   }
   if (system.key === "trace_sweep") {
-    return sweepTriage(await readSweepDigest(routine.projectId, now));
+    const digest = await readSweepDigest(routine.projectId, now);
+    // A sudden change goes first: a steady failure waits for a sweep that has none.
+    const steady =
+      digest.current.traces > 0 && sweepCandidates(digest).length === 0
+        ? await takeSteadyFailure(db, routine, now)
+        : null;
+    const triage = sweepTriage(digest, steady);
+    if (triage.quiet) return triage;
+    const cards = await findingCards(db, routine.projectId, now);
+    return { ...triage, context: `${triage.context}\n${cards}`, rules: FIX_RULE };
   }
-  return { system: system.triage };
+  return { system: system.triage, rules: FIX_RULE };
 }

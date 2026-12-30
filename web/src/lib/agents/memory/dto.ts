@@ -13,6 +13,8 @@ export type MemoryItemDto = {
   sourceHref: string | null;
   findingKey: string | null;
   signal: MemoryItem["signal"];
+  /** What the card of the feedback asked for: an alert, a scorer, …, a fix, or nothing (a notice). */
+  cardType: MemoryItem["cardType"];
   confidence: number;
   authorId: string;
   authorName: string | null;
@@ -36,6 +38,7 @@ export function memoryItemDto(item: MemoryItem): MemoryItemDto {
     sourceHref: item.sourceThreadId ? agentHref(item.projectId, item.sourceThreadId) : null,
     findingKey: item.findingKey,
     signal: item.signal,
+    cardType: item.cardType,
     confidence: item.confidence,
     authorId: item.authorId,
     authorName: item.authorName,

@@ -224,3 +224,22 @@ test("the triage counts in the budget: a run at its budget stops before the stro
   assert.deepEqual(calls, [CHEAP]);
   assert.ok(summary.costUsd <= 0.01);
 });
+
+test("a triage that decides by itself: the strong model starts with no triage call, and reads the rules", async () => {
+  const seen: string[] = [];
+  const { agentModel, calls } = model([
+    async ({ messages }) => {
+      seen.push(...messages.map(({ content }) => String(content)));
+      return say("Done.")({ model: STRONG, messages, tools: {} });
+    },
+  ]);
+  const { summary } = await run(agentModel, {
+    system: "triage",
+    investigate: "search_orders fails in 17% of its calls.",
+    rules: "Make a card for a known fix.",
+  });
+  assert.equal(summary.status, "idle");
+  assert.deepEqual(calls, [STRONG]);
+  assert.ok(seen.some((text) => text.includes("search_orders fails in 17%")));
+  assert.match(seen.at(-1) ?? "", /^Investigate now[^]*Make a card for a known fix\.$/);
+});
