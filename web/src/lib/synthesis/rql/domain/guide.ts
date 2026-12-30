@@ -38,6 +38,9 @@ export function rqlGuide(now: Date = new Date()): string {
         values ? [`${table.name}.${name} is ${oneOf(values)}.`] : [],
       ),
     ),
+    `The time of a row: ${RQL_TABLES.filter((table) => table.grain === "rows")
+      .map((table) => `${table.name}.${table.timeColumn}`)
+      .join(", ")}.`,
     `Functions, and no others: ${RQL_FUNCTIONS.map((fn) => fn.signature).join("; ")}.`,
     ...SYNTAX,
     `The time now is ${now.toISOString().replace(/\.\d+Z$/, "Z")}.`,

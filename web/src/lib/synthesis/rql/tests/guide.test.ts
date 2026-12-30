@@ -78,6 +78,14 @@ test("the guide gives the time now, so that a reader can give a window", () => {
   assert.ok(guide.includes("The time now is 2026-11-25T12:00:00Z."));
 });
 
+test("the guide gives the time column of each table with one", () => {
+  assert.ok(
+    guide.includes(
+      "The time of a row: events.started_at, traces.started_at, scores.trace_started_at, prompts.occurred_at, tool_calls.occurred_at.",
+    ),
+  );
+});
+
 test("the guide is a small part of the full description", () => {
   assert.ok(guide.length < JSON.stringify(describeRqlSchema()).length / 5, `${guide.length}`);
 });
