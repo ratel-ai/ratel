@@ -140,7 +140,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "writes",
       title: "Approve and ship a harness candidate",
       description:
-        "Put a candidate of a finished harness run live. A prompt becomes the next live version of its Catalog prompt, if the version that the run improved is still live. A prompt that is not in the Catalog cannot ship: copy its text. A playbook replaces the live playbook of the project (playbook in GET /v1/agent-config). It changes what the live agent reads: call it only after a person read the text and the worse cases and said yes. The project agent cannot approve.",
+        "Put a candidate of a finished harness run live. A prompt becomes the next live version of its Catalog prompt, if the version that the run improved is still live; a prompt outside the Catalog cannot ship. A playbook replaces the live playbook of the project (GET /v1/agent-config). It changes what the live agent reads: call it only after a person read the text and the worse cases and said yes.",
       keywords: ["ship prompt", "ship playbook", "approve candidate", "publish harness candidate"],
       scope: "project",
       mutates: true,
