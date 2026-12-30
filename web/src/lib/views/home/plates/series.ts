@@ -1,5 +1,5 @@
 import type { HillsGaps } from "../pictures/hills";
-import { clamp } from "./noise";
+import { clamp, mix, smooth } from "./noise";
 
 /**
  * The line of a chart in a picture. It passes through each reading and never goes over one or under
@@ -18,7 +18,7 @@ export type SeriesBox = {
 };
 
 export type Series = {
-  /** Where each reading stands; null where there is none. */
+  /** Where each reading stands, or the one that its group shows; null where there is none. */
   readings: (Spot | null)[];
   /** The line: one for each stretch with no gap in it. */
   stretches: Spot[][];
@@ -30,13 +30,28 @@ export type Series = {
   yAt: (x: number) => number;
 };
 
-/** How far beside its last reading the line is on the ground: as a share of the width. */
-const FLANK = 0.05;
+/** With less room between two readings, in px, one point stands for a group of them. */
+const ROOM = 6;
+/** How far beside its last reading the line is on the ground: at most this share of the width. */
+const FLANK = 0.14;
+/** It is there before the next time, so a missing one is a break in the line. */
+const BEFORE = 0.86;
 /** The length of a step along the curve between two readings, in px. */
 const STEP = 1.6;
 
 export function seriesOf(
-  { values, max, gaps }: { values: readonly (number | null)[]; max: number; gaps: HillsGaps },
+  {
+    values,
+    max,
+    gaps,
+    keep = "highest",
+  }: {
+    values: readonly (number | null)[];
+    max: number;
+    gaps: HillsGaps;
+    /** The reading that a group of them shows. */
+    keep?: "highest" | "lowest";
+  },
   { left, width, base, rise }: SeriesBox,
 ): Series {
   const last = values.length - 1;
@@ -48,12 +63,14 @@ export function seriesOf(
           y: base - clamp(value / (max > 0 ? max : 1)) * rise,
         },
   );
-  const parts: Spot[][] = [];
-  readings.forEach((reading, index) => {
-    if (!reading) return;
-    if (index > 0 && readings[index - 1]) parts.at(-1)?.push(reading);
-    else parts.push([reading]);
-  });
+  const size = Math.max(1, Math.ceil((ROOM * last) / width));
+  const { points, parts } = grouped(readings, size, keep, gaps);
+  // The line goes to its two edges, also when the point of the first group is not the first reading.
+  if (size > 1) {
+    const [first, end] = [parts[0]?.[0], parts.at(-1)?.at(-1)];
+    if (first && readings[0]) parts[0]?.unshift({ x: left, y: first.y });
+    if (end && readings.at(-1)) parts.at(-1)?.push({ x: left + width, y: end.y });
+  }
   const stretches = parts.map((part, index) => {
     const line = curved(part);
     if (gaps === "stop") return line;
@@ -61,18 +78,23 @@ export function seriesOf(
       const other = way > 0 ? parts[index + 1]?.[0] : parts[index - 1]?.at(-1);
       // The line of a chart goes to its two ends. A reading that is all of it stands alone.
       if (!other && last > 0) return [];
-      // Two stretches share the room between them.
-      const reach = Math.min(FLANK * width, other ? Math.abs(other.x - from.x) / 2 : width);
-      return [0.12, 0.26, 0.42, 0.6, 0.8, 1].map((t) => ({
-        x: from.x + way * t * reach,
-        y: base - (base - from.y) * (1 - t) ** 1.7,
-      }));
+      // Two stretches share the room between them, and the next time has no value already.
+      const reach = Math.min(
+        FLANK * width,
+        last > 0 ? ((size * width) / last) * BEFORE : width,
+        other ? Math.abs(other.x - from.x) / 2 : width,
+      );
+      const steps = Math.max(5, Math.ceil(reach / STEP));
+      return Array.from({ length: steps }, (_, step) => {
+        const t = (step + 1) / steps;
+        return { x: from.x + way * t * reach, y: mix(from.y, base, smooth(0, 1, t)) };
+      });
     };
     return [...flank(part[0] as Spot, -1).reverse(), ...line, ...flank(part.at(-1) as Spot, 1)];
   });
   const isStop = gaps === "stop";
   return {
-    readings,
+    readings: points,
     stretches: stretches.filter((stretch) => stretch.length > 1),
     bridges: isStop
       ? parts.slice(1).map((part, index) => [parts[index]?.at(-1) as Spot, part[0] as Spot])
@@ -80,6 +102,38 @@ export function seriesOf(
     alone: isStop ? parts.filter((part) => part.length === 1).flat() : [],
     yAt: heightOf(stretches.flat(), base),
   };
+}
+
+/** One reading for each group of `size`, and the parts of the line: a new one after each gap. */
+function grouped(
+  readings: readonly (Spot | null)[],
+  size: number,
+  keep: "highest" | "lowest",
+  gaps: HillsGaps,
+): { points: (Spot | null)[]; parts: Spot[][] } {
+  const points: (Spot | null)[] = [];
+  const parts: Spot[][] = [];
+  let last = -1;
+  for (let from = 0; from < readings.length; from += size) {
+    let best = -1;
+    for (let index = from; index < Math.min(readings.length, from + size); index++) {
+      const [reading, found] = [readings[index], readings[best]];
+      if (!reading) continue;
+      if (!found || (keep === "highest" ? reading.y < found.y : reading.y > found.y)) best = index;
+    }
+    const point = readings[best] ?? null;
+    points.push(point);
+    if (!point) continue;
+    // Where the line falls to the ground, a gap inside a group is one more low reading.
+    const isGap =
+      gaps === "stop"
+        ? readings.slice(last + 1, best).includes(null)
+        : points.length > 1 && !points.at(-2);
+    if (last >= 0 && !isGap) parts.at(-1)?.push(point);
+    else parts.push([point]);
+    last = best;
+  }
+  return { points, parts };
 }
 
 /** The way of a line at one of its points: how much `y` grows for each px to the right. */

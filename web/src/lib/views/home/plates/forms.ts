@@ -25,6 +25,8 @@ export type RingForm = {
   /** Many cases: a mark is a thin tick, not a moon. */
   isTicks: boolean;
   markAt: (index: number) => Spot & { turn: number };
+  /** The mark of a case, by its place in the cases; null when there is no such case. */
+  markOf: (index: number) => number | null;
 };
 
 export type SeriesForm = {
@@ -76,6 +78,16 @@ export function ringForm({ cases }: Pick<RingPicture, "cases">, frame: PlateFram
         turn,
       };
     },
+    markOf(index) {
+      const state = cases[index];
+      if (!state) return null;
+      if (marks.length === cases.length) return index;
+      // A mark is an equal share of the cases with one state: the case takes its part of them.
+      const order = cases.slice(0, index).filter((one) => one === state).length;
+      const of = cases.filter((one) => one === state).length;
+      const share = marks.filter((one) => one === state).length;
+      return marks.indexOf(state) + Math.min(share - 1, Math.floor((order / of) * share));
+    },
   };
 }
 
@@ -89,7 +101,7 @@ export function mountainsForm(picture: HillsPicture, frame: PlateFrame): SeriesF
   const values = picture.values.map((value) => value ?? (picture.gaps === "fall" ? 0 : null));
   const known = values.filter((value) => value !== null);
   const relief = known.length > 1 || picture.gaps === "stop" ? reliefOf(known, picture.max) : 1;
-  return formOf(picture, frame, window, base, (base - top) * mix(0.5, 1, smooth(0, 0.35, relief)));
+  return formOf(picture, frame, window, base, (base - top) * mix(0.5, 1, smooth(0, 0.6, relief)));
 }
 
 const reliefOf = (values: readonly number[], max: number) =>
@@ -119,7 +131,10 @@ function formOf(
     width,
     base,
     rise,
-    series: seriesOf(picture, { left: window.x, width, base, rise }),
+    series: seriesOf(
+      { ...picture, keep: limit?.side === "below" ? "lowest" : "highest" },
+      { left: window.x, width, base, rise },
+    ),
     limitY: limit ? base - Math.min(1, Math.max(0, limit.value / max)) * rise : null,
   };
 }

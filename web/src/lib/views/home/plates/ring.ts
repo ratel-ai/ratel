@@ -17,6 +17,8 @@ import type { Plate, PlateState } from "./plate";
 const GAP = 3.5;
 /** The space from a moon to the first line around it. */
 const AWAY = 5.2;
+/** How far the light of a moon reaches, in px: further away nothing changes with it. */
+const LIT = 60;
 /** How many moons give their light to one place of the sky. */
 const NEAR = 5;
 /** Between two moons far apart, the lines go along the ring at this distance, as a share of a moon. */
@@ -54,7 +56,18 @@ export function ringPlate(picture: RingPicture, frame: PlateFrame): Plate {
       clouds: 0.2,
     },
     focus: form.centre,
-    layers(state) {
+    fills: form.marks.filter((mark) => mark === "fixed").length,
+    fillAt(order) {
+      const found = form.marks.flatMap((mark, index) => (mark === "fixed" ? [index] : []))[order];
+      return found ?? null;
+    },
+    near(index) {
+      const mark = form.markOf(index);
+      return mark === null ? null : { ...form.markAt(mark), r: form.r * 1.2 + LIT + 8 };
+    },
+    layers({ filled, pointed: at }) {
+      const pointed = at === null ? null : form.markOf(at);
+      const state = { filled, pointed };
       const phases = phasesOf(form.marks, state.filled);
       lightSky(sky, phases, state.pointed);
       return [
@@ -142,8 +155,9 @@ function drawSky(form: RingForm): Sky {
             y: number;
           };
           const gone = Math.max(0, Math.hypot(x - moon.x, y - moon.y) - r);
+          const reach = smooth(LIT, LIT * 0.6, gone);
           sky.shares.push(
-            (0.44 * Math.exp(-gone / 8) + 0.21 * Math.exp(-gone / 36)) * swell * power,
+            (0.44 * Math.exp(-gone / 8) + 0.21 * Math.exp(-gone / 36)) * reach * swell * power,
           );
         }
         let keep = 1;

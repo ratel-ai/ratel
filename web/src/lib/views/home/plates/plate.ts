@@ -17,7 +17,19 @@ export type Plate = {
   focus: Spot;
   /** The lines, from back to front. */
   layers: (state: PlateState) => Lines[];
+  /** How many moons only the fix fills: `filled` goes from 0 to this. */
+  fills: number;
+  /** What another state of a case changes: the case itself, and its light on the lines near it. */
+  near: (index: number) => Region | null;
+  /** The case that is number `order` of those that the fix fills. */
+  fillAt: (order: number) => number | null;
 };
+
+/** A square part of a picture: its middle, and half its side. */
+export type Region = Spot & { r: number };
+
+/** A plate whose picture has one state. */
+export const STILL = { fills: 0, near: () => null, fillAt: () => null };
 
 /** A round spot of ink. */
 export function dot(lines: Lines, ink: "ink" | "accent", { x, y }: Spot, r: number): void {
