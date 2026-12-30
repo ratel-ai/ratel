@@ -10,6 +10,7 @@ import { cardPaper, drawnFromCard } from "@/lib/views/home/card-paper";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { cardPicture, overTime } from "@/lib/views/home/pictures/choose";
 import { moonOfCase } from "@/lib/views/home/pictures/fix-ring";
+import { isSea } from "@/lib/views/home/plates/forms";
 import { type PlatePicture, platePoints } from "@/lib/views/home/plates/points";
 import { useCardPointer } from "../CardPointer";
 import type { CardEvidenceView } from "../evidence/CardEvidence";
@@ -76,7 +77,8 @@ export function DeckMarks(props: PictureProps) {
       </>
     );
   }
-  if (picture.kind === "hills" && pointer && "time" in pointer) {
+  // The badger walks on the mountains of a chart, never on the sea of an alert.
+  if (picture.kind === "hills" && !isSea(picture) && pointer && "time" in pointer) {
     const part = partOf(props.view, pointer.time);
     const at = part === null ? null : points.frontAt(part);
     if (!at) return null;

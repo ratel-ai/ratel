@@ -127,6 +127,12 @@
   cursor: grab;
 }
 
+/* While the agent writes the next version, each line of the title is a bar of its own. */
+.card-deck-seat [data-card][data-revising] .deck-card-title [data-card-words] {
+  background-size: 200% 72%;
+  background-repeat: repeat-x;
+}
+
 /* The evidence ----------------------------------------------------------------------------------- */
 .card-deck-stage {
   grid-area: 1 / 2;
