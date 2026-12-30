@@ -32,6 +32,7 @@ const operation = {
   description: "demo operation",
   scope: "project",
   mutates: false,
+  contentAccess: "none",
   params: z.object({ projectId: z.string().optional() }),
   async execute(ctx) {
     return { data: { projectId: ctx.projectId } };

@@ -110,6 +110,7 @@ function promptMove(deps: AgentConfigOperationDeps, transition: Transition): Mcp
     keywords: [`${transition} prompt`],
     scope: "project",
     mutates: true,
+    contentAccess: "required",
     params: promptIdParams,
     async execute(ctx, params) {
       const prompt = unwrap(
@@ -142,6 +143,7 @@ function publishPrompt(deps: AgentConfigOperationDeps): McpOperation {
     keywords: ["publish prompt", "restore prompt", "publish prompt version"],
     scope: "project",
     mutates: true,
+    contentAccess: "required",
     params: promptIdParams.extend({
       version: z
         .number()
@@ -206,6 +208,7 @@ function modelMove(deps: AgentConfigOperationDeps, transition: Transition): McpO
     keywords: [`${transition} model`],
     scope: "project",
     mutates: true,
+    contentAccess: "none",
     params: modelIdParams,
     async execute(ctx, params) {
       const model = unwrap(
@@ -235,6 +238,7 @@ export function agentConfigOperations(
       keywords: ["prompts", "system prompt", "instructions", "agent config"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, status: statusParam }),
       async execute(ctx, params) {
         const records = unwrap(
@@ -254,6 +258,7 @@ export function agentConfigOperations(
       keywords: ["one prompt", "prompt text"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, promptId: uuidParam() }),
       async execute(ctx, params) {
         const prompt = unwrap(
@@ -271,6 +276,7 @@ export function agentConfigOperations(
       keywords: ["new prompt", "system prompt"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         name: nameParam,
@@ -298,6 +304,7 @@ export function agentConfigOperations(
       keywords: ["edit", "update prompt", "change prompt text"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         promptId: uuidParam(),
@@ -324,6 +331,7 @@ export function agentConfigOperations(
       keywords: ["prompt history", "prompt versions", "restore prompt", "prompt candidate"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, promptId: uuidParam() }),
       async execute(ctx, params) {
         const versions = unwrap(
@@ -349,6 +357,7 @@ export function agentConfigOperations(
       keywords: ["models", "model settings", "llm", "agent config", "temperature"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, status: statusParam }),
       async execute(ctx, params) {
         const models = unwrap(
@@ -368,6 +377,7 @@ export function agentConfigOperations(
       keywords: ["one model", "model settings"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, modelId: uuidParam() }),
       async execute(ctx, params) {
         const model: ModelRecord = unwrap(
@@ -385,6 +395,7 @@ export function agentConfigOperations(
       keywords: ["new model", "choose model"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         name: nameParam,
@@ -414,6 +425,7 @@ export function agentConfigOperations(
       keywords: ["edit", "switch model", "change model", "temperature"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         modelId: uuidParam(),

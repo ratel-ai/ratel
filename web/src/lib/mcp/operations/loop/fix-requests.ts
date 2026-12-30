@@ -99,6 +99,7 @@ export function fixRequestOperations(
       keywords: ["fix requests", "needs you", "approve fix", "pending decisions"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         fixId: fixIdParam.optional(),
@@ -133,6 +134,7 @@ export function fixRequestOperations(
       keywords: ["approve fix", "reject fix", "decide fix request", "give input"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         requestId: uuidParam().describe("The request id, from list_fix_requests or the card."),

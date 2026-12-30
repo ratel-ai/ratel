@@ -100,12 +100,13 @@ export function monitoringCaller(ctx: OperationContext): MonitoringCaller {
   };
 }
 
-/** What RQL may read of captured text for this caller: the rule of the other read tools. */
+/** What a query may read of captured text for this caller: the rule of the other read tools. */
 export async function rqlContent(
   ctx: Pick<OperationContext, "auth" | "projectId">,
   deps: ContentAccessDeps,
 ): Promise<RqlContentAccess> {
-  return (await mayReadContent(ctx, deps)) ? "allowed" : "withheld";
+  if (await mayReadContent(ctx, deps)) return "allowed";
+  return ctx.auth.kind === "api-key" ? "withheld" : "withheld_in_rql";
 }
 
 /** The RQL codes that are not a problem of the query text. */

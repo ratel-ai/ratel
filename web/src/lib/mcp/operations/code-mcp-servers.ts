@@ -49,6 +49,7 @@ export function codeMcpServerOperations(
       keywords: ["mcp servers in code", "detected mcp servers", "server repository"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         repositoryId: z
@@ -85,6 +86,7 @@ export function codeMcpServerOperations(
       keywords: ["link mcp server", "correct mcp server", "server key"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         serverId: z

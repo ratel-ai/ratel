@@ -60,6 +60,7 @@ export function agentsOperations(deps: AgentsOperationDeps = defaultAgentsDeps):
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, ...windowParams, environment: environmentParam }),
       async execute(ctx, params) {
         const resolved = resolveWindow(params, WINDOW_PRESETS.entities, deps.now());
@@ -96,6 +97,7 @@ export function agentsOperations(deps: AgentsOperationDeps = defaultAgentsDeps):
       keywords: ["agent tools", "agent mcp servers", "agent handoffs"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         agent: z.string().min(1).max(256).describe("The agent key, as list_agents returns it."),

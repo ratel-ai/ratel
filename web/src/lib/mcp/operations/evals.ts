@@ -338,6 +338,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "setup guide", "set up evals", "baseline"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
@@ -357,6 +358,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "eval definitions", "suite", "sandbox evals"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
@@ -400,6 +402,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "eval definition"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped, eval: evalParam }),
       async execute(ctx, params) {
@@ -449,6 +452,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "new eval", "scorers", "dataset"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
@@ -546,6 +550,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "edit eval", "change eval", "matrix"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
@@ -633,6 +638,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "eval cases"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       apiKeyScope: "evals:read",
       params: z.object({
         ...projectScoped,
@@ -670,6 +676,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "case detail", "expected output"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped, caseId: caseIdParam }),
       async execute(ctx, params) {
@@ -702,6 +709,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "save as case", "new case", "trace to eval"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
@@ -806,6 +814,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "start eval run", "matrix", "sandbox version", "dataset"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
@@ -966,6 +975,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "eval runs", "baseline"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
@@ -1009,6 +1019,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "eval results", "raw counts", "baseline"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped, runId: runIdParam }),
       async execute(ctx, params) {
@@ -1054,6 +1065,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "trial detail", "scorer reason"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "evals:read",
       params: z.object({
         ...projectScoped,
@@ -1106,6 +1118,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "regression", "verdict", "baseline", "compare with baseline"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "evals:read",
       params: z.object({
         ...projectScoped,
@@ -1140,6 +1153,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "pin baseline", "baseline"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       apiKeyScope: "evals:write",
       params: z.object({ ...projectScoped, runId: runIdParam }),
       async execute(ctx, params) {
@@ -1167,6 +1181,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "unpin baseline", "baseline"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       apiKeyScope: "evals:write",
       params: z.object({ ...projectScoped, runId: runIdParam }),
       async execute(ctx, params) {

@@ -24,6 +24,7 @@ const listFailures = defineOperation({
   keywords: ["errors", "failures"],
   scope: "project",
   mutates: false,
+  contentAccess: "none",
   params: z.object({ since: z.string().optional() }),
   async execute() {
     return { data: [] };
@@ -37,6 +38,7 @@ const createAlert = defineOperation({
   description: "Create an alert rule that posts to a webhook.",
   scope: "project",
   mutates: true,
+  contentAccess: "none",
   secretParams: ["webhookUrl"],
   params: z.object({ name: z.string(), webhookUrl: z.string() }),
   async execute() {
@@ -51,6 +53,7 @@ const orgWide = defineOperation({
   description: "List the members of the organization.",
   scope: "organization",
   mutates: false,
+  contentAccess: "none",
   params: z.object({}),
   async execute() {
     return { data: [] };

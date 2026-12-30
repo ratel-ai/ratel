@@ -2,6 +2,7 @@ import { z } from "zod";
 import { agentHref } from "@/lib/agents/paths";
 import type { OrgRole } from "@/lib/contracts/session";
 import { notFound } from "@/lib/mcp/errors";
+import { withheldFromKey, withheldMarker } from "@/lib/mcp/operations/content-access";
 import {
   callerAccess,
   callerRole,
@@ -107,6 +108,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       keywords: ["alerts", "alert rules", "what is alerting"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, limit: limitParam }),
       async execute(ctx, params) {
         const { projectId } = ctx;
@@ -137,6 +139,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       keywords: ["alert history", "alert deliveries", "why did it alert"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, alertId: alertIdParam, limit: limitParam }),
       async execute(ctx, params) {
         const { projectId } = ctx;
@@ -196,6 +199,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         alertId: alertIdParam,
@@ -243,6 +247,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       keywords: ["incidents", "what fired", "open incidents", "alert history"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         alertId: alertIdParam
@@ -279,6 +284,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       keywords: ["incident", "why did it fire", "incident dashboards"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({ ...projectScoped, incidentId: incidentIdParam }),
       async execute(ctx, params) {
         const { projectId } = ctx;
@@ -298,6 +304,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
               ),
             }
           : null;
+        const withheld = investigated?.investigation && (await withheldFromKey(ctx, deps));
         return {
           data: {
             summary: `${saidIncident(incident)}. ${countOf(
@@ -324,7 +331,12 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
               valueText: value === null ? null : measuredText(value, unit),
             })),
             related,
-            ...investigated,
+            ...(withheld
+              ? {
+                  investigation: withoutWords(investigated.investigation),
+                  ...withheldMarker(false),
+                }
+              : investigated),
           },
           hint: "run_rql runs matchingRql with this since and until; query_monitoring reads the rule's query over any window; get_dashboard reads a related dashboard.",
         };
@@ -339,6 +351,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       keywords: ["alert destinations", "slack destinations", "notifications"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const caller = monitoringCaller(ctx);
@@ -377,6 +390,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       keywords: ["slack channels", "connect slack"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         search: z.string().max(80).optional().describe("Part of the channel's name."),
@@ -429,6 +443,7 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
       keywords: ["create alert", "pause alert", "edit alert"],
       scope: "project",
       mutates: true,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         action: z.enum(["create", "update", "pause", "resume", "delete"]),
@@ -493,6 +508,7 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
       keywords: ["add slack channel", "add webhook", "send test alert"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       secretParams: ["webhookUrl"],
       params: z.object({
         ...projectScoped,
@@ -773,6 +789,18 @@ function investigationOutput(projectId: string, investigation: IncidentInvestiga
     threadHref,
     cards: investigation.cards.map((card) => ({ ...card, href: threadHref })),
   };
+}
+
+/** The words are the agent's, written from the traces: the status and the links stay. */
+function withoutWords(investigation: ReturnType<typeof investigationOutput>) {
+  return (
+    investigation && {
+      ...investigation,
+      summary: null,
+      error: null,
+      cards: investigation.cards.map((card) => ({ ...card, title: null })),
+    }
+  );
 }
 
 function saidInvestigation({

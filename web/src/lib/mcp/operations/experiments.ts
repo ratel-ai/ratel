@@ -232,6 +232,7 @@ export function experimentOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         ...windowParams,
@@ -339,6 +340,7 @@ export function experimentOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         selectionId: z
@@ -405,7 +407,7 @@ export function experimentOperations(
               arm: record.arm,
               role: record.role,
               attributes: boundedAttributes(
-                experimentAttributesFor(record.experimentAttrs, content),
+                experimentAttributesFor(record.experimentAttrs, content, ctx.auth),
                 tracker,
               ),
             })),

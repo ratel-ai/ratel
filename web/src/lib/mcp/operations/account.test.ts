@@ -71,6 +71,7 @@ function deps(overrides: Partial<AccountOperationDeps> = {}): AccountOperationDe
     now: () => NOW,
     editionToolListed: () => false,
     featureEnabled: async () => false,
+    contentOptIn: async () => true,
     ...overrides,
   };
 }

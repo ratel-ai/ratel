@@ -126,6 +126,7 @@ export function sandboxOperations(deps: SandboxOperationDeps = defaultDeps): Mcp
       keywords: ["sandbox", "pushed agents", "sandbox versions"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       apiKeyScope: "sandboxes:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
@@ -152,6 +153,7 @@ export function sandboxOperations(deps: SandboxOperationDeps = defaultDeps): Mcp
       keywords: ["sandbox", "declared params", "input example", "smoke check"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "sandboxes:read",
       params: z.object({ ...projectScoped, versionId: versionIdParam }),
       async execute(ctx, params) {
@@ -188,6 +190,7 @@ export function sandboxOperations(deps: SandboxOperationDeps = defaultDeps): Mcp
       keywords: ["sandbox", "run agent", "try an input"],
       scope: "project",
       mutates: true,
+      contentAccess: "checked",
       apiKeyScope: "sandboxes:run",
       params: z.object({
         ...projectScoped,
@@ -240,6 +243,7 @@ export function sandboxOperations(deps: SandboxOperationDeps = defaultDeps): Mcp
       keywords: ["sandbox", "run result", "container logs"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       apiKeyScope: "sandboxes:read",
       params: z.object({
         ...projectScoped,

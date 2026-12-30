@@ -495,11 +495,12 @@ function sessionIssueView(issue: SessionIssueRow, content: boolean, projectId: s
 }
 
 /** What people ask for and the agent cannot do: the rows of Agent health, counted in tasks. */
-function missingAbilitiesData(report: TaskIssuesReport) {
+function missingAbilitiesData(report: TaskIssuesReport, fromKey: boolean) {
   const { abilities } = report;
   return {
     issues: abilities.rows.map((row) => ({
-      id: row.id,
+      // The id is a hash of the ability: a key that may not read the ability gets neither.
+      id: fromKey && row.withheld ? null : row.id,
       kind: row.kind,
       group: row.group,
       title: row.title,
@@ -509,7 +510,7 @@ function missingAbilitiesData(report: TaskIssuesReport) {
       lastSeenAt: row.lastSeenAt,
       fix: { what: row.suggestion.what, steps: row.suggestion.steps },
       // The same fix in list_fixes; null when it names no tool to build.
-      fixId: abilityFixable(row) ? abilityFixId(row.id) : null,
+      fixId: abilityFixable(row) && !(fromKey && row.withheld) ? abilityFixId(row.id) : null,
       ...issueTasksView(report, row.id),
     })),
     belowMinimum: abilities.belowMinimum,
@@ -1006,6 +1007,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         windowDays: windowDaysParam,
@@ -1181,6 +1183,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       keywords: ["issue examples", "example turns", "evidence turns"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         issueIds: z
@@ -1239,6 +1242,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       keywords: ["slow by design", "hide issue", "dismiss issue", "show again"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         signalId: uuidParam().describe(
@@ -1290,6 +1294,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       keywords: ["read now", "recompute", "refresh reading", "rerun analysis"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         what: z
@@ -1405,6 +1410,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         windowDays: windowDaysParam,
@@ -1483,6 +1489,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         windowDays: windowDaysParam,
@@ -1602,7 +1609,7 @@ export function healthOperations(deps: HealthOperationDeps = defaultHealthDeps):
               : {}),
             ...(page.reads ? { readByModel: page.reads.map(readIssueView) } : {}),
             ...(taskIssues && taskIssues.abilities.tasks > 0
-              ? { missingAbilities: missingAbilitiesData(taskIssues) }
+              ? { missingAbilities: missingAbilitiesData(taskIssues, ctx.auth.kind === "api-key") }
               : {}),
             // What the telemetry lacks for a rule to judge it, and what was left out for want of evidence.
             gaps: page.gaps.map(({ key, missing, send }) => ({ key, missing, send })),

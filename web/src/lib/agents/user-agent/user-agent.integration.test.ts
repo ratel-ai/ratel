@@ -109,6 +109,7 @@ const peek = defineOperation({
   description: "Read one project's error count.",
   scope: "project",
   mutates: false,
+  contentAccess: "none",
   params: z.object({ projectId: z.string().optional(), note: z.string().optional() }),
   async execute(ctx) {
     return { data: { projectId: ctx.projectId, errors: 3 } };

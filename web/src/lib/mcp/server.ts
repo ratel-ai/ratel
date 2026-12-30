@@ -10,6 +10,7 @@ import {
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { authorizeProject, type DispatchDeps, dispatchOperation } from "@/lib/mcp/dispatch";
 import { type McpErrorBody, McpOperationError } from "@/lib/mcp/errors";
+import { defaultContentAccessDeps, mayReadContent } from "@/lib/mcp/operations/content-access";
 import type { McpOperation, OperationCall, Registry } from "@/lib/mcp/registry";
 import { blocksParam, resolveShow } from "@/lib/mcp/show/blocks";
 import { cardOwner, newChatToken, type ShowCards } from "@/lib/mcp/show/cards";
@@ -385,7 +386,13 @@ function registerShow(
   show: McpOperation,
 ): void {
   const cards = deps.cards;
-  const owner = cardOwner(deps.auth);
+  // Whose cards a call reaches now: a key that lost its content access reaches no card of before.
+  const ownerNow = async () => {
+    const { auth } = deps;
+    if (auth.kind === "oauth") return cardOwner(auth, true);
+    const { projectId } = auth;
+    return cardOwner(auth, await mayReadContent({ auth, projectId }, defaultContentAccessDeps));
+  };
   const params = z.object({
     projectId: z.string().optional().describe("Default: the project of the credential."),
     title: z.string().max(80).optional().describe("One line above the blocks."),
@@ -461,6 +468,7 @@ function registerShow(
       const parsed = params.safeParse(args ?? {});
       if (!parsed.success) return invalidBlocks(parsed.error);
       const projectId = projectOf(parsed.data.projectId);
+      const owner = await ownerNow();
       return withBlockErrors(async () => {
         // The blocks first: reading them checks that the caller reaches the project.
         const outcome = await resolveShow(parsed.data, callerFor(parsed.data.projectId), projectId);
@@ -510,6 +518,7 @@ function registerShow(
       const parsed = params.safeParse(args ?? {});
       if (!parsed.success) return invalidBlocks(parsed.error);
       const projectId = projectOf(parsed.data.projectId);
+      const owner = await ownerNow();
       const pinned = parsed.data.chat ? await cards.pinned(owner, parsed.data.chat) : null;
       if (!pinned) return notPinned();
       return withBlockErrors(async () => {
@@ -542,6 +551,7 @@ function registerShow(
       const parsed = stageGetParams.safeParse(args ?? {});
       if (!parsed.success) return invalidBlocks(parsed.error);
       const { stageId, shownAs, since } = parsed.data;
+      const owner = await ownerNow();
       const found = await cards.get(owner, stageId);
       // A person reads a card only while they reach its project.
       if (!found || !(await reaches(found.projectId)))

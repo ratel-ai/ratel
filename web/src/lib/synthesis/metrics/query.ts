@@ -36,10 +36,12 @@ import {
   chPropertyGroup,
 } from "@/lib/synthesis/metrics/clickhouse";
 import type { ClustersResult } from "@/lib/synthesis/metrics/clusters";
+import { capturedRead } from "@/lib/synthesis/metrics/content-access";
 import { type FlowResult, runFlow } from "@/lib/synthesis/metrics/flow";
 import type { FunnelResult } from "@/lib/synthesis/metrics/funnel";
 import { type GeographyResult, runGeography } from "@/lib/synthesis/metrics/geography";
 import { runStepFlow, type StepFlowResult } from "@/lib/synthesis/metrics/step-flow";
+import { contentRefusal } from "@/lib/synthesis/rql/domain/content-access";
 import { notIndexed } from "@/lib/synthesis/rql/domain/properties";
 import type { RqlResultShape } from "@/lib/synthesis/rql/domain/result-shape";
 import { withClause } from "@/lib/synthesis/traces/trace-filter-clauses";
@@ -193,17 +195,27 @@ export async function runQuery<Q extends Query>(
 
 /**
  * The query as the contract of today reads it, over a window it allows, once every trace property
- * it names, and the page filter names, is indexed. Throws `QueryError` otherwise.
+ * it names, and the page filter names, is indexed. A reader with no content access gets no query
+ * that reads captured text (`capturedRead`). Throws `QueryError` otherwise.
  */
 export async function runnableQuery(
   projectId: string,
   query: Query,
-  scope: QueryScope,
+  scope: QueryScope & Partial<SqlScope>,
   db: MetricsDb = getDb(),
 ): Promise<Query> {
   const checked = checkedQuery(query, scope);
+  if (scope.content === "withheld") refuseCapturedRead(checked, scope.filter);
   await refuseUnindexed(projectId, [checked, { filters: scope.filter }], db);
   return checked;
+}
+
+/** RQL text and its page filter are checked by the compiler of RQL (kind `sql`). */
+function refuseCapturedRead(query: Query, pageFilter: QueryScope["filter"]): void {
+  const read = query.kind === "sql" ? null : capturedRead(query, pageFilter);
+  if (read === null) return;
+  const { code, message, fix } = contentRefusal(read);
+  throw new QueryError(message, { code, fix });
 }
 
 /**
