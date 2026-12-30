@@ -69,13 +69,22 @@ test("a failed span's view carries its derived error detail, without its event l
       },
     ],
   });
-  const view = toTraceSpanView(failed);
+  const view = toTraceSpanView(failed, { readContent: true });
   assert.deepEqual(view.errorDetail, {
     type: "AI_APICallError",
     message: "Provider returned 503",
     stacktrace: "Error: 503",
   });
   assert.equal("events" in view, false);
+
+  const withheld = toTraceSpanView(failed);
+  assert.equal(withheld.errorDetail?.type, "AI_APICallError");
+  assert.equal(withheld.errorDetail?.withheld, true);
+  assert.doesNotMatch(
+    JSON.stringify(withheld),
+    /Provider returned 503|Service unavailable|Error: 503/,
+    "without content reading no error text reaches the browser, under any field",
+  );
 });
 
 test("resolveTraceListView defaults to a seven-day UTC window and maps filters to query options", () => {

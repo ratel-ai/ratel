@@ -325,6 +325,37 @@ test("get_span returns a failed model span's status message and exception event 
   ]);
 });
 
+test("get_span previews a long message and stack trace, in its own fields and in the event", async () => {
+  const failed = span({
+    spanId: "long-error",
+    statusCode: 2,
+    statusMessage: "m".repeat(1_024),
+    events: [
+      {
+        name: "exception",
+        timeUnixMs: T0,
+        attributes: { "exception.type": "Boom", "exception.stacktrace": "s".repeat(4_096) },
+      },
+    ],
+  });
+  const result = ok<ErrorSpanData>(
+    await run(
+      "get_span",
+      { traceId: TRACE, spanId: "long-error" },
+      { getTraceSpansWithTruncation: async () => ({ spans: [root, failed], truncated: false }) },
+    ),
+  );
+  const texts = [
+    result.data.statusMessage,
+    result.data.errorMessage,
+    result.data.errorStacktrace,
+    result.data.events?.[0].attributes?.["exception.stacktrace"],
+  ];
+  for (const text of texts) assert.ok(text && text.length <= 1_001, `${text?.length} characters`);
+  assert.equal(result.data.errorType, "Boom");
+  assert.equal(result.truncated, true);
+});
+
 test("get_span returns error.type alone, and no error detail for a failed span with neither", async () => {
   const onlyType = span({
     spanId: "only-type",

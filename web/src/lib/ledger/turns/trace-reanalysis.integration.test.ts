@@ -245,6 +245,38 @@ test("a skipped trace, reanalyzed, has the rows and turns of the same trace anal
   assert.deepEqual(await turnsOf(db, SKIPPED), turns);
 });
 
+test("a failed tool call keeps its error words, as at ingest", async () => {
+  const db = await setup();
+  const failed = (n: number, words: Partial<DecodedSpan>) => ({
+    ...tool(SESSION, n),
+    statusCode: 2,
+    ...words,
+  });
+  const spans = [
+    workflow(SESSION),
+    agent(),
+    failed(4, { statusMessage: "Order 7 is locked" }),
+    failed(7, {
+      events: [
+        {
+          name: "exception",
+          timeUnixMs: tool().startUnixMs,
+          attributes: { "exception.type": "NotFound", "exception.message": "No order 8" },
+        },
+      ],
+    }),
+  ];
+  await ingest(db, ANALYZED, new Set(), { spans });
+  await ingest(db, SKIPPED, new Set([TRACE]), { spans });
+
+  await reanalyzeStoredTraces(SKIPPED, [TRACE], reanalysisDeps(db, { builds: 0 }));
+
+  const analyzed = await ledgerRows(db, ANALYZED);
+  assert.match(JSON.stringify(analyzed), /Order 7 is locked/);
+  assert.match(JSON.stringify(analyzed), /No order 8/);
+  assert.deepEqual(await ledgerRows(db, SKIPPED), analyzed);
+});
+
 test("a session that the project's own key gave is kept, as at ingest", async () => {
   const db = await setup();
   // The run names its session with the project's second key, a tool span with its first.

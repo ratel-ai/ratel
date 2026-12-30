@@ -503,16 +503,18 @@ export function spanFacts(span: OtelSpan, tracker: TruncationTracker, content: b
   const cost = toNumber(span.costUsd);
   const error = failed ? spanErrorDetail(span) : null;
   const errorType = error?.type ?? null;
-  const errorMessage = content ? (error?.message ?? null) : null;
-  const errorStacktrace = content ? (error?.stacktrace ?? null) : null;
+  const errorMessage = content && error?.message;
+  const errorStacktrace = content && error?.stacktrace;
   return {
     step: stepKind(span),
     ...(span.model ? { model: span.model } : {}),
     ...(tool ? { toolName: tool } : {}),
     ...(cost !== null && cost > 0 ? { costUsd: round(cost, 6) } : {}),
     ...(errorType ? { errorType } : {}),
-    ...(errorMessage ? { errorMessage } : {}),
-    ...(errorStacktrace ? { errorStacktrace } : {}),
+    ...(errorMessage ? { errorMessage: tracker.text(errorMessage, TOOL_PAYLOAD_CHARS) } : {}),
+    ...(errorStacktrace
+      ? { errorStacktrace: tracker.text(errorStacktrace, TOOL_PAYLOAD_CHARS) }
+      : {}),
     ...(content && span.searchQuery
       ? { searchQuery: tracker.text(span.searchQuery, STEP_TITLE_CHARS) }
       : {}),
@@ -646,7 +648,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       domain: "observability",
       title: "Get span",
       description:
-        "One span in full, as the step inspector and Details tab show it: identity, timing, status, model, tokens, cost, search query and hits, error type, tool arguments and result, and its attributes and experiment attributes, each value previewed. Use get_trace to find span ids.",
+        "One span in full, as the step inspector and Details tab show it: identity, timing, status, model, tokens, cost, search query and hits, error type, message and stack trace, tool arguments and result, and its attributes and experiment attributes, each value previewed. Use get_trace to find span ids.",
       keywords: [
         "span",
         "attributes",
@@ -716,7 +718,13 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
             ),
             kind: formatSpanKind(span.kind),
             status: formatSpanStatus(span.statusCode),
-            ...(content ? { statusMessage: span.statusMessage ?? null } : {}),
+            ...(content
+              ? {
+                  statusMessage: span.statusMessage
+                    ? tracker.text(span.statusMessage, TOOL_PAYLOAD_CHARS)
+                    : null,
+                }
+              : {}),
             startedAt: span.startedAt.toISOString(),
             durationMs: round(span.durationMs, 1),
             operationName: span.operationName,
@@ -1403,7 +1411,7 @@ function spanEventsAndLinks(
           events: tracker.take(capRows(events, SPAN_EVENT_CAP)).map((event) => ({
             name: event.name,
             at: new Date(event.timeUnixMs).toISOString(),
-            attributes: content ? event.attributes : null,
+            attributes: content ? previewException(event, tracker) : null,
           })),
         }
       : {}),
@@ -1417,4 +1425,18 @@ function spanEventsAndLinks(
         }
       : {}),
   };
+}
+
+/** An event's attributes, with the message and the stack trace of an exception previewed. */
+function previewException(
+  event: { name: string; attributes: Readonly<Record<string, unknown>> },
+  tracker: TruncationTracker,
+): Readonly<Record<string, unknown>> {
+  if (event.name !== "exception") return event.attributes;
+  return Object.fromEntries(
+    Object.entries(event.attributes).map(([key, value]) => [
+      key,
+      typeof value === "string" ? tracker.text(value, TOOL_PAYLOAD_CHARS) : value,
+    ]),
+  );
 }

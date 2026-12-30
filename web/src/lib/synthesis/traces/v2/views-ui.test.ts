@@ -497,7 +497,7 @@ test("the timeline is a tree of plain step names with the selection, the folds a
   assert.match(renderTrace(search), /Message content isn(?:&#x27;|')t captured/);
 });
 
-test("a failed step shows its error type, message and stack trace, or says no detail was exported", () => {
+test("a failed step shows its error type, message and stack trace, or says that none is stored", () => {
   const failed = otelSpan({
     spanId: "f7a1000000000014",
     parentSpanId: "f7a1000000000011",
@@ -518,12 +518,21 @@ test("a failed step shows its error type, message and stack trace, or says no de
       },
     ],
   });
-  const waterfall = buildTraceWaterfall([SPANS[0], failed]);
+  const waterfall = buildTraceWaterfall([SPANS[0], failed], { readContent: true });
   const html = renderTrace({ waterfall, initialSpanId: failed.spanId, fetchRaw: false });
   assert.match(html, /data-error-type[^>]*>AI_APICallError</);
   assert.match(html, /data-error-message[^>]*>Provider returned 503</);
   assert.match(html, /data-error-stacktrace/);
-  assert.doesNotMatch(html, /No error detail was exported/);
+  assert.doesNotMatch(html, /No error detail is stored for this step/);
+
+  const withheld = renderTrace({
+    waterfall: buildTraceWaterfall([SPANS[0], failed]),
+    initialSpanId: failed.spanId,
+    fetchRaw: false,
+  });
+  assert.match(withheld, /data-error-type[^>]*>AI_APICallError</);
+  assert.match(withheld, /data-error-withheld/);
+  assert.doesNotMatch(withheld, /Provider returned 503|Service unavailable|Error: 503/);
 
   const onlyType = otelSpan({
     spanId: "f7a1000000000015",
@@ -537,7 +546,7 @@ test("a failed step shows its error type, message and stack trace, or says no de
   });
   assert.match(typed, /data-error-type[^>]*>upstream_timeout</);
   assert.doesNotMatch(typed, /data-error-message/);
-  assert.doesNotMatch(typed, /No error detail was exported/);
+  assert.doesNotMatch(typed, /No error detail is stored for this step/);
 
   const noDetail = otelSpan({ spanId: "f7a1000000000016", statusCode: 2 });
   const blank = renderTrace({
@@ -545,7 +554,7 @@ test("a failed step shows its error type, message and stack trace, or says no de
     initialSpanId: noDetail.spanId,
     fetchRaw: false,
   });
-  assert.match(blank, /No error detail was exported/);
+  assert.match(blank, /No error detail is stored for this step/);
   assert.doesNotMatch(blank, /data-error-type/);
 });
 

@@ -1,3 +1,4 @@
+import { redactText } from "@/lib/ingest/otlp-raw/redact";
 import { cutText } from "@/lib/platform/storable";
 import { isContentFreeAttributeKey } from "./content-keys";
 import type { AttrMap, DecodedSpan } from "./types";
@@ -9,7 +10,8 @@ import type { AttrMap, DecodedSpan } from "./types";
  *
  * Only content-free attributes are kept, by the rule of the row's own
  * attributes (`isContentFreeAttributeKey`): an event that carried only content
- * (the inference details event, a `gen_ai` message event) is not stored.
+ * (the inference details event, a `gen_ai` message event) is not stored. An `exception` event also
+ * keeps its type, message and stack trace, cut short and without the credentials of their URLs.
  * Both lists are bounded in count and in bytes.
  */
 
@@ -40,20 +42,29 @@ const MAX_LINKS = 64;
 const MAX_EVENT_BYTES = 32 * 1024;
 const MAX_LINK_BYTES = 8 * 1024;
 const MAX_EVENT_NAME = 256;
-/** Exception event keys kept on a span's `exception` event: the error's type, message and stack. */
-const EXCEPTION_ATTRIBUTE_KEYS: ReadonlySet<string> = new Set([
-  "exception.type",
-  "exception.message",
-  "exception.stacktrace",
-]);
+const MAX_EXCEPTION_TYPE = 256;
+const MAX_EXCEPTION_MESSAGE = 1_024;
+/**
+ * For all the exceptions of one span together. One exception at its limits fits `MAX_EVENT_BYTES`
+ * whatever its characters: JSON writes one as six bytes at most.
+ */
+const MAX_STACKTRACES = 4_096;
 const TRACE_ID_PATTERN = /^[0-9a-f]{32}$/;
 const SPAN_ID_PATTERN = /^[0-9a-f]{16}$/;
 
 /** The span's events an `otel_spans` row keeps, in the order they arrived. */
 export function storedSpanEvents(span: DecodedSpan): Stored<StoredSpanEvent> {
   const kept: StoredSpanEvent[] = [];
+  let stacktraceRoom = MAX_STACKTRACES;
+  let textCut = false;
   for (const event of span.events) {
-    const attributes = eventAttributes(event);
+    const attributes = contentFree(event.attributes);
+    if (event.name === "exception") {
+      const exception = exceptionText(event.attributes, stacktraceRoom);
+      Object.assign(attributes, exception.attributes);
+      stacktraceRoom -= exception.stacktraceLength;
+      textCut ||= exception.cut;
+    }
     // An event whose every attribute was content is content itself.
     if (Object.keys(event.attributes).length > 0 && Object.keys(attributes).length === 0) continue;
     if (!Number.isFinite(event.timeUnixMs)) continue;
@@ -63,7 +74,8 @@ export function storedSpanEvents(span: DecodedSpan): Stored<StoredSpanEvent> {
       attributes,
     });
   }
-  return bounded(kept, MAX_EVENTS, MAX_EVENT_BYTES);
+  const stored = bounded(kept, MAX_EVENTS, MAX_EVENT_BYTES);
+  return { value: stored.value, truncated: stored.truncated || textCut };
 }
 
 /** The span's links an `otel_spans` row keeps. A link without a valid target is dropped. */
@@ -78,13 +90,29 @@ export function storedSpanLinks(span: DecodedSpan): Stored<StoredSpanLink> {
   return bounded(kept, MAX_LINKS, MAX_LINK_BYTES);
 }
 
-function eventAttributes(event: DecodedSpan["events"][number]): AttrMap {
-  const attributes = contentFree(event.attributes);
-  if (event.name !== "exception") return attributes;
-  for (const [key, value] of Object.entries(event.attributes)) {
-    if (EXCEPTION_ATTRIBUTE_KEYS.has(key)) attributes[key] = value;
-  }
-  return attributes;
+/**
+ * What an `exception` event says of the error. URL credentials go before the cut: a URL cut in two
+ * no longer reads as one that holds a password.
+ */
+function exceptionText(
+  source: AttrMap,
+  stacktraceRoom: number,
+): { attributes: AttrMap; stacktraceLength: number; cut: boolean } {
+  const attributes: AttrMap = {};
+  let cut = false;
+  const keep = (key: string, max: number): number => {
+    const value = source[key];
+    if (typeof value !== "string" || value.trim() === "") return 0;
+    const text = redactText(value);
+    const kept = cutText(text, max);
+    cut ||= kept.length < text.length;
+    if (kept) attributes[key] = kept;
+    return kept.length;
+  };
+  keep("exception.type", MAX_EXCEPTION_TYPE);
+  keep("exception.message", MAX_EXCEPTION_MESSAGE);
+  const stacktraceLength = keep("exception.stacktrace", stacktraceRoom);
+  return { attributes, stacktraceLength, cut };
 }
 
 function contentFree(attributes: AttrMap): AttrMap {

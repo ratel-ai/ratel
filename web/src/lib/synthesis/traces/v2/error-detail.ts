@@ -11,10 +11,18 @@ export interface SpanErrorDetail {
   type: string | null;
   message: string | null;
   stacktrace: string | null;
+  /** The span has a message or a stack trace that this reader may not read. */
+  withheld?: true;
 }
 
-/** Shown for a failed span whose exporter sent no error type, message or stack trace. */
-export const NO_ERROR_DETAIL_TEXT = "No error detail was exported";
+/**
+ * Shown for a failed span with no stored error type, message or stack trace: its exporter sent
+ * none, or the span was stored before they were kept.
+ */
+export const NO_ERROR_DETAIL_TEXT = "No error detail is stored for this step";
+/** Shown in place of a message or a stack trace that the project's content setting hides. */
+export const ERROR_TEXT_WITHHELD =
+  "The error message is hidden because content reading is off in project Settings";
 
 export interface ErrorDetailSpan {
   statusCode: number;
@@ -38,9 +46,15 @@ export function spanErrorDetail(span: ErrorDetailSpan): SpanErrorDetail | null {
   return { type, message, stacktrace };
 }
 
+/** The detail for a reader without content access: the type is a name, the rest is captured text. */
+export function withoutErrorText(detail: SpanErrorDetail | null): SpanErrorDetail | null {
+  if (!detail || (detail.message === null && detail.stacktrace === null)) return detail;
+  return { type: detail.type, message: null, stacktrace: null, withheld: true };
+}
+
 /** Whether a failed span's derived detail carries anything to show. */
 export function hasErrorDetail(detail: SpanErrorDetail | null | undefined): boolean {
-  return Boolean(detail && (detail.type || detail.message || detail.stacktrace));
+  return Boolean(detail && (detail.type || detail.message || detail.stacktrace || detail.withheld));
 }
 
 function exceptionField(span: ErrorDetailSpan, key: string): string | null {

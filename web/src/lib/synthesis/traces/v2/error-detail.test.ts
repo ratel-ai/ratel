@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hasErrorDetail, NO_ERROR_DETAIL_TEXT, spanErrorDetail } from "./error-detail";
+import {
+  hasErrorDetail,
+  NO_ERROR_DETAIL_TEXT,
+  spanErrorDetail,
+  withoutErrorText,
+} from "./error-detail";
 
 const EXCEPTION = {
   name: "exception",
@@ -64,7 +69,7 @@ test("a failed span with no exported detail has all fields null and says so", ()
   const detail = spanErrorDetail({ statusCode: 2, attributes: {}, statusMessage: "  " });
   assert.deepEqual(detail, { type: null, message: null, stacktrace: null });
   assert.equal(hasErrorDetail(detail), false);
-  assert.equal(NO_ERROR_DETAIL_TEXT, "No error detail was exported");
+  assert.equal(NO_ERROR_DETAIL_TEXT, "No error detail is stored for this step");
 });
 
 test("exception attributes on the span itself are a fallback", () => {
@@ -77,4 +82,22 @@ test("exception attributes on the span itself are a fallback", () => {
     },
   });
   assert.deepEqual(detail, { type: "Boom", message: "went wrong", stacktrace: "at x" });
+});
+
+test("without content access the type stays, and the message and stack trace are marked withheld", () => {
+  const detail = spanErrorDetail({
+    statusCode: 2,
+    statusMessage: "Provider returned 503",
+    attributes: {},
+    events: [EXCEPTION],
+  });
+  assert.deepEqual(withoutErrorText(detail), {
+    type: "AI_APICallError",
+    message: null,
+    stacktrace: null,
+    withheld: true,
+  });
+  const onlyType = spanErrorDetail({ statusCode: 2, attributes: { "error.type": "timeout" } });
+  assert.deepEqual(withoutErrorText(onlyType), onlyType, "nothing was withheld");
+  assert.equal(withoutErrorText(null), null);
 });

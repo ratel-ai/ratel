@@ -29,7 +29,6 @@ import type { RawSpanView, TraceRawRouteResponse } from "@/lib/ingest/otlp-raw/t
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import type { AgentSubtree } from "@/lib/synthesis/traces/v2/agent-rollup";
 import { costLabel } from "@/lib/synthesis/traces/v2/cost-label";
-import { spanErrorDetail } from "@/lib/synthesis/traces/v2/error-detail";
 import { formatDuration, formatInteger, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
 import type { RunEvent, RunMetrics } from "@/lib/synthesis/traces/v2/run-metrics";
 import { TURN_NOUN as noun } from "@/lib/synthesis/traces/v2/run-noun";
@@ -587,8 +586,7 @@ function summarizeKinds(kinds: readonly StepKind[]): string {
 function firstError(rows: readonly { span: TraceSpanView }[]): string | undefined {
   for (const { span } of rows) {
     if (span.statusCode !== 2) continue;
-    const detail = span.errorDetail ?? spanErrorDetail(span);
-    const said = detail?.type ?? detail?.message;
+    const said = span.errorDetail?.type ?? span.errorDetail?.message;
     if (said) return said;
   }
   return undefined;

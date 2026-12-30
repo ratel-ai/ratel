@@ -14,9 +14,9 @@ import {
 } from "@/lib/synthesis/traces/format";
 import { isUnpricedCall } from "@/lib/synthesis/traces/v2/cost-label";
 import {
+  ERROR_TEXT_WITHHELD,
   hasErrorDetail,
   NO_ERROR_DETAIL_TEXT,
-  spanErrorDetail,
 } from "@/lib/synthesis/traces/v2/error-detail";
 import {
   formatDuration,
@@ -56,9 +56,8 @@ export function SpanInspector({
   const kind = stepKind(span);
   const failed = span.statusCode === 2;
   const tokens = (span.inputTokens ?? 0) + (span.outputTokens ?? 0);
-  // Derived on the server from the status message and exception event too; recomputed from the
-  // span's own fields for a view built without one (a test or an old payload).
-  const error = failed ? (span.errorDetail ?? spanErrorDetail(span)) : null;
+  // Derived on the server, which leaves out the text that the project's content setting hides.
+  const error = span.errorDetail;
   const errorType = error?.type ?? null;
   const errorMessage = error?.message ?? null;
   const errorStacktrace = error?.stacktrace ?? null;
@@ -135,6 +134,11 @@ export function SpanInspector({
                 >
                   {errorStacktrace}
                 </pre>
+              ) : null}
+              {error?.withheld ? (
+                <p className="text-fg-muted" data-error-withheld>
+                  {ERROR_TEXT_WITHHELD}
+                </p>
               ) : null}
             </>
           ) : (

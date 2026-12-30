@@ -16,7 +16,7 @@ import type {
   TraceSummary,
 } from "./queries";
 import { isRelativeExpression, parseTimeExpression } from "./time-expression";
-import { type SpanErrorDetail, spanErrorDetail } from "./v2/error-detail";
+import { type SpanErrorDetail, spanErrorDetail, withoutErrorText } from "./v2/error-detail";
 
 export type TraceSearchParamValue = string | readonly string[] | undefined;
 
@@ -183,7 +183,7 @@ export type SpanSummaryView = Omit<SpanSummary, "startedAt"> & {
  */
 export type TraceSpanView = Omit<
   OtelSpan,
-  "startedAt" | "endedAt" | "id" | "projectId" | "traceId" | "events" | "links"
+  "startedAt" | "endedAt" | "id" | "projectId" | "traceId" | "statusMessage" | "events" | "links"
 > & {
   startedAt: string;
   endedAt: string;
@@ -603,20 +603,32 @@ export function toSpanSummaryView(summary: SpanSummary): SpanSummaryView {
   return { ...summary, startedAt: summary.startedAt.toISOString() };
 }
 
-export function toTraceSpanView(span: OtelSpan): TraceSpanView {
+export interface SpanViewOptions {
+  /** The project's content setting: off, or not given, a failed span's error text is left out. */
+  readContent?: boolean;
+}
+
+export function toTraceSpanView(
+  span: OtelSpan,
+  { readContent = false }: SpanViewOptions = {},
+): TraceSpanView {
   // Derived before the events are stripped: the client reads the inspector's error detail from
   // here, without the span's whole event list on the wire.
-  const errorDetail = spanErrorDetail(span);
+  const detail = spanErrorDetail(span);
+  const errorDetail = readContent ? detail : withoutErrorText(detail);
   const view: TraceSpanView &
-    Partial<Pick<OtelSpan, "id" | "projectId" | "traceId" | "events" | "links">> = {
-    ...span,
-    startedAt: span.startedAt.toISOString(),
-    endedAt: span.endedAt.toISOString(),
-    errorDetail,
-  };
+    Partial<Pick<OtelSpan, "id" | "projectId" | "traceId" | "statusMessage" | "events" | "links">> =
+    {
+      ...span,
+      startedAt: span.startedAt.toISOString(),
+      endedAt: span.endedAt.toISOString(),
+      errorDetail,
+    };
   delete view.id;
   delete view.projectId;
   delete view.traceId;
+  // `errorDetail` says it, and only to a reader who may read it.
+  delete view.statusMessage;
   // AOBS-7: the turn view reads events from its run metrics; each span need not carry them to the client.
   delete view.events;
   delete view.links;
