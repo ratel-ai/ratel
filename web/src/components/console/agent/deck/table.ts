@@ -145,17 +145,17 @@ export class DeckTable {
     const first = this.seats.size === 0;
     const found = new Set<string>();
     this.measure();
-    for (const element of this.root.querySelectorAll<HTMLElement>(":scope > [data-seat]")) {
-      const id = element.dataset.seat as string;
+    for (const [id, element] of this.drawn()) {
       found.add(id);
       const known = this.seats.get(id);
-      if (known?.element === element) continue;
+      if (known) {
+        this.renew(known, element);
+        continue;
+      }
       const seat = new Seat(id, element, this.slot);
       this.seats.set(id, seat);
       const depth = order.indexOf(id);
-      // A setup card is drawn anew when it leaves the front or comes to it: it goes on from where it was.
-      if (known) seat.stand(known.where);
-      else seat.stand(this.place(move.kind === "back" && depth === 0 ? order.length : depth));
+      seat.stand(this.place(move.kind === "back" && depth === 0 ? order.length : depth));
     }
     for (const [id, seat] of this.seats) {
       if (found.has(id)) continue;
@@ -178,6 +178,36 @@ export class DeckTable {
     else if (move.kind === "back") this.bringBack();
     else if (move.kind === "drop") this.drop();
     else this.arrange();
+  }
+
+  /** The page drew a card again, such as a setup card whose data came, and the list is the same. */
+  adopt(): void {
+    let isNew = false;
+    for (const [id, element] of this.drawn()) {
+      const known = this.seats.get(id);
+      if (known) isNew = this.renew(known, element) || isNew;
+    }
+    if (!isNew) return;
+    if (this.fan) this.layAll();
+    else if (calm()) this.fade();
+    else this.arrange();
+  }
+
+  private drawn(): [string, HTMLElement][] {
+    const all = this.root.querySelectorAll<HTMLElement>(":scope > [data-seat]");
+    return [...all].map((element) => [element.dataset.seat as string, element]);
+  }
+
+  /** True when the card has a new element. It goes on from where the last one was. */
+  private renew(old: Seat, element: HTMLElement): boolean {
+    if (old.element === element) return false;
+    this.cancel(old);
+    if (this.near === old) this.near = null;
+    if (this.held?.seat === old) this.endHold();
+    const seat = new Seat(old.id, element, this.slot);
+    seat.stand(old.where);
+    this.seats.set(old.id, seat);
+    return true;
   }
 
   /* A decision ------------------------------------------------------------------------------- */

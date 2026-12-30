@@ -254,6 +254,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .setup-seat .deck-card-front,
+  .setup-seat .deck-card-front *,
+  .setup-landscape img {
+    transition-duration: 150ms !important;
+  }
   .setup-arc :is(.done, .disc) {
     transition: none;
   }
