@@ -15,6 +15,7 @@ import {
 } from "@/lib/views/alerts/chart-scene";
 import { measuredText, unitOf } from "@/lib/views/alerts/format";
 import type { AlertNotice } from "@/lib/views/alerts/notifier";
+import { ruleContent } from "@/lib/views/alerts/sql-value";
 import { formQuery, metricAsRql } from "@/lib/views/dashboards/metric-rql";
 import { queryName } from "@/lib/views/dashboards/widget";
 // Kind sql runs through the seam this module registers.
@@ -118,6 +119,8 @@ export async function loadAlertSeries(
   projectId: string,
   form: MetricForm,
   frame: ChartFrame,
+  /** Where the project's content reading is read: the primary database by default. */
+  db?: Parameters<typeof ruleContent>[1],
 ): Promise<ChartPoint[] | null> {
   const query = {
     ...formQuery(form, "line", "hour"),
@@ -127,8 +130,12 @@ export async function loadAlertSeries(
     const { columns, rows } = await runQuery(
       projectId,
       query,
-      // The text of a form names no captured text, and the picture has no reader.
-      { since: frame.readSince, until: frame.until, purpose: "alert", content: "withheld" },
+      {
+        since: frame.readSince,
+        until: frame.until,
+        purpose: "alert",
+        content: await ruleContent(projectId, db),
+      },
       RQL_ONLY,
     );
     const at = columns.findIndex(({ name }) => name === "bucket");

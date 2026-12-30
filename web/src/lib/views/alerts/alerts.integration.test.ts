@@ -317,7 +317,7 @@ test("the chart of a fire reads the form's metric on the alert path, by buckets 
   try {
     const form = metric("error_rate", "rate").form;
     assert.ok(form);
-    const series = await loadAlertSeries(PROJECT, form, chartFrame(5, now));
+    const series = await loadAlertSeries(PROJECT, form, chartFrame(5, now), db);
     assert.deepEqual(
       series
         ?.map(({ at, value }) => [at.toISOString(), value])
@@ -738,6 +738,33 @@ test("a rule on captured text follows the project's content reading at each eval
   } finally {
     await client.exec("delete from session_replay_settings");
     await testProcessClickHouse()?.client.command({ query: "TRUNCATE TABLE spans" });
+  }
+});
+
+test("the chart of a fire reads with the content access of its rule", async () => {
+  const chart = (property: string) =>
+    loadAlertSeries(
+      PROJECT,
+      formOf(
+        metricQuery("trace_count", "count", { filters: { properties: { [property]: ["x"] } } }),
+      ),
+      chartFrame(5, now),
+      db,
+    );
+  await client.exec(`
+    insert into trace_property_keys (project_id, name, state, source, seen_count) values
+      ('${PROJECT}', 'response_language', 'indexed', 'user', 1),
+      ('${PROJECT}', 'tool_response', 'indexed', 'user', 1)`);
+  try {
+    assert.ok(await chart("response_language"));
+    assert.ok(await chart("tool_response"));
+    await client.exec(
+      `insert into session_replay_settings (project_id, read_content) values ('${PROJECT}', false)`,
+    );
+    assert.ok(await chart("response_language"));
+    assert.equal(await chart("tool_response"), null);
+  } finally {
+    await client.exec("delete from session_replay_settings; delete from trace_property_keys");
   }
 });
 

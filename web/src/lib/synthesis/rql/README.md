@@ -33,6 +33,7 @@ runRql(compiled, { projectId }, deps?):
 | `domain/version.ts` | `RQL_VERSION` alone, so a browser bundle that writes a query of kind sql does not take the catalog |
 | `domain/page-filter.ts` | pure: `RqlPageFilter` (the console's trace filter, trace properties included), its conditions on `rql.traces`, and the values it keeps of each list for `each` |
 | `domain/properties.ts` | pure: `RqlProperties` (the project's indexed and detected names, which the caller reads: the compiler has no database), `propertyRefusal` (a name over 100 characters, a column property such as `user` with its column as the fix, a name that is not indexed) and `notIndexed` (code `property_not_indexed`: the name and the fix. A detected name gets "index it in project settings". A name the detected names leave out gets "Ratel has not seen the property yet", a near name if one exists, and no Settings link. Without the detected names, the refusal says only "not indexed") and `customAttributeRefusal` (`attributes['key']` of a key of the project's own in `WHERE`, `GROUP BY` or `HAVING`, read through an alias or a position: `property_not_indexed` with the fix "index it, then write `properties['key']`", or `attribute_is_property` when it is indexed; a select reads it with no index; a key no one can index, an instrumentation or a content key, is not refused). `"any"` is a check of the shape alone (an alert's columns at save, an old widget's chart): every name reads, and each run checks the project's names again |
+| `domain/captured-keys.ts` | pure: `holdsCapturedText(key)`, which attribute keys and properties hold captured text |
 | `domain/content-access.ts` | pure: `RqlContentAccess` and `refuseWithheldContent(select, filter, access)`, the one check of what a query may read of captured text (section "Content access"). `tests/content-access.test.ts` |
 | `domain/window.ts`, `domain/compile.ts`, `domain/errors.ts` | the window rules; parse and check in one call; the error codes and `nearestName` (edit distance) |
 | `domain/describe.ts` | pure: the schema description (tables, columns, functions, operators, limits, rules, examples), and with the project's properties a `properties` part: the indexed names, apart the detected ones, and a note |
@@ -88,12 +89,16 @@ says who reads. The check runs one time, after the parse and the types, on the w
 | `content` | Who | Reads |
 |---|---|---|
 | `allowed` | a signed-in member (the console, MCP over OAuth); an API key with `content:read`, and the Project Agent, in a project with content reading on; an alert rule and an RQL dataset in such a project | every key |
-| `withheld` | each other API key, the Project Agent and an alert rule in a project with content reading off, and the chart of an alert message | every key but those of captured text |
+| `withheld` | each other API key, the Project Agent and an alert rule in a project with content reading off | every key but those of captured text |
 
-- Captured text is: a key that Ratel or a convention keeps for it (`isContentAttributeKey`,
-  `gcp.vertex.agent.tool_response`), a key under one, and a key with a name of content
-  (`input.value`, `app.message`, `tool_arguments`, but not a measure such as `input_tokens`). A
-  property with such a name is captured text too, also in the page filter.
+- Which keys hold captured text (`domain/captured-keys.ts`):
+  - `gen_ai.*` and `ratel.*`: the content keys of ingest (`isContentAttributeKey`), a key under one,
+    and a name of content (`gen_ai.input_messages`).
+  - The namespace of another instrumentation (`ai.*`, `llm.*`, `gcp.vertex.agent.*`, `lk.*`): every
+    key but a measure or an identity (`llm.token_count.prompt`, `llm.model_name`).
+  - The project's own keys: only a name of content (`isContentNamedKey`: `app.message`) and the keys
+    that a convention writes with no namespace (`tool_arguments`, `final_result`).
+  - A trace property follows its name in the same way, also in the page filter.
 - The whole object (`select attributes`, `select *` from `events`, `attributes is null`) can hold
   captured text, so it reads only with `allowed`.
 - Every other key reads for each caller: `gen_ai.tool.name`, `error.type`, `service.version`, the

@@ -13,11 +13,13 @@ import { compileRql, type RqlContentAccess, type RqlPageFilter } from "../compil
 
 const NOW = new Date("2026-11-24T12:00:00Z");
 
+const OWN = ["organization", "app.plan", "response_language"];
+
 async function outcome(
   text: string,
   content: RqlContentAccess,
   filter?: RqlPageFilter,
-  indexed: string[] = ["organization", "app.plan"],
+  indexed: readonly string[] = OWN,
 ) {
   const compiled = await compileRql(text, {
     now: NOW,
@@ -73,6 +75,47 @@ const KEYS: [string, boolean][] = [
   ["llm.usage.input_tokens", true],
   ["app.message_count", true],
   ["http.response.status_code", true],
+  ["llm.token_count.prompt", true],
+  ["llm.token_count.prompt_details.cache_read", true],
+  ["ai.usage.promptTokens", true],
+  ["ai.response.msToFirstChunk", true],
+  ["gen_ai.response.time_to_first_chunk", true],
+  ["gen_ai.response.service_tier", true],
+  ["gen_ai.response.finish_reasons", true],
+  ["llm.model_name", true],
+  ["llm.system", true],
+  ["ai.toolCall.name", true],
+  ["openinference.span.kind", true],
+  ["lk.function_tool.name", true],
+  // The namespace of an instrumentation: refused unless the name is a measure or an identity.
+  ["ai.value", false],
+  ["ai.values", false],
+  ["ai.response.providerMetadata", false],
+  ["llm.function_call", false],
+  ["llm.input_messages.0.message.name", false],
+  ["llm.invocation_parameters", false],
+  ["gcp.vertex.agent.data", false],
+  ["logfire.msg", false],
+  ["mlflow.spanInputs", false],
+  ["mlflow.spanOutputs", false],
+  ["lk.chat_ctx", false],
+  ["lk.pii.user_input", false],
+  ["lk.response.function_calls", false],
+  ["pydantic_ai.all_messages", false],
+  ["embedding.embeddings", false],
+  ["retrieval.documents.0.document.id", false],
+  ["mastra.model_step.input", false],
+  ["otel.status_description", false],
+  ["inputs", false],
+  ["outputs", false],
+  ["tool.parameters", false],
+  // The project's own keys read, whatever words they have.
+  ["ai.telemetry.metadata.plan", true],
+  ["langfuse.trace.metadata.plan", true],
+  ["app.user_question", true],
+  ["response_language", true],
+  ["document_category", true],
+  ["message_channel", true],
 ];
 
 for (const [key, reads] of KEYS)
@@ -121,13 +164,16 @@ test("trace properties and the page filter on them read for every access", async
     "select properties['organization'] as org from traces",
     "select count(*) from traces where properties['organization'] = 'acme'",
     "select properties['app.plan'] as plan, count(*) from traces group by plan",
+    "select properties['response_language'] as v from traces",
   ])
-    assert.equal(await outcome(text, "withheld"), "ok", text);
-  for (const filter of [
+    assert.equal(await outcome(text, "withheld", {}, OWN), "ok", text);
+  const own: RqlPageFilter[] = [
     { properties: { organization: ["acme"] } },
     { withoutProperties: ["organization"] },
+    { properties: { response_language: ["it"] } },
     { and: [{ and: [{ properties: { "app.plan": ["pro"] } }] }] },
-  ])
+  ];
+  for (const filter of own)
     assert.equal(await outcome("select count(*) from traces", "withheld", filter), "ok");
   for (const filter of [
     { withoutProperties: ["tool_response"] },

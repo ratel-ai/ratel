@@ -1,7 +1,9 @@
 import type { SqlQuery } from "@/lib/contracts/query";
 import type { SqlScope } from "@/lib/synthesis/metrics/catalog";
 import { type MetricsDb, QueryError, runQuery } from "@/lib/synthesis/metrics/query";
+import type { RqlContentAccess } from "@/lib/synthesis/rql/compile";
 import type { Measurement } from "@/lib/views/alerts/domain";
+import { contentOptIn } from "@/lib/views/session-replay/runs";
 // Kind sql runs through the seam this module registers.
 import "@/lib/synthesis/rql/query";
 
@@ -56,4 +58,16 @@ export async function measureSqlValue(
     }
     throw error;
   }
+}
+
+/**
+ * What a rule may read of captured text, in its value and in its chart. A rule has no reader, so the
+ * project's content reading decides, at each read. With it off, a rule on captured text shows the
+ * refusal as its error and keeps its state; every other rule runs.
+ */
+export async function ruleContent(
+  projectId: string,
+  db?: Parameters<typeof contentOptIn>[1],
+): Promise<RqlContentAccess> {
+  return (await contentOptIn(projectId, db)) ? "allowed" : "withheld";
 }
