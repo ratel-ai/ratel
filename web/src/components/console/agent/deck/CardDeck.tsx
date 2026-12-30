@@ -301,7 +301,6 @@ export function CardDeck({
           data-deck=""
           data-own={own ? "" : undefined}
           data-spread={wide ? "" : undefined}
-          data-moved={stages.moved ? "" : undefined}
         >
           {own ? (
             // A card of the setup that the page draws itself: whole, in the place of card and evidence.
@@ -349,6 +348,7 @@ export function CardDeck({
                           ? "leaving"
                           : null
                     }
+                    moved={stages.moved}
                     backed={backed.includes(card.id)}
                     picks={wide || depth > 0}
                     onTurn={() => {

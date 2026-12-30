@@ -8,7 +8,7 @@ import {
   isLongTitle,
 } from "@ratel/design-system/deck-card";
 import dynamic from "next/dynamic";
-import { type AnimationEvent, useEffect, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
 import { topicWords } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
@@ -42,6 +42,7 @@ export function DeckSeat({
   depth,
   worded,
   stage,
+  moved,
   backed,
   gone = false,
   picks = depth > 0,
@@ -56,6 +57,8 @@ export function DeckSeat({
   depth: number;
   worded: boolean;
   stage: SeatStage;
+  /** The deck changed since the page came: the evidence comes up, and does not stand there at once. */
+  moved: boolean;
   /** The card has its back: a person turned it over. */
   backed: boolean;
   /** The list let the card go, and it is on its way out over the pile. */
@@ -75,6 +78,8 @@ export function DeckSeat({
   const front = depth === 0 && !gone;
   const picture = { card, view: parts.view };
   const inTime = useIdle(depth);
+  const stageRef = useRef<HTMLDivElement>(null);
+  useStageMoves(stageRef, stage, moved, onStageGone);
   const reading = parts.view?.read?.state === "reading";
   // biome-ignore lint/correctness/useExhaustiveDependencies: said one time, when the read ends.
   useEffect(() => {
@@ -157,11 +162,9 @@ export function DeckSeat({
       {stage ? (
         <div
           className="card-deck-stage"
+          ref={stageRef}
           data-leaving={stage === "leaving" ? "" : undefined}
           inert={stage === "leaving"}
-          onAnimationEnd={(event: AnimationEvent) => {
-            if (stage === "leaving" && event.target === event.currentTarget) onStageGone();
-          }}
         >
           {parts.evidence ?? <DeckWords projectId={projectId} card={card} cut={parts.cut} />}
         </div>
@@ -173,6 +176,50 @@ export function DeckSeat({
 /** A card with no reason and no facts has nothing to say on its back. */
 const hasBack = (card: NeedsYouCard) =>
   !card.setup && (card.why !== null || card.evidence.some(({ value }) => value));
+
+/** With reduced motion, one evidence fades into the other in this time, in ms. */
+const FADE = 150;
+
+/**
+ * The new evidence comes up while the card lands, and the last one goes. Not in CSS: the seats change
+ * their order in the page, and that starts a CSS animation again.
+ */
+function useStageMoves(
+  ref: RefObject<HTMLElement | null>,
+  stage: SeatStage,
+  moved: boolean,
+  onGone: () => void,
+): void {
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `moved` changes with the first new stage.
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || stage === null || !moved) return;
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (stage === "front") {
+      const up = element.animate(
+        [{ opacity: 0, translate: calm ? "0 0" : "0 16px" }, {}],
+        calm
+          ? { duration: FADE }
+          : {
+              duration: 620,
+              delay: 300,
+              easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+              fill: "backwards",
+            },
+      );
+      return () => up.cancel();
+    }
+    const out = element.animate([{}, { opacity: 0 }], {
+      duration: calm ? FADE : 160,
+      easing: "ease-out",
+      fill: "forwards",
+    });
+    out.onfinish = () => gone.current();
+    return () => out.cancel();
+  }, [ref, stage]);
+}
 
 /** True at once for the front card, and for each card behind it when the browser has time. */
 function useIdle(depth: number): boolean {

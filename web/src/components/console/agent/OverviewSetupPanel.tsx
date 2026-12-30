@@ -26,7 +26,7 @@ import { type AgentAsks, useAgentAsks } from "./AgentAsks";
 import { AgentDoneLine } from "./AgentDoneLine";
 import { AllQuiet } from "./AllQuiet";
 import { CardLookProvider } from "./CardLook";
-import { inDeck } from "./deck/in-deck";
+import { AFTER_SEAL, inDeck } from "./deck/in-deck";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { RecentWork } from "./OverviewBriefing";
 import { AskAgentButton } from "./PileHeader";
@@ -39,7 +39,7 @@ const TOUCHED_MS = 2_600;
  * The page goes to a widget that the agent touched after this time, in ms: the refreshed layout takes
  * a moment to draw, and in the deck the card gets its seal and leaves first.
  */
-const SHOW_WIDGET = { plain: 450, deck: 1500 };
+const SHOW_WIDGET = { plain: 450, deck: AFTER_SEAL };
 
 /**
  * The Overview's agent as a setup, not a chat: the cards under a row that counts them. The

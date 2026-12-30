@@ -3,6 +3,9 @@ import type { RecentWorkRow } from "@/lib/agents/cards/recent-work";
 import type { CardLook } from "@/lib/contracts/card-look";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 
+/** The page shows what a decision changed after this time, in ms: the card gets its seal and leaves first. */
+export const AFTER_SEAL = 1500;
+
 /** What the header line of the deck says of the finished cards, and opens. */
 export type DoneLately = {
   /** How many were done this week, such as "5+"; null when none was. */

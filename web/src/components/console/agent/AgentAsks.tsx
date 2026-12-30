@@ -49,6 +49,7 @@ import { createDismissQueue, type DismissSnapshot } from "@/lib/views/home/pendi
 import { AgentCardMinimize, type CardMinimizePath, workSpot } from "./AgentCardMinimize";
 import type { WorkItem } from "./AgentWorkingArea";
 import { CardLookProvider } from "./CardLook";
+import { AFTER_SEAL } from "./deck/in-deck";
 import { CardEvidenceProvider } from "./evidence/reader";
 import type { CardActInput, CardActResult, CardDismissAction } from "./NeedsYouCards";
 import { useAgentPageContext, usePageCommandRunner } from "./PageContext";
@@ -577,7 +578,9 @@ function AgentAsksEngine({
           ...(seen ? { seen } : {}),
         });
         await loadCards();
-        if (overviewSetup && result.ok) lightUp(result.card.effects);
+        if (overviewSetup && result.ok) {
+          lightUp(result.card.effects, look === "deck" ? AFTER_SEAL : 0);
+        }
         const note = result.ok && !options?.quiet ? doneNote(result.card) : null;
         if (note) {
           toast({
@@ -594,7 +597,7 @@ function AgentAsksEngine({
         return { ok: false as const, error: UNREACHABLE };
       }
     },
-    [projectId, loadCards, dismissals, overviewSetup, cards, router],
+    [projectId, loadCards, dismissals, overviewSetup, cards, look, router],
   );
 
   const dismiss = useCallback(

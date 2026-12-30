@@ -132,32 +132,12 @@
   height: calc(var(--card-h) - 8px);
   margin-top: 8px;
 }
-/* After a movement the new evidence comes up while the card lands, and the last one is gone. */
-@media (prefers-reduced-motion: no-preference) {
-  .card-deck-table[data-moved] > .card-deck-stage {
-    animation: card-deck-rise 620ms cubic-bezier(0.2, 0.8, 0.2, 1) 300ms backwards;
-  }
-}
-.card-deck-table > .card-deck-stage[data-leaving] {
+.card-deck-stage[data-leaving] {
   pointer-events: none;
-  animation: card-deck-out 160ms ease-out forwards;
 }
-@keyframes card-deck-rise {
-  from {
-    opacity: 0;
-    translate: 0 16px;
-  }
-}
-@keyframes card-deck-out {
-  to {
-    opacity: 0;
-  }
-}
-/* The spread takes the full table. */
 .card-deck-table[data-spread] > .card-deck-stage {
   visibility: hidden;
   opacity: 0;
-  animation: none;
   transition:
     opacity 200ms ease-out,
     visibility 0s 200ms;
