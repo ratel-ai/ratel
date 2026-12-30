@@ -54,11 +54,12 @@ export type SimulatedAgentView = {
 
 /**
  * The simulated code agents of a project with their newest build, active version and tools. The
- * text of `waiting_for_traces` says how many traces are still needed.
+ * text of `waiting_for_traces` says how many traces are still needed, of the window before `now`.
  */
 export async function listSandboxBuilds(
   projectId: string,
   db: Db = getDb(),
+  now: () => Date = () => new Date(),
 ): Promise<SimulatedAgentView[]> {
   const agents = await db
     .select({
@@ -105,7 +106,7 @@ export async function listSandboxBuilds(
         .orderBy(desc(sandboxVersions.createdAt))
     : [];
   const keyOf = agentKeyOf(db);
-  const traces = spanTraceSource();
+  const traces = spanTraceSource(now);
   return Promise.all(
     agents.map(async (agent) => {
       const own = builds.filter((build) => build.codeAgentId === agent.id);
