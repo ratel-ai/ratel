@@ -1,13 +1,15 @@
 "use client";
 
+import { BadgerMark } from "@ratel/design-system/badger-mark";
 import type { DeckCardRoom } from "@ratel/design-system/deck-card";
 import { useMemo } from "react";
 import { getMetric } from "@/lib/synthesis/metrics/catalog";
 import { formatMetric } from "@/lib/views/dashboards/chart-model";
 import { alertOf } from "@/lib/views/home/card-evidence";
-import { cardPaper } from "@/lib/views/home/card-paper";
+import { cardPaper, drawnFromCard } from "@/lib/views/home/card-paper";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
-import { cardPicture } from "@/lib/views/home/pictures/choose";
+import { cardPicture, overTime } from "@/lib/views/home/pictures/choose";
+import { moonOfCase } from "@/lib/views/home/pictures/fix-ring";
 import { type PlatePicture, platePoints } from "@/lib/views/home/plates/points";
 import { useCardPointer } from "../CardPointer";
 import type { CardEvidenceView } from "../evidence/CardEvidence";
@@ -29,13 +31,15 @@ export function DeckPicture({ still, ...props }: PictureProps & { still: boolean
   const drawn = usePicture(props);
   const pointer = useCardPointer();
   if (!drawn) return null;
+  const test = props.card.fix?.eval;
+  const pointed = !still && test && pointer && "case" in pointer ? pointer.case : null;
   return (
     <CardPlate
       picture={drawn.picture}
       paper={cardPaper(props.card)}
       place="card"
       words={props.room}
-      pointed={!still && pointer && "case" in pointer ? pointer.case : null}
+      pointed={pointed !== null && test ? moonOfCase(test, pointed) : null}
       still={still}
     />
   );
@@ -43,6 +47,7 @@ export function DeckPicture({ still, ...props }: PictureProps & { still: boolean
 
 export function DeckMarks(props: PictureProps) {
   const drawn = usePicture(props);
+  const pointer = useCardPointer();
   if (!drawn) return null;
   const { picture, points } = drawn;
   if (picture.kind === "ring" && points.centre) {
@@ -71,17 +76,38 @@ export function DeckMarks(props: PictureProps) {
       </>
     );
   }
+  if (picture.kind === "hills" && pointer && "time" in pointer) {
+    const part = partOf(props.view, pointer.time);
+    const at = part === null ? null : points.frontAt(part);
+    if (!at) return null;
+    const turn = `translate(${at.x}px, ${at.y}px) rotate(${at.angle}rad) translate(-50%, -88%)`;
+    return <BadgerMark className="deck-walker" style={{ transform: turn }} />;
+  }
   return null;
+}
+
+/** Where a time of the chart is on the front line, from 0 to 1: the line starts at the first reading. */
+function partOf(view: CardEvidenceView | null, time: number): number | null {
+  const data = view?.read?.state === "read" ? view.read.data : null;
+  const values = data?.kind === "chart" ? overTime(data)?.result.series[0]?.values : undefined;
+  if (!values) return null;
+  const first = values.findIndex((value) => value !== null);
+  const last = values.findLastIndex((value) => value !== null);
+  return time < first || time > last || first === last ? null : (time - first) / (last - first);
 }
 
 /** Null until the data is there: the paper stands alone. */
 function usePicture({ card, view, room }: PictureProps) {
   const read = view?.read;
-  const reading = read?.state === "reading";
+  // The ring of a test needs only the card.
+  const reading = read?.state === "reading" && !drawnFromCard(card);
   const data = read?.state === "read" ? read.data : null;
   return useMemo(() => {
     if (reading) return null;
-    const picture: PlatePicture = cardPicture(card, data) ?? { kind: "rosette" };
+    const picture: PlatePicture = cardPicture(card, data) ?? {
+      kind: "rosette",
+      seed: card.id.charCodeAt(0),
+    };
     const points = platePoints(picture, { ...room, place: "card", words: room });
     return { picture, points };
   }, [card, data, reading, room]);

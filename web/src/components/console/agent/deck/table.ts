@@ -7,6 +7,7 @@ import {
   type Point,
   placeOf,
   type Size,
+  SPREAD_MOST,
   scaleOf,
   swingOf,
   wayOut,
@@ -150,8 +151,8 @@ export class DeckTable {
     this.order = [...order];
     if (first || (before.join() === this.order.join() && move.kind === "still")) return;
     if (this.fan) return;
-    if (calm()) return this.fade();
-    if (move.kind === "next" && before[0]) this.sendUnder(before[0], move.side ?? NEXT_SIDE);
+    if (calm()) this.fade();
+    else if (move.kind === "next" && before[0]) this.sendUnder(before[0], move.side ?? NEXT_SIDE);
     else if (move.kind === "back") this.bringBack();
     else if (move.kind === "drop") this.drop();
     else this.arrange();
@@ -271,12 +272,12 @@ export class DeckTable {
     this.measure();
     this.fan = { places: this.fanNow(), up: null };
     const { middle } = this.fan.places;
-    this.order.forEach((id, index) => {
+    this.order.slice(0, SPREAD_MOST).forEach((id, index) => {
       const seat = this.seats.get(id);
       if (!seat) return;
       this.cancel(seat);
-      if (calm()) return this.lay(index);
-      this.after(Math.abs(index - middle) * 26, () => this.lay(index));
+      if (calm()) this.lay(index);
+      else this.after(Math.abs(index - middle) * 26, () => this.lay(index));
     });
     if (calm()) this.jump();
     this.wake();
@@ -286,8 +287,8 @@ export class DeckTable {
   gather(): void {
     if (!this.fan) return;
     this.fan = null;
-    if (calm()) return this.fade();
-    this.arrange();
+    if (calm()) this.fade();
+    else this.arrange();
   }
 
   /** One card of the spread stands up, or none. */
@@ -297,7 +298,7 @@ export class DeckTable {
     if (fan.up !== null) this.seats.get(this.order[fan.up] as string)?.ignore();
     fan.up = index;
     this.on.onHold(index);
-    this.order.forEach((_, at) => this.lay(at));
+    for (const at of this.order.keys()) this.lay(at);
     if (calm()) this.jump();
     this.wake();
   }
@@ -325,7 +326,7 @@ export class DeckTable {
     const home = this.home();
     const { w, h } = this.slot;
     const box = { x: table.left - home.x, y: -h / 2 + 10, w: table.width, h };
-    return fanOf(this.order.length, { w, h }, box);
+    return fanOf(Math.min(SPREAD_MOST, this.order.length), { w, h }, box);
   }
 
   /* The pile --------------------------------------------------------------------------------- */
@@ -354,7 +355,10 @@ export class DeckTable {
   /** The front card goes out to a side, then under the pile. */
   private sendUnder(id: string, side: Point): void {
     const seat = this.seats.get(id);
-    if (!seat) return this.arrange();
+    if (!seat) {
+      this.arrange();
+      return;
+    }
     void this.fly(seat, (land) => {
       this.under(seat, side, () => this.order.indexOf(id), land);
     });
@@ -494,7 +498,10 @@ export class DeckTable {
   /** The mouse goes over a card: the front one turns toward it, and one behind comes out a little. */
   private point(event: PointerEvent): void {
     if (this.held?.dragging || event.pointerType !== "mouse" || calm()) return;
-    if (this.fan) return this.browse(event);
+    if (this.fan) {
+      this.browse(event);
+      return;
+    }
     const seat = this.seatOf(event.target);
     if (this.near !== seat) {
       this.near?.ignore();
@@ -519,7 +526,10 @@ export class DeckTable {
   }
 
   private leaveAlone(): void {
-    if (this.fan) return this.hold(null);
+    if (this.fan) {
+      this.hold(null);
+      return;
+    }
     this.near?.ignore();
     this.peek(this.near, false);
     this.near = null;
@@ -608,7 +618,12 @@ export class DeckTable {
     if (!next || this.flights.has(next)) return;
     const from = this.place(1);
     const left = 1 - gone * 0.7;
-    next.go({ x: from.x * left, y: from.y * left, turn: from.turn * left, shade: from.shade * left });
+    next.go({
+      x: from.x * left,
+      y: from.y * left,
+      turn: from.turn * left,
+      shade: from.shade * left,
+    });
   }
 
   private release(event: PointerEvent): void {
@@ -708,7 +723,7 @@ export class DeckTable {
     this.measure();
     if (this.fan) {
       this.fan.places = this.fanNow();
-      this.order.forEach((_, index) => this.lay(index));
+      for (const index of this.order.keys()) this.lay(index);
     } else {
       this.order.forEach((id, depth) => {
         const seat = this.seats.get(id);

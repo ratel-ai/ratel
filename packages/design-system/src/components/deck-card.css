@@ -477,3 +477,13 @@ button.deck-card-suit:hover {
   white-space: nowrap;
   font-weight: 550;
 }
+
+/* The badger goes along the mountains to the time that the chart reads. */
+.deck-walker {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(44 * var(--card-u));
+  color: var(--paper-mark);
+  transition: transform 160ms ease-out;
+}

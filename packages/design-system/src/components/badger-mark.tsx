@@ -8,11 +8,7 @@ export const BADGER_PATH =
 export function BadgerMark(props: SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 552 256" fill="currentColor" aria-hidden="true" {...props}>
-      <path
-        fillRule="evenodd"
-        clipRule="evenodd"
-        d={BADGER_PATH}
-      />
+      <path fillRule="evenodd" clipRule="evenodd" d={BADGER_PATH} />
     </svg>
   );
 }

@@ -137,13 +137,7 @@ function wear(pen: CanvasRenderingContext2D, word: string): void {
     const reach = 92 * Math.sqrt(random());
     pen.globalAlpha = 0.2 + random() * 0.6;
     pen.beginPath();
-    pen.arc(
-      Math.cos(angle) * reach,
-      Math.sin(angle) * reach,
-      0.2 + random() ** 6 * 1.4,
-      0,
-      TAU,
-    );
+    pen.arc(Math.cos(angle) * reach, Math.sin(angle) * reach, 0.2 + random() ** 6 * 1.4, 0, TAU);
     pen.fill();
   }
   pen.restore();

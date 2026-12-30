@@ -3,14 +3,22 @@
  * the front card on the page. The card itself is in the design system (`deck-card.css`).
  */
 .card-deck {
+  position: relative;
+  outline: none;
+}
+.card-deck-room {
   container: deck / inline-size;
   position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   gap: 24px;
-  outline: none;
-  /* A card in the air and the light go out of the deck, and they never make a scrollbar. */
+  /* A card in the air goes out of the deck, and it never makes a scrollbar. */
   contain: layout;
+}
+/* A card in the hand or in the air is over the page, also over the menu at its side. */
+.card-deck-room[data-air] {
+  z-index: 40;
 }
 :root .card-deck:focus-visible {
   outline: 2px solid var(--ds-focus);
@@ -23,6 +31,8 @@
   /* The room around the card at 1440 x 900: the header, the line, and the first row of widgets. */
   --card-h: clamp(470px, 100svh - 320px, 720px);
   --card-w: calc(var(--card-h) * 408 / 580);
+  /* `DeckTable` measures the place of the cards from here. */
+  position: relative;
   display: grid;
   grid-template-columns: var(--card-w) minmax(0, 1fr);
   column-gap: 72px;
@@ -98,6 +108,22 @@
   display: none;
 }
 
+/* A card in the air never takes the pointer from the page. */
+.card-deck-seat[data-aloft] {
+  pointer-events: none;
+}
+.card-deck-seat[data-moving] {
+  will-change: transform;
+}
+/* The hand can take the front card and throw it. A vertical move of a finger scrolls the page. */
+.card-deck-seat .deck-card {
+  touch-action: pan-y;
+  user-select: none;
+}
+.card-deck-seat[data-front]:not(:only-of-type) .deck-card {
+  cursor: grab;
+}
+
 /* The evidence ----------------------------------------------------------------------------------- */
 .card-deck-stage {
   grid-area: 1 / 2;
@@ -105,6 +131,40 @@
   /* The title stands level with the first line of the card. */
   height: calc(var(--card-h) - 8px);
   margin-top: 8px;
+}
+/* After a movement the new evidence comes up while the card lands, and the last one is gone. */
+@media (prefers-reduced-motion: no-preference) {
+  .card-deck-table[data-moved] > .card-deck-stage {
+    animation: card-deck-rise 620ms cubic-bezier(0.2, 0.8, 0.2, 1) 300ms backwards;
+  }
+}
+.card-deck-table > .card-deck-stage[data-leaving] {
+  pointer-events: none;
+  animation: card-deck-out 160ms ease-out forwards;
+}
+@keyframes card-deck-rise {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+  }
+}
+@keyframes card-deck-out {
+  to {
+    opacity: 0;
+  }
+}
+/* The spread takes the full table. */
+.card-deck-table[data-spread] > .card-deck-stage {
+  visibility: hidden;
+  opacity: 0;
+  animation: none;
+  transition:
+    opacity 200ms ease-out,
+    visibility 0s 200ms;
+}
+.card-deck-table[data-spread] > .card-deck-seat {
+  /* The limit of a card stays on it. */
+  cursor: pointer;
 }
 .card-deck-words {
   display: flex;
@@ -172,12 +232,12 @@ button.card-deck-done:is(:hover, [data-popup-open]) {
   padding: 0 1px;
 }
 .card-deck-papers > i {
-  width: 10px;
-  height: 14px;
-  border-radius: 2.5px;
+  width: 12px;
+  height: 17px;
+  border-radius: 3px;
   background: var(--deck-paper);
   box-shadow:
-    inset 0 0 0 0.5px rgb(255 255 255 / 0.3),
+    inset 0 0 0 1px rgb(255 255 255 / 0.26),
     0 1px 2px rgb(0 0 0 / 0.5);
   transform: rotate(-3.5deg);
   transform-origin: 50% 120%;
@@ -199,25 +259,28 @@ button.card-deck-done:is(:hover, [data-popup-open]) {
 /* The light of the front card on the page --------------------------------------------------- */
 .card-deck-light {
   position: absolute;
-  z-index: -1;
-  /* The middle of the card. */
-  left: 204px;
-  top: 346px;
-  width: 1500px;
-  height: 1240px;
-  margin: -620px 0 0 -750px;
-  /* It ends under the header of the page, 24 px over the deck. */
-  clip-path: inset(250px 0 0 0);
+  /* The header of the page is 24 px over the deck, and the light ends under it. */
+  inset: -24px 0 0;
+  contain: layout;
   pointer-events: none;
   opacity: var(--deck-light, 1);
 }
 [data-theme="light"] {
   --deck-light: 0.55;
 }
-.card-deck-light::before {
-  content: "";
+.card-deck-light > i {
   position: absolute;
-  inset: 0;
+  /* The middle of the light is the middle of the card at 1440 x 900. */
+  left: 204px;
+  top: 370px;
+  width: 1500px;
+  height: 1240px;
+  margin: -620px 0 0 -750px;
+  clip-path: inset(250px 0 0 0);
+}
+.card-deck-light > i {
+  opacity: 0;
+  visibility: hidden;
   background: radial-gradient(
     closest-side,
     color-mix(in srgb, var(--deck-glow) 46%, transparent),
@@ -225,14 +288,27 @@ button.card-deck-done:is(:hover, [data-popup-open]) {
     color-mix(in srgb, var(--deck-glow) 8%, transparent) 64%,
     transparent
   );
+  transition:
+    opacity 600ms ease-out,
+    visibility 0s 600ms;
 }
+.card-deck-light > i[data-lit] {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 600ms ease-out,
+    visibility 0s;
+}
+/* Noise breaks the steps that a dark gradient shows on a screen of 8 bits. */
 .card-deck-light::after {
   content: "";
   position: absolute;
-  inset: 0;
-  background: var(--deck-grain);
+  /* Over the full page, so it has no edge that shows. */
+  inset: 0 -100px auto;
+  height: 990px;
+  background: var(--deck-grain, none);
   opacity: 0.35;
-  mask: radial-gradient(closest-side, #000 60%, transparent);
+  mask: linear-gradient(#000 80%, transparent);
 }
 [data-glow="indigo"] {
   --deck-glow: #3a2bc0;
@@ -267,6 +343,13 @@ button.card-deck-done:is(:hover, [data-popup-open]) {
 [data-grid-lead]:has(.card-deck) ~ * {
   position: relative;
   z-index: 1;
+}
+
+/* The spread needs a table: a thumb has the pile. */
+@container deck (max-width: 639px) {
+  .card-deck-spread {
+    display: none;
+  }
 }
 
 /* One column: the evidence under the card ----------------------------------------------------- */

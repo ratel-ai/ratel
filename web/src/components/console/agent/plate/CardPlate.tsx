@@ -76,6 +76,8 @@ export function CardPlate({
       engine.printPlate(context, plate, colors, { filled, pointed: now.current }, DENSITY, region);
     node.width = Math.round(size.width * DENSITY);
     node.height = Math.round(size.height * DENSITY);
+    // A card that lay behind shows its picture already: only its last moons fill, the ink stays.
+    const isNew = shown.current === null;
     shown.current = { plate, paper, pointed: now.current };
     const moves =
       !still && !moved.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -84,7 +86,7 @@ export function CardPlate({
     if (!moves) return;
     node.style.setProperty("--plate-x", `${plate.focus.x}px`);
     node.style.setProperty("--plate-y", `${plate.focus.y}px`);
-    node.classList.add("card-plate-in");
+    if (isNew) node.classList.add("card-plate-in");
     if (plate.fills === 0) return;
     // One moon after the other. Only what stands near a moon that changes is drawn again.
     const long = Math.min(FILL.most - FILL.after, FILL.each * plate.fills);

@@ -1,6 +1,9 @@
 "use client";
 
+import { Button } from "@ratel/design-system/button";
+import type { Paper } from "@ratel/design-system/paper";
 import { Popover, PopoverContent, PopoverTrigger } from "@ratel/design-system/popover";
+import { GalleryHorizontalEnd } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { RecentWork } from "../OverviewBriefing";
 import { PileNav } from "../PileNav";
@@ -18,6 +21,8 @@ export function DeckHeader({
   actions,
   at,
   count,
+  spread,
+  onSpread,
   onPrevious,
   onNext,
 }: {
@@ -28,6 +33,10 @@ export function DeckHeader({
   actions?: ReactNode;
   at: number;
   count: number;
+  /** All the cards lie side by side. */
+  spread: boolean;
+  /** Spreads the cards, or gathers them. Absent, the card in front is not one of the deck. */
+  onSpread?: () => void;
   onPrevious: () => void;
   onNext: () => void;
 }) {
@@ -36,12 +45,23 @@ export function DeckHeader({
       <h2 {...heading}>{title}</h2>
       {done?.note ?? (
         <>
-          {done?.count ? <Done count={done.count} rows={done.rows} /> : null}
+          {done?.count ? <Done {...done} count={done.count} /> : null}
           {notes ? <div className="card-deck-notes">{notes}</div> : null}
         </>
       )}
       <div className="card-deck-side">
         {actions}
+        {count > 1 && onSpread ? (
+          <Button
+            variant="ghost"
+            className="card-deck-spread rounded-full"
+            aria-pressed={spread}
+            onClick={onSpread}
+          >
+            <GalleryHorizontalEnd aria-hidden strokeWidth={1.5} />
+            {spread ? "Gather" : "Spread out"}
+          </Button>
+        ) : null}
         {count > 1 ? (
           <PileNav at={at} count={count} onPrevious={onPrevious} onNext={onNext} size="icon" />
         ) : null}
@@ -51,11 +71,11 @@ export function DeckHeader({
 }
 
 /** The count of the finished cards, with their papers. It opens the list of them. */
-function Done({ count, rows }: { count: string; rows: DoneLately["rows"] }) {
+function Done({ count, rows }: Pick<DoneLately, "rows"> & { count: string }) {
   const papers = (
     <span aria-hidden className="card-deck-papers">
       {(rows.length > 0 ? rows.slice(0, PAPERS_SHOWN).reverse() : [null]).map((row) => (
-        <i key={row?.id ?? "one"} data-glow={row?.paper ?? "evergreen"} />
+        <i key={row?.id ?? "one"} data-glow={shownPaper(row?.paper)} />
       ))}
     </span>
   );
@@ -84,3 +104,7 @@ function Done({ count, rows }: { count: string; rows: DoneLately["rows"] }) {
     </Popover>
   );
 }
+
+/** The paper of an update is almost the page: its small paper is the one of the brand. */
+const shownPaper = (paper: Paper | undefined): Paper =>
+  !paper || paper === "night" ? "evergreen" : paper;

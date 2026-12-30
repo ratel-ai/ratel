@@ -115,11 +115,7 @@ export function fanOf(count: number, slot: Size, box: Point & Size): Fan {
       const stands = up === index;
       return {
         x: box.x + box.w / 2 + Math.sin(angle) * FAN.reach + aside,
-        y:
-          box.y +
-          box.h / 2 +
-          (1 - Math.cos(angle)) * FAN.reach -
-          (stands ? FAN.rise * scale : 0),
+        y: box.y + box.h / 2 + (1 - Math.cos(angle)) * FAN.reach - (stands ? FAN.rise * scale : 0),
         turn: ((angle * 180) / Math.PI) * (stands ? 0.15 : 1),
         size: size * (stands ? FAN.grow : 1),
         shade: stands || up === null ? 0 : FAN.shade,

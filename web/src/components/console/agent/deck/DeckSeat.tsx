@@ -8,8 +8,10 @@ import {
   isLongTitle,
 } from "@ratel/design-system/deck-card";
 import dynamic from "next/dynamic";
+import { type AnimationEvent, useEffect, useState } from "react";
 import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
 import { topicWords } from "@/lib/views/home/card-topic";
+import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import type { CardParts } from "../AgentCard";
 import { CardPointerProvider } from "../CardPointer";
 import { DeckWords } from "./DeckWords";
@@ -21,44 +23,84 @@ const DeckPicture = dynamic(() => import("./DeckPicture").then((all) => all.Deck
 const DeckMarks = dynamic(() => import("./DeckPicture").then((all) => all.DeckMarks), {
   ssr: false,
 });
+const DeckBack = dynamic(() => import("./DeckBack"), { ssr: false });
+
+/** The pictures of the cards behind come one after the other, this far apart, in ms. */
+const PICTURE_STEP = 90;
+
+/** What stands beside the card: its evidence, the last of it on its way out, or nothing. */
+export type SeatStage = "front" | "leaving" | null;
 
 /**
  * One card of the deck in its place: `depth` 0 is the front card, which has its evidence beside it.
- * The first card behind has its words, because the next movement shows them. A card further back is
- * its paper and its picture.
+ * The first card behind has its words, because the next movement shows them, and so has a card in the
+ * air or in the spread (`worded`). A card further back is its paper and its picture.
  */
 export function DeckSeat({
   projectId,
   parts,
   depth,
+  worded,
+  stage,
+  backed,
+  gone = false,
+  picks = depth > 0,
+  onTurn,
   onShow,
+  onHold,
+  onStageGone,
+  onRead,
 }: {
   projectId: string;
   parts: CardParts;
   depth: number;
-  /** Brings a card of the pile to the front. */
+  worded: boolean;
+  stage: SeatStage;
+  /** The card has its back: a person turned it over. */
+  backed: boolean;
+  /** The list let the card go, and it is on its way out over the pile. */
+  gone?: boolean;
+  /** The card is one large button: behind the front one, or in the spread. */
+  picks?: boolean;
+  onTurn: () => void;
+  /** Brings the card to the front. */
   onShow: () => void;
+  /** In the spread: the card with the focus stands up. */
+  onHold?: () => void;
+  onStageGone: () => void;
+  /** Its data is there, or it needs none: the next card can read. */
+  onRead?: () => void;
 }) {
   const { card, title, summary, severe, severity, state } = parts;
-  const front = depth === 0;
-  const worded = depth < 2;
+  const front = depth === 0 && !gone;
   const picture = { card, view: parts.view };
+  const inTime = useIdle(depth);
+  const reading = parts.view?.read?.state === "reading";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: said one time, when the read ends.
+  useEffect(() => {
+    if (!reading) onRead?.();
+  }, [reading]);
   return (
     <CardPointerProvider>
       <div
         className="card-deck-seat"
+        data-seat={card.id}
         data-depth={depth}
         data-front={front ? "" : undefined}
         data-top={front ? "" : undefined}
       >
         <DeckCard
           paper={cardPaper(card)}
-          inert={!front}
+          inert={picks || gone}
           {...parts.article}
           head={
             worded ? (
               <>
-                <DeckCardTopic words={topicWords(card)} pictogram={cardPictogram(card)} />
+                <DeckCardTopic
+                  words={topicWords(card)}
+                  pictogram={cardPictogram(card)}
+                  onTurn={hasBack(card) ? onTurn : undefined}
+                />
                 <div className="deck-card-end">
                   {severe ? null : severity}
                   {parts.age}
@@ -77,8 +119,13 @@ export function DeckSeat({
             ) : null
           }
           actions={worded ? parts.actions : null}
-          picture={(room) => <DeckPicture {...picture} room={room} still={!front} />}
+          picture={
+            inTime
+              ? (room) => <DeckPicture {...picture} room={room} still={!front || picks} />
+              : undefined
+          }
           marks={worded ? (room) => <DeckMarks {...picture} room={room} /> : undefined}
+          back={backed ? <DeckBack parts={parts} onTurn={onTurn} /> : null}
         >
           {worded ? (
             <>
@@ -97,20 +144,52 @@ export function DeckSeat({
             </>
           ) : null}
         </DeckCard>
-        {front ? null : (
+        {picks && !gone ? (
           <button
             type="button"
             className="card-deck-show"
             aria-label={`Show the card ${card.title}`}
             onClick={onShow}
+            onFocus={onHold}
           />
-        )}
+        ) : null}
       </div>
-      {front ? (
-        <div className="card-deck-stage">
+      {stage ? (
+        <div
+          className="card-deck-stage"
+          data-leaving={stage === "leaving" ? "" : undefined}
+          inert={stage === "leaving"}
+          onAnimationEnd={(event: AnimationEvent) => {
+            if (stage === "leaving" && event.target === event.currentTarget) onStageGone();
+          }}
+        >
           {parts.evidence ?? <DeckWords projectId={projectId} card={card} cut={parts.cut} />}
         </div>
       ) : null}
     </CardPointerProvider>
   );
+}
+
+/** A card with no reason and no facts has nothing to say on its back. */
+const hasBack = (card: NeedsYouCard) =>
+  !card.setup && (card.why !== null || card.evidence.some(({ value }) => value));
+
+/** True at once for the front card, and for each card behind it when the browser has time. */
+function useIdle(depth: number): boolean {
+  const [ready, setReady] = useState(depth === 0);
+  useEffect(() => {
+    if (ready) return;
+    if (depth === 0) return setReady(true);
+    let idle = 0;
+    const later = window.setTimeout(() => {
+      // Safari has no idle callback.
+      if (!window.requestIdleCallback) return setReady(true);
+      idle = window.requestIdleCallback(() => setReady(true), { timeout: 1_000 });
+    }, depth * PICTURE_STEP);
+    return () => {
+      window.clearTimeout(later);
+      if (idle) window.cancelIdleCallback(idle);
+    };
+  }, [ready, depth]);
+  return ready;
 }

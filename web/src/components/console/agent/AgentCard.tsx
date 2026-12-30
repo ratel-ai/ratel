@@ -238,9 +238,9 @@ export function AgentCard({
   const summaryId = useId();
   const detailsId = useId();
   const summary = useRef<HTMLParagraphElement>(null);
-  const clamped = useClamped(summary, details, card.summary);
+  const clamped = useClamped(summary, details, card.summary, behind);
   const title = useRef<HTMLHeadingElement>(null);
-  const titleCut = useClamped(title, false, card.title);
+  const titleCut = useClamped(title, false, card.title, behind);
   const evidence = useEvidenceView(card, { wanted: !behind && !ghost, preview });
   const face = cardFace(onAct || preview ? card : { ...card, actions: [] });
   // A preview's buttons do nothing.
@@ -814,9 +814,11 @@ function useClamped(
   target: React.RefObject<HTMLElement | null>,
   open: boolean,
   text: string,
+  /** In the deck a card further back has no words yet. */
+  behind: boolean,
 ): boolean {
   const [clamped, setClamped] = useState(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new text is measured again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new text, or one that comes, is measured again.
   useLayoutEffect(() => {
     const node = target.current;
     if (!node || open) return;
@@ -825,7 +827,7 @@ function useClamped(
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [target, open, text]);
+  }, [target, open, text, behind]);
   return clamped;
 }
 

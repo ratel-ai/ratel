@@ -17,6 +17,7 @@ import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/agents/cards/recent-work
 import { AGENT_LAYOUT_CLIENT } from "@/lib/agents/overview/source";
 import type { CardLook } from "@/lib/contracts/card-look";
 import { pileWords } from "@/lib/views/home/agent-recap";
+import { cardPaper } from "@/lib/views/home/card-paper";
 import { type DoneNote, doneNote } from "@/lib/views/home/done-note";
 import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import type { LayoutHistoryEntry } from "@/lib/views/overview-layout/actions";
@@ -34,6 +35,11 @@ import { AskAgentButton } from "./PileHeader";
 const LIVE_POLL_MS = 2_000;
 /** How long a widget the agent touched shows it. */
 const TOUCHED_MS = 2_600;
+/**
+ * The page goes to a widget that the agent touched after this time, in ms: the refreshed layout takes
+ * a moment to draw, and in the deck the card gets its seal and leaves first.
+ */
+const SHOW_WIDGET = { plain: 450, deck: 1500 };
 
 /**
  * The Overview's agent as a setup, not a chat: the cards under a row that counts them. The
@@ -85,7 +91,7 @@ export function OverviewSetupPanel({
 
   // What the last Accept or Ok came to, and how many cards were finished on this visit.
   const [note, setNote] = useState<DoneNote | null>(null);
-  const [doneHere, setDoneHere] = useState(0);
+  const [doneHere, setDoneHere] = useState<readonly RecentWorkRow[]>([]);
   const closeNote = useCallback(() => setNote(null), []);
   const act = asks?.act;
   const actAndSay = useCallback<NonNullable<typeof act>>(
@@ -96,7 +102,10 @@ export function OverviewSetupPanel({
       const said = result.ok ? doneNote(result.card) : null;
       if (said) {
         setNote(said);
-        if (said.kind !== "applying") setDoneHere((count) => count + 1);
+        if (result.ok && said.kind !== "applying") {
+          const row = doneRow(result.card, said);
+          setDoneHere((rows) => [row, ...rows.filter(({ id }) => id !== row.id)]);
+        }
       }
       return result;
     },
@@ -106,6 +115,7 @@ export function OverviewSetupPanel({
   useAgentLayoutChanges(
     asks?.projectId ?? "",
     (asks?.state.asks.length ?? 0) > 0 || asks?.state.session?.working === true,
+    look === "deck" ? SHOW_WIDGET.deck : SHOW_WIDGET.plain,
   );
 
   // The setup is what the page read: its cards and what they draw always come together. A card that
@@ -140,16 +150,26 @@ export function OverviewSetupPanel({
   const inFront = cards.find((card) => card.id === asks?.pileFront) ?? cards[0];
   const progress = inFront?.setup?.progress;
   const counted = countedCards(cards).length;
+  // The page can have read a card again that was finished on this visit.
+  const finished = [
+    ...doneHere,
+    ...recent.filter(({ id }) => !doneHere.some((row) => row.id === id)),
+  ];
   // What waits, what the agent works on now (asks and next versions), and what it finished.
   const words = pileWords({
     waiting: counted,
     cards: cards.length,
     working: (asks?.state.asks.length ?? 0) + Object.keys(revisions?.working ?? {}).length,
-    done: recent.length + doneHere,
+    done: finished.length,
     doneCapped: recent.length >= RECENT_LIMIT,
   });
   // The deck has what was done in its header line, so nothing stands over it or under it.
   const deck = inDeck(look ?? "plain", cards);
+  const pinned = deck ? top : undefined;
+  const setPileFront = asks?.setPileFront;
+  useEffect(() => {
+    if (pinned) setPileFront?.(pinned);
+  }, [pinned, setPileFront]);
   const working = words.notes.filter((text) => text !== words.done?.note);
   const said = deck ? working : words.notes;
   const notes = progress ? (
@@ -191,7 +211,8 @@ export function OverviewSetupPanel({
           <SetupStateContext.Provider value={state}>
             <NeedsYouCards
               // A card that arrives, or a card's next version, opens the stack again at the top.
-              key={top ?? "stack"}
+              // The deck stays, and brings that card to the front (`pileFront`).
+              key={deck ? "deck" : (top ?? "stack")}
               projectId={projectId}
               cards={cards}
               front={asks?.pileFront}
@@ -206,7 +227,7 @@ export function OverviewSetupPanel({
               notes={notes}
               done={{
                 count: words.done?.count ?? null,
-                rows: recent,
+                rows: finished,
                 note: note ? (
                   <AgentDoneLine
                     key={note.title + note.word}
@@ -236,6 +257,26 @@ export function OverviewSetupPanel({
       {deck ? null : <RecentWork rows={recent} className="mt-6" />}
     </section>
   );
+}
+
+/** A card that was finished on this visit, as the list of the finished ones says it. */
+function doneRow(card: NeedsYouCard, note: DoneNote): RecentWorkRow {
+  const [came, done] =
+    note.kind === "read"
+      ? (["read", "Read by you"] as const)
+      : note.kind === "handed_off"
+        ? (["handed_off", "Handed off by you"] as const)
+        : (["applied", "Accepted and applied by you"] as const);
+  return {
+    id: card.id,
+    title: card.title,
+    came,
+    done,
+    tone: came === "read" ? "neutral" : "success",
+    at: card.resolution?.at ?? new Date().toISOString(),
+    href: note.href,
+    paper: cardPaper(card),
+  };
 }
 
 /** In the place of "All quiet" when the setup could not be read: it may still ask for the person. */
@@ -317,7 +358,7 @@ const stepsOf = (cards: readonly NeedsYouCard[]) =>
  * agent's shows at once, and the widgets it touched light up (`flashWidgets`). When the work
  * ends, its changes are said with Undo, which takes them all back.
  */
-function useAgentLayoutChanges(projectId: string, active: boolean) {
+function useAgentLayoutChanges(projectId: string, active: boolean, showAfter: number) {
   const router = useRouter();
   // The newest entry of the history the page knows, and the layout it shows; null until read.
   const seen = useRef<number | null>(null);
@@ -362,8 +403,8 @@ function useAgentLayoutChanges(projectId: string, active: boolean) {
     if (added.length === 0) return;
     made.current = [...made.current, ...added];
     router.refresh();
-    if (before) flashWidgets(touchedItems(before, history.snapshot.layout));
-  }, [read, router]);
+    if (before) flashWidgets(touchedItems(before, history.snapshot.layout), showAfter);
+  }, [read, router, showAfter]);
   const pull = useCallback(() => {
     queue.current = queue.current.then(pullOnce, pullOnce);
     return queue.current;
@@ -416,9 +457,8 @@ function useAgentLayoutChanges(projectId: string, active: boolean) {
 }
 
 /** The widgets the agent just moved, sized or added: a ring and a word, once the page shows them. */
-function flashWidgets(ids: readonly string[]) {
+function flashWidgets(ids: readonly string[], after: number) {
   if (ids.length === 0) return;
-  // The refreshed layout takes a moment to draw.
   window.setTimeout(() => {
     const cells = ids.flatMap((id) => {
       const cell = document.querySelector<HTMLElement>(`[data-grid-card="${CSS.escape(id)}"]`);
@@ -431,7 +471,7 @@ function flashWidgets(ids: readonly string[]) {
       cell.dataset.agentTouched = "";
       window.setTimeout(() => delete cell.dataset.agentTouched, TOUCHED_MS);
     }
-  }, 450);
+  }, after);
 }
 
 /** Opens the HUD, when it is closed, and gives its box the focus. */
