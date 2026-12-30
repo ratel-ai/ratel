@@ -36,6 +36,10 @@ import { useSetupHold } from "./hold";
 const ONE_HEIGHT =
   "[&>div]:min-h-[782px] [&>div]:@min-[440px]/split:min-h-[715px] [&>div]:@min-[870px]/split:min-h-[412px]";
 
+/** A card out of the count is no step of the setup: it is as tall as its content. */
+const heightOf = ({ place }: SetupCardView, evidence: boolean) =>
+  evidence && place !== null ? ONE_HEIGHT : undefined;
+
 /** One card of the setup as the page gives it to the browser (`SetupStep`). */
 export type SetupCardView = {
   step: string;
@@ -87,7 +91,7 @@ export function SetupCardFrame({
         data-setup-card={card.step}
         tabIndex={-1}
         foldable={false}
-        className={evidence ? ONE_HEIGHT : undefined}
+        className={heightOf(card, Boolean(evidence))}
         paper={setupPaper(card.mood)}
         head={<SetupCardHead words={words.topic}>{closable ? <CloseCard /> : null}</SetupCardHead>}
         picture={<BadgerScene pose={words.pose ?? undefined} mood={card.mood} />}
@@ -122,18 +126,13 @@ export function SetupCardFrame({
  * What a card of the setup shows while it comes up from the pile: its paper, its badger and its
  * words. It listens to nothing and counts nothing, so the card itself can stay out until it is open.
  */
-export function SetupCardFace({
-  card: { words, mood },
-  wide,
-}: {
-  card: SetupCardView;
-  wide: boolean;
-}) {
+export function SetupCardFace({ card, wide }: { card: SetupCardView; wide: boolean }) {
+  const { words, mood } = card;
   return (
     <SplitCard
       data-setup-face=""
       foldable={false}
-      className={wide ? ONE_HEIGHT : undefined}
+      className={heightOf(card, wide)}
       paper={setupPaper(mood)}
       head={<SetupCardHead words={words.topic} />}
       picture={<BadgerScene pose={words.pose ?? undefined} mood={mood} />}
