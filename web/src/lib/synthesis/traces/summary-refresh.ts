@@ -245,10 +245,15 @@ export async function refreshTraceSummaries(
  * return how many distinct traces that was. The sweep only sees spans by
  * `received_at`, so a writer that changes stored spans in place (re-pricing)
  * calls this itself, on the transaction of its write.
+ *
+ * `updated_at` is when the summary became known: the alerts, the scorers' sweep and the repository
+ * links take a trace with a new one for a new trace. With `keepUpdatedAt` a stored summary keeps it,
+ * for a writer that corrects a value and adds no span.
  */
 export async function recomputeTraceSummaries(
   db: TraceSummaryExecutor,
   traces: ReadonlyArray<ChangedTrace>,
+  { keepUpdatedAt = false }: { keepUpdatedAt?: boolean } = {},
 ): Promise<number> {
   const changed = distinctTraces(traces);
   if (changed.length === 0) return 0;
@@ -259,6 +264,7 @@ export async function recomputeTraceSummaries(
     await recomputeSummaries(
       db,
       changed.slice(offset, offset + TRACE_SUMMARY_RECOMPUTE_CHUNK_SIZE),
+      keepUpdatedAt,
     );
   }
   return changed.length;
@@ -319,7 +325,11 @@ export const CLICKHOUSE_VISIBILITY_LAG_MS = 60_000;
  * canonical whole-trace representative (riding
  * `otel_spans_project_trace_root_idx`) joined to that trace's own aggregates.
  */
-async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace[]): Promise<void> {
+async function recomputeSummaries(
+  tx: TraceSummaryExecutor,
+  traces: ChangedTrace[],
+  keepUpdatedAt: boolean,
+): Promise<void> {
   const changed = sql.join(
     traces.map((trace) => sql`(${trace.projectId}::uuid, ${trace.traceId}::text)`),
     sql`, `,
@@ -454,7 +464,7 @@ async function recomputeSummaries(tx: TraceSummaryExecutor, traces: ChangedTrace
       output_tokens = excluded.output_tokens,
       cost_usd = excluded.cost_usd,
       spans_max_received_at = excluded.spans_max_received_at,
-      updated_at = excluded.updated_at,
+      updated_at = ${keepUpdatedAt ? sql`otel_trace_summaries.updated_at` : sql`excluded.updated_at`},
       models = excluded.models,
       tools = excluded.tools,
       service_name = excluded.service_name,

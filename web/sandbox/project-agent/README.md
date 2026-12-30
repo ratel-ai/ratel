@@ -6,8 +6,9 @@ database with synthetic data. Use it to compare models and effort levels before 
 Each run does one case through `agentRunJob` (`src/lib/agents/runtime/job.ts`), the job of
 production. Only these parts are different:
 
-- **The model.** The params `model` and `effort` choose it. `effort: default` sends none, as
-  production does. The triage of a routine keeps the cheap model of production.
+- **The model.** The params `model` and `effort` choose it. `model: production` (the default) is the
+  strong model of `AGENT_MODEL_DEFAULTS` in the code of the image. The output field `model` has its
+  real id. `effort: default` sends none, as production does. The triage of a routine keeps the cheap model of production.
 - **The tools that write.** `propose_action`, `notify_team`, `remember`, `create_requested_routine`
   and `notify_user` are simulated (`writes.ts`): the run records the call, and the database does not
   change. `search_capabilities`, `invoke_tool`, `recall_memory` and the memory recall are real. An
@@ -144,7 +145,25 @@ look different. Read each trial that it fails: it can show a wrong figure that n
 
 Test a new question in the same way, with replays, before you use it.
 
-Run the baseline (`claude-sonnet-5-5`, `default`) two times first, to know the noise, and pin it.
+Run the baseline (`production`, `default`) two times first, to know the noise, and pin it.
+
+## The eval of a pull request
+
+`.github/workflows/evals.yml` pushes an image of each commit that changes the model, the effort or
+the prompt of the agent. The `paths` of the workflow say which files count. Ratel then runs the eval
+on the version before and on the version after, and writes the result in its comment on the pull
+request. The eval on Ratel must have no params: then each version uses the model of its own code.
+
+- A draft, a fork and Dependabot get no image.
+- GitHub reads the whole diff of a pull request. After one change of these files, each later commit
+  of the pull request also gets a run.
+- The version before is the base commit when it has an image, and else the newest image of `main`. That
+  image can be older than the base commit, so a result can include other changes of `main`.
+- Ratel waits 30 minutes for the image of a commit, from the time of the push of the commit. A draft
+  that you mark ready later gets no result for that commit. Push one more commit then.
+- To run the eval on a draft or for another change, start the workflow by hand on the branch:
+  `gh workflow run evals.yml --ref <branch>`. The counts are in the summary of the job. Ratel writes
+  no comment for it.
 
 ## Layout
 

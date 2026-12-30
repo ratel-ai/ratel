@@ -30,7 +30,7 @@ import { hasRequest } from "./agent/conversation";
 import type { ReferenceAgent } from "./agent/port";
 import { imageConfigOf, imageOutdated } from "./build";
 import { directCallSchema } from "./domain/direct-call";
-import { type HostState, hostStates } from "./domain/hosts";
+import type { HostView } from "./domain/hosts";
 import { type EvalProfile, hostSchema, profileSchema, serverProblem } from "./domain/profile";
 import {
   type CodeSettings,
@@ -41,7 +41,8 @@ import {
   withCodeSettings,
 } from "./domain/settings";
 import { adviceFor, type SetupState, setupOf } from "./domain/setup";
-import { decideEgress, type ResolveHost } from "./egress";
+import { decideEgress, type HostDns } from "./egress";
+import { hostViews } from "./host-views";
 import type { ProductionHosts } from "./production-hosts";
 import { agentTask, directCall, readTools, type ServerWork, serverProgram } from "./program";
 import {
@@ -66,7 +67,7 @@ export type McpEvalDeps = ProfileSecretsDeps & {
   /** The versions of the images of servers. */
   versions: Pick<VersionStore, "list" | "get" | "newestReady">;
   productionHosts(projectId: string, serverKey: string | null): Promise<ProductionHosts>;
-  resolveHost: ResolveHost;
+  dns: HostDns;
   /** Whether a person turned on content reading (`trace-consent.ts`). */
   traceConsent(projectId: string): Promise<boolean>;
   hasTraceRows(projectId: string, versionIds: readonly string[]): Promise<boolean>;
@@ -99,6 +100,8 @@ export type Refusal = {
     | "not_admin"
     | "no_content_access";
   message: string;
+  /** What only a person can do about it. Absent: an agent or a new run lifts it. */
+  personStep?: string;
 };
 /** Who changes a profile. A key and the project agent are no person, and no admin. */
 export type ProfileActor = { id: string; person: boolean; admin: boolean };
@@ -129,11 +132,7 @@ export type ServerEvalView = {
   dockerfiles: DockerfileFacts[];
   /** Where the server is on the way to its first eval. */
   setup: SetupState;
-  hosts: Array<{
-    host: string;
-    state: HostState["state"];
-    permit: { by: string; at: string } | null;
-  }>;
+  hosts: HostView[];
   /** False: no link to a server of the traces, so the hosts of each trace of the project count. */
   linked: boolean;
   /** Null when the traces could not be read: then no eval with an open host starts. */
@@ -196,6 +195,7 @@ const SHOWN_HOSTS = 200;
 const LOG_CHARS = 4_000;
 const ENDED_VERSIONS: ReadonlySet<VersionStatus> = new Set(["ready", "failed", "retired"]);
 export const CHECK_PREFIX = "mcp_check:";
+export const OPERATOR_STEP = "An operator changes the settings of the deployment.";
 const logger = getLogger("mcp-evals/service");
 
 export const serverEvalSchema = z.object({
@@ -246,10 +246,12 @@ export async function listServers(projectId: string, deps: Pick<McpEvalDeps, "st
     }));
 }
 
+/** `aliases: "later"`: with no DNS question. `getServerHosts` then reads the hosts apart. */
 export async function getServer(
   subject: UsageSubject,
   serverId: string,
   deps: McpEvalDeps,
+  { aliases = "now" }: { aliases?: "now" | "later" } = {},
 ): Promise<Done<{ server: ServerEvalView }>> {
   const { projectId } = subject;
   const found = await find(projectId, serverId, deps);
@@ -259,13 +261,7 @@ export async function getServer(
   const sandboxName = serverSandboxName(serverId);
   const [production, permits, secretNames, versions, checkRun, evals, agentProblem] =
     await Promise.all([
-      deps.productionHosts(projectId, found.serverKey).catch((error: unknown) => {
-        logger.warn(
-          { project_id: projectId, server_id: serverId, err: error },
-          "production hosts not read",
-        );
-        return null;
-      }),
+      productionOrNull(found, deps),
       deps.store.permits(projectId, serverId),
       setSecretNames(projectId, serverId, deps),
       deps.versions.list(projectId, 1, { sandboxName }),
@@ -287,13 +283,7 @@ export async function getServer(
     codeSettings: codeSettings(server, profile),
     dockerfileRead: dockerfileRead(server, profile.dockerfile),
     dockerfiles: server.container?.dockerfiles ?? [],
-    hosts: hostStates(profile.hosts, production ?? new Set(profile.hosts), permits).map(
-      ({ host, state, permit }) => ({
-        host,
-        state,
-        permit: permit ? { by: permit.by, at: permit.at.toISOString() } : null,
-      }),
-    ),
+    hosts: await hostViews(profile.hosts, production, permits, aliases === "now" ? deps.dns : null),
     linked: found.serverKey !== null,
     productionHosts: production ? [...production].sort().slice(0, SHOWN_HOSTS) : null,
     secrets: profile.secretNames.map((name) => ({ name, set: secretNames.has(name) })),
@@ -327,6 +317,25 @@ export async function getServer(
     agentProblem,
   };
   return { ok: true, server: { ...view, setup: setupOf(view) } };
+}
+
+/** The hosts of the profile with their aliases: the part of a server that waits for DNS. */
+export async function getServerHosts(
+  projectId: string,
+  serverId: string,
+  deps: Pick<McpEvalDeps, "store" | "productionHosts" | "dns">,
+): Promise<Done<{ hosts: HostView[] }>> {
+  const found = await find(projectId, serverId, deps);
+  if (!found) return notFound();
+  const { hosts } = profileOf(found.server, found.evals?.profile);
+  const [production, permits] = await Promise.all([
+    productionOrNull(found, deps),
+    deps.store.permits(projectId, serverId),
+  ]);
+  if (production === null) {
+    return refused("not_ready", "Ratel could not read the production hosts of the server.");
+  }
+  return { ok: true, hosts: await hostViews(hosts, production, permits, deps.dns) };
 }
 
 /**
@@ -585,8 +594,8 @@ export type RunPlan = {
 
 /**
  * All that must be true before a server starts, read again for each run: the server is still in the
- * code, no production host is open without a permission, and each secret has a value in the
- * profile. A read that fails stops the run.
+ * code, no production host is open without a permission, not by an alias either, and each secret has
+ * a value in the profile. A read that fails stops the run.
  */
 export async function planRun(
   projectId: string,
@@ -597,7 +606,12 @@ export async function planRun(
   const found = await find(projectId, serverId, deps);
   if (!found) return notFound();
   const problem = problemOf(found, deps);
-  if (problem) return refused("not_ready", `${problem.message} ${problem.next}`);
+  if (problem) {
+    // An agent reads the repository again, or links it again, with a tool.
+    const byAgent = problem.reason === "missing" || problem.reason === "unlinked";
+    const text = `${problem.message} ${problem.next}`;
+    return refused("not_ready", text, byAgent ? undefined : problem.next);
+  }
   const sandboxName = serverSandboxName(serverId);
   const version =
     asked === undefined || asked === "latest"
@@ -634,10 +648,14 @@ export async function planRun(
     }
   }
   const permits = await deps.store.permits(projectId, serverId);
-  const egress = await decideEgress(profile.hosts, production, permits, deps.resolveHost);
-  if (!egress.ok) return refused("not_ready", egress.message);
+  const egress = await decideEgress(profile.hosts, production, permits, deps.dns);
+  if (!egress.ok) return refused("not_ready", egress.message, egress.personStep);
   const secrets = await openProfileSecrets(projectId, serverId, profile.secretNames, deps);
-  if (!secrets.ok) return refused("not_ready", secrets.message);
+  if (!secrets.ok) {
+    const { missing, message } = secrets;
+    const step = `An admin of the organization sets ${missing.join(", ")} under Secrets on the page of the server. Never ask for a secret value or pass one to a tool.`;
+    return refused("not_ready", message, missing.length > 0 ? step : OPERATOR_STEP);
+  }
   return {
     ok: true,
     version: summaryOf(version),
@@ -664,6 +682,19 @@ export function workOf(
     case "mcp_task":
       return agentTask(input, profile, subject, agent);
   }
+}
+
+function productionOrNull(
+  { server, serverKey }: EvalServer,
+  deps: Pick<McpEvalDeps, "productionHosts">,
+): Promise<ProductionHosts | null> {
+  return deps.productionHosts(server.projectId, serverKey).catch((error: unknown) => {
+    logger.warn(
+      { project_id: server.projectId, server_id: server.id, err: error },
+      "production hosts not read",
+    );
+    return null;
+  });
 }
 
 function namesOf(found: EvalServer): { name: string; codeName: string | null } {
@@ -733,7 +764,7 @@ function problemOf(found: EvalServer, deps: Pick<McpEvalDeps, "providerProblem">
     : {
         reason: "provider",
         message: provider,
-        next: "An operator changes the settings of the deployment.",
+        next: OPERATOR_STEP,
       };
 }
 
@@ -781,8 +812,8 @@ function summaryOf(version: SandboxVersion): SandboxVersionSummary {
   return { id, projectId, sandboxId, name, git, status, createdAt, tools: [], params: [] };
 }
 
-function refused(reason: Refusal["reason"], message: string): Refusal {
-  return { ok: false, reason, message };
+function refused(reason: Refusal["reason"], message: string, personStep?: string): Refusal {
+  return { ok: false, reason, message, ...(personStep ? { personStep } : {}) };
 }
 
 function notFound(): Refusal {

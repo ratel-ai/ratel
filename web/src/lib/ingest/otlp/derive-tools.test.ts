@@ -750,3 +750,99 @@ test("a Skill tool row carries the skill's name", () => {
   assert.equal(row.skillId, "pr-review");
   assert.equal(row.server, null);
 });
+
+/** A Claude Code tool call: the tool span always ends UNSET, its execution child says how it went. */
+function claudeToolCall(
+  execution: Partial<DecodedSpan>,
+  tool: Partial<DecodedSpan> = {},
+): DecodedSpan[] {
+  const parent = span({
+    name: "claude_code.tool",
+    attributes: {
+      "gen_ai.operation.name": "execute_tool",
+      "gen_ai.tool.name": "Bash",
+      "gen_ai.tool.call.id": "toolu_1",
+    },
+    ...tool,
+  });
+  const child = span({
+    spanId: "2".repeat(16),
+    parentSpanId: parent.spanId,
+    name: "claude_code.tool.execution",
+    ...execution,
+  });
+  // A child ends first, so it is exported first.
+  return [child, parent];
+}
+
+const SHELL_ERROR: Partial<DecodedSpan> = {
+  statusCode: 2,
+  statusMessage: "exit code 1",
+  attributes: { success: false, error_class: "ShellError" },
+};
+
+test("a Claude Code tool call whose execution span failed is one invoke_error with its class", () => {
+  const rows = deriveToolInvocations(claudeToolCall(SHELL_ERROR));
+  assert.equal(rows.length, 1);
+  const [row] = rows;
+  assert.equal(row.type, "invoke_error");
+  assert.equal(row.toolId, "Bash");
+  assert.equal(row.spanId, "1".repeat(16), "the row stays the tool span's");
+  assert.equal(row.errorMessage, "ShellError");
+  assert.equal(row.payload.error_type, "ShellError");
+  assert.equal(row.payload.error_text, "exit code 1");
+});
+
+test("a failed Claude Code execution without error_class (before 2.1.268) is still an error", () => {
+  // `error` can hold the whole message, which is content: it is never read as the type.
+  const [row] = deriveToolInvocations(
+    claudeToolCall({ statusCode: 2, attributes: { success: false, error: "cat: /etc/x: denied" } }),
+  );
+  assert.equal(row.type, "invoke_error");
+  assert.equal(row.errorMessage, "error");
+  assert.equal(JSON.stringify(row).includes("/etc/x"), false);
+});
+
+test("a Claude Code tool call whose execution span worked stays an invoke_end", () => {
+  const [row] = deriveToolInvocations(claudeToolCall({ attributes: { success: true } }));
+  assert.equal(row.type, "invoke_end");
+  assert.equal(row.errorMessage, null);
+});
+
+test("an error the Claude Code tool span names itself wins over its execution span's", () => {
+  const [row] = deriveToolInvocations(
+    claudeToolCall(SHELL_ERROR, {
+      statusMessage: "too slow",
+      attributes: {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.name": "Bash",
+        "error.type": "timeout",
+      },
+    }),
+  );
+  assert.equal(row.errorMessage, "timeout");
+  assert.equal(row.payload.error_text, "too slow");
+});
+
+test("only a direct execution child of a claude_code.tool span fails the call", () => {
+  const otherParent = deriveToolInvocations(
+    claudeToolCall(SHELL_ERROR, { name: "execute_tool Bash" }),
+  );
+  assert.equal(otherParent[0].type, "invoke_end");
+
+  const otherChild = deriveToolInvocations(claudeToolCall({ ...SHELL_ERROR, name: "retry" }));
+  assert.equal(otherChild[0].type, "invoke_end");
+
+  // An Agent call holds its sub-agent's spans: a failure deeper inside is not the Agent call's.
+  const nested = deriveToolInvocations([
+    ...claudeToolCall({ attributes: { success: true } }),
+    span({
+      ...SHELL_ERROR,
+      spanId: "3".repeat(16),
+      parentSpanId: "2".repeat(16),
+      name: "claude_code.tool.execution",
+    }),
+  ]);
+  assert.equal(nested.length, 1);
+  assert.equal(nested[0].type, "invoke_end");
+});

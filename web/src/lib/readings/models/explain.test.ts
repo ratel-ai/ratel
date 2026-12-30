@@ -399,6 +399,17 @@ test("a decision error names the decision vendor's settings", () => {
     explainModelError(
       call(
         "topics_place",
+        "levanto-sage-2.1",
+        new DecisionCallError("unavailable", "failed", { cause: new TypeError("fetch failed") }),
+      ),
+      at({ ...sage, SAGE_BASE_URL: "https://eu.sage.example" }),
+    ),
+    /couldn't reach Levanto \(Sage\) at SAGE_BASE_URL=https:\/\/eu\.sage\.example/,
+  );
+  assert.match(
+    explainModelError(
+      call(
+        "topics_place",
         "levanto-sage-99",
         new DecisionCallError("unavailable", "x", { status: 422 }),
       ),

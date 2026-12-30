@@ -257,12 +257,14 @@ function seam<K extends "funnel" | "clusters" | "sql">(
 }
 
 /** A stored query is checked again: the contract may have moved since. */
-function checkedQuery(raw: Query, window: QueryWindow): Query {
+function checkedQuery(raw: Query, window: QueryScope): Query {
   const parsed = parseQuery(raw);
   if (!parsed.ok) throw new QueryError(parsed.error);
   const span = window.until.getTime() - window.since.getTime();
   if (!(span > 0)) throw new QueryError("The window is empty.");
-  if (span > MAX_METRIC_WINDOW_DAYS * STEP_MS.day)
+  // An agent's `run_rql` has a shorter limit: the compiler of RQL refuses the window and names it.
+  const rqlLimit = parsed.query.kind === "sql" && window.purpose === "agent";
+  if (!rqlLimit && span > MAX_METRIC_WINDOW_DAYS * STEP_MS.day)
     throw new QueryError(`The window is longer than ${MAX_METRIC_WINDOW_DAYS} days.`);
   return parsed.query;
 }

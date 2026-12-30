@@ -9,6 +9,7 @@ import {
   type Tracer,
   trace,
 } from "@opentelemetry/api";
+import { type SubjectIds, setSpanSubject } from "@/lib/contracts/self-telemetry";
 import { contentAttributes } from "@/lib/platform/model-call-content";
 
 /**
@@ -60,11 +61,21 @@ export async function withAgentRun<T>(meta: AgentRunMeta, work: () => Promise<T>
   return result;
 }
 
-/** The context a model-call span takes its parent from: the current run's root, made on first use. Undefined outside a run. */
-export function agentRunParent(tracer: Tracer): Context | undefined {
+/**
+ * The context a model-call span takes its parent from: the current run's root, made on first use.
+ * Undefined outside a run. The root's text is of the first call's `subject`: a job works for one
+ * project.
+ */
+export function agentRunParent(
+  tracer: Tracer,
+  subject: readonly SubjectIds[] = [],
+): Context | undefined {
   const state = runs.getStore();
   if (!state) return undefined;
-  state.root ??= startRoot(tracer, state);
+  if (!state.root) {
+    state.root = startRoot(tracer, state);
+    setSpanSubject(state.root, ...subject);
+  }
   return trace.setSpan(context.active(), state.root);
 }
 

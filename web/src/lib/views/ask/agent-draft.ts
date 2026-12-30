@@ -1,6 +1,7 @@
 import type { TextModel, TextRequest } from "@/lib/contracts/models";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { withProjectLogContext } from "@/lib/platform/project-log-context";
 import { estimateTokens } from "@/lib/views/eval-gate/models";
 import { askCallUsd } from "./model";
 import { type AskDb, holdAsk, settleAsk } from "./store";
@@ -65,7 +66,7 @@ export async function runAgentDraft(input: AgentDraftInput): Promise<AgentDraftA
   // A call that failed may still be charged: it keeps its reservation, as a widget draft does.
   let spent = { usd: reserveUsd, inputTokens: 0, outputTokens: 0 };
   try {
-    const reply = await model.complete(request);
+    const reply = await withProjectLogContext(input.projectId, () => model.complete(request));
     const usage = { inputTokens: reply.usage.inputTokens, outputTokens: reply.usage.outputTokens };
     spent = { usd: askCallUsd(model.model, usage), ...usage };
     return reply.stop === "end" ? { status: "answered", text: reply.text } : { status: "failed" };

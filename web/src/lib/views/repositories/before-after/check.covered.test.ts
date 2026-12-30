@@ -27,8 +27,8 @@ function world(over: Partial<FakeWorld> = {}): FakeWorld {
       ],
     ]),
     versions: new Map([
-      ["v-base", { id: "v-base", status: "ready", tools: ["refund_order"] }],
-      ["v-head", { id: "v-head", status: "ready", tools: ["refund_order"] }],
+      ["v-base", { id: "v-base", sandbox: "support", status: "ready", tools: ["refund_order"] }],
+      ["v-head", { id: "v-head", sandbox: "support", status: "ready", tools: ["refund_order"] }],
     ]),
     evals: [
       {
@@ -70,7 +70,7 @@ test("a head commit with a ready version runs the selected evals before and afte
 
 test("a version that is still building waits too", async () => {
   const versions = world().versions;
-  versions.set("v-head", { id: "v-head", status: "building", tools: [] });
+  versions.set("v-head", { id: "v-head", sandbox: "support", status: "building", tools: [] });
   const deps = fakeDeps(world({ versions }));
   const result = await runBeforeAfter(PROJECT, payload(), deps);
   assert.ok("state" in result);
@@ -79,13 +79,13 @@ test("a version that is still building waits too", async () => {
 
 test("the drain step queues a waiting check once the head version is ready", async () => {
   const w = world();
-  w.versions.set("v-head", { id: "v-head", status: "building", tools: [] });
+  w.versions.set("v-head", { id: "v-head", sandbox: "support", status: "building", tools: [] });
   const deps = fakeDeps(w);
   await runBeforeAfter(PROJECT, payload(), deps);
   const step = drainDeps(deps, w, deps.now());
   await advanceChecks(step.drain);
   assert.deepEqual(step.queued, []);
-  w.versions.set("v-head", { id: "v-head", status: "ready", tools: [] });
+  w.versions.set("v-head", { id: "v-head", sandbox: "support", status: "ready", tools: [] });
   await advanceChecks(step.drain);
   assert.deepEqual(step.queued, [HEAD]);
 });

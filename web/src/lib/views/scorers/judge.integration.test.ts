@@ -5,6 +5,7 @@ import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support"
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { currentLogContext } from "@/lib/platform/logger";
 import { assertCallsServingVendor } from "@/lib/readings/decisions/test-helpers";
 import { organizationModelSpendSince } from "@/lib/views/eval-gate/store";
 import {
@@ -189,7 +190,7 @@ test("a budget with room for one call judges one trace and skips the other", asy
 test("a sweep judges each trace once, in small batches", async () => {
   const { client, db, judgeId, checkId } = await setupSweep(25);
   try {
-    const { engine, questions } = fakeEngine("pass");
+    const { engine, questions, projects } = fakeEngine("pass");
     const options = { judge: { engine, loadConversation } };
     await sweepScorers(options, db);
     const rows = await latestScores(PROJECT, judgeId, 100, db);
@@ -199,6 +200,8 @@ test("a sweep judges each trace once, in small batches", async () => {
     await client.exec("update trace_scorers set cursor_at = now() - interval '1 hour'");
     await sweepScorers(options, db);
     assert.equal(questions.length, 25);
+    // The sweep covers every project, so each call names its own.
+    assert.deepEqual([...new Set(projects)], [PROJECT]);
   } finally {
     await client.close();
   }
@@ -331,16 +334,18 @@ test("an engine that is down is not asked for the whole backlog in one sweep", a
 /** Answers every question with `choice` ("refused": a refusal), 1,000 tokens at $1 per million. */
 function fakeEngine(choice: string) {
   const questions: JudgeQuestion[] = [];
+  const projects: (string | undefined)[] = [];
   const engine: JudgeEngine = {
     model: "fake",
     usdPerInputToken: 0.000001,
     async ask(question) {
       questions.push(question);
+      projects.push(currentLogContext().project_id);
       const answer = choice === "refused" ? null : { choice, confidence: 0.8 };
       return { answer, inputTokens: 1000 };
     },
   };
-  return { engine, questions };
+  return { engine, questions, projects };
 }
 
 async function setup() {
