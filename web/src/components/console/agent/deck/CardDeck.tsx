@@ -32,8 +32,11 @@ import { DeckTable, type Move } from "./table";
 
 /** How long the seal stays on the card before the card leaves, in ms. */
 const READ_SEAL = 470;
-/** In the spread, the data of this many cards is read at a time. */
-const READS = 2;
+/**
+ * In the spread, the data of this many cards is read at a time, and only once the cards lie still: a
+ * picture takes a moment to draw, and a card in movement would stop for it. In ms.
+ */
+const READS = { most: 2, after: 600 };
 
 export function CardDeck({
   projectId,
@@ -186,6 +189,15 @@ export function CardDeck({
     flip?.turn(turned, true);
     return () => flip?.turn(turned, false);
   }, [turned]);
+  const [isStill, setIsStill] = useState(false);
+  useEffect(() => {
+    if (!wide) return;
+    const still = window.setTimeout(() => setIsStill(true), READS.after);
+    return () => {
+      window.clearTimeout(still);
+      setIsStill(false);
+    };
+  }, [wide]);
   // One card is no spread.
   useEffect(() => {
     if (count < 2) setSpread(false);
@@ -307,7 +319,7 @@ export function CardDeck({
     depth: order.indexOf(id),
   }));
   // In the spread the cards read two at a time, from the left.
-  const reads = wide ? shown.filter((id) => !read.includes(id)).slice(0, READS) : [];
+  const reads = isStill ? shown.filter((id) => !read.includes(id)).slice(0, READS.most) : [];
   const lit = byId.get((wide && up !== null && shown[up]) || (staged ?? "")) ?? open ?? kept[0];
   const words = pileWords({ waiting, cards: count, working: 0, done: 0, doneCapped: false });
   return (
