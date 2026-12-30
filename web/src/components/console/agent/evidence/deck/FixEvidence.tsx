@@ -99,7 +99,7 @@ export function FixEvidence({
               airy={change !== null && !example}
             />
           ) : (
-            <NotTested live={live} />
+            <NotTested live={live} stage={fix.stage.code} />
           )}
           <Attention fix={fix} />
         </div>
@@ -254,7 +254,7 @@ function Test({ test, withheld, airy }: { test: FixEvalResult; withheld: boolean
       </p>
       {withheld ? (
         <p className="shrink-0 text-ui text-fg-subtle">
-          Their asks and answers come from runs whose text this project keeps private.
+          The example of this test comes from a run, and this project keeps its text private.
         </p>
       ) : null}
       {cells.length > 0 ? (
@@ -302,7 +302,9 @@ function Cases({ cells, total, airy }: Pick<FixEvalResult, "cells" | "total"> & 
   const rows = Math.ceil(Math.min(total, PLACES) / COLUMNS);
   const shown = cells.slice(0, total > places ? places - 1 : places);
   const rest = total - shown.length;
-  const active = hover ?? cursor;
+  const at = hover ?? cursor;
+  // A lower place shows fewer cases: one that went away is not read any more.
+  const active = at !== null && at < shown.length ? at : null;
   useEffect(() => {
     pointAt(active === null ? null : { case: active });
   }, [active, pointAt]);
@@ -325,7 +327,9 @@ function Cases({ cells, total, airy }: Pick<FixEvalResult, "cells" | "total"> & 
       tabIndex={0}
       aria-readonly
       aria-label="Each case"
-      aria-activedescendant={cursor === null ? undefined : `${id}-${cursor}`}
+      aria-activedescendant={
+        cursor === null || cursor >= shown.length ? undefined : `${id}-${cursor}`
+      }
       onKeyDown={onKeyDown}
       onBlur={() => setCursor(null)}
       onPointerLeave={() => setHover(null)}
@@ -373,14 +377,21 @@ function Cases({ cells, total, airy }: Pick<FixEvalResult, "cells" | "total"> & 
   );
 }
 
-/** A fix with no test: the runs that fail now, day by day, or the figure of its issue. */
-function NotTested({ live }: { live: FixLiveMetric | null }) {
-  if (!live) return <p className={LABEL}>No test of this fix yet</p>;
-  if (live.points) return <LiveRuns label={live.label} total={live.display} points={live.points} />;
+/** A fix with no result: the runs that fail now, day by day, or the figure of its issue. */
+function NotTested({ live, stage }: { live: FixLiveMetric | null; stage: string }) {
+  const state = stage === "testing" ? "The test runs now" : "No test result yet";
+  if (live?.points) {
+    return <LiveRuns label={live.label} total={live.display} points={live.points} state={state} />;
+  }
   return (
-    <p className={cn("text-fg-muted", TEXT)}>
-      {live.label}: <span className="font-medium text-fg">{live.display}</span>
-    </p>
+    <>
+      <p className={LABEL}>{state}</p>
+      {live ? (
+        <p className={cn("mt-2 text-fg-muted", TEXT)}>
+          {live.label}: <span className="font-medium text-fg">{live.display}</span>
+        </p>
+      ) : null}
+    </>
   );
 }
 

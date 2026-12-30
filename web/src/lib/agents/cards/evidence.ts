@@ -1,5 +1,6 @@
 import type { CardLook } from "@/lib/contracts/card-look";
 import type { FixExample } from "@/lib/views/fix-tests/example";
+import type { FixTestView } from "@/lib/views/fix-tests/facts";
 import type { Fix } from "@/lib/views/fixes/types";
 import {
   type CardEvidenceData,
@@ -116,6 +117,22 @@ export async function readCardEvidence(
     default:
       return null;
   }
+}
+
+/** One case that the test of a prompt edit changes; null for a fix with no test, or no panel. */
+export async function fixExample(
+  projectId: string,
+  fix: Fix,
+  deps: {
+    /** The switch of the fix's panel, for the person who looks. */
+    enabled(): Promise<boolean>;
+    test(): Promise<FixTestView | null>;
+    example(projectId: string, test: FixTestView): Promise<FixExample | null>;
+  },
+): Promise<FixExample | null> {
+  if (fix.detail.source !== "prompt" || !(await deps.enabled())) return null;
+  const test = await deps.test();
+  return test && deps.example(projectId, test);
 }
 
 /** A fix's change as a card shows it: the lines that move, or what to change in sentences. */

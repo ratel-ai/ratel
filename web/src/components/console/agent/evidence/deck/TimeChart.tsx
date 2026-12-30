@@ -93,9 +93,9 @@ export function TimeChart({
   const subject = series[0]?.values ?? [];
   const needles = chartForm(subject) === "needles";
   // Between needles there is nothing to read: the mouse and the keys go from one to the next.
-  const stops = needles
-    ? subject.flatMap((value, index) => (value === null ? [] : [index]))
-    : buckets.map((_, index) => index);
+  const stops = buckets.flatMap((_, index) =>
+    !needles || series.some(({ values }) => (values[index] ?? null) !== null) ? [index] : [],
+  );
 
   useLayoutEffect(() => {
     const box = host.current;

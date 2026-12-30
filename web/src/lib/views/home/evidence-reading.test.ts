@@ -6,6 +6,7 @@ import {
   factFigure,
   figureParts,
   gridUpTo,
+  limitFits,
   limitReading,
   timeTicks,
   valueTicks,
@@ -135,8 +136,50 @@ test("the days on the wrong side of a limit count one time each", () => {
       .extreme,
     null,
   );
-  assert.equal(wrongSideNote(3, false), "days over the limit in the last 7 days");
-  assert.equal(wrongSideNote(1, true), "day under the limit in the last 7 days");
+  const words = (wrongDays: number, below = false) =>
+    wrongSideNote({ wrongDays, below, buckets: hours(168, "2026-12-23T13:00:00Z") });
+  assert.equal(words(3), "days over the limit in the last 7 days");
+  assert.equal(words(1, true), "day under the limit in the last 7 days");
+  // 7 times 24 hours touch 8 dates.
+  assert.equal(words(8), "days over the limit since Wed 23");
+});
+
+test("a count of the day so far is no drop from a full day", () => {
+  const note = (values: number[], more = {}) => {
+    const read = chartNote({
+      values,
+      buckets: days(values.length),
+      bucket: "day",
+      unit: "count",
+      what: "Traces",
+      soFar: { now: new Date("2026-12-30T07:00:00Z") },
+      ...more,
+    });
+    return [read?.figure, read?.what, read?.change];
+  };
+  assert.deepEqual(note([2400, 2300, 100]), ["100", "Traces, Wed 30 so far", "2,300 on Tue 29"]);
+  assert.deepEqual(note([100]), ["100", "Traces, Wed 30 so far", "The only reading"]);
+  assert.deepEqual(note([2400, 2300, 100], { soFar: null }), [
+    "100",
+    "Traces, Wed 30",
+    "2,300 less than on Mon 28",
+  ]);
+  const over = { soFar: { now: new Date("2026-12-31T07:00:00Z") } };
+  assert.equal(note([2400, 100], over)[1], "Traces, Wed 30", "that day is over");
+});
+
+test("a count has a limit only on readings of the same time as the alert", () => {
+  const fits = (
+    aggregation: "count" | "sum" | "p95" | "rate",
+    bucket: "hour" | "day",
+    minutes: number,
+  ) => limitFits({ aggregation, bucket, windowMinutes: minutes });
+  assert.equal(fits("count", "hour", 60), true);
+  assert.equal(fits("count", "hour", 5), false, "an hour holds 12 windows");
+  assert.equal(fits("sum", "day", 60), false);
+  assert.equal(fits("sum", "day", 1440), true);
+  assert.equal(fits("p95", "hour", 5), true, "a latency does not add up");
+  assert.equal(fits("rate", "day", 60), true);
 });
 
 test("a chart is needles when its readings are alone, or its line is in many short pieces", () => {

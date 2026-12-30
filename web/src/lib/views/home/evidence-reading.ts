@@ -1,4 +1,5 @@
-import type { MetricUnit } from "@/lib/synthesis/metrics/catalog";
+import type { Aggregation } from "@/lib/contracts/query";
+import { type MetricUnit, nothingIsZero } from "@/lib/synthesis/metrics/catalog";
 import type { MetricResult } from "@/lib/synthesis/metrics/query";
 import { axisTicks, formatMetric, lineSegments } from "@/lib/views/dashboards/chart-model";
 
@@ -22,6 +23,8 @@ const TIME_STEPS = [10, 15, 30, 60, 120, 300, 600, 900, 1_800, 3_600, 7_200, 14_
   .concat(86_400)
   .map((seconds) => seconds * 1_000);
 
+const BUCKET_MS = { hour: 3_600_000, day: 86_400_000 } as const;
+
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
 
 /** The last reading, what it is and when, and its change from the first one; null with no reading. */
@@ -31,7 +34,13 @@ export function chartNote({
   bucket,
   unit,
   what,
-}: Readings & { unit: MetricUnit; what: string }): {
+  soFar = null,
+}: Readings & {
+  unit: MetricUnit;
+  what: string;
+  /** For a count or a total, which grows until its time is over: the time now. */
+  soFar?: { now: Date } | null;
+}): {
   figure: string;
   what: string;
   change: string;
@@ -41,6 +50,18 @@ export function chartNote({
   const [from, to] = [values[first], values[last]];
   const [start, end] = [buckets[first], buckets[last]];
   if (typeof from !== "number" || typeof to !== "number" || !start || !end) return null;
+  if (soFar && Date.parse(end) + BUCKET_MS[bucket] > soFar.now.getTime()) {
+    // A part of a day is not less than a full one: the one before it stands beside it.
+    const before = values.findLastIndex((value, index) => value !== null && index < last);
+    return {
+      figure: formatMetric(to, unit),
+      what: `${what}, ${dayName(end, bucket)} so far`,
+      change:
+        before < 0
+          ? "The only reading"
+          : `${formatMetric(values[before] ?? null, unit)} on ${dayName(buckets[before] ?? "", bucket)}`,
+    };
+  }
   return {
     figure: formatMetric(to, unit),
     what: `${what}, ${dayName(end, bucket)}`,
@@ -97,9 +118,37 @@ export function limitReading({
   };
 }
 
-/** The words after the count of `limitReading`: each chart of a card covers 7 days. */
-export function wrongSideNote(wrongDays: number, below: boolean): string {
-  return `${wrongDays === 1 ? "day" : "days"} ${below ? "under" : "over"} the limit in the last 7 days`;
+/**
+ * The words after the count of `limitReading`. The chart of an alert covers 7 times 24 hours, which
+ * touch 8 dates: with all of them, the words name the first one.
+ */
+export function wrongSideNote({
+  wrongDays,
+  below,
+  buckets,
+}: {
+  wrongDays: number;
+  below: boolean;
+  buckets: readonly string[];
+}): string {
+  const when = wrongDays > 7 ? `since ${dayName(buckets[0] ?? "", "day")}` : "in the last 7 days";
+  return `${wrongDays === 1 ? "day" : "days"} ${below ? "under" : "over"} the limit ${when}`;
+}
+
+/**
+ * Whether the limit of an alert means something on the readings of a chart. A count or a total of
+ * one hour is not the one of 5 minutes; a rate, a percentile and an average have the same scale.
+ */
+export function limitFits({
+  aggregation,
+  bucket,
+  windowMinutes,
+}: {
+  aggregation: Aggregation;
+  bucket: MetricResult["bucket"];
+  windowMinutes: number;
+}): boolean {
+  return !nothingIsZero(aggregation) || BUCKET_MS[bucket] === windowMinutes * 60_000;
 }
 
 /** A formatted value as its numbers and their units: "3.8 s", "1 min 20 s", "$3.20". */

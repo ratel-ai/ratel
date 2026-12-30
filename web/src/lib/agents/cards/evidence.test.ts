@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { CardLook } from "@/lib/contracts/card-look";
 import type { Fix } from "@/lib/views/fixes/types";
 import type { CardEvidenceInput, EvidenceStep } from "@/lib/views/home/card-evidence";
-import { type CardEvidenceReads, changeOf, readCardEvidence } from "./evidence";
+import { type CardEvidenceReads, changeOf, fixExample, readCardEvidence } from "./evidence";
 
 const card = (visual: CardEvidenceInput["visual"]): CardEvidenceInput => ({
   status: "open",
@@ -209,4 +209,22 @@ test("a tested fix has one ask with its two answers, cut, and a failed read cost
     example: async () => assert.fail("a plain card shows no example"),
   });
   assert.ok(plain?.kind === "fix" && plain.example === null);
+});
+
+test("the example of a fix is read only for a tested prompt edit, behind the switch of its panel", async () => {
+  const asked: string[] = [];
+  const example = (source: string, { on = true, test = {} as object | null } = {}) =>
+    fixExample("p", fix({ source }), {
+      enabled: async () => on,
+      test: async () => test as never,
+      example: async () => {
+        asked.push(source);
+        return { caseName: "Day 45" } as never;
+      },
+    });
+  assert.equal(await example("craft"), null);
+  assert.equal(await example("prompt", { on: false }), null);
+  assert.equal(await example("prompt", { test: null }), null);
+  assert.deepEqual(asked, []);
+  assert.equal((await example("prompt"))?.caseName, "Day 45");
 });

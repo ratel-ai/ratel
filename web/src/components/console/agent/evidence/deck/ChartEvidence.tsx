@@ -2,11 +2,18 @@
 
 import { useState } from "react";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
-import { getMetric } from "@/lib/synthesis/metrics/catalog";
+import { getMetric, nothingIsZero } from "@/lib/synthesis/metrics/catalog";
+import { WINDOW_LABELS } from "@/lib/views/alerts/format";
 import { chartModel, formatMetric } from "@/lib/views/dashboards/chart-model";
+import { sqlResultNotes } from "@/lib/views/dashboards/sql-chart";
 import { aggregationLabel } from "@/lib/views/dashboards/widget";
 import type { CardEvidenceData, EvidencePlan } from "@/lib/views/home/card-evidence";
-import { chartNote, limitReading, wrongSideNote } from "@/lib/views/home/evidence-reading";
+import {
+  chartNote,
+  limitFits,
+  limitReading,
+  wrongSideNote,
+} from "@/lib/views/home/evidence-reading";
 import { overTime } from "@/lib/views/home/pictures/choose";
 import { FactRows } from "./FactsEvidence";
 import { Hero, PARAGRAPH, TEXT } from "./frame";
@@ -51,7 +58,10 @@ export function ChartEvidence({ projectId, data }: { projectId: string; data: Da
     unit,
     // With more lines, the number is the one of the first.
     what: named && first?.label ? `${what} of ${first.label}` : what,
+    soFar: nothingIsZero(measure.aggregation) ? { now } : null,
   });
+  // A cut result is said, as each table and chart of a result does.
+  const notes = [model.note, ...(data.result.kind === "sql" ? sqlResultNotes(data.result) : [])];
   const beside = model.series.length <= NAMES_BESIDE && (note?.figure.length ?? 0) <= LONG_FIGURE;
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -82,7 +92,13 @@ export function ChartEvidence({ projectId, data }: { projectId: string; data: Da
         now={now}
         className="h-65 @min-[540px]/evidence:h-auto @min-[540px]/evidence:flex-1"
       />
-      {model.note ? <p className="shrink-0 text-xs text-fg-subtle">{model.note}</p> : null}
+      {notes.map((text) =>
+        text ? (
+          <p key={text} className="line-clamp-2 shrink-0 text-xs text-fg-subtle" title={text}>
+            {text}
+          </p>
+        ) : null,
+      )}
     </div>
   );
 }
@@ -95,7 +111,7 @@ export function AlertEvidence({
   facts: EvidencePlan["facts"];
 }) {
   const [now] = useState(() => new Date());
-  const { chart, rule, threshold, below } = data;
+  const { chart, rule, threshold, below, windowMinutes } = data;
   const measure = chart?.form.measures[0];
   const rules = `${rule}.`;
   // A query with no chart, or one that did not answer: the rule, and what the card found.
@@ -112,26 +128,42 @@ export function AlertEvidence({
   const unit = metric?.unit ?? "count";
   const model = chartModel(result, measure.aggregation, unit, "line");
   const values = model.series[0]?.values ?? [];
+  const label = metric?.label ?? "The metric";
+  // The count of one hour says nothing of a limit for 5 minutes: then the chart stands alone.
+  const fits = limitFits({ ...measure, ...result, windowMinutes });
   const { wrongDays, extreme } = limitReading({ values, ...result, threshold, below });
+  const note = fits
+    ? extreme && {
+        figure: String(wrongDays),
+        what: wrongSideNote({ wrongDays, below, ...result }),
+        change: `${below ? "Lowest" : "Highest"}: ${formatMetric(extreme.value, unit)}, ${extreme.at}`,
+      }
+    : chartNote({
+        values,
+        ...result,
+        unit,
+        what: whatOf(label, measure.aggregation),
+        soFar: { now },
+      });
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       <p className={`shrink-0 text-pretty text-fg-muted ${TEXT}`}>{rules}</p>
-      {extreme ? (
-        <Hero
-          figure={String(wrongDays)}
-          what={wrongSideNote(wrongDays, below)}
-          detail={`${below ? "Lowest" : "Highest"}: ${formatMetric(extreme.value, unit)}, ${extreme.at}`}
-        />
-      ) : null}
+      {note ? <Hero figure={note.figure} what={note.what} detail={note.change} /> : null}
       <TimeChart
         model={model}
         result={result}
         unit={unit}
-        label={`${metric?.label ?? "The metric"} ${aggregationLabel(measure.aggregation)}`}
-        limit={{ value: threshold, below }}
+        label={`${label} ${aggregationLabel(measure.aggregation)}`}
+        limit={fits ? { value: threshold, below } : undefined}
         now={now}
         className="h-65 @min-[540px]/evidence:h-auto @min-[540px]/evidence:flex-1"
       />
+      {fits ? null : (
+        <p className="shrink-0 text-xs text-fg-subtle">
+          Each reading is one {result.bucket}. The limit is for {WINDOW_LABELS[windowMinutes]}, so
+          it is not on this chart.
+        </p>
+      )}
     </div>
   );
 }
@@ -141,9 +173,12 @@ export function LiveRuns({
   label,
   total,
   points,
+  state,
 }: {
   label: string;
   total: string;
+  /** Where the test of the fix is: "No test result yet". */
+  state: string;
   points: readonly { day: string; value: number }[];
 }) {
   const [now] = useState(() => new Date());
@@ -156,7 +191,7 @@ export function LiveRuns({
   };
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <Hero figure={total} what={label} detail="In the last 7 days. No test yet" />
+      <Hero figure={total} what={label} detail={`In the last 7 days. ${state}`} />
       <TimeChart
         model={chartModel(result, "count", "count", "line")}
         result={result}

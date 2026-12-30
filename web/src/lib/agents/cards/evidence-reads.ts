@@ -22,7 +22,7 @@ import { isHallucinationFix } from "@/lib/views/fixes/hallucination-fixes";
 import { loadFixes } from "@/lib/views/fixes/load";
 import type { EvidenceRun } from "@/lib/views/home/card-evidence";
 import { loadRecords } from "@/lib/views/traces/records-route";
-import type { CardEvidenceReads } from "./evidence";
+import { type CardEvidenceReads, fixExample } from "./evidence";
 
 /**
  * The reads of a card's evidence on the project's data: each one is the read of the page that
@@ -140,6 +140,7 @@ export const cardEvidenceReads: CardEvidenceReads = {
       rule: conditionText({ query }, parsed.draft),
       threshold,
       below: parsed.draft.operator === "below",
+      windowMinutes,
       chart:
         query.form && preview?.kind === "metric" ? { form: query.form, result: preview } : null,
     };
@@ -157,16 +158,17 @@ export function cardEvidenceReadsFor(
   return {
     ...cardEvidenceReads,
     async example(projectId, fix) {
-      if (fix.detail.source !== "prompt") return null;
       const subject = {
         organizationId: scope.organization.id,
         projectId,
         actor: scope.user.externalId,
       };
       try {
-        if (!(await fixRequestsEnabled(subject))) return null;
-        const test = (await loadFixStages(projectId, [fix]))[fix.id]?.test;
-        return test ? await fixTestExample(projectId, test, liveExampleDeps()) : null;
+        return await fixExample(projectId, fix, {
+          enabled: () => fixRequestsEnabled(subject),
+          test: async () => (await loadFixStages(projectId, [fix]))[fix.id]?.test ?? null,
+          example: (id, test) => fixTestExample(id, test, liveExampleDeps()),
+        });
       } catch (err) {
         logger.warn({ err, project_id: projectId, fix_id: fix.id }, "card_evidence_example_failed");
         return null;

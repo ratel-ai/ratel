@@ -86,7 +86,10 @@ export function DeckEvidence(props: CardEvidenceProps) {
           />
         </section>
       ) : (
-        <Body {...props} />
+        <>
+          <Body {...props} />
+          <FactsUnder {...props} />
+        </>
       )}
     </EvidenceFrame>
   );
@@ -125,6 +128,24 @@ function Body({ projectId, card, view }: CardEvidenceProps): ReactNode {
         </p>
       );
   }
+}
+
+/** What the card found itself, on one line under a body that has its own drawing. */
+function FactsUnder({ view: { plan, read } }: CardEvidenceProps): ReactNode {
+  const data = read?.state === "read" ? read.data : null;
+  // An alert with no chart shows them as rows.
+  if (!plan.reads || plan.facts.length === 0 || (data?.kind === "alert" && !data.chart))
+    return null;
+  return (
+    <ul aria-label="Facts" className="mt-4 flex shrink-0 flex-wrap gap-x-6 gap-y-1 text-ui">
+      {plan.facts.map((fact) => (
+        <li key={JSON.stringify(fact)} className="text-fg-subtle [overflow-wrap:anywhere]">
+          {fact.label}
+          {fact.value ? <span className="ml-2 font-medium text-fg">{fact.value}</span> : null}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** The places of the number, its note and the chart. */
