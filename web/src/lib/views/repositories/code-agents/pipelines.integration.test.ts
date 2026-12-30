@@ -70,6 +70,7 @@ function app(files: Readonly<Record<string, string>> = PIPELINES_REPO) {
 /** A model that records what it is sent and answers nothing more than a real one finds. */
 const recordingModel: FactsModel = {
   model: "fake",
+  fingerprint: (input) => JSON.stringify(input),
   async extract({ candidate, files }) {
     sent.set(
       candidate.entryPoint,
@@ -286,7 +287,7 @@ describe("an app with five pipelines", () => {
   test("a failed model call is named in the result, and the agent keeps its static facts", async () => {
     await span("draft_fix");
     const failing: FactsModel = {
-      model: "fake",
+      ...recordingModel,
       async extract() {
         throw new Error("overloaded");
       },
