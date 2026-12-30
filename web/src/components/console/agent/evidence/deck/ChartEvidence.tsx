@@ -10,6 +10,7 @@ import { aggregationLabel } from "@/lib/views/dashboards/widget";
 import type { CardEvidenceData, EvidencePlan } from "@/lib/views/home/card-evidence";
 import {
   chartNote,
+  countsWhole,
   limitFits,
   limitReading,
   wholeOnly,
@@ -111,7 +112,6 @@ export function AlertEvidence({
   data: Data<"alert">;
   facts: EvidencePlan["facts"];
 }) {
-  const [now] = useState(() => new Date());
   const { chart, rule, threshold, below, windowMinutes } = data;
   const measure = chart?.form.measures[0];
   const rules = `${rule}.`;
@@ -124,19 +124,22 @@ export function AlertEvidence({
       </div>
     );
   }
-  const { result } = chart;
+  const { result, since, until } = chart;
+  // The time of the data, not of the page: a card can stay open for hours.
+  const now = new Date(until);
   const metric = getMetric(measure.measure);
   const unit = metric?.unit ?? "count";
   // The count of one hour says nothing of a limit for 5 minutes: then the chart stands alone.
-  const fits = limitFits({ ...measure, ...result, windowMinutes });
-  const whole = fits && below && nothingIsZero(measure.aggregation);
+  const limits = { ...measure, bucket: result.bucket, windowMinutes, below };
+  const fits = limitFits(limits);
+  const whole = countsWhole(limits);
   const drawn = chartModel(result, measure.aggregation, unit, "line");
   const model = whole
     ? {
         ...drawn,
         series: drawn.series.map((item) => ({
           ...item,
-          values: wholeOnly({ ...result, values: item.values, now }),
+          values: wholeOnly({ ...result, values: item.values, since, until }),
         })),
       }
     : drawn;

@@ -11,12 +11,15 @@ import {
   isLongTitle,
 } from "@ratel/design-system/deck-card";
 import { SplitCardStage } from "@ratel/design-system/split-card";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { makeGrain } from "@/components/console/agent/deck/grain";
+import { landscapeOf } from "@/lib/console/onboarding/landscape";
 import { PICTOGRAMS, setupPaper } from "@/lib/views/home/card-paper";
+import { justArrived } from "./arrival";
 import type { SetupCardView } from "./SetupCardFrame";
-import { SetupLandscape } from "./SetupLandscape";
+import { SetupLandscape, usePreloadedLandscape } from "./SetupLandscape";
 import { useSetupSeat } from "./seat";
+import { useSeatDrop, useSeatLeave, useStageRise } from "./seat-motion";
 
 /** The papers of the steps to come that show under the card. */
 const SHEETS = 2;
@@ -28,12 +31,15 @@ const SHEETS = 2;
  */
 export function SetupDeckCard({
   card,
+  projectId = null,
   end,
   actions,
   evidence,
   children,
   face = false,
 }: {
+  /** Null before the project exists. */
+  projectId?: string | null;
   card: SetupCardView;
   /** At the end of the first line. */
   end?: ReactNode;
@@ -45,14 +51,26 @@ export function SetupDeckCard({
   face?: boolean;
 }) {
   const { words, mood } = card;
-  const { depth, onShow } = useSetupSeat();
+  const { depth, moved = false, drops = false, onShow } = useSetupSeat();
   const front = depth === 0 && !face;
   const titleId = `${card.cardId}-title`;
   const toCome = front && card.place !== null && card.total !== null ? card.total - card.place : 0;
   useEffect(makeGrain, []);
+  usePreloadedLandscape(front ? landscapeOf(words.pose ?? null, mood) : null);
+  const seat = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  useSeatDrop(seat, drops);
+  // The first run takes the place of the card that listened for it, with no movement: day comes.
+  useSeatLeave(
+    seat,
+    front ? (drops ? "away" : "under") : null,
+    () => !drops && projectId !== null && justArrived.has(projectId),
+  );
+  useStageRise(stage, front, moved || drops);
   return (
     <>
       <div
+        ref={seat}
         className="card-deck-seat setup-seat"
         data-seat={card.cardId}
         data-depth={depth}
@@ -73,10 +91,9 @@ export function SetupDeckCard({
               {end ? <div className="deck-card-end">{end}</div> : null}
             </>
           }
-          picture={({ bottom }) => (
-            <SetupLandscape pose={words.pose ?? null} mood={mood} foot={bottom} />
-          )}
-          actions={actions}
+          picture={(room) => <SetupLandscape pose={words.pose ?? null} mood={mood} room={room} />}
+          // The words of a card behind stand where they are in front: the row keeps its room.
+          actions={face ? <span /> : actions}
         >
           <DeckCardTitle
             id={front ? titleId : undefined}
@@ -85,7 +102,7 @@ export function SetupDeckCard({
           >
             {words.title}
           </DeckCardTitle>
-          <DeckCardText>{words.text}</DeckCardText>
+          <DeckCardText title={words.text}>{words.text}</DeckCardText>
           {children}
         </DeckCard>
         {!front && onShow ? (
@@ -110,7 +127,7 @@ export function SetupDeckCard({
         </div>
       ))}
       {evidence ? (
-        <SplitCardStage className="card-deck-stage setup-stage" hidden={!front}>
+        <SplitCardStage ref={stage} className="card-deck-stage setup-stage" hidden={!front}>
           {evidence}
         </SplitCardStage>
       ) : null}

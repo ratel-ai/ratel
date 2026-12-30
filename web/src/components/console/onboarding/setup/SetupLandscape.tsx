@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import type { DeckCardRoom } from "@ratel/design-system/deck-card";
+import { type CSSProperties, useEffect, useState } from "react";
 import { preload } from "react-dom";
-import { landscapeOf } from "@/lib/console/onboarding/landscape";
+import { landSize, landscapeOf } from "@/lib/console/onboarding/landscape";
 import type { OnboardingPose } from "@/lib/contracts/onboarding-plan";
 import type { SetupCardView } from "./SetupCardFrame";
 
@@ -14,18 +15,23 @@ import type { SetupCardView } from "./SetupCardFrame";
 export function SetupLandscape({
   pose,
   mood,
-  foot,
+  room: { width, height, top, bottom: foot },
 }: {
   pose: OnboardingPose | null;
   mood: SetupCardView["mood"];
-  /** How far the words come up from the foot of the card, in px. */
-  foot: number;
+  /** What the words of the card leave to the picture. */
+  room: DeckCardRoom;
 }) {
   const name = landscapeOf(pose, mood);
   const [names, setNames] = useState([name]);
   if (names.at(-1) !== name) setNames([...names.filter((other) => other !== name), name]);
+  const size = landSize(width, height - top - foot);
   return (
-    <div className="setup-landscape">
+    <div
+      className="setup-landscape"
+      data-small={size < 1 ? "" : undefined}
+      style={{ "--land": size } as CSSProperties}
+    >
       {names.map((shown) => (
         <Picture
           key={shown}
@@ -39,18 +45,27 @@ export function SetupLandscape({
   );
 }
 
-/** Asks for the picture of a card before the card is there: from the server, or in a free moment. */
-export function usePreloadedLandscape(name: string): void {
+/** Asks for the picture with the page: the card draws it once its words have their size. */
+export function usePreloadedLandscape(name: string | null): void {
+  if (!name) return;
   preload(`/landscapes/${name}.avif`, { as: "image", type: "image/avif", fetchPriority: "high" });
 }
 
-/** The picture of the next card, when the browser has time. */
-export function useNextLandscape(name: string | null): void {
+/** The pictures of the cards to come. The page holds them, so a card draws its own at once. */
+const ahead = new Map<string, HTMLImageElement>();
+
+/** Gets the pictures of the next card, when the browser has time. */
+export function useNextLandscapes(names: readonly string[]): void {
+  const list = names.join();
   useEffect(() => {
-    if (!name) return;
+    if (!list) return;
     const get = () => {
-      const image = new Image();
-      image.src = `/landscapes/${name}.avif`;
+      for (const name of list.split(",")) {
+        if (ahead.has(name)) continue;
+        const image = new Image();
+        image.src = `/landscapes/${name}.avif`;
+        ahead.set(name, image);
+      }
     };
     // Safari has no idle callback.
     if (!window.requestIdleCallback) {
@@ -59,7 +74,7 @@ export function useNextLandscape(name: string | null): void {
     }
     const idle = window.requestIdleCallback(get, { timeout: 5_000 });
     return () => window.cancelIdleCallback(idle);
-  }, [name]);
+  }, [list]);
 }
 
 function Picture({

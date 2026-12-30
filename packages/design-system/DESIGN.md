@@ -126,8 +126,9 @@ switch is on for every organization, the cards are in the `plain` look without i
 | Picture of the data | None. A card in one column has a small line of its evidence | A band in the message |
 | Edges of a pile | Plain, 10 px lower each | In the color of their paper, 12 px lower each |
 | Body of the evidence | In the middle of its room | At the top of its room |
-| Setup card, welcome card | The badger on an evergreen strip (`BadgerStrip`) | The badger on the paper (`BadgerScene`) |
+| Setup card, welcome card | The badger on an evergreen strip (`BadgerStrip`) | The engraved landscape of the hour, on the paper |
 | Height of the setup cards | The height of the content | One height |
+| "All quiet" | One row with the badger on a strip | The sleeping badger on the page, as tall as the deck |
 
 The rest of this document describes the `deck` look where the two differ. The focus rings and the
 shadows are the same in both. A component reads the look with `useCardLook`
@@ -142,7 +143,8 @@ shadows are the same in both. A component reads the look with `useCardLook`
 | `cream` | `#ece2cf` | A question for a person, or an answer | A decision, an answer. The setup after the first run |
 | `night` | `#0f1312` | Nothing to do | An update |
 
-- **Where.** Only on the message half of a card and on the edges of a pile. A mini card and a note at
+- **Where.** Only on the message half of a card, on the edges of a pile, and on the full front and back
+  of a card of the deck (Deck card). A mini card and a note at
   the edge of the window have the color as their dot. No other part of a screen uses a paper color.
 - The evidence half stays on the neutral surface.
 - The type always has a word and a pictogram too (`Pictogram`, 5×5 pixels). A color is never its only
@@ -317,6 +319,28 @@ on its paper (see Papers). The real evidence is on the right, on the neutral sur
 width and in the color of their paper. Each edge lies in the shadow of the card over it, so two edges
 of one color stay two. When the deck moves, the card itself comes up, with its two halves.
 
+**Deck card.** With the look `deck`, the cards of the agent on the Overview are tall sheets of paper
+(`DeckCard`, 408 × 580). The message is the full card, and the evidence lies beside it on the page.
+
+- A card scales as a print does: each size in it is a share of its width (`--card-u`). At 1440 × 900 it
+  has the size of the drawing. Under a deck of 900 px the evidence goes under the card.
+- The picture fills the card. The words measure themselves and give it the rest of the room. When the
+  words take more than 60% of the card, the text gets fewer lines.
+- The pile shows five cards, each a little turned and lower: a real pile is never straight. The front
+  card gives a light in the color of its paper to the page, with a grain so that no step shows.
+- A card lies flat until a person touches it. It rises when it moves, and its shadow goes far and soft.
+- The next card goes out to the side and under the pile. A throw follows the hand, with its speed. A
+  short drag comes back. A vertical swipe scrolls the page. A drag never starts on a button.
+- Accept sets a round seal with the word and the date, and only after the server said yes. Then the
+  card flies to the count of the finished cards. All of it takes 1.2 s, and the next card is ready.
+- "Spread out" lays at most 12 cards on an arc. The one under the pointer or with the focus stands up.
+- The pictogram turns the card over: a rosette in a woven border, why the card is here, and at most
+  three facts. A card with no reason and no facts has no back.
+- A mouse tilts the front card by 4° at most. Touch, a flight and reduced motion do not.
+- With reduced motion each change is a cross-fade of 150 ms.
+- A movement is a spring that keeps its speed, so a person can change their mind in the middle
+  (`web/src/lib/views/home/deck/spring.ts`). At rest nothing runs, and CSS alone gives each place.
+
 **Pictures.** A card with data has one picture in its message: a band of 140 px from edge to edge,
 between the first line and the title (92 px over the actions in the floating agent). The code draws it
 from the data of that card.
@@ -368,21 +392,23 @@ its place, and nothing scrolls but Details. Under that it is one column with its
 - An alert has a neutral line, coral on the wrong side of the limit, and the limit in a cream pill.
 - What does not fit is counted ("and 12 more"), never cut in silence.
 
-**Setup cards.** The setup of a project is a pile of split cards on the Overview, one in front at a
-time, under "Getting started", its place ("2 of 4") and one small segment for each card. Green is
-done, a quiet grey is skipped, cream is now. The message is on evergreen paper before the first run
-and on cream paper after it. The quiet action is "Not now" and has an Undo. A form keeps to what the
-step needs; the rest is behind one line that says how it is now, with "Change". All cards of the
-count have one height, so the page does not move between two steps. A help card
-opens in the place of one of them and has the same height. A card that comes after the setup is as
-tall as its content. The last card says in its place that the
-setup is complete. During the setup nothing else asks for the person: no checklist and no tour.
+**Setup cards.** The setup of a project is a deck on the Overview, one card in front at a time, under
+"Getting started". A disc goes over an arc as the steps are done: a moon before the first run, a sun
+after it. Beside it stands the place ("2 of 4"), and a step that was put off has an open mark. Each
+card is a `DeckCard` on evergreen paper before the first run and on cream paper after it, with a
+landscape of the hour. What the step needs stands on the page beside it, with no box
+(`SplitCardStage`). Under it lie the papers of the steps to come. The quiet action is "Not now" and has
+an Undo. A form keeps to what the step needs; the rest is behind one line that says how it is now, with
+"Change". A help card comes from the side and lands on the card that it helps. The last card says in its
+place that the setup is complete. During the setup nothing else asks for the person: no checklist and
+no tour.
 
-**Illustrations.** The badger art is for Ratel's own words: a setup card, the welcome card and the
-empty pile ("All quiet"). On a card, one badger stands on a thin line, on the paper, with one disc
-behind it (`BadgerScene`). The disc is cream before the first run and coral after it. "All quiet" has a
-flat evergreen strip (`art-ground`, `BadgerStrip`). A card of the agent has a picture of its data,
-never a badger. One illustration per view, and none beside a chart.
+**Illustrations.** The badger art is for Ratel's own words: a setup card, the welcome and the empty
+deck ("All quiet"). A setup card has an engraved landscape with one badger and one disc, cream before
+the first run and coral after it. The welcome has the landscape in the full window, and its lines end
+near the words. In the empty deck the badger sleeps on the page itself. A card of the agent has a
+picture of its data, never a badger. One illustration per view, and none beside a chart but for the
+first run.
 
 **Widgets.** A widget's body fills it with no frame of its own, keeps the lines between numbers or
 rows, scrolls inside, and is whole at the widget's minimum size.

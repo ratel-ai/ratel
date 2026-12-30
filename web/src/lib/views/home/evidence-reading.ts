@@ -98,12 +98,17 @@ export function wholeOnly({
   values,
   buckets,
   bucket,
-  now,
-}: Readings & { now: Date }): (number | null)[] {
-  const since = now.getTime() - 7 * BUCKET_MS.day;
+  since,
+  until,
+}: Readings & {
+  /** The time that was read: a tab can stay open for long after it. */
+  since: string;
+  until: string;
+}): (number | null)[] {
+  const [from, to] = [Date.parse(since), Date.parse(until)];
   return values.map((value, index) => {
     const start = Date.parse(buckets[index] ?? "");
-    return start >= since && start + BUCKET_MS[bucket] <= now.getTime() ? value : null;
+    return start >= from && start + BUCKET_MS[bucket] <= to ? value : null;
   });
 }
 
@@ -167,6 +172,13 @@ export function limitFits({
   windowMinutes: number;
 }): boolean {
   return !nothingIsZero(aggregation) || BUCKET_MS[bucket] === windowMinutes * 60_000;
+}
+
+/** Whether a part of an hour or a day says nothing of the limit: a count from below grows over it. */
+export function countsWhole(
+  rule: Parameters<typeof limitFits>[0] & { /** The alert fires under it. */ below: boolean },
+): boolean {
+  return rule.below && nothingIsZero(rule.aggregation) && limitFits(rule);
 }
 
 /** A formatted value as its numbers and their units: "3.8 s", "1 min 20 s", "$3.20". */

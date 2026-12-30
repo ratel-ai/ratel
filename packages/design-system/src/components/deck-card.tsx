@@ -115,11 +115,14 @@ export function DeckCardTopic({
   words,
   pictogram,
   onTurn,
+  onNear,
 }: {
   words: readonly string[];
   pictogram: readonly string[];
   /** The sign is a button that turns the card over. */
   onTurn?: () => void;
+  /** The pointer or the focus is at that button: the back can get ready. */
+  onNear?: () => void;
 }) {
   const [type, subject] = words;
   return (
@@ -132,6 +135,8 @@ export function DeckCardTopic({
           title="Turn the card over"
           data-turn=""
           onClick={onTurn}
+          onPointerEnter={onNear}
+          onFocus={onNear}
         >
           <Pictogram rows={pictogram} />
         </button>

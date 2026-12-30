@@ -1,15 +1,22 @@
 import { BadgerMark } from "@ratel/design-system/badger-mark";
+import dynamic from "next/dynamic";
 import type { ComponentProps, ReactElement } from "react";
 import { CardLookProvider } from "@/components/console/agent/CardLook";
 import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
 import { EditionCard } from "@/components/console/onboarding/setup/EditionCard";
-import { SetupDeckTable } from "@/components/console/onboarding/setup/SetupDeckCard";
 import { setupCardId } from "@/lib/agents/cards/setup";
 import { composition } from "@/lib/composition";
 import type { SetupStep } from "@/lib/console/onboarding/plan/setup";
 import type { CardLook } from "@/lib/contracts/card-look";
 import { WelcomeCard } from "./WelcomeCard";
-import { WelcomeLandscape } from "./WelcomeLandscape";
+
+/* Only the look `deck` loads these, with their styles. */
+const WelcomeLandscape = dynamic(() =>
+  import("./WelcomeLandscape").then((module) => module.WelcomeLandscape),
+);
+const SetupDeckTable = dynamic(() =>
+  import("@/components/console/onboarding/setup/SetupDeckCard").then((all) => all.SetupDeckTable),
+);
 
 /**
  * The page before the project exists, once `/onboarding` has read what it needs: one card alone,

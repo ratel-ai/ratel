@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 /**
  * A flat evergreen strip with a disc in it, and one badger that stands on its lower edge: the art of
  * "All quiet" and, in the `plain` look, of the setup cards (DESIGN.md, Illustrations; in the deck a
- * setup card has `BadgerScene`). Cream at night, before the first
+ * setup card has `SetupLandscape`). Cream at night, before the first
  * run; coral at sunrise, once it arrived. The ground is the same in both themes. All of it is
  * decoration: no part of it is read aloud, and no card of the agent has it.
  */

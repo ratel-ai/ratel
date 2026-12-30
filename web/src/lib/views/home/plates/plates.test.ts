@@ -113,6 +113,19 @@ test("mountains and sea: the front line passes through each reading and never ov
   });
 });
 
+test("sea: an alert whose limit is left out is the same water, with no limit and no foam", () => {
+  const values = [3, 2, 4, 3, 21, 4, 3, 2];
+  const water = hillsOf(values, { sea: true });
+  const limited = hillsOf(values, { limit: { value: 12, side: "above" } });
+  const front = (picture: PlatePicture) =>
+    [0.1, 0.3, 0.57, 0.8].map((part) => platePoints(picture, CARD).frontAt(part)?.y);
+  assert.deepEqual(front(water), front(limited));
+  assert.notDeepEqual(front(water), front(hillsOf(values)), "the mountains of a chart");
+  assert.equal(platePoints(water, CARD).limit, null);
+  const accent = (picture: PlatePicture) => linesOf(plateOf(picture, CARD), "accent").length;
+  assert.ok(accent(water) < accent(limited), "no line of a limit, and no foam");
+});
+
 test("sea: foam stands only where the value is on the wrong side of the limit", () => {
   each(8, (random) => {
     const count = pick(random, [7, 8, 24, 48, 168]);
@@ -348,6 +361,7 @@ const PICTURES: Record<string, PlatePicture> = {
   ring: ringOf([...many("fixed", 6), ...many("pass", 11), ...many("fail", 3)]),
   mountains: hillsOf([3, 2, 4, 3, 21, 4, 3, 2]),
   sea: hillsOf([3, 2, 4, 3, 21, 4, 3, 2], { limit: { value: 12, side: "above" } }),
+  water: hillsOf([3, 2, 4, 3, 21, 4, 3, 2], { sea: true }),
   tunnel: {
     kind: "tunnel",
     steps: [

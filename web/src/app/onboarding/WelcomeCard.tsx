@@ -12,6 +12,7 @@ import {
   SplitCardTitle,
 } from "@ratel/design-system/split-card";
 import { X } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -26,12 +27,17 @@ import {
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
 import { useCardLook } from "@/components/console/agent/CardLook";
 import { HowIWork } from "@/components/console/onboarding/setup/HowIWork";
-import { useSetupLook } from "@/components/console/onboarding/setup/look";
+import { plainLook } from "@/components/console/onboarding/setup/look";
 import { QuietButton } from "@/components/console/onboarding/setup/SetupCardFrame";
 import { projectRoot } from "@/lib/console/navigation";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
-import { WelcomeLandscape } from "./WelcomeLandscape";
+import { foldInto } from "./fold";
+
+/** Only the look `deck` loads it, with its styles. */
+const WelcomeLandscape = dynamic(() =>
+  import("./WelcomeLandscape").then((module) => module.WelcomeLandscape),
+);
 
 /** No password manager fills these: they are names, not a sign-in. */
 const NO_FILL = {
@@ -70,6 +76,7 @@ export function WelcomeCard({
   fields?: ReactNode;
 }) {
   const router = useRouter();
+  const deck = useCardLook() === "deck";
   const form = useId();
   const title = useId();
   const [how, setHow] = useState(false);
@@ -85,12 +92,13 @@ export function WelcomeCard({
   useEffect(() => {
     if (!created) return;
     freshKeys.keep(created.id, { apiKey: created.apiKey, keyRevealable: created.keyRevealable });
-    router.replace(projectRoot(created.id));
-  }, [created, router]);
+    const go = () => router.replace(projectRoot(created.id));
+    if (deck) foldInto(go);
+    else go();
+  }, [created, router, deck]);
   // Until the Overview is there the card stays as it is, its button busy.
   const busy = pending || created !== null;
   const first = organization?.isFirstProject ?? true;
-  const deck = useCardLook() === "deck";
   // Not `action`: React would reset the fields of the edition, which are its own.
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -117,7 +125,7 @@ export function WelcomeCard({
             <X aria-hidden />
           </Link>
         );
-  const look = useSetupLook({
+  const look = plainLook({
     topic: first ? words.topic : ["New project"],
     pose: words.pose,
     className: "h-40",
@@ -183,7 +191,7 @@ export function WelcomeCard({
               {words.title}
             </h1>
             <p className="welcome-text">{words.text}</p>
-            <div className="welcome-fields">
+            <div className="welcome-fields @container/split">
               <Field label="Name your project">
                 {(id) =>
                   alone ? (

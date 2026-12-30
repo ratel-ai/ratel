@@ -23,6 +23,7 @@ export function DeckHeader({
   count,
   spread,
   onSpread,
+  onNear,
   onPrevious,
   onNext,
 }: {
@@ -37,6 +38,8 @@ export function DeckHeader({
   spread: boolean;
   /** Spreads the cards, or gathers them. Absent, the card in front is not one of the deck. */
   onSpread?: () => void;
+  /** The pointer or the focus is at that button: the cards that it shows can get ready. */
+  onNear?: () => void;
   onPrevious: () => void;
   onNext: () => void;
 }) {
@@ -57,6 +60,8 @@ export function DeckHeader({
             className="card-deck-spread rounded-full"
             aria-pressed={spread}
             onClick={onSpread}
+            onPointerEnter={onNear}
+            onFocus={onNear}
           >
             <GalleryHorizontalEnd aria-hidden strokeWidth={1.5} />
             {spread ? "Gather" : "Spread out"}

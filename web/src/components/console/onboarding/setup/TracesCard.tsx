@@ -14,6 +14,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   useTransition,
@@ -38,7 +39,7 @@ import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
 import { setupPrompt } from "@/lib/views/sandboxes/setup-prompt";
 import { justArrived } from "./arrival";
 import { useKept } from "./hold";
-import { ListeningGround } from "./ListeningGround";
+import { ListeningGround, WAVE_MS } from "./ListeningGround";
 import { useSetupBody } from "./parts";
 import {
   QuietButton,
@@ -46,9 +47,12 @@ import {
   SetupCardFrame,
   type SetupCardView,
 } from "./SetupCardFrame";
-import { useNextLandscape } from "./SetupLandscape";
+import { useNextLandscapes } from "./SetupLandscape";
 
 type Way = "agent" | "terminal" | "manual";
+
+/** The first run comes at night, and then it is day. */
+const NEXT = [landscapeOf("celebration", "night"), landscapeOf("celebration", "sunrise")];
 
 const WAYS: readonly { value: Way; label: string }[] = [
   { value: "agent", label: "Coding agent" },
@@ -127,8 +131,10 @@ export function TracesCard({
   // The sentence and its switch are for what the person copies: `ratel connect` only saves a key,
   // and the curl call sends one fixed span.
   const deck = useCardLook() === "deck";
+  // The run is here: one wave goes through the ground, and then the next card comes.
+  const [heard, setHeard] = useState(false);
   // The first run has the next card, and it comes with no warning.
-  useNextLandscape(deck ? landscapeOf("celebration", "sunrise") : null);
+  useNextLandscapes(deck ? NEXT : []);
   const ways = (
     <SegmentedControl
       label="How to connect"
@@ -167,6 +173,8 @@ export function TracesCard({
             <Listening
               projectId={projectId}
               tested={setup.tested}
+              heard={heard}
+              onHear={deck ? () => setHeard(true) : null}
               onImport={importer && !importing ? () => setImporting(true) : null}
             />
           }
@@ -189,7 +197,7 @@ export function TracesCard({
                   keyNote={keyNote}
                 />
                 {captures ? <Reading content={content} onContent={setContent} /> : null}
-                {deck ? <ListeningGround /> : null}
+                {deck ? <ListeningGround heard={heard} /> : null}
               </>
             )}
           </div>
@@ -356,21 +364,32 @@ function HelpLink({ label }: { label: string | null }) {
 function Listening({
   projectId,
   tested,
+  heard,
+  onHear,
   onImport,
 }: {
   projectId: string;
   tested: boolean;
+  /** The run is here, and the ground shows it. */
+  heard: boolean;
+  /** Shows that the run is here before the next card comes; null in the plain look. */
+  onHear: (() => void) | null;
   onImport: (() => void) | null;
 }) {
   const { refresh } = useOnboardingCard();
   const [sending, startSending] = useTransition();
   const [sent, setSent] = useState(tested);
+  const next = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(next.current), []);
   usePollChange(async () => (await firstDataArrivedAction(projectId)).arrived, {
     // Until the next card is here: a read in the middle of an ingest can still find no run.
     again: true,
     onChange: () => {
       justArrived.mark(projectId);
-      refresh();
+      const waves = onHear && !heard && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!waves) return refresh();
+      onHear();
+      next.current = window.setTimeout(refresh, WAVE_MS);
     },
   });
   useEffect(() => {
@@ -392,13 +411,19 @@ function Listening({
     // tall as a button, and the words keep the space that they have in a footer of one line.
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 py-[9px] @min-[440px]/split:flex-nowrap @min-[440px]/split:py-0">
       <p className="flex min-h-7 min-w-0 flex-auto items-center gap-2.5 [&>:first-child]:shrink-0 @min-[440px]/split:flex-1">
-        {sent ? (
+        {heard ? (
+          <span aria-hidden className="mx-1 size-2 rounded-full bg-accent-mark" />
+        ) : sent ? (
           <CircleCheck aria-hidden className="size-4 text-success" strokeWidth={1.75} />
         ) : (
           <DotLoader label="Listening for your first trace" size="sm" />
         )}
-        <span aria-hidden={!sent} role={sent ? "status" : undefined}>
-          {sent ? "The test arrived. Now run your agent." : "Listening for your first trace"}
+        <span aria-hidden={!sent && !heard} role={sent || heard ? "status" : undefined}>
+          {heard
+            ? "Your first run is here"
+            : sent
+              ? "The test arrived. Now run your agent."
+              : "Listening for your first trace"}
         </span>
       </p>
       {!sent || onImport ? (
