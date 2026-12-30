@@ -5,7 +5,11 @@ import { Callout } from "@ratel/design-system/states";
 import { Play } from "lucide-react";
 import Link from "next/link";
 import type { CaseStatus, Verdict } from "@/lib/views/evals/domain/compare";
-import type { RunComparisonModel, SideCount } from "@/lib/views/evals/run-comparison";
+import type {
+  ComparedFigures,
+  RunComparisonModel,
+  SideCount,
+} from "@/lib/views/evals/run-comparison";
 
 const VERDICT: Record<Verdict, { label: string; tone: Tone }> = {
   regressed: { label: "Regressed", tone: "danger" },
@@ -21,7 +25,8 @@ const STATUS: Record<CaseStatus, { label: string; tone: "success" | "danger" | "
 
 /**
  * This run against another run of the eval (`?against=<run>`): the verdict, the passing rows of
- * each run and the rows that changed. Names and statuses only. With linked repositories on, a
+ * each run, the cost and the time of one run of the agent, and the rows that changed. Names, statuses
+ * and figures only. With linked repositories on, a
  * button opens the playground at the version and the params of this run.
  */
 export function RunComparison({
@@ -62,6 +67,9 @@ export function RunComparison({
             <Passing label="Before" count={comparison.before} />
             <Passing label="After" count={comparison.after} />
           </div>
+          {comparison.figures.map((figures) => (
+            <Figures key={figures.label ?? ""} figures={figures} />
+          ))}
           {comparison.excludedMessage ? (
             <Callout tone="warning">{comparison.excludedMessage}</Callout>
           ) : null}
@@ -115,6 +123,21 @@ function Passing({ label, count }: { label: string; count: SideCount }) {
       </span>{" "}
       rows pass
     </span>
+  );
+}
+
+/** Before → after, in the words of the pull request comment. */
+function Figures({ figures: { label, cost, time } }: { figures: ComparedFigures }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-ui text-fg-muted">
+      {label ? <code className="font-mono text-xs text-fg">{label}</code> : null}
+      <span>
+        Mean cost of one run: <span className="text-fg tabular-nums">{cost}</span>
+      </span>
+      <span>
+        Median time of one run: <span className="text-fg tabular-nums">{time}</span>
+      </span>
+    </div>
   );
 }
 

@@ -8,6 +8,7 @@ import {
   pinBaseline,
 } from "./baseline";
 import { changedCases, otherCases } from "./domain/compare";
+import { figureDifferences } from "./domain/run-figures";
 import { forKey, type KeyAccess, notFound, readJson, urlOf } from "./experiments-api";
 import type { Baseline } from "./ports/baseline-store";
 
@@ -198,6 +199,8 @@ function comparisonView(
       url: urlOf(candidate.experiment, deps),
     },
     url: baselineId ? `${page}?baseline=${baseline.experiment.id}` : page,
+    // The cost and the time of one run of the agent. They never change the verdict.
+    figures: figureDifferences(baseline, candidate, made.cases),
     changedCases: changedCases(made),
     otherCases: otherCases(made),
   };

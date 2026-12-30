@@ -8,6 +8,8 @@ import {
   compare,
   type Verdict,
 } from "./domain/compare";
+import { costText, type FigureComparison, figureDifferences, timeText } from "./domain/run-figures";
+import { paramsText } from "./eval-page";
 import { runHref } from "./paths";
 
 /**
@@ -25,6 +27,14 @@ export type ChangedCase = {
   after: CaseStatus | null;
 };
 
+/** The cost and the time of one run of the agent before and after, as the pull request comment says them. */
+export type ComparedFigures = {
+  /** The params of the variant. Null for the run as a whole. */
+  label: string | null;
+  cost: string;
+  time: string;
+};
+
 export type RunComparisonModel = { beforeRunId: string; beforeHref: string } & (
   | {
       ok: true;
@@ -34,6 +44,8 @@ export type RunComparisonModel = { beforeRunId: string; beforeHref: string } & (
       after: SideCount;
       changed: ChangedCase[];
       excludedMessage: string | null;
+      /** One entry, or one for each variant of a matrix that the run before has too. */
+      figures: ComparedFigures[];
     }
   /** The two runs do not compare, and why (the run has not ended, or the scorers differ). */
   | { ok: false; message: string }
@@ -69,7 +81,24 @@ export function runComparison(
       after: candidate?.status ?? null,
     })),
     excludedMessage: comparison.excludedMessage,
+    figures: figuresOf(before, after, comparison.cases),
   };
+}
+
+function figuresOf(
+  before: Compared,
+  after: Compared,
+  cases: readonly ComparedCase[],
+): ComparedFigures[] {
+  const text = (label: string | null, figures: FigureComparison | null) =>
+    figures ? [{ label, cost: costText(figures), time: timeText(figures) }] : [];
+  const found = figureDifferences(before, after, cases);
+  if (!found) return [];
+  if (found.run) return text(null, found.run);
+  return found.variants.flatMap(({ index, figures }) => {
+    const variant = after.experiment.variants.find((one) => one.index === index);
+    return text(paramsText(variant?.params ?? {}), figures);
+  });
 }
 
 /** Whether a run belongs to the eval. A suite run from before holds many evals. */

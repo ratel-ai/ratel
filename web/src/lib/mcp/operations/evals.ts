@@ -76,6 +76,7 @@ import {
   trialsOfCase,
 } from "@/lib/views/evals/domain/experiment";
 import { type CaseFromTurn, caseFromTurn } from "@/lib/views/evals/domain/from-turn";
+import { figureDifferences } from "@/lib/views/evals/domain/run-figures";
 import {
   deltaKey,
   evalScores,
@@ -1005,7 +1006,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       domain: "evals",
       title: "Read an eval run",
       description:
-        "Sandbox evals, not the run_eval fix gate: use this tool to read an eval run. It waits up to 20 seconds for a running run. It returns the state, the raw counts, the verdict, and each eval with its score, its scorer pass rates and its delta against the pinned baseline (or the reason for no delta). For each case, it returns the input and the output and result of each trial.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to read an eval run. It waits up to 20 seconds for a running run. It returns the state, the counts, the verdict, the inputs and outputs, and each eval with its score and its delta against the pinned baseline (or why it has none). It also returns the cost and the time of one agent run, for the run and for each variant.",
       keywords: ["evals", "eval results", "raw counts", "baseline"],
       scope: "project",
       mutates: false,
@@ -1050,7 +1051,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       domain: "evals",
       title: "Read an eval trial",
       description:
-        "Sandbox evals, not the run_eval fix gate: use this tool to read one trial of an eval run in full. It returns the output, the tool calls, each scorer result with its reason, and the sandbox run id. A scorer result has notSeen when its judge did not see all of the run: it says how much was cut.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to read one trial of an eval run in full. It returns the output, the tool calls, each scorer result with its reason, and the sandbox run id. notSeen in a scorer result says how much the judge did not see. Tool results can be very long: set toolResults to false when you do not need them.",
       keywords: ["evals", "trial detail", "scorer reason"],
       scope: "project",
       mutates: false,
@@ -1059,6 +1060,12 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
         ...projectScoped,
         runId: runIdParam,
         trialId: uuidParam().describe("The id of a trial. evals_get_run gives the trial ids."),
+        toolResults: z
+          .boolean()
+          .default(true)
+          .describe(
+            "Set false to leave out the result of each tool call. Its name, arguments and error stay.",
+          ),
       }),
       async execute(ctx, params) {
         await requireEvals(deps, ctx.projectId);
@@ -1083,7 +1090,10 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
             // The reason of a failed trial is the error text of the agent: captured content.
             reason: readable || trial.result === "invalid" ? trial.reason : null,
             output: evidence?.output ?? null,
-            toolCalls: evidence?.toolCalls ?? [],
+            toolCalls: params.toolResults
+              ? (evidence?.toolCalls ?? [])
+              : (evidence?.toolCalls ?? []).map(({ result: _, ...call }) => call),
+            ...(params.toolResults ? {} : { toolResultsLeftOut: true }),
             scorers: trial.scorers.map((scorer) => scorerView(scorer, readable)),
             durationMs: trial.durationMs,
             costUsd: trial.costUsd,
@@ -1102,7 +1112,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       domain: "evals",
       title: "Compare two eval runs",
       description:
-        "Sandbox evals, not the run_eval fix gate: use this tool to compare the cases of an eval run with the pinned baseline, or with baselineRunId. It returns the verdict, its rule, and the changed cases with the outputs of both runs. It leaves out the cases of an eval whose scorers differ, and says why. For the score and the delta of each eval, use evals_get_run.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to compare the cases of an eval run with the pinned baseline, or with baselineRunId. It returns the verdict, its rule, the changed cases with both outputs, and the change in the cost and the time of one agent run. It leaves out the cases whose scorers differ, and says why. For the score of each eval, use evals_get_run.",
       keywords: ["evals", "regression", "verdict", "baseline", "compare with baseline"],
       scope: "project",
       mutates: false,
@@ -1733,6 +1743,12 @@ async function comparisonView(
   return {
     verdict: comparison.verdict,
     rule: comparison.rule,
+    // The cost and the time of one run of the agent. They never change the verdict.
+    figures: figureDifferences(
+      { experiment: compared.baseline, trials: compared.baselineTrials },
+      { experiment: compared.candidate, trials: compared.candidateTrials },
+      comparison.cases,
+    ),
     baselineRunId: compared.baselineRunId,
     baselinePinned: compared.baselinePinned,
     candidateRunId: compared.candidateRunId,

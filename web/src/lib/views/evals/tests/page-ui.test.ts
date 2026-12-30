@@ -374,7 +374,8 @@ test("a matrix run shows its variants side by side, with their params in the hea
   ];
   const [first] = made.trials;
   assert.ok(first);
-  made.trials.push({ ...first, id: "second", variant: 1, result: "fail" });
+  Object.assign(first, { costUsd: 0.04, durationMs: 2_000 });
+  made.trials.push({ ...first, id: "second", variant: 1, result: "fail", costUsd: null });
   const html = render(
     createElement(RunView, {
       evalName: "Refunds",
@@ -390,6 +391,12 @@ test("a matrix run shows its variants side by side, with their params in the hea
   );
   const text = visibleText(html);
   assert.match(text, /model=sonnet[\s\S]*model=haiku/);
+  assert.match(
+    text,
+    /model=sonnet[\s\S]*Mean cost:\s*\$0\.040[\s\S]*model=haiku[\s\S]*no cost reported/,
+  );
+  assert.match(text, /Cost of all runs\s*\$0\.040\s*no cost: 1 of 2 runs/);
+  assert.doesNotMatch(text, /Mean cost of one run/, "a mean over two models says nothing");
   assert.equal(
     (html.match(/>Output and trials</g) ?? []).length,
     2,

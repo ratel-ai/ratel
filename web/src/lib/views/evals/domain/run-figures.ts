@@ -1,5 +1,5 @@
 import { type ComparedCase, isShared } from "./compare";
-import type { Trial } from "./experiment";
+import type { Experiment, Trial } from "./experiment";
 
 /**
  * What one run of the agent costs and how long it takes, from the trials of an eval run, and the
@@ -12,6 +12,7 @@ export type FigureTrial = Pick<
 >;
 
 export type RunFigures = {
+  /** The trials that ended. */
   trials: number;
   /** The trials whose cost is not known: they are not in the mean, and never count as 0. */
   noCost: number;
@@ -20,10 +21,27 @@ export type RunFigures = {
    * error. They are not in the median: an agent that breaks at once is not a fast one.
    */
   noTime: number;
-  /** Null when no trial has a cost. */
+  /** The three costs and times are null when no trial has one. */
+  totalCostUsd: number | null;
   meanCostUsd: number | null;
-  /** Null when no trial has a time. */
   medianMs: number | null;
+  slowestMs: number | null;
+};
+
+/** The figures of a run of one eval, and of each variant of its matrix (none with no matrix). */
+export type FiguresByVariant = {
+  /**
+   * With more than one variant, `meanCostUsd` and `medianMs` are null: a mean over two models says
+   * nothing. The total, the slowest time and the counts are of all the trials.
+   */
+  run: RunFigures;
+  variants: Array<{ index: number; figures: RunFigures }>;
+};
+
+/** A run as the figures read it. */
+export type FiguredRun = {
+  experiment: Pick<Experiment, "evalId" | "variants">;
+  trials: ReadonlyArray<FigureTrial & Pick<Trial, "variant">>;
 };
 
 /** The differences are relative to the baseline: 0.41 is 41% more. Null when there is none. */
@@ -36,18 +54,47 @@ export type FigureComparison = {
   timeChange: number | null;
 };
 
-export function runFigures(trials: readonly FigureTrial[]): RunFigures {
+/** The differences between two runs of one eval, for the run or for each variant. */
+export type FigureDifferences = {
+  /** Null when one of the runs has more than one variant: `variants` then has the differences. */
+  run: FigureComparison | null;
+  /** Of each variant of the candidate. Null: the baseline has no run with the same params. */
+  variants: Array<{ index: number; figures: FigureComparison | null }>;
+};
+
+/** Of the trials that ended: a run that goes on has figures so far. */
+export function runFigures(all: readonly FigureTrial[]): RunFigures {
+  const trials = all.filter(({ result }) => result !== null);
   const costs = trials.flatMap(({ costUsd }) => (costUsd === null ? [] : [costUsd]));
   const times = trials.flatMap((trial) =>
     trial.durationMs && !agentBroke(trial) ? [trial.durationMs] : [],
   );
+  const total = costs.length === 0 ? null : costs.reduce((sum, usd) => sum + usd, 0);
   return {
     trials: trials.length,
     noCost: trials.length - costs.length,
     noTime: trials.length - times.length,
-    meanCostUsd:
-      costs.length === 0 ? null : costs.reduce((sum, usd) => sum + usd, 0) / costs.length,
+    totalCostUsd: total,
+    meanCostUsd: total === null ? null : total / costs.length,
     medianMs: median(times),
+    slowestMs: times.length === 0 ? null : times.reduce((slowest, ms) => Math.max(slowest, ms)),
+  };
+}
+
+export function figuresByVariant({
+  experiment,
+  trials,
+}: Omit<FiguredRun, "experiment"> & {
+  experiment: Pick<Experiment, "variants">;
+}): FiguresByVariant {
+  const { variants } = experiment;
+  const run = runFigures(trials);
+  return {
+    run: variants.length > 1 ? { ...run, meanCostUsd: null, medianMs: null } : run,
+    variants: variants.map(({ index }) => ({
+      index,
+      figures: runFigures(trials.filter(({ variant }) => variant === index)),
+    })),
   };
 }
 
@@ -73,16 +120,60 @@ export function compareFigures(
   };
 }
 
+/**
+ * The figures of `compareFigures` for two runs of one eval. A variant reads the variant of the
+ * baseline with the same params, else the baseline run when it has no matrix. Null for a suite run:
+ * its evals can run different agents.
+ */
+export function figureDifferences(
+  baseline: FiguredRun,
+  candidate: FiguredRun,
+  cases: readonly ComparedCase[],
+): FigureDifferences | null {
+  if (baseline.experiment.evalId === null || candidate.experiment.evalId === null) return null;
+  const [before, after] = [baseline.experiment.variants, candidate.experiment.variants];
+  const of = ({ trials }: FiguredRun, index: number) =>
+    trials.filter(({ variant }) => variant === index);
+  return {
+    run:
+      before.length > 1 || after.length > 1
+        ? null
+        : compareFigures(baseline.trials, candidate.trials, cases),
+    variants: after.map(({ index, params }) => {
+      const same = before.find((one) => paramsKey(one.params) === paramsKey(params));
+      const trials = same ? of(baseline, same.index) : before.length === 0 ? baseline.trials : null;
+      return { index, figures: trials && compareFigures(trials, of(candidate, index), cases) };
+    }),
+  };
+}
+
+/** One figure as text: `$0.046`, and `no cost: 1 of 8 runs` when a run has none. */
+export type FigureText = { value: string; note: string | null };
+
+/** The figures of a run as text. */
+export type FigureTexts = Record<
+  "meanCost" | "totalCost" | "medianTime" | "slowestTime",
+  FigureText
+>;
+
+export function figureTexts(figures: RunFigures): FigureTexts {
+  return {
+    meanCost: oneCost(figures, figures.meanCostUsd),
+    totalCost: oneCost(figures, figures.totalCostUsd),
+    medianTime: oneTime(figures, figures.medianMs),
+    slowestTime: oneTime(figures, figures.slowestMs),
+  };
+}
+
 /** `$0.032 → $0.045 (+41%)`, or why there is no difference. */
 export function costText(figures: FigureComparison): string {
   const { baseline, candidate, costChange } = figures;
   if (baseline.meanCostUsd === null && candidate.meanCostUsd === null) {
-    const ran = baseline.medianMs !== null || candidate.medianMs !== null;
-    return ran ? "no cost reported" : NO_FIGURE;
+    return ran(baseline) || ran(candidate) ? NO_COST : NO_FIGURE;
   }
   const side = ({ meanCostUsd }: RunFigures) => (meanCostUsd === null ? "none" : usd(meanCostUsd));
-  const note = missingNote(figures, "noCost") ?? percent(costChange);
-  return `${side(baseline)} → ${side(candidate)}${note}`;
+  const note = missingNote("noCost", sides(figures)) ?? percent(costChange);
+  return `${side(baseline)} → ${side(candidate)}${note ? ` (${note})` : ""}`;
 }
 
 /** `4.2 s → 3.9 s (−7%)`, or why there is no difference. */
@@ -90,26 +181,52 @@ export function timeText(figures: FigureComparison): string {
   const { baseline, candidate, timeChange } = figures;
   if (baseline.medianMs === null && candidate.medianMs === null) return NO_FIGURE;
   const side = ({ medianMs }: RunFigures) => (medianMs === null ? NO_FIGURE : duration(medianMs));
-  const note = missingNote(figures, "noTime") ?? percent(timeChange);
-  return `${side(baseline)} → ${side(candidate)}${note}`;
+  const note = missingNote("noTime", sides(figures)) ?? percent(timeChange);
+  return `${side(baseline)} → ${side(candidate)}${note ? ` (${note})` : ""}`;
 }
 
-/** ` (no cost: 2 of 8 trials after)`; null when each trial has the figure. */
-function missingNote(
-  { baseline, candidate }: FigureComparison,
-  missing: "noCost" | "noTime",
-): string | null {
-  const sides = [
+function oneCost(figures: RunFigures, value: number | null): FigureText {
+  if (value === null) return { value: ran(figures) ? NO_COST : NO_FIGURE, note: null };
+  return { value: usd(value), note: missingNote("noCost", [{ figures }]) };
+}
+
+function oneTime(figures: RunFigures, value: number | null): FigureText {
+  if (value === null) return { value: NO_FIGURE, note: null };
+  return { value: duration(value), note: missingNote("noTime", [{ figures }]) };
+}
+
+type Side = { figures: RunFigures; when?: "before" | "after" };
+
+function sides({ baseline, candidate }: FigureComparison): Side[] {
+  return [
     { figures: baseline, when: "before" },
     { figures: candidate, when: "after" },
-  ].flatMap(({ figures, when }) =>
-    figures[missing] > 0 ? [`${figures[missing]} of ${figures.trials} trials ${when}`] : [],
+  ];
+}
+
+/** `no cost: 2 of 8 trials after`; null when each trial has the figure. */
+function missingNote(missing: "noCost" | "noTime", of: readonly Side[]): string | null {
+  const words = of.flatMap(({ figures, when }) =>
+    figures[missing] > 0
+      ? [`${figures[missing]} of ${figures.trials} trials${when ? ` ${when}` : ""}`]
+      : [],
   );
-  if (sides.length === 0) return null;
-  return ` (${missing === "noCost" ? "no cost" : "no time"}: ${sides.join(", ")})`;
+  if (words.length === 0) return null;
+  return `${missing === "noCost" ? "no cost" : "no time"}: ${words.join(", ")}`;
 }
 
 const NO_FIGURE = "—";
+const NO_COST = "no cost reported";
+
+/** Whether an agent ran to its end: only then is a missing cost one that it did not report. */
+function ran({ trials, noTime }: RunFigures): boolean {
+  return noTime < trials;
+}
+
+/** The order of the keys does not matter. */
+function paramsKey(params: Record<string, unknown>): string {
+  return JSON.stringify(Object.entries(params).sort(([left], [right]) => (left < right ? -1 : 1)));
+}
 
 /** `scoreRun` gives a `fail` a reason only when the agent ended with an error, and no scorer read it. */
 function agentBroke({ result, reason }: FigureTrial): boolean {
@@ -120,11 +237,11 @@ function changeOf(before: number | null, after: number | null): number | null {
   return before === null || after === null || before <= 0 ? null : after / before - 1;
 }
 
-function percent(change: number | null): string {
-  if (change === null) return "";
+function percent(change: number | null): string | null {
+  if (change === null) return null;
   const whole = Math.round(change * 100);
   const sign = whole > 0 ? "+" : whole < 0 ? "−" : "";
-  return ` (${sign}${Math.abs(whole).toLocaleString("en-US")}%)`;
+  return `${sign}${Math.abs(whole).toLocaleString("en-US")}%`;
 }
 
 /** Two significant digits below $1: one model call can cost $0.0002. */
