@@ -381,7 +381,7 @@ export type PromptCacheUse = { kind: "rate"; rate: number } | { kind: "not_repor
 export function promptCacheUse(totals: PromptCacheTotals | null): PromptCacheUse | null {
   if (!totals || totals.inputTokens <= 0) return null;
   const { cachedTokens, inputTokens, reportedInputTokens } = totals;
-  if (reportedInputTokens <= 0) return { kind: "not_reported" };
+  if (!totals.reported) return { kind: "not_reported" };
   const rate = measuredRate(Math.max(0, cachedTokens), reportedInputTokens, inputTokens);
   return rate === null ? null : { kind: "rate", rate: Math.min(1, rate) };
 }
@@ -845,6 +845,14 @@ export function buildSuggestions(model: DashboardModel): Suggestion[] {
   const uncachedRate = breakdown.historyUncachedRate;
   const uncachedPerRun = breakdown.historyUncachedTotal / runs;
   const mostlyUncached = uncachedRate !== null && uncachedRate >= 0.5;
+  // Some calls did not report their cache use: the uncached tokens are then the least there are.
+  const partial =
+    breakdown.historyCachedTotal + breakdown.historyUncachedTotal < 0.99 * tokens.bySource.history;
+  const uncachedBody = !uncachedRate
+    ? ""
+    : partial
+      ? ` On the calls that report their cache use, ${pct(uncachedRate)} of history is re-read uncached: at least ${fmtTokens(uncachedPerRun)} per run.`
+      : ` About ${fmtTokens(uncachedPerRun)} per run is re-read uncached, which compounds every turn unless pruned.`;
 
   if (
     share("history") >= 0.2 ||
@@ -857,15 +865,17 @@ export function buildSuggestions(model: DashboardModel): Suggestion[] {
       severity: growing || (uncachedRate ?? 0) >= 0.6 ? "high" : "medium",
       title: mostlyUncached
         ? `${pct(uncachedRate)} of history is read uncached`
-        : "History keeps growing",
+        : growing
+          ? "History keeps growing"
+          : "History fills the prompt",
       hint: growing
         ? uncachedRate
           ? "trending up, re-read at full price"
           : "trending up this period"
         : uncachedRate
           ? "re-read uncached, compounds each turn"
-          : "grows every turn, rarely pruned",
-      body: `Conversation history is ${pct(share("history"))} of input tokens (${fmtTokens(perRun("history"))} per run)${growing ? ", trending up this period" : ""}.${uncachedRate ? ` About ${fmtTokens(uncachedPerRun)} per run is re-read uncached, which compounds every turn unless pruned.` : ""}`,
+          : "sent again with every prompt",
+      body: `Conversation history is ${pct(share("history"))} of input tokens (${fmtTokens(perRun("history"))} per run)${growing ? ", trending up this period" : ""}.${uncachedBody}`,
       perRunTokens: perRun("history"),
       manual: "Add a summarization step",
       ratel: "prune dead history with Ratel",

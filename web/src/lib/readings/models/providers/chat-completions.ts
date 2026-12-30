@@ -316,11 +316,13 @@ function isJson(text: string): boolean {
 }
 
 function addUsage(a: ModelUsage, b: ModelUsage): ModelUsage {
-  const reported = a.cachedTokens !== undefined || b.cachedTokens !== undefined;
+  const cached = (a.cachedTokens ?? 0) + (b.cachedTokens ?? 0);
+  // A zero of the sum is a report only when both calls gave one: else part of the input is unknown.
+  const reported = a.cachedTokens !== undefined && b.cachedTokens !== undefined;
   return {
     inputTokens: a.inputTokens + b.inputTokens,
     outputTokens: a.outputTokens + b.outputTokens,
-    ...(reported ? { cachedTokens: (a.cachedTokens ?? 0) + (b.cachedTokens ?? 0) } : {}),
+    ...(reported || cached > 0 ? { cachedTokens: cached } : {}),
   };
 }
 

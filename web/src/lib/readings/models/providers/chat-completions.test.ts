@@ -476,6 +476,25 @@ test("a reported zero of cached tokens stays a zero, and an absent one stays abs
   assert.deepEqual(await usageOf(), { inputTokens: 100, outputTokens: 5 });
 });
 
+test("a retry reports a zero of cached tokens only when both answers did", async () => {
+  const cachedOf = async (first?: number, second?: number) => {
+    const usage = (cached?: number) => ({
+      prompt_tokens: 100,
+      completion_tokens: 5,
+      prompt_tokens_details: cached === undefined ? undefined : { cached_tokens: cached },
+    });
+    const { fetchImpl } = server(
+      completion({ content: "not json" }, { usage: usage(first) }),
+      completion({ content: '{"name":"x"}' }, { usage: usage(second) }),
+    );
+    const request = { system: "s", user: "u", maxTokens: 10, schema: SCHEMA };
+    return (await textModel(fetchImpl).complete(request)).usage;
+  };
+  assert.deepEqual(await cachedOf(undefined, 0), { inputTokens: 200, outputTokens: 10 });
+  assert.equal((await cachedOf(0, 0)).cachedTokens, 0);
+  assert.equal((await cachedOf(undefined, 80)).cachedTokens, 80);
+});
+
 test("a server that reports no usage gets an estimate, so a budget still moves", async () => {
   const { fetchImpl } = server(completion({ content: "twelve chars" }, { usage: null }));
   const reply = await textModel(fetchImpl).complete({

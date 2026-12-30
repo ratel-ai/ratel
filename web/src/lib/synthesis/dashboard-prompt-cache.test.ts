@@ -4,10 +4,16 @@ import { promptCacheUse } from "@/lib/synthesis/dashboard";
 
 /** RC-382: the share of the window's input tokens served from the prompt cache. */
 
-const totals = (cachedTokens: number, inputTokens: number, reportedInputTokens = inputTokens) => ({
+const totals = (
+  cachedTokens: number,
+  inputTokens: number,
+  reportedInputTokens = inputTokens,
+  reported = reportedInputTokens > 0,
+) => ({
   cachedTokens,
   inputTokens,
   reportedInputTokens,
+  reported,
 });
 
 test("the rate is cached over the input of the calls that reported their cache use", () => {
@@ -24,6 +30,7 @@ test("no input, or too little of it reported, says nothing", () => {
   assert.equal(promptCacheUse(totals(0, 0)), null);
   assert.equal(promptCacheUse(null), null);
   assert.equal(promptCacheUse(totals(40, 1_000, 49)), null);
+  assert.equal(promptCacheUse(totals(0, 1_000, 0, true)), null, "reported, but without its input");
 });
 
 test("the rate never passes 1, even if a row reports more cached than input", () => {

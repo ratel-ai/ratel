@@ -361,7 +361,7 @@ function rewriteItem({ count, href }: { count: number; href: string }): Attentio
 /** Each context source's row: a few words, and the share it is about. */
 const CONTEXT_ROWS: Partial<Record<ContextSource, { waste: string; share: string }>> = {
   tools: { waste: "Tools never called", share: "Tools fill the prompt" },
-  history: { waste: "History re-read uncached", share: "History keeps growing" },
+  history: { waste: "History re-read uncached", share: "History fills the prompt" },
   skills: { waste: "Skills on every prompt", share: "Skills on every prompt" },
   memory: { waste: "Memory to review", share: "Memory to review" },
 };

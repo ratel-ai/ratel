@@ -285,7 +285,7 @@ test("one description update reads in the singular; a context row without waste 
   assert.equal(items[0]!.title, "Description update ready");
   assert.deepEqual(
     [items[1]!.title, items[1]!.tone, items[1]!.figure],
-    ["History keeps growing", "info", { value: "30%", caption: "of context" }],
+    ["History fills the prompt", "info", { value: "30%", caption: "of context" }],
   );
   // Without a split there is no number to show, so no row.
   assert.equal(

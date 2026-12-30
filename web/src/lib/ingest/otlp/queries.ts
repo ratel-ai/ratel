@@ -311,6 +311,8 @@ export type PromptCacheTotals = {
   inputTokens: number;
   /** The input tokens of the calls that reported their cache use, a reported 0 included. */
   reportedInputTokens: number;
+  /** Some call reported its cache use, also one without its input tokens. */
+  reported: boolean;
 };
 
 /**
@@ -318,7 +320,8 @@ export type PromptCacheTotals = {
  * `events`, since `event_metrics` holds no cached count, over the same event
  * time (`coalesce(occurred_at, received_at)`, events_project_event_time_idx)
  * as {@link getDailyAggregates}. Unlike the history split, it counts every
- * cached token, a cached system prompt included.
+ * cached token, a cached system prompt included, but for a call without its
+ * input tokens: it has nothing to be a share of.
  */
 export async function getPromptCacheTotals(
   projectId: string,
@@ -329,9 +332,10 @@ export async function getPromptCacheTotals(
   const eventTime = sql`coalesce(${events.occurredAt}, ${events.receivedAt})`;
   const [row] = await db
     .select({
-      cachedTokens: sql<number>`coalesce(sum(${events.cachedTokens}), 0)::float8`,
+      cachedTokens: sql<number>`coalesce(sum(${events.cachedTokens}) filter (where ${events.inputTokens} > 0), 0)::float8`,
       inputTokens: sql<number>`coalesce(sum(${events.inputTokens}), 0)::float8`,
       reportedInputTokens: sql<number>`coalesce(sum(${events.inputTokens}) filter (where ${events.cachedTokens} is not null), 0)::float8`,
+      reported: sql<boolean>`coalesce(bool_or(${events.cachedTokens} is not null), false)`,
     })
     .from(events)
     .where(
@@ -345,6 +349,7 @@ export async function getPromptCacheTotals(
     cachedTokens: row?.cachedTokens ?? 0,
     inputTokens: row?.inputTokens ?? 0,
     reportedInputTokens: row?.reportedInputTokens ?? 0,
+    reported: row?.reported ?? false,
   };
 }
 

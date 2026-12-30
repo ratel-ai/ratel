@@ -227,7 +227,10 @@ test("the context breakdown says when cache use is not reported, never 0%", () =
       createElement(ContextBreakdown, { split: null, suggestions: [], promptCache }),
     );
   assert.match(html({ kind: "not_reported" }), /Your model calls do not report prompt cache use\./);
-  assert.match(html({ kind: "rate", rate: 0 }), /0%<\/span> of input served from the prompt cache/);
+  assert.match(
+    html({ kind: "rate", rate: 0 }),
+    />0%<\/span> of input served from the prompt cache/,
+  );
   assert.doesNotMatch(html(null), /prompt cache/);
 });
 
@@ -252,7 +255,7 @@ test("the context breakdown shows each source as a meter with its waste", () => 
         {
           source: "history",
           severity: "high",
-          title: "History keeps growing",
+          title: "History fills the prompt",
           hint: "",
           body: "History is 61% of input tokens.",
           perRunTokens: 180,

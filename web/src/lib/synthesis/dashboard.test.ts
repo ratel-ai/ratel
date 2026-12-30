@@ -267,8 +267,9 @@ test("history says it is read uncached only on calls that reported their cache u
   );
   assert.equal(silent.breakdown.historyUncachedRate, null, "not reported, not 100%");
   const [suggestion] = buildSuggestions(silent);
-  assert.equal(suggestion?.title, "History keeps growing");
-  assert.doesNotMatch(`${suggestion?.hint} ${suggestion?.body}`, /uncached/);
+  assert.equal(silent.trend.history, "flat");
+  assert.equal(suggestion?.title, "History fills the prompt", "nothing says that it grows");
+  assert.doesNotMatch(`${suggestion?.hint} ${suggestion?.body}`, /uncached|grow/);
 
   const zero = buildDashboardModel(
     [
@@ -280,6 +281,26 @@ test("history says it is read uncached only on calls that reported their cache u
     [DAY],
   );
   assert.equal(zero.breakdown.historyUncachedRate, 1, "a reported 0 is a real 0");
+});
+
+test("with part of the calls silent on their cache use, the uncached figure says whose it is", () => {
+  const partial = buildDashboardModel(
+    [
+      historyRow({
+        runs: 20,
+        spend: { skills: 0, tools: 0, history: 20_000, memory: 0, user_input: 0, unattributed: 0 },
+        splits: { tools_used: 0, tools_unused: 0, history_cached: 0, history_uncached: 20_000 },
+        historyUncachedReported: 1_000,
+      }),
+    ],
+    [DAY],
+  );
+  assert.match(
+    buildSuggestions(partial)[0]?.body ?? "",
+    /On the calls that report their cache use, 100% of history is re-read uncached: at least 50 per run/,
+  );
+  const [full] = buildSuggestions(buildDashboardModel([historyRow({ runs: 1 })], [DAY]));
+  assert.match(full?.body ?? "", /About 900 per run is re-read uncached/);
 });
 
 test("a waste share needs 5% of the window's input tokens behind it", () => {
