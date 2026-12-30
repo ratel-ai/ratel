@@ -61,7 +61,7 @@ depends on what the traces have says so in `inspect`, before the training.
 | `batches.ts` | The scorings of the candidates while a run trains: each one is kept, and leaves enough sandbox runs for the arms |
 | `arms.ts` | The two arms, `baseline` and the candidate: their budget, their start and their results |
 | `changed-cases.ts` | Pure: the cases that an arm made better or worse |
-| `page-model.ts`, `page-load.ts` | The Harness pages: their reads, and what they show in words. |
+| `page-model.ts`, `page-load.ts` | The Harness pages: their reads, and what they show in words. `gainOf` says what a run gained and if the test proves it. `runsOfPart` says which run the prompt or the playbook part opens with: the one that waits for a person, else the newest one |
 | `separation.ts` | Pure: whether two arms can be told apart (the exact sign test over the changed cases) |
 | `map-model.ts`, `map-load.ts` | The agent map: its parts, one fact for each and the suggestions that wait there (a proven candidate that did not ship, or an open fix). `FIX_PARTS` says which part each kind of fix changes. The page and `get_harness_map` read the same one |
 | `ship.ts` | "Approve and ship", one act: a prompt candidate is published with `publishPromptVersion` (one that is not in the Catalog cannot ship), a playbook becomes the one live playbook of the project. `withdrawPlaybook` takes it back. `livePlaybook` is what `GET /v1/agent-config` serves |

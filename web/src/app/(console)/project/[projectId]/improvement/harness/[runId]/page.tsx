@@ -1,7 +1,7 @@
 import { Page, PageBody } from "@ratel/design-system/page-header";
 import { TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
-import { HarnessRunSkeleton } from "@/components/console/harness/HarnessSkeletons";
+import { HarnessResultSkeleton } from "@/components/console/harness/HarnessSkeletons";
 import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { harnessCrumbs } from "@/lib/console/crumbs";
 import { HarnessRunBody, HarnessRunName } from "../harness-parts";
@@ -10,7 +10,7 @@ export const metadata = { title: "Harness run" };
 
 type HarnessRunPageProps = { params: Promise<{ projectId: string; runId: string }> };
 
-/** One harness run: the two arms side by side, the text that was learned and the changed cases. */
+/** One harness run: what it gained, what to ship, and how the test ran. */
 export default function HarnessRunPage({ params }: HarnessRunPageProps) {
   return (
     <Page>
@@ -25,7 +25,7 @@ export default function HarnessRunPage({ params }: HarnessRunPageProps) {
         crumbs={harnessCrumbs()}
       />
       <PageBody wide>
-        <Suspense fallback={<HarnessRunSkeleton />}>
+        <Suspense fallback={<HarnessResultSkeleton />}>
           {params.then((ids) => (
             <HarnessRunBody {...ids} />
           ))}

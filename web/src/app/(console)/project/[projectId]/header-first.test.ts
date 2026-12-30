@@ -95,8 +95,7 @@ import { FixesSkeleton } from "@/components/console/fixes/FixesSkeleton";
 import { HallucinationsSkeleton } from "@/components/console/hallucinations/HallucinationsSkeleton";
 import {
   HarnessMapSkeleton,
-  HarnessPartSkeleton,
-  HarnessRunSkeleton,
+  HarnessResultSkeleton,
 } from "@/components/console/harness/HarnessSkeletons";
 import { SummarySkeleton } from "@/components/console/health/v2/SummarySkeleton";
 import { OverviewSkeleton } from "@/components/console/home/OverviewSkeleton";
@@ -181,8 +180,8 @@ const HEADER_PAGES: readonly [string, Page, (props: never) => ReactNode, object?
   ["Improvements (to Fixes)", improvementPage, FixesSkeleton],
   ["Fixes", fixesPage, FixesSkeleton],
   ["Harness", harnessPage, HarnessMapSkeleton],
-  ["Harness part", harnessPartPage, HarnessPartSkeleton],
-  ["Harness run", harnessRunPage, HarnessRunSkeleton],
+  ["Harness part", harnessPartPage, HarnessResultSkeleton],
+  ["Harness run", harnessRunPage, HarnessResultSkeleton],
   ["Fix eval gate", fixEvalPage, FixEvalSkeleton],
   ["Adaptive ranking", rankingPage, RankingSkeleton],
   ["Intent graph", rankingGraphPage, RankingSkeleton],

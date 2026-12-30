@@ -258,10 +258,18 @@ function ofFix(projectId: string) {
   });
 }
 
-/** Where the open run is at work. Before it chose its method, a run without a Catalog prompt has no part. */
+/** The part that a run improves. Before it chose its method, a run without a Catalog prompt has none. */
+export function partOfRun({
+  methods: [method],
+  promptId,
+}: Pick<HarnessRunRow, "methods" | "promptId">): "prompt" | "playbook" | null {
+  if (method) return method === "ace" ? "playbook" : "prompt";
+  return promptId ? "prompt" : null;
+}
+
+/** Where the open run is at work. */
 function workOf(run: OpenRun): { part: PartId; work: PartWork } | null {
-  const [method] = run.methods;
-  const part = method ? (method === "ace" ? "playbook" : "prompt") : run.promptId ? "prompt" : null;
+  const part = partOfRun(run);
   if (!part) return null;
   const href = harnessRunHref(run.projectId, run.id);
   if (run.status === "scoring") {

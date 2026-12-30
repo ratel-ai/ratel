@@ -8,7 +8,9 @@ import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-da
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
 import { render, visibleText } from "@/lib/views/tasks/test-support";
 import { harnessEnabledForProject, harnessOrganizationIds } from "../gate";
+import type { Suggestion } from "../map-model";
 import { loadHarnessList, loadHarnessRunPage } from "../page-load";
+import { noRunText, runsOfPart } from "../page-model";
 import { getHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
 import { harnessArmResults, harnessRuns } from "../schema";
 import {
@@ -193,7 +195,7 @@ async function finish(
 const NEW_PROMPT = { baseline: "ffffffffpppp", prompt: "ppppppppfpii" };
 const PLAYBOOK = { baseline: "ffffffffpppp", playbook: "pfffffffpppp" };
 
-test("a finished run shows both arms with interval, cost, time, and the cases that changed", async () => {
+test("a finished run shows the gain first, then what to ship, and closed the interval of both arms cost, time, and the cases that changed", async () => {
   const t = await setup();
   const runId = await t.started();
   await finish(t, runId, NEW_PROMPT);
@@ -205,6 +207,19 @@ test("a finished run shows both arms with interval, cost, time, and the cases th
       ["prompt", 9, 10, 2],
     ],
   );
+  const at = (mark: string) => html.indexOf(mark);
+  assert.ok(at('data-summary="better"') >= 0 && at("data-summary") < at("data-to-ship"));
+  assert.ok(at("data-to-ship") < at("data-details") && at("Approve and ship") < at("data-details"));
+  assert.deepEqual(
+    [model.gain?.kind, model.gain?.headline],
+    ["better", "+57 points, better than the old prompt"],
+  );
+  assert.match(html, /text-success[^>]*data-gain="better"/);
+  assert.match(text, /Gained in the test Before 33% after 90%/);
+  assert.match(text, /The test proves it: 8 cases improved and 1 regressed/);
+  assert.match(text, /Test cases 8 better, 1 worse/);
+  assert.match(text, /Cost per answer \$0\.00077, was \$0\.00077/);
+  assert.match(text, /Read this before you ship: 1 case got worse Where is order 8\?/);
   assert.equal(html.match(/data-interval/g)?.length, 2);
   assert.match(text, /95% interval: 14% to 61%/);
   assert.match(text, /\$0\.00077/);
@@ -224,14 +239,16 @@ test("a finished run shows both arms with interval, cost, time, and the cases th
   await finish(t, other, PLAYBOOK);
   const close = await t.view(other);
   assert.equal(close.model.arms?.[1]?.verdict?.kind, "close");
-  assert.match(
-    close.text,
-    /Too close to the baseline to separate: 1 case improved and 0 regressed/,
-  );
+  assert.match(close.text, /Too close to separate: 1 case improved and 0 regressed/);
   assert.match(
     close.text,
     /This test of 12 cases is too small to prove a gain of this size: with 0 regressed, at least 6 must improve/,
   );
+  // An unproven gain does not look like a success.
+  assert.match(close.text, /\+9 points, not proven/);
+  assert.match(close.html, /data-summary="close"/);
+  assert.doesNotMatch(close.text, /Gained in the test/);
+  assert.doesNotMatch(close.html, /text-success|bg-success(?!-)/);
   assert.deepEqual(close.model.agentAnswers, { training: 0, test: 24 });
   assert.match(close.text, /Agent answers: 0 to learn, 24 to test/);
 });
@@ -244,7 +261,7 @@ test("a new prompt that is not in the Catalog is copied, not shipped", async () 
   assert.equal(model.prompt?.inCatalog, false);
   assert.match(model.prompt?.text ?? "", /Look up the order first\./);
   assert.match(text, /Copy the text into your agent, or add the prompt to the Catalog/);
-  assert.match(html, /Copy the new prompt/);
+  assert.match(text, /Copy the prompt/);
   assert.match(html, /catalogs\/prompts\?new=1/);
   assert.doesNotMatch(text, /Approve and ship/);
 });
@@ -261,6 +278,7 @@ test("the learned text is with the score, under a note that a person must read i
   assert.match((await t.view(other)).text, /Say the delivery date\./);
   assert.match(text, /A person must read this text before it goes live/);
   assert.match(text, /learned to hide/);
+  assert.ok(html.indexOf("data-must-read") < html.indexOf("Approve and ship"));
 });
 
 test("a candidate has Approve and ship until it is live, and a support session has no button", async () => {
@@ -270,6 +288,7 @@ test("a candidate has Approve and ship until it is live, and a support session h
   const before = await t.view(runId);
   assert.equal(before.text.match(/Approve and ship/g)?.length, 1);
   assert.match(before.html, /Copy as Markdown/);
+  assert.match(before.html, /data-to-ship/);
   assert.ok(before.html.includes(CONFIG_URL));
   const locked = visibleText(
     render(
@@ -307,6 +326,10 @@ test("a candidate has Approve and ship until it is live, and a support session h
   const { text } = await t.view(runId);
   assert.match(text, /Live: version 1, shipped/);
   assert.equal(before.model.live, null);
+  // The live result takes the place of what to ship.
+  const shipped = await t.view(runId);
+  assert.doesNotMatch(shipped.html, /data-to-ship/);
+  assert.match(text, /The lessons that you shipped/);
   assert.match(text, /On live traffic/);
   assert.match(text, /Not enough data\. 0 of 20 scored runs/);
   assert.match(text, /Predicted by the eval 33% 42%/);
@@ -337,12 +360,63 @@ test("a stand-in agent is named with its fidelity, and unreliable scores name no
     },
   });
   const { model, text } = await t.view(runId);
-  assert.match(text, /A stand-in agent made these scores, not your own agent/);
+  assert.match(text, /A stand-in agent made the scores, not your own agent/);
   assert.match(text, /in 9 of 12 cases \(75%\)/);
   assert.match(text, /made up 45% of the tool answers/);
   assert.match(text, /5 of 12 cases are long tasks, scored on one step each/);
-  assert.match(text, /The scores are not reliable/);
+  assert.ok(text.indexOf("The scores are not reliable") < text.indexOf("Measured in the test"));
+  assert.match(text, /Not a result/);
+  assert.equal(model.gain?.kind, "unreliable");
+  assert.doesNotMatch(text, /Gained in the test|points|better than/);
   assert.ok(model.arms?.every(({ verdict }) => verdict === null));
+});
+
+test("a run with no candidate says so, with what it tried, and has nothing to ship", async () => {
+  const t = await setup();
+  const runId = await t.started();
+  await updateHarnessRun(
+    runId,
+    {
+      status: "completed",
+      methods: ["gepa"],
+      outcomeCode: "no_candidate",
+      outcomeMessage: "The run found nothing better than the agent as it is.",
+      progress: { gepa: { phase: "done", steps: 3, state: { proposals: [{}, {}, {}] } } },
+    },
+    t.db,
+  );
+  const { model, html, text } = await t.view(runId);
+  assert.match(text, /No candidate .*nothing better than the agent as it is/);
+  assert.match(text, /Prompts tried 3/);
+  assert.equal(model.gain, null);
+  assert.doesNotMatch(html, /data-to-ship|data-gain|Approve and ship/);
+});
+
+test("a part opens with the result that waits, else with its newest run, else with the reason", async () => {
+  const t = await setup();
+  const [prompt, playbook] = [await t.started(), await t.started({ promptId: null })];
+  await updateHarnessRun(prompt, { status: "completed", methods: ["gepa"] }, t.db);
+  await updateHarnessRun(playbook, { status: "completed", methods: ["ace"] }, t.db);
+  const newer = await t.started();
+  const { runs } = await loadHarnessList(PROJECT_ID, t.db, {
+    db: t.db,
+    costs: async () => new Map(),
+  });
+  const ids = ({ runId, earlier }: ReturnType<typeof runsOfPart>) => [
+    runId,
+    earlier.map(({ id }) => id),
+  ];
+  assert.deepEqual(ids(runsOfPart("prompt", runs, [])), [newer, [prompt]]);
+  assert.deepEqual(ids(runsOfPart("prompt", runs, [{ runId: prompt } as Suggestion])), [
+    prompt,
+    [newer],
+  ]);
+  assert.deepEqual(ids(runsOfPart("playbook", runs, [])), [playbook, []]);
+  const only = (part: string) => runs.filter((run) => run.part === part);
+  assert.deepEqual(ids(runsOfPart("playbook", only("prompt"), [])), [null, []]);
+  assert.match(noRunText("playbook", only("prompt")), /playbook was not trained.*GEPA/);
+  assert.match(noRunText("prompt", only("playbook")), /prompt was not trained.*ACE/);
+  assert.match(noRunText("prompt", []), /No run has finished yet/);
 });
 
 test("the list has each run with its state, methods and date, and an open run its progress", async () => {

@@ -46,11 +46,19 @@ const COLUMNS: readonly Column<RunListRow>[] = [
 ];
 
 /** The history: the runs of the project, the newest first, closed until a person asks for them. */
-export function HarnessRuns({ runs, canStart }: { runs: RunListRow[]; canStart: boolean }) {
+export function HarnessRuns({
+  runs,
+  canStart,
+  title = "Runs",
+}: {
+  runs: RunListRow[];
+  canStart: boolean;
+  title?: string;
+}) {
   const router = useRouter();
   useRefreshWhile(runs.some(({ state }) => state.open));
   return (
-    <Disclosure title="Runs" hint={String(runs.length)}>
+    <Disclosure title={title} hint={String(runs.length)}>
       <DataTable
         caption="Harness runs"
         columns={COLUMNS}

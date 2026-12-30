@@ -1,6 +1,7 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { Section } from "@ratel/design-system/section";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import type { MapPart, Suggestion } from "@/lib/views/harness/map-model";
 
 /** A part of the agent: its facts, and the suggestions with a link to where a person acts on each. */
@@ -9,6 +10,46 @@ export function PartView({ part, fixesComplete }: { part: MapPart; fixesComplete
     <>
       <PartFacts part={part} />
       <PartFixes suggestions={part.suggestions} fixesComplete={fixesComplete} />
+    </>
+  );
+}
+
+/**
+ * A part that a run can improve: what is live now in one line, the result of a run (`children`), and
+ * the suggestions that this result does not show.
+ */
+export function LearnedPartView({
+  part,
+  runId,
+  noRun,
+  fixesComplete,
+  children,
+}: {
+  part: MapPart;
+  /** The run in `children`. */
+  runId: string | null;
+  /** Why there is no run to show. */
+  noRun: string | null;
+  fixesComplete: boolean;
+  children?: ReactNode;
+}) {
+  const others = part.suggestions.filter((one) => one.runId === null || one.runId !== runId);
+  return (
+    <>
+      <p className="text-ui text-fg-muted" data-live-now="">
+        {part.known ? "Live now: " : ""}
+        {part.fact}
+        {part.work ? ` (${part.work.label}: ${part.work.text})` : ""}
+      </p>
+      {noRun ? (
+        <p className="max-w-3xl text-sm text-fg-muted" data-no-run="">
+          {noRun}
+        </p>
+      ) : null}
+      {children}
+      {others.length > 0 || !fixesComplete ? (
+        <PartFixes suggestions={others} fixesComplete={fixesComplete} />
+      ) : null}
     </>
   );
 }

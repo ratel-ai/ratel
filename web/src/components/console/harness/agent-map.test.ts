@@ -13,7 +13,7 @@ import {
 import { render, visibleText } from "@/lib/views/tasks/test-support";
 import { HarnessHome } from "./HarnessHome";
 import { stepsOf } from "./map-layout";
-import { PartView } from "./PartView";
+import { LearnedPartView, PartView } from "./PartView";
 
 const suggestion = (id: string, over: Partial<Suggestion> = {}): Suggestion => ({
   id,
@@ -150,4 +150,20 @@ test("an open part shows its facts and its fixes, or says that there are none", 
   assert.match(visibleText(html), /Do a .*Seen in 14 tasks/);
   assert.match(html, /href="\/fixes\/a"/);
   assert.match(visibleText(view({})), /No suggestions for this part now/);
+});
+
+test("the prompt part has what is live, its run, and only the suggestions that the run does not show", () => {
+  const shown = suggestion("shown", { source: "harness", runId: "run-1" });
+  const [part] = mapOf({ prompt: { suggestions: [shown, suggestion("edit")] } }).parts;
+  assert.ok(part);
+  const view = (runId: string | null, noRun: string | null) =>
+    visibleText(
+      render(
+        createElement(LearnedPartView, { part, runId, noRun, fixesComplete: true }, "THE RUN"),
+      ),
+    );
+  const text = view("run-1", null);
+  assert.match(text, /Live now: fact of prompt .*THE RUN.*1 suggestion .*Do edit/);
+  assert.doesNotMatch(text, /Do shown/);
+  assert.match(view(null, "The prompt was not trained."), /The prompt was not trained\./);
 });

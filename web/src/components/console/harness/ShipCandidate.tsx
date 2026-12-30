@@ -30,33 +30,33 @@ export function ShipCandidate({
   projectId,
   ship,
   allowed,
+  proven,
 }: {
   projectId: string;
   ship: ShipView;
   /** False in a support session, which changes nothing. */
   allowed: boolean;
+  /** Whether the test proves a gain. Without it, the button is not the main act of the page. */
+  proven: boolean;
 }) {
   const input = { projectId, candidateId: ship.candidateId };
   const live = ship.state === "live";
   return (
-    <div
-      className="flex flex-wrap items-center gap-x-3 gap-y-2 text-ui text-fg-muted"
-      data-ship={ship.state}
-    >
+    <div className="contents text-ui text-fg-muted" data-ship={ship.state}>
       {ship.shippedAt ? (
         <StatusDot
           tone={live ? "success" : "neutral"}
           label={`${live ? "Live" : "Not live now"}: version ${ship.version}, shipped ${formatTimestamp(ship.shippedAt)}${ship.endedAt ? `, ended ${formatTimestamp(ship.endedAt)}` : ""}`}
         />
       ) : null}
-      {ship.reason ? <span>{ship.reason}</span> : null}
+      {ship.reason ? <p className="w-full">{ship.reason}</p> : null}
       {ship.canShip && allowed ? (
         <Confirm
           open={ship.shippedAt ? "Ship again" : "Approve and ship"}
           confirm="Approve and ship"
-          variant="primary"
+          variant={proven ? "primary" : "secondary"}
           {...ABOUT[ship.kind]}
-          question="Did you read the full text and the regressed cases?"
+          question={`${proven ? "" : "The test does not prove that this is better. "}Did you read the full text and the cases that got worse?`}
           failed={{ title: "Not shipped", message: "Nothing was shipped. Try again." }}
           act={() => shipHarnessCandidateAction(input)}
         />

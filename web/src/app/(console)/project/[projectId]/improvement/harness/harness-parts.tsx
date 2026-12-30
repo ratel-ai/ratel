@@ -4,7 +4,7 @@ import { z } from "zod";
 import { HarnessHome } from "@/components/console/harness/HarnessHome";
 import { HarnessRuns } from "@/components/console/harness/HarnessRuns";
 import { HarnessRunView } from "@/components/console/harness/HarnessRunView";
-import { PartView } from "@/components/console/harness/PartView";
+import { LearnedPartView, PartView } from "@/components/console/harness/PartView";
 import { StartRunDialog } from "@/components/console/harness/StartRunDialog";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { BASE_URL } from "@/lib/platform/app-config";
@@ -14,6 +14,7 @@ import { harnessEnabledForProject } from "@/lib/views/harness/gate";
 import { loadAgentMap } from "@/lib/views/harness/map-load";
 import { isPartId, PART_TITLES } from "@/lib/views/harness/map-model";
 import { loadHarnessList, loadHarnessRunPage } from "@/lib/views/harness/page-load";
+import { noRunText, runsOfPart } from "@/lib/views/harness/page-model";
 
 /**
  * The server side of the Harness pages (`harness`, ADR-0039): the project comes from the console
@@ -74,11 +75,33 @@ export async function HarnessPartName({ projectId, part }: PartIds) {
   return PART_TITLES[part];
 }
 
+/**
+ * The parts that a run can improve show the result that waits, or the newest run, as the page of
+ * that run does. Each other part has its facts and its open fixes.
+ */
 export async function HarnessPartBody({ projectId, part }: PartIds) {
   const map = await readMap(projectId);
   const found = map.parts.find(({ id }) => id === part);
   if (!found) notFound();
-  return <PartView part={found} fixesComplete={map.fixesComplete} />;
+  const { fixesComplete } = map;
+  if (found.id !== "prompt" && found.id !== "playbook") {
+    return <PartView part={found} fixesComplete={fixesComplete} />;
+  }
+  const { runs, canChange } = await readList(projectId);
+  const { runId, earlier } = runsOfPart(found.id, runs, found.suggestions);
+  return (
+    <LearnedPartView
+      part={found}
+      runId={runId}
+      noRun={runId ? null : noRunText(found.id, runs)}
+      fixesComplete={fixesComplete}
+    >
+      {runId ? <HarnessRunBody projectId={projectId} runId={runId} /> : null}
+      {earlier.length > 0 ? (
+        <HarnessRuns title="Other runs" runs={earlier} canStart={canChange} />
+      ) : null}
+    </LearnedPartView>
+  );
 }
 
 type RunIds = { projectId: string; runId: string };
