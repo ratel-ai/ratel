@@ -34,7 +34,6 @@ runRql(compiled, { projectId }, deps?):
 | `domain/page-filter.ts` | pure: `RqlPageFilter` (the console's trace filter, trace properties included), its conditions on `rql.traces`, and the values it keeps of each list for `each` |
 | `domain/properties.ts` | pure: `RqlProperties` (the project's indexed and detected names, which the caller reads: the compiler has no database), `propertyRefusal` (a name over 100 characters, a column property such as `user` with its column as the fix, a name that is not indexed) and `notIndexed` (code `property_not_indexed`: the name and the fix. A detected name gets "index it in project settings". A name the detected names leave out gets "Ratel has not seen the property yet", a near name if one exists, and no Settings link. Without the detected names, the refusal says only "not indexed") and `customAttributeRefusal` (`attributes['key']` of a key of the project's own in `WHERE`, `GROUP BY` or `HAVING`, read through an alias or a position: `property_not_indexed` with the fix "index it, then write `properties['key']`", or `attribute_is_property` when it is indexed; a select reads it with no index; a key no one can index, an instrumentation or a content key, is not refused). `"any"` is a check of the shape alone (an alert's columns at save, an old widget's chart): every name reads, and each run checks the project's names again |
 | `domain/safe-keys.ts` | pure: `SAFE_ATTRIBUTE_KEYS`, the attribute keys that read with no content access |
-| `domain/error-code.ts` | pure: the form of a code for `error.type` and `exception.type` with no content access. RQL, the steps of a funnel and the MCP tools share it |
 | `domain/content-access.ts` | pure: `RqlContentAccess` and `refuseWithheldContent(select, properties, access)`, the one check of what a query may read of captured text (section "Content access"). `tests/content-access.test.ts` |
 | `domain/window.ts`, `domain/compile.ts`, `domain/errors.ts` | the window rules; parse and check in one call; the error codes and `nearestName` (edit distance) |
 | `domain/describe.ts` | pure: the schema description (tables, columns, functions, operators, limits, rules, examples), and with the project's properties a `properties` part: the indexed names, apart the detected ones, and a note |
@@ -96,9 +95,7 @@ says who reads. The check runs one time, after the parse and the types, on the w
   - A safe key: an exact name in `SAFE_ATTRIBUTE_KEYS` (`domain/safe-keys.ts`). By its convention, it
     holds a name, an id, a code, a number or a flag: `gen_ai.tool.name`, `error.type`,
     `service.version`. `describe_rql_schema` gives the list as `safeAttributeKeys`. A new key goes on the
-    list only when its convention says that it never holds free text. `error.type` and `exception.type`
-    read as a code: a value that is not one short word reads as `(withheld)` in each clause
-    (`domain/error-code.ts`).
+    list only when its convention says that it never holds free text.
   - A trace property that the project indexed: `properties['app.plan']`, and `attributes['app.plan']` of
     the same name. An organization admin decides what is indexed. The page filter reads the indexed names
     only, for each caller. A check with no project (the save of an alert) knows no indexed name, so an own

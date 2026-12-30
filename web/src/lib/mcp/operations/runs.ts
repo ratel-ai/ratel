@@ -5,14 +5,13 @@ import { invalidParams, notFound } from "@/lib/mcp/errors";
 import {
   type ContentAccessDeps,
   contentHint,
-  errorTypeFor,
   experimentAttributesFor,
   mayReadContent,
   readContentOptIn,
   withheldMarker,
 } from "@/lib/mcp/operations/content-access";
 import { projectScoped } from "@/lib/mcp/operations/params";
-import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
+import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { capRows, limitParam, round, TruncationTracker } from "@/lib/mcp/serialize";
 import {
   type ResolvedWindow,
@@ -496,12 +495,7 @@ function spanToolName(span: Pick<OtelSpan, "name" | "spanClass" | "attributes">)
  * search it ran. Fields that do not apply are omitted rather than sent as null,
  * and the search's text only when the caller may read captured text.
  */
-export function spanFacts(
-  span: OtelSpan,
-  tracker: TruncationTracker,
-  content: boolean,
-  auth: OperationContext["auth"],
-) {
+export function spanFacts(span: OtelSpan, tracker: TruncationTracker, content: boolean) {
   const failed = span.statusCode === 2;
   const tool = spanToolName(span);
   const cost = toNumber(span.costUsd);
@@ -511,7 +505,7 @@ export function spanFacts(
     ...(span.model ? { model: span.model } : {}),
     ...(tool ? { toolName: tool } : {}),
     ...(cost !== null && cost > 0 ? { costUsd: round(cost, 6) } : {}),
-    ...(errorType ? { errorType: errorTypeFor(errorType, content, auth) } : {}),
+    ...(errorType ? { errorType } : {}),
     ...(content && span.searchQuery
       ? { searchQuery: tracker.text(span.searchQuery, STEP_TITLE_CHARS) }
       : {}),
@@ -613,7 +607,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
             ...(summary.answerMissing ? { answerMissing: summary.answerMissing } : {}),
             contentCaptured: summary.contentCaptured,
             ...withheldMarker(content),
-            runError: errorTypeFor(summary.runError, content, ctx.auth),
+            runError: summary.runError,
             totals: { ...summary.totals, costUsd: round(summary.totals.costUsd, 6) },
             steps: summary.steps.map((step) => ({
               spanId: step.id,
@@ -624,9 +618,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
               offsetMs: round(step.offsetMs, 1),
               durationMs: round(step.durationMs, 1),
               failed: step.failed,
-              ...(step.errorType
-                ? { errorType: errorTypeFor(step.errorType, content, ctx.auth) }
-                : {}),
+              ...(step.errorType ? { errorType: step.errorType } : {}),
             })),
             hiddenStepCount: summary.hiddenStepCount,
             spansTruncated: load.truncated,
@@ -729,7 +721,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
             outputTokens: span.outputTokens,
             cachedTokens: span.cachedTokens,
             reasoningTokens: span.reasoningTokens,
-            ...spanFacts(span, tracker, content, ctx.auth),
+            ...spanFacts(span, tracker, content),
             ...(span.searchTarget ? { searchTarget: span.searchTarget } : {}),
             experimentName: span.experimentName,
             experimentArm: span.experimentArm,

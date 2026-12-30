@@ -8,7 +8,6 @@ import { READ_ONLY_SCOPES } from "@/lib/platform/api-keys/scopes";
 import { seedSpans } from "@/lib/platform/clickhouse/seed/test-support";
 import { warmParser } from "@/lib/synthesis/rql/adapters/pgsql-ast-parser";
 import { RQL_VERSION } from "@/lib/synthesis/rql/compile";
-import { WITHHELD_VALUE } from "@/lib/synthesis/rql/domain/error-code";
 import { alertWriteOperations } from "./alerts";
 import { dashboardReadOperations, dashboardWriteOperations } from "./dashboards";
 import { rqlOperations } from "./rql";
@@ -30,7 +29,6 @@ import {
 
 const TRACE = "a".repeat(32);
 const SECRET = "synthetic-captured-text";
-const SECRET_ERROR = `Failed: ${SECRET}`;
 const ARGUMENTS = "attributes['gen_ai.tool.call.arguments']";
 const RESULT = "attributes['gen_ai.tool.call.result']";
 
@@ -342,58 +340,4 @@ test("the other kinds of query follow the access of an API key, also in a stored
     await ask("query_monitoring", { query: captured.funnel }, CONTENT_KEY),
     "opt-in off",
   );
-});
-
-test("an error type reads as a code with no content access, in each clause", async () => {
-  optIn(true);
-  const at = new Date(NOW.getTime() - 3_600_000);
-  await seedSpans([
-    {
-      id: randomUUID(),
-      projectId: PROJECT,
-      traceId: TRACE,
-      spanId: "2".padStart(16, "0"),
-      name: "step",
-      kind: 1,
-      spanClass: "other",
-      startedAt: at,
-      endedAt: at,
-      durationMs: 1,
-      statusCode: 2,
-      attributes: { "error.type": SECRET_ERROR, "exception.type": SECRET_ERROR },
-    },
-  ]);
-  const run = async (query: string, auth: McpAuthContext) =>
-    rows(await ask("run_rql", { text: query }, auth));
-  const type = "attributes['error.type']";
-  const list = `select ${type} as type from events where ${type} is not null order by type`;
-  const nested = `select t.type as type from (select ${type} as type from events) as t where t.type is not null order by type`;
-  const grouped = `select ${type} as type, count(*) as n from events where ${type} is not null group by ${type} order by type`;
-  for (const [text, more] of [
-    [list, []],
-    [nested, []],
-    [grouped, [1]],
-  ] as const) {
-    assert.deepEqual(await run(text, READ_KEY), [
-      [WITHHELD_VALUE, ...more],
-      ["timeout", ...more],
-    ]);
-    assert.deepEqual(await run(text, personAuth()), [
-      [SECRET_ERROR, ...more],
-      ["timeout", ...more],
-    ]);
-  }
-  for (const where of [
-    `${type} = '${SECRET_ERROR}'`,
-    `${type} like '%${SECRET}%'`,
-    `${type} >= 'Fa' and ${type} < 'Fb'`,
-  ]) {
-    const count = `select count(*) as n from events where ${where}`;
-    assert.deepEqual(await run(count, READ_KEY), [[0]], where);
-    assert.deepEqual(await run(count, personAuth()), [[1]], where);
-  }
-  // A filter on this key needs an index, so only a select reads it.
-  const other = "select attributes['exception.type'] as type from events where name = 'step'";
-  assert.deepEqual(await run(other, READ_KEY), [[WITHHELD_VALUE]]);
-  assert.deepEqual(await run(other, personAuth()), [[SECRET_ERROR]]);
 });
