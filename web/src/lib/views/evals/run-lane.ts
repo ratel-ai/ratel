@@ -15,11 +15,15 @@ export type EvalRunsLaneDeps = {
   step: (run: OpenRun, deadline: Date) => Promise<boolean>;
   onError: (run: OpenRun, error: unknown) => void;
   now: () => number;
+  /** The runs of one project that a process steps at the same time (`EVAL_RUNS_PER_PROJECT`). */
+  runsPerProject: number;
 };
 
 /**
- * The loops of one process. A loop steps one run at a time and a project has at most one loop, so a
- * slow judge holds the runs of its own project only. The other loops go on with the other projects.
+ * The loops of one process that take the first run of a project. A loop steps one run at a time. A
+ * project with more open runs takes more loops, up to its limit, but only from the
+ * `runsPerProject - 1` extra ones that all projects share. So a slow judge holds the runs of its own
+ * project only, and these loops go on with the other projects.
  */
 export const EVAL_RUN_LOOPS = 4;
 /** The open runs that one pass of a loop reads. */
@@ -32,29 +36,40 @@ const REST_MS = 2_000;
 const REST_AFTER_FAILURE_MS = 60_000;
 
 export function evalRunsLane(deps: EvalRunsLaneDeps): WorkerLane {
-  /** The projects whose run is in a step of this process. */
-  const busy = new Set<string>();
+  /** The runs that are in a step of this process, by project. */
+  const busy = new Map<string, Set<string>>();
+  const extraLoops = Math.max(0, deps.runsPerProject - 1);
   /** The time from which a run takes its next step. */
   const restsUntil = new Map<string, number>();
 
+  /** Whether the project may take one more loop: its first one, or a free extra one. */
+  const hasLoop = (ofProject: ReadonlySet<string>) => {
+    if (ofProject.size === 0) return true;
+    const used = [...busy.values()].reduce((sum, runs) => sum + Math.max(0, runs.size - 1), 0);
+    return ofProject.size < deps.runsPerProject && used < extraLoops;
+  };
+
   const step = async (run: OpenRun, deadline: Date) => {
     const { id, projectId } = run;
-    if (busy.has(projectId) || (restsUntil.get(id) ?? 0) > deps.now()) return;
-    busy.add(projectId);
+    const ofProject = busy.get(projectId) ?? new Set<string>();
+    if (ofProject.has(id) || !hasLoop(ofProject)) return;
+    if ((restsUntil.get(id) ?? 0) > deps.now()) return;
+    busy.set(projectId, ofProject.add(id));
     let rest = REST_AFTER_FAILURE_MS;
     try {
       if (await deps.step(run, deadline)) rest = REST_MS;
     } catch (error) {
       deps.onError(run, error);
     } finally {
-      busy.delete(projectId);
+      ofProject.delete(id);
+      if (ofProject.size === 0) busy.delete(projectId);
       restsUntil.set(id, deps.now() + rest);
     }
   };
 
   return {
     name: "eval_runs",
-    concurrency: EVAL_RUN_LOOPS,
+    concurrency: EVAL_RUN_LOOPS + extraLoops,
     roles: ["worker", "all"],
     step: async () => {
       if (!deps.offForAll()) {

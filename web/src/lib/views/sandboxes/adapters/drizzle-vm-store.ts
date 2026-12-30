@@ -1,9 +1,9 @@
 import { and, asc, desc, eq, gt, inArray, lt, ne, or, sql } from "drizzle-orm";
-import type { UsageCheck, UsageRefusal } from "@/lib/contracts/usage-limits";
+import type { UsageRefusal } from "@/lib/contracts/usage-limits";
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 import { VM_START_TIMEOUT_MS } from "../ports/sandbox-provider";
-import type { RunVm, VmClaim, VmStartCounts, VmStore } from "../ports/vm-store";
+import type { RunVm, VmClaim, VmStartCheck, VmStore } from "../ports/vm-store";
 import { sandboxRuns, sandboxVms } from "../schema";
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "update" | "transaction">;
@@ -41,16 +41,12 @@ export function createDrizzleVmStore(db: Db): VmStore {
           await assign(tx, claim.runId, warm.id);
           return { ok: true as const, vm: toVm(warm), isNew: false };
         }
-        if (claim.whenFull === "queue") {
-          const [full] = await tx
-            .select({ id: sandboxVms.id })
-            .from(sandboxVms)
-            .where(live)
-            .limit(1);
-          if (full) return { ok: false as const, busy: true as const };
-        }
-        const started = await countedStart(tx, claim, check);
-        if (!started.ok) return started;
+        const full = claim.whenFull === "queue" ? await tx.$count(sandboxVms, live) : 0;
+        const busy = { ok: false as const, busy: true as const };
+        if (full >= (claim.maxVms ?? 1)) return busy;
+        const started = await countedStart(tx, claim, (starts) => check(starts, full > 0));
+        // The run can wait for a place in a live VM, so a used budget does not refuse it.
+        if (!started.ok) return full > 0 ? busy : started;
         await assign(tx, claim.runId, started.vm.id);
         return { ...started, isNew: true };
       });
@@ -147,7 +143,7 @@ async function lockProject(tx: Tx, projectId: string) {
 async function countedStart(
   tx: Tx,
   start: Pick<VmClaim, "projectId" | "versionId" | "now">,
-  check: (starts: VmStartCounts) => Promise<UsageCheck>,
+  check: VmStartCheck,
 ): Promise<{ ok: true; vm: RunVm } | UsageRefusal> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('sandbox_vms:account', 0))`);
   const today = sql`${sandboxVms.startedAt} >= date_trunc('day', now(), 'UTC')`;

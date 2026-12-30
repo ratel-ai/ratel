@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { getConfig } from "@/config";
 import { getDb } from "@/lib/platform/db/client";
 import { withProjectLogContext } from "@/lib/platform/project-log-context";
 import { publicUrl } from "@/lib/platform/public-url";
@@ -59,6 +60,7 @@ export function experimentDeps(): ExperimentDeps {
     mcpServers: mcpServerPort(mcpEvalDeps),
     judge: judgeDeps(),
     now: () => new Date(),
+    runsPerProject: getConfig().sandboxes.evalRunsPerProject,
   };
 }
 

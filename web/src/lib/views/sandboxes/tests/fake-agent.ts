@@ -20,7 +20,7 @@ export type AgentScript = {
    * The answer of `POST /ratel/run` (HTTP mode), or the exit code of curl when it has none. A
    * function gets the run request. `hang`: the call never ends.
    */
-  answer?: Answer | ((request: unknown) => Answer) | "hang";
+  answer?: Answer | ((request: unknown) => Answer | "hang") | "hang";
   /** The end of the command (command mode). */
   command?: { exitCode: number; stdout?: string; stderr?: string };
   logs?: string;
@@ -106,8 +106,8 @@ export function scriptAgent(provider: FakeProvider, script: AgentScript = {}) {
     if (command.includes("/ratel/run")) {
       const body = request === undefined ? undefined : JSON.parse(request);
       requests.push(body);
-      if (script.answer === "hang") return new Promise<ExecResult>(() => {});
       const scripted = typeof script.answer === "function" ? script.answer(body) : script.answer;
+      if (scripted === "hang") return new Promise<ExecResult>(() => {});
       const answer = scripted ?? { status: 200, body: '{"output":{"reply":"refunded"}}' };
       if ("curlExit" in answer) return ok("", answer.curlExit, "curl: failed\n");
       return ok(`${answer.body}\n${answer.status}`);

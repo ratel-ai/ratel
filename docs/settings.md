@@ -302,6 +302,7 @@ Model overrides; unset, each job uses its own default.
 | `SANDBOX_ORG_SOURCE_BUILDS_PER_DAY` | `sandboxes.limits.sandbox_org_source_builds_per_day` | `50` | Builds from source of all projects of one organization per day. |
 | `SANDBOX_VM_IDLE_SECONDS` | `sandboxes.vmIdleSeconds` | `300` | A run VM with no run for this time is deleted. |
 | `SANDBOX_KEEP_VERSIONS` | `sandboxes.keepVersions` | `5` | The ready versions of each sandbox that keep their snapshots. The sweep retires each older version that no eval and no run holds, and deletes its snapshot (`snapshot-sweep.ts`). |
+| `EVAL_RUNS_PER_PROJECT` | `sandboxes.evalRunsPerProject` | `4` | The eval runs of one project that go on at the same time. A process steps this many runs of a project at once, and a sandbox version gets one VM (4 trials) for each of its open runs, up to this number. An extra VM starts only while less than half of each VM start budget is used. 1: one run after the other, on one VM. At most 5: a project has at most 20 open trials. |
 | `MCP_EVALS_ON_LOCAL_DOCKER` | `sandboxes.mcpEvalsOnLocalDocker` | off | Lets evals of MCP servers run on `local-docker`, which applies no network policy to a VM: only the gateway of each server container closes its network. For development and proof only. Values: `true`, `1`, `false` or `0`. |
 
 ## Agents

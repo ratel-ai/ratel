@@ -673,6 +673,35 @@ test("a queued start does not start a second VM when the VM of the version is fu
   );
 });
 
+test("queued starts get one more VM each time the VMs are full, up to the number that they ask for", async () => {
+  const t = await setup({ agent: { answer: "hang" } });
+  await t.makeReady();
+  const queued = () => t.start({}, { message: "case" }, { whenVmFull: "queue", maxVms: 2 });
+  const started = await Promise.all(Array.from({ length: 10 }, queued));
+  assert.equal(started.filter((one) => one.ok).length, 2 * MAX_RUNS_PER_VM);
+  for (const one of started) assert.ok(one.ok || one.reason === "vm_busy");
+  assert.equal(t.provider.starts.length, 2);
+});
+
+test("an extra VM takes a unit only from the first half of a budget. After that the start waits for a place", async () => {
+  for (const limit of [
+    "sandbox_vm_starts_per_day",
+    "sandbox_org_vm_starts_per_day",
+    "sandbox_account_vm_starts_per_minute",
+  ] as const) {
+    const t = await setup({
+      agent: { answer: "hang" },
+      limits: { [limit]: 4 },
+    });
+    await t.makeReady();
+    const queued = () => t.start({}, { message: "case" }, { whenVmFull: "queue", maxVms: 5 });
+    const started = await Promise.all(Array.from({ length: 12 }, queued));
+    assert.equal(t.provider.starts.length, 2, limit);
+    const refused = started.flatMap((one) => (one.ok ? [] : [one.reason]));
+    assert.deepEqual(new Set(refused), new Set(["vm_busy"]), "no refusal with the limit name");
+  }
+});
+
 test("a VM start that fails gives its unit of the daily budget back", async () => {
   const t = await setup({ limits: { sandbox_vm_starts_per_day: 1 } });
   await t.makeReady();

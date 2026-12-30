@@ -31,14 +31,18 @@ export interface ExperimentStore {
 
   /**
    * `pending` to `starting`, while at most `open` trials of the project are open. At most `limit`
-   * trials in this claim.
+   * trials in this claim. With a `share`, the run has at most this many open trials while another
+   * run of the project has a trial that waits.
    */
   claimStarts(
     experiment: Pick<Experiment, "id" | "projectId">,
     open: number,
     now: Date,
     limit?: number,
+    share?: number,
   ): Promise<Trial[]>;
+  /** The running experiments of the project on the sandbox version of this one, itself included. */
+  runningOnVersion(experiment: Pick<Experiment, "projectId" | "sandboxVersionId">): Promise<number>;
   /** `starting` to `running`. */
   markRunning(trialId: string, sandboxRunId: string): Promise<void>;
   /**

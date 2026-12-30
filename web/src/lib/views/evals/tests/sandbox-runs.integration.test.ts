@@ -25,6 +25,7 @@ import { createDrizzleDatasetStore } from "../adapters/drizzle-dataset-store";
 import { createDrizzleEvalStore } from "../adapters/drizzle-eval-store";
 import { createDrizzleExperimentStore } from "../adapters/drizzle-experiment-store";
 import { createDrizzleJudgeBudget } from "../adapters/drizzle-judge-budget";
+import type { CaseContent } from "../domain/case";
 import { countTrials, type Experiment } from "../domain/experiment";
 import {
   advanceExperiment,
@@ -164,19 +165,20 @@ async function setup(agent: AgentScript = {}, judge: EvalJudge | null = null) {
   const settle = async () => {
     for (let work = pending.shift(); work; work = pending.shift()) await work;
   };
-  const addCases = async (count: number) => {
+  const addCases = async (count: number, over: Partial<CaseContent> = {}, evalId = refunds.id) => {
     for (let index = 0; index < count; index += 1) {
       await cases.create({
         projectId: PROJECT_ID,
+        evalId,
         name: `refund ${index}`,
         labels: [],
-        content: content(),
+        content: content(over),
         createdBy: "user_1",
       });
     }
   };
-  /** An eval of `count` cases with one trial each, started. */
-  const startEval = async (count: number, more: Partial<RunDeps> = {}) => {
+  /** A run of the evals after `count` more cases, with one trial each. */
+  const startEval = async (count: number, more: Partial<RunDeps> = {}, evals?: string[]) => {
     await addCases(count);
     const started = await startExperiment(
       SUBJECT,
@@ -186,6 +188,7 @@ async function setup(agent: AgentScript = {}, judge: EvalJudge | null = null) {
         trialsPerCase: 1,
         params: {},
         startedBy: "user_1",
+        ...(evals ? { evals } : {}),
       },
       deps(more),
     );
@@ -250,12 +253,13 @@ async function setup(agent: AgentScript = {}, judge: EvalJudge | null = null) {
 /**
  * Worker processes on one clock that no test waits for: when each loop sleeps and no sandbox run is
  * in flight, the time goes to the next loop that wakes up. The sweep runs the drain steps, as the
- * cron tick does. `ended` gives the time that the eval run took, or null after an hour.
+ * cron tick does. `ended` gives the time that the eval `runs` took, or null after an hour.
  */
 function workerProcesses(
   count: number,
   t: Awaited<ReturnType<typeof setup>>,
   outage: Outage | null = null,
+  { runsPerProject = 1, runs = 1 }: { runsPerProject?: number; runs?: number } = {},
 ) {
   // Not before the clock of the evals: a deadline of a step is a time of this one.
   const start = Date.now();
@@ -263,6 +267,7 @@ function workerProcesses(
   let stopped = false;
   let inFlight = 0;
   let sleepers: Array<{ at: number; wake: () => void }> = [];
+  let open = runs;
   let end: (at: number | null) => void = () => {};
   const ended = new Promise<number | null>((resolve) => {
     end = resolve;
@@ -280,12 +285,18 @@ function workerProcesses(
   };
   const processes = Array.from({ length: count }, () =>
     createEvalsRegistration({
-      experiments: () => ({ ...t.deps({ background, provider, now: at }), now: at }),
+      experiments: () => ({
+        ...t.deps({ background, provider, now: at }),
+        now: at,
+        runsPerProject,
+      }),
       enabled: async () => true,
       offForAll: () => false,
+      runsPerProject: () => runsPerProject,
       advance: async (experiment, deps, deadline) => {
         const step = await advanceExperiment(experiment, deps ?? t.deps(), deadline);
-        if (step.closed) end(now - start);
+        if (step.closed) open -= 1;
+        if (step.closed && open === 0) end(now - start);
         return step;
       },
       now: () => now,
@@ -401,6 +412,55 @@ test("three worker processes start each trial one time and score it one time", a
   assert.equal(runs.length, 24, "one sandbox run for each trial");
   assert.equal(new Set(runs.map((run: { requestedBy: string }) => run.requestedBy)).size, 24);
   assert.equal(asked.count, 24, "one judge call for each trial");
+});
+
+test("the runs of a check with several evals go on at once: each trial one time, on one VM for each run up to the limit", async () => {
+  const check = async (runsPerProject: number) => {
+    const { asked, judge } = countingJudge();
+    const t = await setup({}, judge);
+    const runs: Experiment[] = [];
+    await t.addCases(8);
+    for (let index = 0; index < 5; index += 1) runs.push(await t.startEval(0));
+    const workers = workerProcesses(2, t, null, { runsPerProject, runs: runs.length });
+    assert.ok((await workers.ended) !== null, "the runs closed");
+    await workers.stop();
+    const trials = (await Promise.all(runs.map(({ id }) => t.experiments.trials(id)))).flat();
+    assert.deepEqual(countTrials(trials), { pass: 40, fail: 0, invalid: 0, open: 0 });
+    const started = await t.db.select({ by: sandboxRuns.requestedBy }).from(sandboxRuns);
+    assert.equal(started.length, 40, "one sandbox run for each trial");
+    assert.equal(new Set(started.map(({ by }: { by: string }) => by)).size, 40);
+    assert.equal(asked.count, 40, "one scoring of each trial");
+    return t.provider.starts.length;
+  };
+  assert.equal(await check(1), 1);
+  assert.equal(await check(3), 3);
+});
+
+test("a run whose trials do not end leaves places to the other runs of its project", async () => {
+  const t = await setup({
+    answer: (request) =>
+      JSON.stringify(request).includes("never ends")
+        ? "hang"
+        : { status: 200, body: '{"output":"No."}' },
+  });
+  await t.addCases(8, { input: { message: "never ends" } });
+  const held = await t.startEval(0, {}, ["Refunds"]);
+  const { id } = await seedEval(t.db, { name: "Quick" });
+  await t.addCases(4, {}, id);
+  const quick = await t.startEval(0, {}, ["Quick"]);
+  const deps = { ...t.deps(), runsPerProject: 2 };
+  assert.equal((await advanceExperiment(held, deps)).started, 4, "the places of one VM");
+  for (let step = 0; step < 5; step += 1) {
+    await advanceExperiment(quick, deps);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  const ended = await t.experiments.trials(quick.id);
+  assert.deepEqual(new Set(ended.map(({ result }) => result)), new Set(["pass"]));
+  assert.equal(t.provider.starts.length, 2);
+  assert.ok(
+    (await advanceExperiment(held, deps)).started > 0,
+    "no run waits: it takes the free VM",
+  );
 });
 
 test("an outage of the VM provider of one minute in the middle of a run delays the run and ends no trial", async () => {

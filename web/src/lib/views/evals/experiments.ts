@@ -11,6 +11,7 @@ import { newestByName, onlyByIdRefusal } from "@/lib/views/sandboxes/domain/by-n
 import { EVAL_TRIAL_PREFIX } from "@/lib/views/sandboxes/domain/run";
 import type { VersionStatus } from "@/lib/views/sandboxes/domain/version";
 import { refusedParam } from "@/lib/views/sandboxes/run-form";
+import { MAX_RUNS_PER_VM } from "@/lib/views/sandboxes/runs";
 import { resolveDataset } from "./datasets";
 import { type CaseVersion, type EvalCase, runInputOf } from "./domain/case";
 import { isQueryKind } from "./domain/dataset";
@@ -94,6 +95,8 @@ export type ExperimentDeps = {
   mcpServers?: McpServerPort;
   judge: JudgeDeps;
   now: () => Date;
+  /** The runs of one project that go on at the same time (`EVAL_RUNS_PER_PROJECT`). Absent: 1. */
+  runsPerProject?: number;
 };
 
 export type StartExperiment = {
@@ -183,6 +186,11 @@ const WAITING_LIMITS: readonly string[] = [
   "sandbox_account_vm_starts_per_minute",
   "sandbox_account_vm_starts_per_hour",
 ];
+/**
+ * The open trials of a run while another run of its project waits: the places of one VM. So a run
+ * whose trials are slow leaves the other VMs to the other runs.
+ */
+const TRIALS_OF_RUN = MAX_RUNS_PER_VM;
 const PARALLEL = 5;
 const LATEST_OF = 100;
 
@@ -436,15 +444,28 @@ async function startTrials(
   const vmIsUp = outage && vm.upSince && vm.upSince > outage.failedAt;
   const oneTry = outage !== null && !vmIsUp;
   if (oneTry && (vm.starts || deps.now() < nextTryAt(outage))) return 0;
+  const { runsPerProject = 1 } = deps;
+  const together = runsPerProject > 1;
+  const share = together ? TRIALS_OF_RUN : undefined;
+  // A version gets one VM for each of its open runs, so a run alone keeps to one.
+  const maxVms = together
+    ? Math.min(runsPerProject, Math.max(1, await experiments.runningOnVersion(experiment)))
+    : 1;
   const tried = new Set<string>();
   let full = false;
   for (const limit of [1, OPEN_TRIALS]) {
     if (full) break;
-    const claimed = await experiments.claimStarts(experiment, OPEN_TRIALS, deps.now(), limit);
+    const claimed = await experiments.claimStarts(
+      experiment,
+      OPEN_TRIALS,
+      deps.now(),
+      limit,
+      share,
+    );
     await inParallel(claimed, async (trial) => {
       tried.add(trial.id);
       if (full) return experiments.releaseStart(trial.id);
-      const refused = await startTrial(experiment, trial, deps);
+      const refused = await startTrial(experiment, trial, maxVms, deps);
       if (refused === "ended" || (refused === "started" && !oneTry)) return;
       full = true;
       // The trials that would start now wait from the same time, so they also end at the same time.
@@ -463,6 +484,7 @@ async function startTrials(
 async function startTrial(
   experiment: Experiment,
   trial: Trial,
+  maxVms: number,
   deps: ExperimentDeps,
 ): Promise<"started" | "ended" | "full" | "waiting"> {
   const { projectId, organizationId } = experiment;
@@ -481,8 +503,9 @@ async function startTrial(
         params: paramsOfTrial(experiment, trial),
         fixtures: version.toolFixtures,
         ...(experiment.changes.prompts ? { promptPins: experiment.changes.prompts } : {}),
-        // All trials of the version go to one VM: a trial that finds it full starts later.
+        // The trials of the version share its VMs: a trial that finds them full starts later.
         whenVmFull: "queue",
+        maxVms,
       },
     );
     if (started.ok) {

@@ -87,10 +87,14 @@ export type StartRunOptions = {
   strict?: boolean;
   /**
    * When each live VM of the version is full: `start` (the default) starts one more VM, `queue`
-   * starts none and refuses with `vm_busy`, so the caller starts the run later. Eval trials queue:
-   * all trials of a version go to one VM.
+   * starts none and refuses with `vm_busy`, so the caller starts the run later. Eval trials queue.
    */
   whenVmFull?: "start" | "queue";
+  /**
+   * With `queue`: a full version still gets one more VM while it has fewer live VMs than this
+   * number, and only from the first half of each VM start budget. Absent: 1.
+   */
+  maxVms?: number;
   /** What the run does in its VM. Absent: one container of the agent of the version. */
   program?: RunProgram;
 };
@@ -225,6 +229,7 @@ export async function startRun(
     startedAfter: new Date(now.getTime() - VM_CLAIM_MAX_AGE_S * 1000),
     now,
     whenFull: options.whenVmFull ?? "start",
+    maxVms: options.maxVms ?? 1,
   };
   const check = vmStartCheck(deps.limits, subject);
   const claimed = await deps.vms.claim(claim, check);

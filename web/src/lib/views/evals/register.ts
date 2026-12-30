@@ -1,3 +1,4 @@
+import { getConfig } from "@/config";
 import type { Registration } from "@/lib/contracts/registry";
 import { getLogger } from "@/lib/platform/logger";
 import type { Experiment } from "./domain/experiment";
@@ -20,6 +21,8 @@ export type EvalsRegistrationDeps = {
   offForAll: () => boolean;
   advance: typeof advance;
   now: () => number;
+  /** Read once, when a process starts its lanes. */
+  runsPerProject: () => number;
 };
 
 /**
@@ -45,6 +48,7 @@ export function createEvalsRegistration(deps: EvalsRegistrationDeps): Registrati
         },
         onError: logStepFailed,
         now: deps.now,
+        runsPerProject: deps.runsPerProject(),
       }),
     ],
     drainSteps: [
@@ -86,6 +90,7 @@ export const evalsRegistration: Registration = createEvalsRegistration({
   offForAll: () => evalsOffForAll(),
   advance,
   now: Date.now,
+  runsPerProject: () => getConfig().sandboxes.evalRunsPerProject,
 });
 
 function logStepFailed(experiment: Pick<Experiment, "id" | "projectId">, error: unknown): void {

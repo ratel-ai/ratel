@@ -38,6 +38,7 @@
     "models:smoke": "tsx scripts/model-smoke.mts",
     "models:features": "tsx scripts/model-features.mts",
     "load-test:ingest": "tsx scripts/load-test-ingest-queue.mts",
+    "load-test:eval-runs": "tsx scripts/load-test-eval-runs.mts",
     "load-test:turn-build": "tsx scripts/load-test-turn-build.mts",
     "otlp-raw:keys": "tsx scripts/otlp-raw-keys.ts",
     "otlp-raw:reprocess": "tsx scripts/reprocess-otlp-raw.ts",

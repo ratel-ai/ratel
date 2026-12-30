@@ -14,6 +14,9 @@ export type VmStartCounts = {
   accountDay: number;
 };
 
+/** Whether a VM may start after these starts. `extra`: a live VM of the version can take the run later. */
+export type VmStartCheck = (starts: VmStartCounts, extra?: boolean) => Promise<UsageCheck>;
+
 /** One VM of a version: a run VM, or the prepare or the smoke VM of a build. */
 export type RunVm = {
   id: string;
@@ -38,10 +41,12 @@ export type VmClaim = {
   now: Date;
   /**
    * What happens when each live VM of the version has `maxRuns` active runs: `start` starts one
-   * more VM, `queue` starts none and answers {@link VmBusy}. An eval trial queues: all trials of a
-   * version go to one VM, and a trial that finds it full starts later.
+   * more VM, `queue` starts none and answers {@link VmBusy}. An eval trial queues: a trial that finds
+   * its VMs full starts later.
    */
   whenFull?: "start" | "queue";
+  /** With `queue`: one more VM still starts while the version has fewer live VMs. Absent: 1. */
+  maxVms?: number;
 };
 
 /** Each live VM of the version is full, and the claim queues. */
@@ -57,13 +62,13 @@ export interface VmStore {
   /**
    * Gives the run a live VM of its version that has room (a `ready` one first, else a `starting`
    * one: the run waits for it), else a new `starting` VM when `check` passes. With `whenFull:
-   * "queue"` and a live VM of the version, it starts none and answers {@link VmBusy}. `check` gets
-   * the {@link VmStartCounts}. Two claims at the same time, of any project, do not see the same
+   * "queue"` and `maxVms` live VMs of the version, or no unit for an extra one, it starts none and
+   * answers {@link VmBusy}. `check` gets the {@link VmStartCounts}. Two claims at the same time, of any project, do not see the same
    * numbers.
    */
   claim(
     claim: VmClaim,
-    check: (starts: VmStartCounts) => Promise<UsageCheck>,
+    check: VmStartCheck,
   ): Promise<{ ok: true; vm: RunVm; isNew: boolean } | UsageRefusal | VmBusy>;
   /**
    * Counts the start of a VM that takes no run (the prepare VM and the smoke VM of a build) when
@@ -72,7 +77,7 @@ export interface VmStore {
    */
   claimStart(
     start: Pick<VmClaim, "projectId" | "versionId" | "now">,
-    check: (starts: VmStartCounts) => Promise<UsageCheck>,
+    check: VmStartCheck,
   ): Promise<{ ok: true; vm: RunVm } | UsageRefusal>;
   markReady(vmId: string, vmRef: string, now: Date): Promise<void>;
   /** The end of a run on the VM. */

@@ -1,12 +1,7 @@
-import type {
-  UsageCheck,
-  UsageLimitName,
-  UsageLimitsPort,
-  UsageSubject,
-} from "@/lib/contracts/usage-limits";
+import type { UsageLimitName, UsageLimitsPort, UsageSubject } from "@/lib/contracts/usage-limits";
 import { getLogger } from "@/lib/platform/logger";
 import type { StartVmRequest } from "./ports/sandbox-provider";
-import type { VmStartCounts } from "./ports/vm-store";
+import type { VmStartCheck, VmStartCounts } from "./ports/vm-store";
 
 /**
  * The budgets of VM starts, the same for each purpose (prepare, smoke, run). A project has a budget
@@ -30,14 +25,20 @@ const BUDGETS: readonly [UsageLimitName, keyof VmStartCounts][] = [
   ["sandbox_account_vm_starts_per_day", "accountDay"],
 ];
 
-/** The check that `VmStore.claim` and `VmStore.claimStart` call with the counts of the starts. */
+/**
+ * The check that `VmStore.claim` and `VmStore.claimStart` call with the counts of the starts. An
+ * `extra` VM makes work faster that can also wait for a place in a live VM. It gets a unit only from
+ * the first half of each budget, so the other half stays for the VMs that a run cannot do without.
+ */
 export function vmStartCheck(
   limits: Pick<UsageLimitsPort, "check">,
   subject: UsageSubject,
-): (starts: VmStartCounts) => Promise<UsageCheck> {
-  return async (starts) => {
+): VmStartCheck {
+  return async (starts, extra) => {
     for (const [name, scope] of BUDGETS) {
-      const checked = await limits.check(subject, name, { current: starts[scope] });
+      const current = starts[scope];
+      const amount = extra ? current + 1 : 1;
+      const checked = await limits.check(subject, name, { current, amount });
       if (!checked.ok) return checked;
     }
     return { ok: true };
