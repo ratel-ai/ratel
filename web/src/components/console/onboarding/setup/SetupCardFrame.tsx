@@ -118,6 +118,33 @@ export function SetupCardFrame({
   );
 }
 
+/**
+ * What a card of the setup shows while it comes up from the pile: its paper, its badger and its
+ * words. It listens to nothing and counts nothing, so the card itself can stay out until it is open.
+ */
+export function SetupCardFace({
+  card: { words, mood },
+  wide,
+}: {
+  card: SetupCardView;
+  wide: boolean;
+}) {
+  return (
+    <SplitCard
+      data-setup-face=""
+      foldable={false}
+      className={wide ? ONE_HEIGHT : undefined}
+      paper={setupPaper(mood)}
+      head={<SetupCardHead words={words.topic} />}
+      picture={<BadgerScene pose={words.pose ?? undefined} mood={mood} />}
+      evidence={wide ? <div /> : undefined}
+    >
+      <SplitCardTitle>{words.title}</SplitCardTitle>
+      <SplitCardText className="mt-2.5">{words.text}</SplitCardText>
+    </SplitCard>
+  );
+}
+
 /** The first line of a card of Ratel's own: the paw, what it is about, and a way out at the end. */
 export function SetupCardHead({
   words,

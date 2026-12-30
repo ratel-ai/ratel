@@ -72,7 +72,7 @@
   transition: opacity var(--deck-ms, 220ms) ease-out;
   pointer-events: none;
 }
-[data-deck] [data-pile-face] > [data-card] {
+[data-deck] [data-pile-face] > :is([data-card], [data-setup-face]) {
   background: none;
   box-shadow: none;
   border-color: transparent;

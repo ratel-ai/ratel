@@ -32,7 +32,7 @@ import { EditionCard } from "./EditionCard";
 import { type FirstRun, FirstRunCard } from "./FirstRunCard";
 import { GitHubCard, type GitHubSetup } from "./GitHubCard";
 import { HelpPair } from "./HelpPair";
-import type { SetupCardView } from "./SetupCardFrame";
+import { SetupCardFace, type SetupCardView } from "./SetupCardFrame";
 import { TracesCard } from "./TracesCard";
 import { WatchCard, type WatchSetup, type WatchTarget } from "./WatchCard";
 
@@ -40,6 +40,8 @@ import { WatchCard, type WatchSetup, type WatchTarget } from "./WatchCard";
 export type SetupNode = {
   id: string;
   node: ReactNode;
+  /** What shows of it while it comes up from the pile. */
+  face: ReactNode;
   /** It has evidence, so it is as wide as the page. */
   wide: boolean;
   /** Of its message, and of its edge in the pile. */
@@ -88,13 +90,7 @@ async function coreNode(
 ): Promise<SetupNode> {
   const projectId = scope.project.id;
   const at = { projectId, card };
-  const paper = setupPaper(card.mood);
-  const node = (node: ReactNode, wide = true): SetupNode => ({
-    id: card.cardId,
-    node,
-    wide,
-    paper,
-  });
+  const node = (node: ReactNode, wide = true) => nodeOf(card, node, wide);
   const end = {
     projectName: scope.project.name,
     last: !setup.unread && setup.cards.every(({ id, state }) => id === step.id || state !== "todo"),
@@ -174,10 +170,19 @@ function editionNode(
     project: { id: project.id, name: project.name },
     hasRun: setup.hasRun,
   };
+  return nodeOf(
+    card,
+    <EditionCard parts={parts} props={props} card={card} help={help} />,
+    Boolean(parts?.Evidence),
+  );
+}
+
+function nodeOf(card: SetupCardView, node: ReactNode, wide: boolean): SetupNode {
   return {
     id: card.cardId,
-    node: <EditionCard parts={parts} props={props} card={card} help={help} />,
-    wide: Boolean(parts?.Evidence),
+    node,
+    face: <SetupCardFace card={card} wide={wide} />,
+    wide,
     paper: setupPaper(card.mood),
   };
 }

@@ -181,6 +181,7 @@ test("an admin gets the card last, below the agent's own, with a link and no thr
     href: `/project/${PROJECT}/settings/repositories`,
     step: "github",
     topic: ["Setup", "GitHub"],
+    hasRun: true,
   });
   assert.equal(dto.threadHref, null);
   assert.deepEqual(dto.actions, ["skip"]);

@@ -164,8 +164,13 @@ export function NeedsYouCards({
   onShowCard?: () => void;
   /** The coral dot of the header row; when a card of the agent waits, by default. */
   live?: boolean;
-  /** A card that the page draws itself (a card of the setup); null for a card of the agent. */
-  ownCard?: (card: NeedsYouCard) => { node: ReactNode; wide: boolean; paper: Paper } | null;
+  /**
+   * A card that the page draws itself (a card of the setup); null for a card of the agent. Behind
+   * the open card only its `face` is drawn: the card itself would listen and count twice.
+   */
+  ownCard?: (
+    card: NeedsYouCard,
+  ) => { node: ReactNode; face: ReactNode; wide: boolean; paper: Paper } | null;
 }) {
   // The open card by id, and its place: when it leaves the list, its place holds the next one.
   const [shown, setShown] = useState<{ id: string | null; index: number }>(() => ({
@@ -644,8 +649,7 @@ export function NeedsYouCards({
                 transform: `translateY(calc((${step} - var(--p, 0)) * ${stepPx}px)) scale(calc(1 - (${step} - var(--p, 0)) * 0.045))`,
               }}
             >
-              {/* A setup card behind the open one is its edge alone: drawn, it would listen and count twice. */}
-              {step === 1 && !ownCard?.(card) ? (
+              {step === 1 ? (
                 // The next card's words, there already as the open card goes off: they show as the
                 // deck lifts. Only a picture of it: the card itself takes the open place.
                 <div
@@ -655,18 +659,20 @@ export function NeedsYouCards({
                   // Its own width, whatever the open card's is.
                   className={cn("w-[100cqw]", isNarrow(card) && SPLIT_CARD_NARROW)}
                 >
-                  {/* With the open card's own actions, so nothing changes when it takes its place. */}
-                  <AgentCard
-                    projectId={projectId}
-                    card={card}
-                    size={size}
-                    onAct={onAct}
-                    onDismiss={onDismiss}
-                    onReply={onReply}
-                    onSetup={onSetup}
-                    dismissError={dismissErrors?.[card.id]}
-                    revision={revisionFor?.(card)}
-                  />
+                  {ownCard?.(card)?.face ?? (
+                    // With the open card's own actions, so nothing changes when it takes its place.
+                    <AgentCard
+                      projectId={projectId}
+                      card={card}
+                      size={size}
+                      onAct={onAct}
+                      onDismiss={onDismiss}
+                      onReply={onReply}
+                      onSetup={onSetup}
+                      dismissError={dismissErrors?.[card.id]}
+                      revision={revisionFor?.(card)}
+                    />
+                  )}
                 </div>
               ) : null}
               <button

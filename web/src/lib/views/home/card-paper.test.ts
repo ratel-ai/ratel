@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cardPaper, cardPictogram, hasPicture, PICTOGRAMS } from "./card-paper";
+import { cardPaper, cardPictogram, hasPicture, PICTOGRAMS, setupPaper } from "./card-paper";
 import type { NeedsYouCard } from "./needs-you";
 
 type Input = Parameters<typeof cardPaper>[0] & Parameters<typeof hasPicture>[0];
@@ -48,13 +48,13 @@ const tested = {
   cells: [],
   more: 2,
 };
-const setup = (step: string, counted = true): NeedsYouCard["setup"] => ({
+const setup = (step: string, hasRun = true): NeedsYouCard["setup"] => ({
   id: step,
   label: "Open",
   href: "/",
   step,
   topic: ["Setup"],
-  ...(counted ? { progress: { index: 1, total: 4, states: [] } } : {}),
+  hasRun,
 });
 
 test("a card's paper says what it is about", () => {
@@ -96,14 +96,12 @@ test("coral says that something is wrong now: an alert or an update that is seve
 });
 
 test("the setup is evergreen until the first run, and cream after it", () => {
-  const paper = (step: string, counted?: boolean) =>
-    cardPaper(card({ setup: setup(step, counted) }));
-  assert.deepEqual(
-    ["github", "traces", "first_run", "watch"].map((step) => paper(step)),
-    ["evergreen", "evergreen", "cream", "cream"],
-  );
-  // An offer to a project that has runs already.
-  assert.equal(paper("github", false), "cream");
+  // GitHub can still wait after the first run, and a step of an edition can come before it.
+  for (const step of ["github", "traces", "cloud.step"]) {
+    const paper = (hasRun: boolean) => cardPaper(card({ setup: setup(step, hasRun) }));
+    assert.deepEqual([paper(false), paper(true)], ["evergreen", "cream"]);
+    assert.deepEqual([setupPaper("night"), setupPaper("sunrise")], [paper(false), paper(true)]);
+  }
 });
 
 test("each type has a shape of its own", () => {

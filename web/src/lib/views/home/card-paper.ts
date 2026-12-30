@@ -25,9 +25,6 @@ export type CardPaperInput = Pick<
 > &
   Partial<Pick<NeedsYouCard, "setup" | "fix">>;
 
-/** The steps of the setup that come before the first run. */
-const BEFORE_FIRST_RUN = new Set(["github", "traces"]);
-
 export function cardPaper(card: CardPaperInput): Paper {
   return LOOK[lookOf(card)].paper;
 }
@@ -84,9 +81,7 @@ const LOOK: Record<Look, { paper: Paper; pictogram: keyof typeof PICTOGRAMS }> =
 };
 
 function lookOf(card: CardPaperInput): Look {
-  if (card.setup) {
-    return card.setup.progress && BEFORE_FIRST_RUN.has(card.setup.step) ? "night" : "day";
-  }
+  if (card.setup) return card.setup.hasRun ? "day" : "night";
   if (isFixHandoff(card.action) || card.fix?.handoff) return "code";
   const shows = (type: "fix" | "widget") => card.visual?.some((item) => item.type === type);
   if (card.fix || shows("fix")) return "change";
