@@ -9,7 +9,7 @@ import { type Plate, STILL } from "./plate";
  * free centre. `seed` gives each card its own one. With `border`, a woven band goes around the card.
  */
 export function rosettePlate(picture: RosettePicture, frame: PlateFrame): Plate {
-  const { window, centre, radius } = rosetteForm(frame);
+  const { window, centre, radius } = rosetteForm(picture, frame);
   const lines = new Lines();
   drawLayers(lines, centre, radius, picture.seed ?? 1);
   const border = new Lines();

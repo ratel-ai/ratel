@@ -3,6 +3,7 @@
 import { cn } from "@ratel/design-system/cn";
 import { PAPERS, type Paper } from "@ratel/design-system/paper";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { changedBetween, filledAt } from "@/lib/views/home/plates/fill";
 import type { PlateFrame } from "@/lib/views/home/plates/frame";
 import type { PlatePicture } from "@/lib/views/home/plates/points";
 
@@ -18,19 +19,25 @@ import type { PlatePicture } from "@/lib/views/home/plates/points";
 type Press = typeof import("@/lib/views/home/plates");
 
 let press: Promise<Press> | null = null;
+/** The press when it is there, so the next card draws in its first frame. */
+let here: Press | null = null;
 /** Loads the press one time for the page. A load that failed starts again with the next picture. */
 const loadPress = () => {
-  press ??= import("@/lib/views/home/plates").catch((error) => {
-    press = null;
-    throw error;
-  });
+  press ??= import("@/lib/views/home/plates").then(
+    (module) => {
+      here = module;
+      return module;
+    },
+    (error) => {
+      press = null;
+      throw error;
+    },
+  );
   return press;
 };
 
 /** Two pixels for one CSS px, at each screen: a hairline needs them, and more cost time and show nothing. */
 const DENSITY = 2;
-/** The moons that only the fix fills start when most of the ink is there. In ms. */
-const FILL = { after: 450, each: 190, most: 1600 };
 
 export type CardPlateProps = Pick<PlateFrame, "place" | "words"> & {
   picture: PlatePicture;
@@ -65,6 +72,8 @@ export function CardPlate({
   const shown = useRef<{ plate: typeof plate; paper: Paper; pointed: number | null } | null>(null);
   const now = useRef(pointed);
   now.current = pointed;
+  /** How many of the moons that only the fix fills are full on the canvas. */
+  const full = useRef(0);
   const moved = useRef(false);
 
   useLayoutEffect(() => {
@@ -72,8 +81,10 @@ export function CardPlate({
     const context = node?.getContext("2d");
     if (!node || !context || !engine || !plate || !size) return;
     const colors = PAPERS[paper];
-    const draw = (filled: number, region?: Parameters<Press["printPlate"]>[5]) =>
+    const draw = (filled: number, region?: Parameters<Press["printPlate"]>[5]) => {
+      full.current = filled;
       engine.printPlate(context, plate, colors, { filled, pointed: now.current }, DENSITY, region);
+    };
     node.width = Math.round(size.width * DENSITY);
     node.height = Math.round(size.height * DENSITY);
     shown.current = { plate, paper, pointed: now.current };
@@ -87,22 +98,17 @@ export function CardPlate({
     node.classList.add("card-plate-in");
     if (plate.fills === 0) return;
     // One moon after the other. Only what stands near a moon that changes is drawn again.
-    const long = Math.min(FILL.most - FILL.after, FILL.each * plate.fills);
     let from: number | null = null;
     let last = 0;
     let frame = requestAnimationFrame(function fill(time) {
-      from ??= time + FILL.after;
-      const filled = Math.min(1, Math.max(0, (time - from) / long)) * plate.fills;
+      from ??= time;
+      const filled = filledAt(plate.fills, time - from);
       if (filled >= plate.fills) {
         frame = 0;
         draw(plate.fills);
         return;
       }
-      for (let order = Math.floor(last); order < filled; order++) {
-        const index = plate.fillAt(order);
-        const region = index === null ? null : plate.near(index);
-        if (region) draw(filled, region);
-      }
+      for (const region of changedBetween(plate, last, filled)) draw(filled, region);
       last = filled;
       frame = requestAnimationFrame(fill);
     });
@@ -125,7 +131,7 @@ export function CardPlate({
     for (const index of [last.pointed, pointed]) {
       const region = index === null ? null : plate.near(index);
       if (!region) continue;
-      const state = { filled: plate.fills, pointed };
+      const state = { filled: full.current, pointed };
       engine.printPlate(context, plate, PAPERS[last.paper], state, DENSITY, region);
     }
   }, [engine, plate, pointed]);
@@ -141,7 +147,7 @@ export function CardPlate({
 }
 
 function usePress(): Press | null {
-  const [loaded, setLoaded] = useState<Press | null>(null);
+  const [loaded, setLoaded] = useState(here);
   useEffect(() => {
     let isHere = true;
     loadPress().then(

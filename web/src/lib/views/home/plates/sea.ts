@@ -7,7 +7,7 @@ import { dot, drawLimit, type Plate, STILL } from "./plate";
 import { type Spot, slopeAt } from "./series";
 
 /**
- * The metric of an alert as a rolling sea. The crest is the exact series. The lines of the water keep
+ * The metric of an alert as a rolling sea. The crest is the line of the chart (`series.ts`). The lines of the water keep
  * an equal distance from it, and with depth they become calm and level. The steep side of a wave is
  * dark.
  *
@@ -267,7 +267,9 @@ const isBeyond = (side: HillsLimit["side"], limitY: number, y: number) =>
   side === "above" ? y < limitY : y > limitY;
 
 /** Dense lines in the part of a wave that is over the limit. */
-function drawFoam(lines: Lines, { rows, shades, columns, xAt }: Sea, limitY: number): void {
+function drawFoam(lines: Lines, sea: Sea, limitY: number): void {
+  const { rows, shades, columns, xAt } = sea;
+  const known = Array.from({ length: columns }, (_, i) => knownAt(sea, xAt(i), 5));
   for (let k = 1; k < rows.length; k++) {
     const row = rows[k] as Float32Array;
     if (highest(row, Math.min) > limitY) return;
@@ -280,7 +282,7 @@ function drawFoam(lines: Lines, { rows, shades, columns, xAt }: Sea, limitY: num
         ((next?.[i] ?? y + HALF) - (before[i] as number)) / 2 / Math.sqrt(1 + slope * slope);
       const cover = mix(0.5, 0.74, shades[k]?.[i] as number);
       meet(lines, row, xAt, i, limitY);
-      lines.add(xAt(i), y, clamp(room, 0.1, 2.4), cover, y < limitY ? 1 : 0);
+      lines.add(xAt(i), y, clamp(room, 0.1, 2.4), cover, y < limitY ? (known[i] as number) : 0);
     }
     lines.end();
   }
@@ -299,7 +301,7 @@ function drawSpray(lines: Lines, sea: Sea, limitY: number): void {
   const { rows, columns, xAt } = sea;
   const crest = rows[0] as Float32Array;
   const deepest = highest(crest, Math.max) - limitY;
-  const known = Array.from({ length: columns }, (_, i) => knownAt(sea, xAt(i)));
+  const known = Array.from({ length: columns }, (_, i) => knownAt(sea, xAt(i), 14));
   const count = Math.ceil(deepest / HALF);
   for (let k = 1; k <= count; k++) {
     lines.begin("cover", "accent", { rank: rankOf(k), seed: chance(k, 111) });
@@ -315,14 +317,14 @@ function drawSpray(lines: Lines, sea: Sea, limitY: number): void {
   }
 }
 
-/** 1 where the data has a line at `x`, 0 in a gap. It tapers before the gap starts. */
-function knownAt({ series, window }: Sea, x: number): number {
+/** 1 where the data has a line at `x`, 0 in a gap. It tapers over `soft` px before the gap starts. */
+function knownAt({ series, window }: Sea, x: number, soft: number): number {
   let known = 0;
   for (const stretch of series.stretches) {
     const [from, to] = [(stretch[0] as Spot).x, (stretch.at(-1) as Spot).x];
     if (x < from || x > to) continue;
-    const start = from <= window.x ? 1 : smooth(0, 14, x - from);
-    known = start * (to >= window.x + window.w - 0.5 ? 1 : smooth(0, 14, to - x));
+    const start = from <= window.x ? 1 : smooth(0, soft, x - from);
+    known = start * (to >= window.x + window.w - 0.5 ? 1 : smooth(0, soft, to - x));
   }
   return known;
 }

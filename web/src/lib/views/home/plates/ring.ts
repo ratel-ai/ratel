@@ -65,7 +65,7 @@ export function ringPlate(picture: RingPicture, frame: PlateFrame): Plate {
       return found ?? null;
     },
     near(index) {
-      return !form.isMark(index) ? null : { ...form.markAt(index), r: form.r * 1.2 + LIT + 8 };
+      return form.marks[index] ? { ...form.markAt(index), r: form.r * 1.2 + LIT + 8 } : null;
     },
     layers({ filled, pointed: at }) {
       const pointed = at !== null && form.isMark(at) ? at : null;
@@ -133,6 +133,7 @@ function drawSky(form: RingForm): Sky {
       const middle = radius + side * (r + away);
       if (side > 0 ? middle > corner + 6 : middle < radius - r - 11) break;
       const steps = Math.round((middle * Math.PI * 2) / 3.6);
+      if (steps < 3) continue;
       const own = chance(k, side > 0 ? 81 : 82);
       lines.begin("tone", "tone", { rank: side > 0 ? rankOf(k + 1) + 1 : 3, seed: own });
       for (let i = 0; i <= steps; i++) {
@@ -155,6 +156,11 @@ function drawSky(form: RingForm): Sky {
         sky.base.push(0.165 + band * 0.36);
         sky.first.push(nearest - (NEAR >> 1));
         for (let step = 0; step < NEAR; step++) {
+          // Each moon gives its light one time, also when there are only one or two.
+          if (step >= count) {
+            sky.shares.push(0);
+            continue;
+          }
           const moon = moons[wrapped(nearest - (NEAR >> 1) + step, count)] as {
             x: number;
             y: number;
@@ -221,8 +227,10 @@ function echo(
   const from = (turn: number) => {
     const across = radius * Math.sin(turn);
     const rest = far * far - across * across;
-    // A moon that is not in the way does not bend the line.
-    return rest <= 0 ? -1e6 : radius * Math.cos(turn) * side + Math.sqrt(rest);
+    // A moon that is not in the way, or at the other side of the ring, does not bend the line.
+    return rest <= 0 || Math.cos(turn) <= 0
+      ? -1e6
+      : radius * Math.cos(turn) * side + Math.sqrt(rest);
   };
   return side * softly(softly(from(turnA), from(turnB)), orbit * side);
 }
