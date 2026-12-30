@@ -143,7 +143,8 @@ shadows are the same in both. A component reads the look with `useCardLook`
 | `cream` | `#ece2cf` | A question for a person, or an answer | A decision, an answer. The setup after the first run |
 | `night` | `#0f1312` | Nothing to do | An update |
 
-- **Where.** Only on the message half of a card and on the edges of a pile. A mini card and a note at
+- **Where.** Only on the message half of a card, on the edges of a pile, and on the full front and back
+  of a card of the deck (Deck card). A mini card and a note at
   the edge of the window have the color as their dot. No other part of a screen uses a paper color.
 - The evidence half stays on the neutral surface.
 - The type always has a word and a pictogram too (`Pictogram`, 5×5 pixels). A color is never its only
@@ -312,6 +313,28 @@ on its paper (see Papers). The real evidence is on the right, on the neutral sur
 **Piles.** Behind the front card, the edges of two more cards show, 12 px lower each, over the full
 width and in the color of their paper. Each edge lies in the shadow of the card over it, so two edges
 of one color stay two. When the deck moves, the card itself comes up, with its two halves.
+
+**Deck card.** With the look `deck`, the cards of the agent on the Overview are tall sheets of paper
+(`DeckCard`, 408 × 580). The message is the full card, and the evidence lies beside it on the page.
+
+- A card scales as a print does: each size in it is a share of its width (`--card-u`). At 1440 × 900 it
+  has the size of the drawing. Under a deck of 900 px the evidence goes under the card.
+- The picture fills the card. The words measure themselves and give it the rest of the room. When the
+  words take more than 60% of the card, the text gets fewer lines.
+- The pile shows five cards, each a little turned and lower: a real pile is never straight. The front
+  card gives a light in the color of its paper to the page, with a grain so that no step shows.
+- A card lies flat until a person touches it. It rises when it moves, and its shadow goes far and soft.
+- The next card goes out to the side and under the pile. A throw follows the hand, with its speed. A
+  short drag comes back. A vertical swipe scrolls the page. A drag never starts on a button.
+- Accept sets a round seal with the word and the date, and only after the server said yes. Then the
+  card flies to the count of the finished cards. All of it takes 1.2 s, and the next card is ready.
+- "Spread out" lays at most 12 cards on an arc. The one under the pointer or with the focus stands up.
+- The pictogram turns the card over: a rosette in a woven border, why the card is here, and at most
+  three facts. A card with no reason and no facts has no back.
+- A mouse tilts the front card by 4° at most. Touch, a flight and reduced motion do not.
+- With reduced motion each change is a cross-fade of 150 ms.
+- A movement is a spring that keeps its speed, so a person can change their mind in the middle
+  (`web/src/lib/views/home/deck/spring.ts`). At rest nothing runs, and CSS alone gives each place.
 
 **Pictures.** A card with data has one picture in its message: a band of 140 px from edge to edge,
 between the first line and the title (92 px over the actions in the floating agent). The code draws it

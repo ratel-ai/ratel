@@ -70,6 +70,11 @@ type Listeners = {
   onSettled: (id: string) => void;
 };
 
+/** A way of its own. `kept`: the card only waits over the pile. `done`: the flight is over. */
+type Flight = { kept?: boolean; done?: () => void };
+/** What a flight can do: land, and look if it still goes on. A new flight ends the one before it. */
+type Way = { land: () => void; isOn: () => boolean };
+
 type Held = {
   pointer: number;
   seat: Seat;
@@ -89,7 +94,7 @@ export class DeckTable {
   private slot: Size = { w: 408, h: 580 };
   private fan: { places: Fan; up: number | null } | null = null;
   /** The cards on a way of their own: the pile does not place them. */
-  private readonly flights = new Map<Seat, object>();
+  private readonly flights = new Map<Seat, Flight>();
   private held: Held | null = null;
   private dragged = false;
   private near: Seat | null = null;
@@ -120,7 +125,7 @@ export class DeckTable {
     this.stop.abort();
     this.sizes.disconnect();
     cancelAnimationFrame(this.frame);
-    delete document.documentElement.dataset.cardDrag;
+    this.endHold();
   }
 
   /**
@@ -147,14 +152,15 @@ export class DeckTable {
       if (found.has(id)) continue;
       this.cancel(seat);
       if (this.near === seat) this.near = null;
-      if (this.held?.seat === seat) this.held = null;
       this.seats.delete(id);
     }
     const before = this.order;
     this.order = [...order];
+    // The card in the hand left the list, or another one came to the front.
+    if (this.held && this.held.seat.id !== order[0]) this.endHold();
     if (first || (before.join() === this.order.join() && move.kind === "still")) return;
-    if (this.fan) return;
-    if (calm()) this.fade();
+    if (this.fan) this.spreadAgain(before[this.fan.up ?? -1]);
+    else if (calm()) this.fade();
     else if (move.kind === "next" && before[0]) this.sendUnder(before[0], move.side ?? NEXT_SIDE);
     else if (move.kind === "back") this.bringBack();
     else if (move.kind === "drop") this.drop();
@@ -182,16 +188,17 @@ export class DeckTable {
   keep(id: string): void {
     const seat = this.seats.get(id);
     if (!seat || this.flights.has(seat)) return;
-    this.flights.set(seat, {});
+    this.flights.set(seat, { kept: true });
     seat.stack(IN_AIR);
   }
 
   /** A kept card that stays after all: it is a card of the pile again. */
   giveBack(id: string): void {
     const seat = this.seats.get(id);
-    if (!seat) return;
+    if (!seat || !this.flights.get(seat)?.kept) return;
     this.cancel(seat);
-    if (this.order.includes(id)) this.arrange();
+    if (this.fan) this.layAll();
+    else if (this.order.includes(id)) this.arrange();
   }
 
   /** The card gets small and flies to a place of the page, such as the count of the done cards. */
@@ -202,11 +209,12 @@ export class DeckTable {
     const spot = to
       ? { x: to.left + to.width / 2 - box.x, y: to.top + to.height / 2 - box.y }
       : { x: 0, y: -this.slot.h };
-    await this.fly(seat, (land) => {
+    await this.fly(seat, ({ land, isOn }) => {
       seat.ignore();
       seat.stack(IN_AIR + 1);
       seat.raise(0.9, { response: 0.26, damping: 1 });
       this.after(110, () => {
+        if (!isOn()) return;
         // It goes up faster than it goes to the side, so its way is an arc.
         seat.springs.y.to(spot.y, { response: 0.46, damping: 0.96 });
         seat.springs.x.to(spot.x, { response: 0.62, damping: 0.96 });
@@ -214,6 +222,7 @@ export class DeckTable {
         seat.springs.turn.to(-12, { response: 0.6, damping: 0.9 });
       });
       this.after(520, () => {
+        if (!isOn()) return;
         seat.hide();
         land();
       });
@@ -224,7 +233,7 @@ export class DeckTable {
   async throwOut(id: string): Promise<void> {
     const seat = this.seats.get(id);
     if (!seat || calm()) return;
-    await this.fly(seat, (land) => {
+    await this.fly(seat, ({ land, isOn }) => {
       seat.ignore();
       seat.stack(IN_AIR + 1);
       seat.raise(1, { response: 0.3, damping: 0.9 });
@@ -232,6 +241,7 @@ export class DeckTable {
       seat.springs.y.to(-this.slot.h * 0.55, { response: 0.8, damping: 1 });
       seat.springs.turn.to(28, { response: 0.9, damping: 1 });
       this.after(560, () => {
+        if (!isOn()) return;
         seat.hide();
         land();
       });
@@ -242,8 +252,8 @@ export class DeckTable {
   async putOff(id: string): Promise<void> {
     const seat = this.seats.get(id);
     if (!seat || calm()) return;
-    await this.fly(seat, (land) => {
-      this.under(seat, NEXT_SIDE, () => this.order.length, land);
+    await this.fly(seat, (way) => {
+      this.under(seat, NEXT_SIDE, () => this.order.length, way);
     });
     await this.wait(260);
   }
@@ -302,7 +312,20 @@ export class DeckTable {
     if (fan.up !== null) this.seats.get(this.order[fan.up] as string)?.ignore();
     fan.up = index;
     this.on.onHold(index);
-    for (const at of this.order.keys()) this.lay(at);
+    this.layAll();
+  }
+
+  /** The list changed under the spread. `up` is the card that stood up. */
+  private spreadAgain(up: string | undefined): void {
+    if (!this.fan) return;
+    const index = up === undefined ? -1 : this.order.indexOf(up);
+    this.fan = { places: this.fanNow(), up: index < 0 ? null : index };
+    this.on.onHold(this.fan.up);
+    this.layAll();
+  }
+
+  private layAll(): void {
+    for (const index of this.order.slice(0, SPREAD_MOST).keys()) this.lay(index);
     if (calm()) this.jump();
     this.wake();
   }
@@ -310,7 +333,7 @@ export class DeckTable {
   private lay(index: number): void {
     const { fan } = this;
     const seat = this.seats.get(this.order[index] as string);
-    if (!fan || !seat) return;
+    if (!fan || !seat || this.flights.has(seat)) return;
     const up = fan.up === index;
     seat.go(
       fan.places.place(index, fan.up),
@@ -363,8 +386,8 @@ export class DeckTable {
       this.arrange();
       return;
     }
-    void this.fly(seat, (land) => {
-      this.under(seat, side, () => this.order.indexOf(id), land);
+    void this.fly(seat, (way) => {
+      this.under(seat, side, () => this.order.indexOf(id), way);
     });
     // The next card comes up a little later, as if the last one had held it down.
     this.after(70, () => {
@@ -375,15 +398,17 @@ export class DeckTable {
     });
   }
 
-  private under(seat: Seat, side: Point, depthOf: () => number, land: () => void): void {
+  private under(seat: Seat, side: Point, depthOf: () => number, { land, isOn }: Way): void {
     const out = wayOut(side, this.slot);
     seat.ignore();
     seat.stack(IN_AIR);
     seat.raise(1, { response: 0.3, damping: 0.9 });
     seat.go({ ...out, turn: side.x >= 0 ? 7 : -7, shade: 0 }, FEEL.throw);
     this.after(CLEAR, () => {
-      if (!this.flights.has(seat)) return;
-      const depth = Math.max(1, depthOf());
+      if (!isOn()) return;
+      const depth = depthOf();
+      // The person went on, and it is this card's turn again: it comes back over the pile.
+      if (depth === 0) return this.comeOver(seat, { land, isOn });
       seat.stack(ON_PILE - depth);
       seat.raise(0, { response: 0.4, damping: 1 });
       seat.go(this.place(depth), { response: 0.5, damping: 0.92 });
@@ -396,23 +421,25 @@ export class DeckTable {
     const seat = this.front;
     if (!seat) return;
     const out = wayOut(BACK_SIDE, this.slot);
-    void this.fly(seat, (land) => {
+    void this.fly(seat, (way) => {
       seat.stack(ON_PILE - this.order.length);
       seat.raise(0.25, { response: 0.3, damping: 1 });
       seat.go({ ...out, turn: 6, shade: 0 }, FEEL.throw);
-      this.after(CLEAR, () => {
-        if (!this.flights.has(seat)) return;
-        seat.stack(IN_AIR);
-        seat.raise(1, { response: 0.26, damping: 1 });
-        seat.go(this.place(0), { response: 0.5, damping: 0.86 });
-        this.after(200, () => {
-          if (!this.flights.has(seat)) return;
-          land();
-          this.lands(seat);
-        });
-      });
+      this.after(CLEAR, () => way.isOn() && this.comeOver(seat, way));
     });
     this.arrange();
+  }
+
+  /** The card is clear of the pile: it goes over it and lands. */
+  private comeOver(seat: Seat, { land, isOn }: Way): void {
+    seat.stack(IN_AIR);
+    seat.raise(1, { response: 0.26, damping: 1 });
+    seat.go(this.place(0), { response: 0.5, damping: 0.86 });
+    this.after(200, () => {
+      if (!isOn()) return;
+      land();
+      this.lands(seat);
+    });
   }
 
   /** The new front card comes from the side and lands on the pile. */
@@ -422,12 +449,12 @@ export class DeckTable {
     const { w, h } = this.slot;
     seat.stand({ x: w * 1.5, y: -h * 0.5, turn: 24, shade: 0 });
     seat.springs.lift.set(1);
-    void this.fly(seat, (land) => {
+    void this.fly(seat, ({ land, isOn }) => {
       seat.stack(IN_AIR);
       seat.go(this.place(0), { response: 0.62, damping: 0.86 });
-      this.after(270, () => seat.raise(0, FEEL.land));
+      this.after(270, () => isOn() && seat.raise(0, FEEL.land));
       this.after(380, () => {
-        if (!this.flights.has(seat)) return;
+        if (!isOn()) return;
         land();
         this.lands(seat);
       });
@@ -455,26 +482,28 @@ export class DeckTable {
     });
   }
 
-  /** Runs one flight. `start` calls `land` when the card is out of the air. */
-  private fly(seat: Seat, start: (land: () => void) => void): Promise<void> {
+  /** Runs one flight. It ends when `start` lands the card, or when something else takes the card. */
+  private fly(seat: Seat, start: (way: Way) => void): Promise<void> {
     this.cancel(seat);
-    const flight = {};
-    this.flights.set(seat, flight);
-    seat.element.dataset.aloft = "";
-    this.lifted();
-    return new Promise((resolve) => {
-      start(() => {
-        if (this.flights.get(seat) === flight) this.cancel(seat);
-        resolve();
-      });
+    seat.show();
+    return new Promise((done) => {
+      const flight: Flight = { done };
+      this.flights.set(seat, flight);
+      seat.element.dataset.aloft = "";
+      this.lifted();
+      const isOn = () => this.flights.get(seat) === flight;
+      start({ isOn, land: () => isOn() && this.cancel(seat) });
       this.wake();
     });
   }
 
   private cancel(seat: Seat): void {
-    if (!this.flights.delete(seat)) return;
+    const flight = this.flights.get(seat);
+    if (!flight) return;
+    this.flights.delete(seat);
     delete seat.element.dataset.aloft;
     this.lifted();
+    flight.done?.();
   }
 
   /** The deck goes over the page while a card is in the air. */
@@ -633,9 +662,12 @@ export class DeckTable {
   private release(event: PointerEvent): void {
     const { held } = this;
     if (!held || event.pointerId !== held.pointer) return;
-    this.held = null;
+    this.endHold();
     if (!held.dragging) return;
-    delete document.documentElement.dataset.cardDrag;
+    // The click of this release comes in the same task, and only that one is swallowed.
+    window.setTimeout(() => {
+      this.dragged = false;
+    });
     const { seat, speed } = held;
     const way = { x: held.hand.x - held.from.x, y: held.hand.y - held.from.y };
     if (event.type === "pointerup" && isSent(way, speed)) {
@@ -654,8 +686,15 @@ export class DeckTable {
     this.wake();
   }
 
+  private endHold(): void {
+    this.held = null;
+    delete document.documentElement.dataset.cardDrag;
+    this.lifted();
+  }
+
   private swallow(event: MouseEvent): void {
-    if (!this.dragged) return;
+    // A key makes a click with no detail.
+    if (!this.dragged || event.detail === 0) return;
     this.dragged = false;
     event.preventDefault();
     event.stopPropagation();
@@ -699,7 +738,8 @@ export class DeckTable {
 
   /** A card that lies in its place takes its style from `deck.css` again. */
   private rest(seat: Seat): void {
-    if (this.fan || this.flights.has(seat) || seat.over || this.held?.seat === seat) return;
+    if (seat.isClear || this.fan || this.flights.has(seat) || seat.over || this.held?.seat === seat)
+      return;
     const depth = this.order.indexOf(seat.id);
     if (depth < 0 || !seat.liesAt(this.place(depth))) return;
     seat.clear();
@@ -727,7 +767,7 @@ export class DeckTable {
     this.measure();
     if (this.fan) {
       this.fan.places = this.fanNow();
-      for (const index of this.order.keys()) this.lay(index);
+      this.layAll();
     } else {
       this.order.forEach((id, depth) => {
         const seat = this.seats.get(id);
@@ -741,7 +781,8 @@ export class DeckTable {
   private fade(): void {
     this.order.forEach((id, depth) => {
       const seat = this.seats.get(id);
-      if (!seat || this.flights.has(seat)) return;
+      if (!seat) return;
+      this.cancel(seat);
       seat.stand(this.place(depth));
       seat.clear();
       this.on.onSettled(id);
@@ -846,6 +887,10 @@ class Seat {
   stack(level: number): void {
     this.isClear = false;
     this.element.style.zIndex = String(level);
+  }
+
+  show(): void {
+    this.element.style.visibility = "";
   }
 
   hide(): void {

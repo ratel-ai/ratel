@@ -76,12 +76,14 @@ export function CardDeck({
   /** What the next change of the order looks like. */
   const move = useRef<Move | null>(null);
   const [spread, setSpread] = useState(false);
+  /** All the cards of the spread are drawn, under the pile, before a person asks for it. */
+  const [near, setNear] = useState(false);
   /** The card of the spread that stands up. */
   const [up, setUp] = useState<number | null>(null);
   const [turned, setTurned] = useState<string | null>(null);
   /** The cards that have their back: it stays, because the card shows it on its way back too. */
   const [backed, setBacked] = useState<readonly string[]>([]);
-  /** The cards that left the front and still fly: they keep their words. */
+  /** The cards that left the front and still fly: they stay drawn until they lie still. */
   const [aloft, setAloft] = useState<readonly string[]>([]);
   /** The cards with a decision on its way: they stay while the list lets them go. */
   const [kept, setKept] = useState<readonly NeedsYouCard[]>([]);
@@ -104,29 +106,37 @@ export function CardDeck({
   );
   const own = open ? ownCard?.(open) : null;
   const wide = spread && !own;
-  const shown = order.slice(0, wide ? SPREAD_MOST : PILE_SHOWN);
+  const shown = order.slice(0, wide || near ? SPREAD_MOST : PILE_SHOWN);
   const listed = useRef(order);
   listed.current = order;
 
+  /** The focus goes with a change: from the card that had it to the one that comes to the front. */
+  const takeFocus = () => {
+    const pressed = document.activeElement?.closest("[data-seat]");
+    if (!pressed || !deck.current?.contains(pressed)) return;
+    requestAnimationFrame(() => {
+      const card = deck.current?.querySelector<HTMLElement>("[data-front] [data-card]");
+      card?.focus({ preventScroll: true });
+    });
+  };
   const send = (side?: Point) => {
     if (count < 2 || !openId) return;
+    takeFocus();
     setTurned(null);
+    // The person goes on while a decision is on its way: the page is the next card's.
+    setDeciding(null);
     setAloft((now) => [...now.filter((id) => id !== openId), openId]);
     move.current = { kind: "next", side };
     go(at + 1);
   };
   const show = (position: number) => {
-    // The button that was pressed goes with the change: the focus goes to the card that it brings.
-    const pressed = document.activeElement?.closest("[data-seat]");
-    if (pressed && deck.current?.contains(pressed)) {
-      requestAnimationFrame(() => {
-        const card = deck.current?.querySelector<HTMLElement>("[data-front] [data-card]");
-        card?.focus({ preventScroll: true });
-      });
-    }
+    if (count === 0) return;
+    takeFocus();
     setTurned(null);
-    move.current = { kind: spread ? "still" : "back" };
     setSpread(false);
+    if ((position + count) % count === at) return;
+    setDeciding(null);
+    move.current = { kind: spread ? "still" : "back" };
     go(position);
   };
   const sendNow = useRef(send);
@@ -199,6 +209,7 @@ export function CardDeck({
   if (!open && isIdle) return null;
 
   const leaves = (id: string) => setDeciding((now) => (now === id ? null : now));
+  const makeBack = (id: string) => setBacked((now) => (now.includes(id) ? now : [...now, id]));
   const toggleSpread = () => {
     setTurned(null);
     setSpread((now) => !now);
@@ -208,7 +219,10 @@ export function CardDeck({
     leaves(id);
     setKept((now) => now.filter((card) => card.id !== id));
     // The last card has left: the deck goes, and the focus goes to what stands in its place.
-    if (listed.current.length === 0) focusAfterRemoval(null, id);
+    // A person who went on to write elsewhere keeps it.
+    const active = document.activeElement;
+    const isHere = !active || active === document.body || deck.current?.contains(active);
+    if (listed.current.length === 0 && isHere) focusAfterRemoval(null, id);
   };
   const keep = (card: NeedsYouCard) => {
     setKept((now) => [...now.filter(({ id }) => id !== card.id), card]);
@@ -231,20 +245,23 @@ export function CardDeck({
   };
   const finish = async (card: NeedsYouCard, note: ReturnType<typeof doneNote>) => {
     const { id } = card;
-    // The list is drawn again a moment after the answer.
-    await table.current?.wait(50);
-    if (note) {
-      const seal = drawSeal(sealWord(note), cardPaper(card), new Date());
-      await table.current?.seal(id, seal);
-      await table.current?.wait(READ_SEAL);
-      leaves(id);
-      if (listed.current.includes(id)) seal.remove();
-      else await table.current?.leave(id, doneSpot(deck.current));
-    } else {
-      leaves(id);
-      if (!listed.current.includes(id)) await table.current?.putOff(id);
+    try {
+      // The list is drawn again a moment after the answer.
+      await table.current?.wait(50);
+      if (note) {
+        const seal = drawSeal(sealWord(note), cardPaper(card), new Date());
+        await table.current?.seal(id, seal);
+        await table.current?.wait(READ_SEAL);
+        leaves(id);
+        if (listed.current.includes(id)) seal.remove();
+        else await table.current?.leave(id, doneSpot(deck.current));
+      } else {
+        leaves(id);
+        if (!listed.current.includes(id)) await table.current?.putOff(id);
+      }
+    } finally {
+      letGo(id);
     }
-    letGo(id);
   };
   const dismiss = async (card: NeedsYouCard, action: CardDismissAction) => {
     table.current?.keep(card.id);
@@ -327,6 +344,7 @@ export function CardDeck({
           at={at}
           count={count}
           spread={wide}
+          onNear={() => setNear(true)}
           onSpread={own ? undefined : toggleSpread}
           onPrevious={() => show(at - 1)}
           onNext={() => (spread ? show(at + 1) : send())}
@@ -386,7 +404,7 @@ export function CardDeck({
                     // A card that the list let go lies over the pile.
                     depth={Math.max(0, Math.min(depth, PILE_SHOWN - 1))}
                     gone={depth < 0}
-                    worded={wide || depth < 2 || aloft.includes(card.id)}
+                    hidden={!wide && depth >= PILE_SHOWN && !aloft.includes(card.id)}
                     stage={
                       card.id === staged
                         ? "front"
@@ -397,8 +415,9 @@ export function CardDeck({
                     moved={stages.moved}
                     backed={backed.includes(card.id)}
                     picks={wide || depth > 0}
+                    onBack={() => makeBack(card.id)}
                     onTurn={() => {
-                      setBacked((now) => (now.includes(card.id) ? now : [...now, card.id]));
+                      makeBack(card.id);
                       setTurned((now) => (now === card.id ? null : card.id));
                     }}
                     onShow={() => show(at + depth)}
