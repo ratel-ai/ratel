@@ -143,8 +143,9 @@ function Lines({ change: { excerpt, changes, more } }: { change: Change }) {
               )}
               <span
                 className={cn(
-                  line.type !== "same" && "line-clamp-2",
-                  excerpt.length > 4 && "line-clamp-1",
+                  // A narrow place has its own height, so a line is whole there.
+                  line.type !== "same" && "line-clamp-5 @min-[540px]/evidence:line-clamp-2",
+                  excerpt.length > 4 && "@min-[540px]/evidence:line-clamp-1",
                   line.type === "del" && "line-through decoration-fg-subtle/70",
                 )}
                 title={line.text}
