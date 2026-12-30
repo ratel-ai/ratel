@@ -132,6 +132,7 @@ function cardOf(subject: AgentSubject, step: SetupStep, setup: Setup): CardView 
       href: overview,
       step: step.id,
       topic: [...step.words.topic],
+      ...(step.words.pose ? { pose: step.words.pose } : {}),
       hasRun: setup.hasRun,
       ...(counted && setup.index > 0
         ? {
@@ -210,6 +211,7 @@ function githubOffer(db: ReturnType<typeof getDb>, deps: SetupCardsDeps) {
         href: `${projectSettingsRoot(subject.projectId)}/repositories`,
         step: "github",
         topic: ["Setup", "GitHub"],
+        pose: "construction",
         hasRun: true,
       };
       return {

@@ -7,6 +7,7 @@ import { listSkippedSteps, setStepsSkipped } from "@/lib/console/onboarding/flow
 import type { OnboardingFacts } from "@/lib/console/onboarding/flow/steps";
 import { SETUP_ESTABLISHED } from "@/lib/console/onboarding/plan/marks";
 import { readSetup } from "@/lib/console/onboarding/plan/setup";
+import type { OnboardingPlanPort } from "@/lib/contracts/onboarding-plan";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { actOnAgentCard, type CardActionDeps, listAgentCards, readAgentCard } from "./actions";
@@ -77,6 +78,8 @@ type Who = {
   rights?: ApproverRights | null;
   appReady?: boolean;
   restricted?: boolean;
+  /** The plan of an edition. */
+  port?: OnboardingPlanPort;
 };
 
 function deps({
@@ -84,6 +87,7 @@ function deps({
   rights = ADMIN,
   appReady = true,
   restricted = false,
+  port,
 }: Who = {}): CardActionDeps {
   return {
     getSession: async () => ({ user: { id: user, externalId: user, name: user } }),
@@ -114,6 +118,7 @@ function deps({
             restricted,
           },
           {
+            port,
             facts: async () => facts,
             skipped: (id) => listSkippedSteps(id, db),
             hasRun: async () => facts.traces === "done",
@@ -181,6 +186,7 @@ test("an admin gets the card last, below the agent's own, with a link and no thr
     href: `/project/${PROJECT}/settings/repositories`,
     step: "github",
     topic: ["Setup", "GitHub"],
+    pose: "construction",
     hasRun: true,
   });
   assert.equal(dto.threadHref, null);
@@ -262,6 +268,23 @@ test("a new project has one setup card, first, with its place in the count; a sk
   assert.ok((await skip("first_run")).ok);
   assert.ok((await skip("watch")).ok);
   assert.deepEqual(await ids(EMPTY), []);
+});
+
+test("a step of an edition brings its badger to each surface, and one with none has none", async () => {
+  const poseOf = async (pose?: "waving") => {
+    const card = { topic: ["Setup"] as const, title: "Meet us", text: "Pick a time.", pose };
+    const port: OnboardingPlanPort = {
+      plan: (core) => ({ ...core, cards: [{ id: "acme.meet", places: ["cards"] }, ...core.cards] }),
+      steps: { "acme.meet": { read: async () => ({ state: "todo", card }) } },
+    };
+    const [first] = await listed(EMPTY, { port });
+    assert.equal(first?.setup?.step, "acme.meet");
+    return first.setup.pose;
+  };
+  assert.equal(await poseOf("waving"), "waving");
+  assert.equal(await poseOf(), undefined);
+  const [core] = await listed(EMPTY);
+  assert.equal(core?.setup?.pose, "construction");
 });
 
 test("the setup card waits behind an urgent card of the agent only", async () => {
