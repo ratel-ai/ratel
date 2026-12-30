@@ -89,6 +89,24 @@ export function chartForm(values: readonly (number | null)[]): "curve" | "needle
   return alone * 2 > readings || broken ? "needles" : "curve";
 }
 
+/**
+ * The readings without the ones of a time that the 7 days hold only in part: the bucket that they
+ * start inside, and the one that is not over. The count of a part of an hour is low, and says
+ * nothing of a limit from below for a whole one.
+ */
+export function wholeOnly({
+  values,
+  buckets,
+  bucket,
+  now,
+}: Readings & { now: Date }): (number | null)[] {
+  const since = now.getTime() - 7 * BUCKET_MS.day;
+  return values.map((value, index) => {
+    const start = Date.parse(buckets[index] ?? "");
+    return start >= since && start + BUCKET_MS[bucket] <= now.getTime() ? value : null;
+  });
+}
+
 /** How many days have a reading on the wrong side of the limit, and the reading furthest that way. */
 export function limitReading({
   values,

@@ -10,6 +10,7 @@ import {
   limitReading,
   timeTicks,
   valueTicks,
+  wholeOnly,
   wrongSideNote,
 } from "./evidence-reading";
 
@@ -180,6 +181,24 @@ test("a count has a limit only on readings of the same time as the alert", () =>
   assert.equal(fits("sum", "day", 1440), true);
   assert.equal(fits("p95", "hour", 5), true, "a latency does not add up");
   assert.equal(fits("rate", "day", 60), true);
+});
+
+test("a part of an hour or a day is not under a limit from below", () => {
+  const now = new Date("2026-12-30T14:05:00Z");
+  const steady = Array<number>(169).fill(120);
+  const values = [110, ...steady.slice(2), 10];
+  const buckets = hours(169, "2026-12-23T14:00:00Z");
+  const whole = wholeOnly({ values, buckets, bucket: "hour", now });
+  assert.deepEqual([whole[0], whole[1], whole[167], whole[168]], [null, 120, 120, null]);
+  const read = { buckets, bucket: "hour" as const, threshold: 60, below: true };
+  assert.equal(limitReading({ ...read, values: whole }).wrongDays, 0);
+  assert.equal(limitReading({ ...read, values }).wrongDays, 1);
+  // A window that starts with its first bucket, and a last bucket that is over, are whole.
+  const midnight = new Date("2026-12-31T00:00:00Z");
+  assert.deepEqual(
+    wholeOnly({ values: [1, 2, 3, 4, 5, 6, 7], buckets: days(7), bucket: "day", now: midnight }),
+    [1, 2, 3, 4, 5, 6, 7],
+  );
 });
 
 test("a chart is needles when its readings are alone, or its line is in many short pieces", () => {

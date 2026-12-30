@@ -12,6 +12,7 @@ import {
   chartNote,
   limitFits,
   limitReading,
+  wholeOnly,
   wrongSideNote,
 } from "@/lib/views/home/evidence-reading";
 import { overTime } from "@/lib/views/home/pictures/choose";
@@ -126,11 +127,21 @@ export function AlertEvidence({
   const { result } = chart;
   const metric = getMetric(measure.measure);
   const unit = metric?.unit ?? "count";
-  const model = chartModel(result, measure.aggregation, unit, "line");
-  const values = model.series[0]?.values ?? [];
-  const label = metric?.label ?? "The metric";
   // The count of one hour says nothing of a limit for 5 minutes: then the chart stands alone.
   const fits = limitFits({ ...measure, ...result, windowMinutes });
+  const whole = fits && below && nothingIsZero(measure.aggregation);
+  const drawn = chartModel(result, measure.aggregation, unit, "line");
+  const model = whole
+    ? {
+        ...drawn,
+        series: drawn.series.map((item) => ({
+          ...item,
+          values: wholeOnly({ ...result, values: item.values, now }),
+        })),
+      }
+    : drawn;
+  const values = model.series[0]?.values ?? [];
+  const label = metric?.label ?? "The metric";
   const { wrongDays, extreme } = limitReading({ values, ...result, threshold, below });
   const note = fits
     ? extreme && {
@@ -164,6 +175,9 @@ export function AlertEvidence({
           it is not on this chart.
         </p>
       )}
+      {whole ? (
+        <p className="shrink-0 text-xs text-fg-subtle">Only whole {result.bucket}s are counted.</p>
+      ) : null}
     </div>
   );
 }
