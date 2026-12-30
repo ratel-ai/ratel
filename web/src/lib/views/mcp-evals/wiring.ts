@@ -63,6 +63,7 @@ export function mcpEvalDeps(): McpEvalDeps {
         now: () => new Date(),
       }),
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      now: () => new Date(),
     }),
     now: () => new Date(),
   };
