@@ -211,13 +211,13 @@
  */
 .hud-card[data-form="narrow"] .hud-card-landscape {
   bottom: -14px;
-  mask: linear-gradient(transparent 24px, #000 44px, #000 calc(100% - 12px), transparent);
+  mask: linear-gradient(transparent 30px, #000 42px, #000 calc(100% - 12px), transparent);
 }
 .hud-card[data-form="narrow"] .hud-card-landscape img {
   position: absolute;
-  left: calc(50% - 92px);
+  left: calc(50% - 88px);
   bottom: -2px;
-  width: 184px;
+  width: 176px;
   height: auto;
   mask: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
 }
