@@ -49,6 +49,8 @@ const RECORDS: Record<string, Record<string, unknown>> = {
   },
   "an order": { id: "ord_1", status: "failed", total: 42, currency: "EUR", items: [{ sku: "a" }] },
   "a payment": { payment_id: "pay_1", status: "failed", error: "card_declined", amount: 1200 },
+  "a small span": { id: "s-1", status: "error", message: "timeout" },
+  "a small payment": { paymentId: "pay_1", status: "failed", reason: "card_declined" },
   "a job": { job: "nightly-export", state: "errored", error: "disk full", attempts: 3 },
   "a deployment": { name: "web", status: "ERROR", commit: "abc123", url: "https://example.test" },
   "a log entry with no status": { service: "api", error: "timeout", created_at: "2026-12-01" },
@@ -78,6 +80,10 @@ const REPORTS: Record<string, [Record<string, unknown>, string]> = {
   "an error beside the asked id": [
     { error: "order_not_found", order_id: "ord_1" },
     "result:order_not_found",
+  ],
+  "an error status with a message and the asked id": [
+    { status: "error", message: "No such order", order_id: "ord_1" },
+    "result",
   ],
   "an error beside an empty answer": [{ error: "timeout", query: "rooms", results: [] }, "result"],
   "a record that says the call failed": [
