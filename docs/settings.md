@@ -387,7 +387,7 @@ Ratel's own model calls and MCP tool calls as telemetry.
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `RATEL_SELF_TELEMETRY_API_KEY` | `selfTelemetry.apiKey` | unset | **Secret.** A project key: the model calls Ratel pays for go to its project, with their prompts and answers. |
+| `RATEL_SELF_TELEMETRY_API_KEY` | `selfTelemetry.apiKey` | unset | **Secret.** A project key: the model calls Ratel pays for go to its project, with their prompts and answers (the detection of code agents sends neither). |
 | `RATEL_SELF_TELEMETRY_MCP_API_KEY` | `selfTelemetry.mcpApiKey` | unset | **Secret.** A project key: each call to Ratel's own MCP tools goes to its project. |
 | `RATEL_SELF_TELEMETRY_ENDPOINT` | `selfTelemetry.endpoint` | unset | The `/v1/traces` of the Ratel deployment that receives them; no default destination. |
 | `RATEL_SELF_TELEMETRY_PROJECT_ID` | `selfTelemetry.projectId` | unset | The project those calls write to, whose own analysis is not exported. |

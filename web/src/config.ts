@@ -426,7 +426,7 @@ export const CONFIG_SCHEMA = schema({
   },
   /** Ratel's own model calls and MCP tool calls as telemetry. */
   selfTelemetry: {
-    /** A project key: the model calls Ratel pays for go to its project, with their prompts and answers. */
+    /** A project key: the model calls Ratel pays for go to its project, with their prompts and answers (the detection of code agents sends neither). */
     apiKey: optional("RATEL_SELF_TELEMETRY_API_KEY", headerKey, { sensitive: true }),
     /** A project key: each call to Ratel's own MCP tools goes to its project. */
     mcpApiKey: optional("RATEL_SELF_TELEMETRY_MCP_API_KEY", headerKey, { sensitive: true }),
