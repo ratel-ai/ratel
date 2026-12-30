@@ -598,7 +598,7 @@ test("the view shows the waiting text, then the ready build with its active vers
   await t.client.query("update code_agents set sandbox_path = 'simulated'");
   await seedTraces(7);
   await request();
-  const [waiting] = await listSandboxBuilds(PROJECT_ID, t.db);
+  const [waiting] = await listSandboxBuilds(PROJECT_ID, t.db, () => NOW);
   assert.equal(waiting?.latest?.state, "waiting_for_traces");
   assert.equal(
     waiting?.latest?.reasonText,
@@ -615,7 +615,7 @@ test("the view shows the waiting text, then the ready build with its active vers
   await prepare((await buildRow(build.id)).sandbox_version_id);
   await advanceBuilds(drainDeps());
   await advanceBuilds(drainDeps());
-  const [ready] = await listSandboxBuilds(PROJECT_ID, t.db);
+  const [ready] = await listSandboxBuilds(PROJECT_ID, t.db, () => NOW);
   assert.equal(ready?.latest?.state, "ready");
   assert.equal(ready?.active?.sandboxName, CONFIG.name);
   assert.equal(ready?.active?.faithfulness, 19 / 20);
