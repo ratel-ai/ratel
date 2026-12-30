@@ -38,7 +38,13 @@ export async function evalTargets(
       ...rows.flatMap((row) => row.tools),
       ...currentVersion(definition).scorers.flatMap(scorerTools),
     ]);
-    targets.push({ id: definition.id, name: definition.name, tools: [...tools], rows });
+    targets.push({
+      id: definition.id,
+      name: definition.name,
+      sandbox: currentVersion(definition).sandboxName,
+      tools: [...tools],
+      rows,
+    });
   }
   return targets;
 }
@@ -74,8 +80,8 @@ export function evalRuns(
       if (!organizationId) {
         return evalIds.map((evalId) => ({ evalId, experimentId: null, error: "no organization" }));
       }
-      // An eval of another sandbox would run on its own runtime on both sides: paid runs that
-      // compare nothing. It starts no run.
+      // The selection has no eval of another sandbox (`check.ts`), but an edit since then can move
+      // one. It would run on its own runtime on both sides: paid runs that compare nothing.
       const version = await deps.sandboxes.getVersion(projectId, versionId);
       const definitions = await deps.evals.list(projectId);
       const sandboxOf = (evalId: string) => {

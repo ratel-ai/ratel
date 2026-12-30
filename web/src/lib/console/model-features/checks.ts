@@ -48,7 +48,7 @@ import {
   judgePrompt,
 } from "@/lib/views/health/issue-judge/judge";
 import { agentModelOn } from "@/lib/views/mcp-evals/agent/claude";
-import { SYSTEM as AGENT_SYSTEM } from "@/lib/views/mcp-evals/agent/reference-agent";
+import { systemPrompt as agentSystemPrompt } from "@/lib/views/mcp-evals/agent/reference-agent";
 import { applyEdits } from "@/lib/views/prompt-edits/domain/edit";
 import { draftPrompt, parseReply } from "@/lib/views/prompt-edits/draft";
 import { PROMPT_EDIT_MAX_TOKENS, promptDraftModelFromEnv } from "@/lib/views/prompt-edits/model";
@@ -297,7 +297,7 @@ const TEXT_CHECKS: Check[] = [
       const { content } = await agentModelOn(claude).create(
         {
           max_tokens: 2_000,
-          system: AGENT_SYSTEM,
+          system: agentSystemPrompt(new Date().toISOString().slice(0, 10)),
           messages: [{ role: "user", content: F.TRAVEL_ASK }],
           tools: F.TRAVEL_TOOLS.map(({ name, description, parameters }) => ({
             name,

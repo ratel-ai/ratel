@@ -466,6 +466,15 @@ export const MODEL_PRICES: Record<string, BuiltInPrice> = {
     cachedInput: 0.2,
     earlier: [{ lastDay: "2026-11-30", input: 2, output: 10, cachedInput: 0.1 }],
   },
+  // Google answers the calls of gemini-4-argon with it since 2026-12-15, at the same price. Checked
+  // 2026-12-29; the introductory cache price:
+  // https://web.archive.org/web/20261115142310/https://aistudio.google.com/docs/whats-new-gemini-4-carbon
+  "gemini-4-carbon": {
+    input: 4,
+    output: 20,
+    cachedInput: 0.2,
+    earlier: [{ lastDay: "2026-11-30", input: 2, output: 10, cachedInput: 0.1 }],
+  },
   "gemini-3.8-flash": {
     input: 1.5,
     output: 7.5,
@@ -487,11 +496,22 @@ export const MODEL_PRICES: Record<string, BuiltInPrice> = {
     longContext: { threshold: 200_000, input: 4, output: 18, cachedInput: 0.4 },
   },
   "gemini-3-flash-preview": { input: 0.5, output: 3, cachedInput: 0.05 },
+  // Since 2026-12-01 Google answers these calls with gemini-3.8-flash and bills its price:
+  // https://ai.google.dev/gemini-api/docs/changelog (checked 2026-12-29).
   "gemini-2.5-pro": {
-    input: 1.25,
-    output: 10,
-    cachedInput: 0.125,
-    longContext: { threshold: 200_000, input: 2.5, output: 15, cachedInput: 0.25 },
+    input: 1.5,
+    output: 7.5,
+    cachedInput: 0.15,
+    earlier: [
+      {
+        lastDay: "2026-11-30",
+        input: 1.25,
+        output: 10,
+        cachedInput: 0.125,
+        longContext: { threshold: 200_000, input: 2.5, output: 15, cachedInput: 0.25 },
+      },
+      { lastDay: "2026-12-31", input: 0.75, output: 3.75, cachedInput: 0.075 },
+    ],
   },
   "gemini-2.5-flash": { input: 0.3, output: 2.5, cachedInput: 0.03 },
   "gemini-2.5-flash-lite": { input: 0.1, output: 0.4, cachedInput: 0.01 },
@@ -665,11 +685,14 @@ export function normalizeModelId(model: string): string {
 /** Exact key, Claude alias, then the longest key the id extends by a date only. */
 function resolveAsSent(model: string, book?: PriceBook | null): ResolvedPrice | null {
   const { overrides } = book ?? CURRENT_PRICES;
-  if (overrides[model]) return { key: model, price: overrides[model], source: "custom" };
+  const custom = own(overrides, model);
+  if (custom) return { key: model, price: custom, source: "custom" };
   // A project's own price of the alias itself won above; else the alias prices as the model it names.
-  model = CLAUDE_MODEL_ALIASES[model] ?? model;
-  if (overrides[model]) return { key: model, price: overrides[model], source: "custom" };
-  if (MODEL_PRICES[model]) return { key: model, price: MODEL_PRICES[model], source: "built-in" };
+  model = own(CLAUDE_MODEL_ALIASES, model) ?? model;
+  const named = own(overrides, model);
+  if (named) return { key: model, price: named, source: "custom" };
+  const builtIn = own(MODEL_PRICES, model);
+  if (builtIn) return { key: model, price: builtIn, source: "built-in" };
   let best: ResolvedPrice | null = null;
   for (const [table, source] of [
     [overrides, "custom"],
@@ -682,6 +705,11 @@ function resolveAsSent(model: string, book?: PriceBook | null): ResolvedPrice | 
     }
   }
   return best;
+}
+
+/** The entry of a table itself: a model named `constructor` must not find the built-in of the object. */
+function own<T>(table: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(table, key) ? table[key] : undefined;
 }
 
 /** Token usage relevant to cost — a subset of the event's `usage`. */
@@ -787,7 +815,7 @@ export function ratelBudgetCostFor(
 }
 
 function ratelBudgetPriceFor(model: string): ModelPrice | null {
-  const exact = RATEL_BUDGET_PRICES[model];
+  const exact = own(RATEL_BUDGET_PRICES, model);
   if (exact) return exact;
   let best: { key: string; price: ModelPrice } | null = null;
   for (const [key, price] of Object.entries(RATEL_BUDGET_PRICES)) {

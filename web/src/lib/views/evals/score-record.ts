@@ -1,7 +1,15 @@
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import type { CaseContent } from "./domain/case";
 import type { EvalScorer } from "./domain/eval";
-import { type JudgeOutcome, scoreTrial, type TrialRecord, type TrialScore } from "./domain/score";
+import { needsExpected } from "./domain/predefined-scorers";
+import {
+  hasExpectedAnswer,
+  type JudgeOutcome,
+  NO_EXPECTED_ANSWER,
+  scoreTrial,
+  type TrialRecord,
+  type TrialScore,
+} from "./domain/score";
 import { type JudgeDeps, judgeTrial } from "./judge";
 
 /**
@@ -19,8 +27,14 @@ export async function scoreRecord(
 ): Promise<TrialScore> {
   const judged = new Map<string, JudgeOutcome>();
   // At the same time: a trial has a few judges, and each one can wait for its model.
-  const judges = scorers.map(async ({ id, definition }) => {
+  const judges = scorers.map(async ({ id, definition, ref }) => {
     if (definition.kind !== "judge") return;
+    const compares = ref?.source === "predefined" && needsExpected(ref.key);
+    if (compares && !hasExpectedAnswer(content.expectedOutput)) {
+      const reason = NO_EXPECTED_ANSWER;
+      judged.set(id, { status: "not_scored", code: "no_expected_answer", reason });
+      return;
+    }
     const outcome = await judgeTrial(
       subject,
       {
@@ -36,5 +50,5 @@ export async function scoreRecord(
     judged.set(id, outcome);
   });
   await Promise.all(judges);
-  return scoreTrial(record, scorers, judged);
+  return scoreTrial(record, scorers, judged, content.expectedOutput);
 }

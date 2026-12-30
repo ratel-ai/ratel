@@ -33,6 +33,7 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
       const prepared = run.kind === "measurement" ? prepareMeasuredCases : prepareCases;
       const cases = await prepared(run, { db, datasets, traces: parts.experiments.traces });
       if (!cases.ok) return cases;
+      notes.push(...cases.notes);
       const { datasetId, split } = cases;
       if (!datasetId) {
         const message = "The cases have no captured text, so the agent cannot run them.";
@@ -92,11 +93,11 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
         judge,
       });
     },
-    async evaluate(run, cases, variant) {
+    async evaluate(run, cases, variant, options) {
       const found = await evaluatorOf(run, parts);
       if (!found.ok) return { status: "refused", message: found.message };
       const { evaluator } = found;
-      return scoreBatch(run, cases, variant, { ...parts, evaluator });
+      return scoreBatch(run, cases, variant, { ...parts, evaluator }, options);
     },
     async scoreVersions(run, cases) {
       const found = await evaluatorOf(run, parts);

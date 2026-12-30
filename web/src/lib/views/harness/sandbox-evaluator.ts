@@ -61,21 +61,32 @@ export function createSandboxEvaluator(
     },
     async evaluate({ name, cases, variant, ref }) {
       if (ref && "experimentId" in ref) {
-        const experiment = await experiments.get(projectId, ref.experimentId);
-        if (!experiment) return { status: "failed", message: "The eval run was deleted." };
-        if (experiment.state !== "completed") return { status: "pending", ref };
-        return { status: "completed", score: await scoreOf(experiment, cases, deps) };
+        const ran: Experiment[] = [];
+        for (const id of [...(ref.earlier ?? []), ref.experimentId]) {
+          const experiment = await experiments.get(projectId, id);
+          if (!experiment) return { status: "failed", message: "The eval run was deleted." };
+          if (experiment.state !== "completed") return { status: "pending", ref };
+          ran.push(experiment);
+        }
+        if ((ref.cases ?? cases.length) >= cases.length) {
+          return { status: "completed", score: await scoreOf(ran, cases, deps) };
+        }
       }
+      // The cases of a new look get an eval run of their own, with a name of its own.
+      const last = ref && "experimentId" in ref ? ref : null;
+      const from = last?.cases ?? 0;
+      const lookName = last ? `${name}, from case ${from + 1}` : name;
+      const refOf = (experimentId: string, promptVersionId: string) => ({
+        experimentId,
+        promptVersionId,
+        cases: cases.length,
+        ...(last ? { earlier: [...(last.earlier ?? []), last.experimentId] } : {}),
+      });
       const before = (await experiments.list(projectId, RECENT_RUNS)).find(
-        (one) => one.startedBy === startedBy && one.name === name,
+        (one) => one.startedBy === startedBy && one.name === lookName,
       );
       const pinned = before?.changes.prompts?.[promptName];
-      if (before && pinned) {
-        return {
-          status: "pending",
-          ref: { experimentId: before.id, promptVersionId: pinned },
-        };
-      }
+      if (before && pinned) return { status: "pending", ref: refOf(before.id, pinned) };
       if (!datasetId) return { status: "refused", message: "The run froze no cases." };
       const promptVersionId = await versionWithText(run, variantText(run, variant), deps.db);
       const started = await startEvalRun(
@@ -84,28 +95,53 @@ export function createSandboxEvaluator(
           eval: definition.id,
           startedBy,
           mayCopyContent: true, // The dataset is fixed: its text was copied with the consent.
-          name,
+          name: lookName,
           changes: {
             // More cases tell more than more answers to one case.
             trials: 1,
             dataset: datasetId,
-            cases: cases.flatMap(({ evalCaseId }) => evalCaseId ?? []),
+            cases: cases.slice(from).flatMap(({ evalCaseId }) => evalCaseId ?? []),
             prompts: { [promptName]: promptVersionId },
           },
         },
         deps.experiments,
       );
       if (!started.ok) return { status: "refused", message: started.message };
-      return { status: "pending", ref: { experimentId: started.experiment.id, promptVersionId } };
+      return { status: "pending", ref: refOf(started.experiment.id, promptVersionId) };
     },
   };
 }
 
+/** One score from the eval runs of all looks. Each case is in one of them. */
 async function scoreOf(
-  experiment: Experiment,
+  ran: readonly Experiment[],
   cases: readonly HarnessCase[],
   deps: EvaluatorDeps,
 ): Promise<VariantScore> {
+  const scores = new Map<string, CaseScore>();
+  const valid: Trial[] = [];
+  for (const experiment of ran) {
+    const own = new Set(experiment.caseVersions.map(({ caseId }) => caseId));
+    const inRun = cases.filter(({ evalCaseId }) => evalCaseId && own.has(evalCaseId));
+    const scored = await scoresIn(experiment, inRun, deps);
+    for (const score of scored.scores) scores.set(score.caseId, score);
+    valid.push(...scored.valid);
+  }
+  return variantScoreOf(
+    cases.map(({ id }) => scores.get(id) ?? notRun(id)),
+    valid.map(({ costUsd, durationMs }) => ({ costUsd, latencyMs: durationMs })),
+  );
+}
+
+function notRun(caseId: string): CaseScore {
+  return caseScoreOf({ caseId, result: "invalid", trials: [], scorers: [], shown: null });
+}
+
+async function scoresIn(
+  experiment: Experiment,
+  cases: readonly HarnessCase[],
+  deps: EvaluatorDeps,
+): Promise<{ scores: CaseScore[]; valid: Trial[] }> {
   const { experiments } = deps.experiments;
   const outputs = await experiments.outputPreviews(experiment.id, OUTPUT_CHARS);
   const trials = await withoutUnread(experiment, await experiments.trials(experiment.id), deps);
@@ -136,10 +172,7 @@ async function scoreOf(
     );
   }
   const valid = trials.filter(({ result }) => result === "pass" || result === "fail");
-  return variantScoreOf(
-    scores,
-    valid.map(({ costUsd, durationMs }) => ({ costUsd, latencyMs: durationMs })),
-  );
+  return { scores, valid };
 }
 
 /**

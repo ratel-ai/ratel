@@ -4,7 +4,7 @@ Learns from a project's traces and scores what it learned with the project's eva
 ([ADR-0039](../../../../../docs/adr/0039-harness-optimizer.md)). Behind the `harness` switch
 (`FF_HARNESS`). Fixes remove problems; Harness makes the agent better.
 
-A run trains one part, which a person chooses: `prompt` (GEPA rewrites it) or `playbook` (ACE adds
+A run trains one part, which a person chooses: `prompt` (GEPA edits a few lines of it) or `playbook` (ACE adds
 lessons to it). The run takes the project's cases, trains the method, keeps at most one candidate, and
 scores it beside the baseline on the same test cases. The other part is the live one in both arms, so
 each gain is on top of what is live. A measurement (`measure.ts`) trains nothing: it says how much of the
@@ -53,17 +53,20 @@ history of what Ratel did goes beside `HarnessRuns`.
 | `trainer.ts` | The interface of a method, and what a method gets (`TrainerContext`) |
 | `methods/` | The registry (`index.ts`) and one folder for each method: `gepa` (prompt) and `ace` (playbook) |
 | `run-part.ts` | Pure: the method of a part (`methodOf`), the part of an older run (`partOfRun`), and the prompt that a run works on or why a prompt run has none (`promptBase`) |
-| `train.ts` | The training of a run, the same for each method: judge the recorded answers, score each candidate on the hard cases, stop early, choose the winner on the validation cases. At most 120 agent answers |
-| `plan.ts` | Pure: the numbers of that plan and its choices, which are the hard cases, the finalists and the winner |
-| `methods/gepa/` | GEPA. `trainer.ts` picks the best prompt until now and what the model reads, `reflect.ts` is the model call |
+| `train.ts` | The training of a run, the same for each method: judge the recorded answers, score each candidate on the hard cases, stop early, then check the best one on the saved hard cases and on the validation cases. At most 3 candidates and 60 agent answers |
+| `plan.ts` | Pure: the numbers of that plan and its choices, which are the hard cases, the best candidate, and the looks of the test (20, 40 and 60 cases) with the rule that stops it. At most 180 agent answers a run |
+| `small-edit.ts` | Pure: how much of the live text a candidate may change (`tooLarge`) |
+| `cost-change.ts` | Pure: how much more an answer of the candidate costs, and the warning above 10% |
+| `methods/gepa/` | GEPA. `trainer.ts` picks the best prompt until now and what the model reads, `reflect.ts` is the model call, which answers with a few edits |
 | `methods/ace/` | ACE. `trainer.ts` reads the recorded runs batch by batch (reflect, curate), and the playbook after a batch is a candidate. `edits.ts` adds lessons inside the size limit, `prompts.ts` has the two model calls |
-| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results`, `harness_measurements`, `harness_shipments` (migrations 0170 to 0177) |
+| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results`, `harness_measurements`, `harness_shipments`, `harness_read_points`, `harness_hard_cases` (migrations 0170 to 0179) |
 | `queries.ts` | The reads and writes of a run and its candidates, the claim of one job, the spend that counts in the shared daily budget |
-| `split.ts` | `splitCases` (pure): train, validation and test sets. A session is in one set, the test set is the newest sessions, and the seed picks the validation sessions. At most 60 cases to test and 20 to validate |
-| `cases.ts` | The newest closed turns as cases, without the runs of a sandbox: frozen in an eval dataset when the project allows it, else without text. A run can use the split of an earlier run |
+| `split.ts` | `splitCases` (pure): train, validation and test sets of the unread cases. A session is in one set, the test set (20 to 60 cases) is the newest sessions that no round learned from, and the round learns from at most 40 others, the failed ones first |
+| `cases.ts` | The closed turns after the last finished round as cases, without the runs of a sandbox: frozen in an eval dataset when the project allows it, else without text. A run can use the split of an earlier run |
+| `rounds.ts` | What a part keeps between its rounds: the point up to which its tasks are read (it moves only when a round finished), and the at most 20 hard cases that the live version repaired (saved when it ships) |
 | `playbook.ts` | What a playbook may hold, and `variantText`: the prompt with the playbook as one fixed section. A part that a variant does not change is the live one. `withoutPlaybook` takes the section out of a recorded prompt, so it is never there two times |
 | `evaluator.ts` | `HarnessEvaluator`: what scores a variant on cases. `chooseEvaluator` is the one place that decides it for a project |
-| `sandbox-evaluator.ts` | The project's own agent as the evaluator: one eval run on the frozen cases, with the variant's text pinned |
+| `sandbox-evaluator.ts` | The project's own agent as the evaluator: one eval run on the frozen cases for each look of the test, with the variant's text pinned |
 | `evaluators/stand-in.ts` | Ratel's own agent as the evaluator, for a project with traces only: it runs each case on the replay loop of the eval gate, some in each job, and says how far the score can be trusted |
 | `advice.ts` | Says for each part, from the last run of that part, if a new run is worth its cost and why, and what its agent answers cost at most, for the page and `list_harness_runs`. It starts nothing |
 | `evaluators/one-step.ts` | The score of one step of a long run, and which scorers can judge one. `eval-gate/one-step.ts` chooses the step and runs it |
@@ -72,7 +75,7 @@ history of what Ratel did goes beside `HarnessRuns`.
 | `recorded-answers.ts` | The scores of the answers that the traces hold: a judge call for each case, one time in a run, and no agent run. `olderAnswersNote` says how many are from an older prompt or playbook |
 | `variant-score.ts` | The score of a variant from its cases, the same for each evaluator |
 | `batches.ts` | The scorings of the candidates while a run trains: each one is kept, and leaves enough sandbox runs for the arms |
-| `arms.ts` | The two arms, `baseline` and the candidate: their budget, their start and their results |
+| `arms.ts` | The two arms, `baseline` and the candidate: their budget, their start, their looks at 20, 40 and 60 cases, their results and the change in cost |
 | `improved.ts` | The improved version of each part (the live one, else the one that waits), and the prompt from before Harness |
 | `measure.ts` | What each part adds: `startMeasurement`, and `scoreVersions` for the four versions, which uses the scores of earlier runs again when the cases, texts, scorers and agent are the same |
 | `shapley.ts` | Pure: the exact Shapley value of each part with its interval, for any number of parts |
@@ -84,7 +87,7 @@ history of what Ratel did goes beside `HarnessRuns`.
 | `what-changed.ts` | Pure: the sentences or lessons that a new text has and the old one does not, and the other way round |
 | `arm-answers.ts` | What the agent answered in each test case of an arm, and what each eval rule said. The text is read from where the evaluator keeps it (the `ref` of a stand-in arm, the trials of an eval run), and only while the project lets Ratel read captured text |
 | `proof.ts` | Pure: each test case with the question, both answers and both verdicts, the changed ones first (better, then worse) |
-| `separation.ts` | Pure: whether two arms can be told apart (the exact sign test over the changed cases) |
+| `separation.ts` | Pure: whether two arms can be told apart (the exact sign test over the changed cases, with the stricter limit of a test with three looks) |
 | `ship.ts` | "Approve and ship", one act: a prompt candidate is published with `publishPromptVersion` (one that is not in the Catalog cannot ship, and no candidate ships after the other part changed), a playbook becomes the one live playbook of the project. `withdrawPlaybook` takes it back. `livePlaybook` is what `GET /v1/agent-config` serves |
 | `track.ts` | A shipped candidate on live traffic: the pass rate of the project's scorers in the 7 days before and after the ship, beside the prediction of its arm. Better, worse or not enough data, after 20 runs or 7 days. It keeps nothing: each read computes it from ClickHouse's `scores` |
 | `ship-as-member.ts` | "Approve and ship" and "Withdraw" of the page, for a signed-in member |

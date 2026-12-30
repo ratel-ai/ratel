@@ -248,6 +248,7 @@ export const PARITY: Readonly<Record<string, Covered>> = {
   "lib/views/evals/runs-api.ts#handleAddRowsByKey": "evals_add_dataset_row",
   "lib/views/evals/runs-api.ts#handleSetupGuideByKey": "evals_setup_guide",
   "lib/views/mcp-evals/console-api.ts#handleSaveServerProfile": "evals_server_set_profile",
+  "lib/views/mcp-evals/console-api.ts#handleReadServerHosts": "evals_server_get",
   "lib/views/mcp-evals/console-api.ts#handlePermitServerHost": "evals_server_permit_host",
   "lib/views/mcp-evals/console-api.ts#handleBuildServer": "evals_server_build",
   "lib/views/mcp-evals/console-api.ts#handleCheckServer": "evals_server_check",

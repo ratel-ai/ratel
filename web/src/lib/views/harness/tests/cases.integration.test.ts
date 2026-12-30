@@ -8,7 +8,7 @@ import { loadHarnessCases, prepareCases } from "../cases";
 import { getHarnessRun, insertHarnessRun, updateHarnessRun } from "../queries";
 import { BASE_TEXT, harnessTraces, seedPrompt, seedTurns } from "./test-support";
 
-const TURNS = Array.from({ length: 20 }, (_, minute) => ({
+const TURNS = Array.from({ length: 40 }, (_, minute) => ({
   session: `s${Math.floor(minute / 2)}`,
   minute,
   failed: minute === 0,
@@ -54,8 +54,8 @@ test("the newest turns become frozen cases, and a later run uses the same split"
   );
   assert.deepEqual(
     cases.test.map(({ id }) => id),
-    turnIds.slice(-6),
-    "the newest three sessions",
+    turnIds.slice(-24),
+    "the newest sessions",
   );
   for (const one of cases.test) {
     assert.deepEqual(one.content?.input, { message: `Where is the order of ${one.id}?` });
@@ -124,6 +124,6 @@ test("the runs of a sandbox are no cases, and too few cases freeze nothing", asy
   const prepared = await prepareCases(await t.newRun(), t.deps);
   assert.ok(!prepared.ok);
   assert.equal(prepared.code, "too_few_cases");
-  assert.match(prepared.message, /has 12 cases/);
+  assert.match(prepared.message, /has 12 unread cases/);
   assert.equal((await t.deps.datasets.list(PROJECT_ID)).length, 0);
 });

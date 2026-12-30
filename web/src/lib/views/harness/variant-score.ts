@@ -1,7 +1,7 @@
 import type { EvalScorer } from "@/lib/views/evals/domain/eval";
 import type { Trial } from "@/lib/views/evals/domain/experiment";
 import type { TrialRecord } from "@/lib/views/evals/domain/score";
-import type { CaseScore, VariantScore } from "./types";
+import type { CaseScore, Tokens, VariantScore } from "./types";
 
 /** The score of a variant from its cases, the same for each evaluator. Pure. */
 
@@ -13,10 +13,10 @@ const CALL_CHARS = 400;
 /** What it reads of the question of a judge. */
 const QUESTION_CHARS = 600;
 
-/** `measured`: the cost and the time of each valid trial. */
+/** `measured`: the cost, the time and the tokens of each valid trial. */
 export function variantScoreOf(
   cases: CaseScore[],
-  measured: ReadonlyArray<{ costUsd: number | null; latencyMs: number | null }>,
+  measured: ReadonlyArray<{ costUsd: number | null; latencyMs: number | null; tokens?: Tokens }>,
 ): VariantScore {
   const count = (result: CaseScore["result"]) =>
     cases.filter((score) => score.result === result).length;
@@ -28,6 +28,8 @@ export function variantScoreOf(
     passRate: passed + failed > 0 ? passed / (passed + failed) : null,
     costUsd: meanOf(measured.map(({ costUsd }) => costUsd)),
     latencyMs: meanOf(measured.map(({ latencyMs }) => latencyMs)),
+    inputTokens: meanOf(measured.map(({ tokens }) => tokens?.input ?? null)),
+    outputTokens: meanOf(measured.map(({ tokens }) => tokens?.output ?? null)),
     cases,
   };
 }

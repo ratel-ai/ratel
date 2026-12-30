@@ -12,7 +12,7 @@ import {
   GEN_AI_TOOL_CALL_RESULT,
   GEN_AI_TOOL_NAME,
 } from "@ratel-ai/telemetry";
-import { isSelfTelemetryProject } from "@/lib/contracts/self-telemetry";
+import { isSelfTelemetryProject, setSpanSubject } from "@/lib/contracts/self-telemetry";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { isStatementTimeout, McpOperationError } from "@/lib/mcp/errors";
 import { getLogger } from "@/lib/platform/logger";
@@ -32,7 +32,8 @@ import { mcpClientName, mcpCredentialId, mcpSessionId } from "./session";
  * Each span carries the call's arguments and result, capped at
  * `MAX_CONTENT_CHARS`. It is exported only when
  * `RATEL_SELF_TELEMETRY_MCP_API_KEY` holds a key (./export.ts). A call on the self-telemetry
- * project itself (`RATEL_SELF_TELEMETRY_PROJECT_ID`) makes no span, so it cannot loop.
+ * project itself (`RATEL_SELF_TELEMETRY_PROJECT_ID`) makes no span, so it cannot loop. An edition
+ * may keep the text of some organizations out of the export (lib/platform/otel/text-guard.ts).
  *
  * The span is a root and is never made active: the request's own spans
  * (Postgres, HTTP) keep their parent in the self-telemetry traces, and each tool call is its own
@@ -106,7 +107,7 @@ async function startToolSpan(call: McpToolCall, deps: McpToolTelemetryDeps): Pro
     const client = mcpClientName(headers);
     const session = mcpSessionId(headers, mcpCredentialId(call.auth), client, deps.now());
 
-    return deps.tracer().startSpan(`${EXECUTE_TOOL} ${call.toolName}`, {
+    const span = deps.tracer().startSpan(`${EXECUTE_TOOL} ${call.toolName}`, {
       kind: SpanKind.SERVER,
       root: true,
       attributes: {
@@ -120,6 +121,8 @@ async function startToolSpan(call: McpToolCall, deps: McpToolTelemetryDeps): Pro
         [GEN_AI_TOOL_CALL_ARGUMENTS]: contentOf(call.args),
       },
     });
+    setSpanSubject(span, call);
+    return span;
   } catch (error) {
     logger.warn({ err: error, tool: call.toolName }, "mcp tool span not started");
     return null;

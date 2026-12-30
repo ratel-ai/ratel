@@ -51,7 +51,8 @@ export interface HarnessEvaluator {
   scoreKey(variant: HarnessVariant): Promise<string>;
   /**
    * Starts the scoring, or reads it when `ref` names one that started. `name` is unique in the run:
-   * a start that repeats after a process stopped finds the first one.
+   * a start that repeats after a process stopped finds the first one. The list of cases can be longer
+   * than the one that `ref` started, with the same first cases: then only the new ones run.
    */
   evaluate(request: {
     name: string;

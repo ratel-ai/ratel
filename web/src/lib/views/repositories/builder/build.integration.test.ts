@@ -589,7 +589,7 @@ test("a ready build of a commit Ratel never recorded records it on the default b
     },
   ]);
   assert.equal(
-    await commitFacts(t.db).newestReadyOnBranch(PROJECT_ID, 4242, "trunk"),
+    await commitFacts(t.db).newestReadyOnBranch(PROJECT_ID, 4242, "trunk", CONFIG.name),
     row.sandbox_version_id,
   );
 });
@@ -1015,6 +1015,36 @@ test("a builder that uses no VM and no push key gets neither; its in-process pus
   await advanceBuilds(drainDeps());
   await advanceBuilds(drainDeps());
   assert.equal((await buildRow(build.id)).state, "ready");
+});
+
+test("an in-process push of a pull request build is never a version that runs by name", async () => {
+  await seedTraces(20);
+  const build = await request();
+  await t.client.query("update sandbox_builds set pull_request = 12 where id = $1", [build.id]);
+  const seen: unknown[] = [];
+  const port: SandboxBuilderPort = {
+    uses: { vm: false, pushKey: false },
+    async build(_request, tools) {
+      await tools.pushVersion?.({
+        config: CONFIG,
+        bundle: bundleInfo(BUNDLE),
+        body: (async function* () {
+          yield BUNDLE;
+        })(),
+      });
+      // The image can be ready before the builder returns, so before the build names the version.
+      await t.client.query("update sandbox_versions set status = 'ready'");
+      seen.push(await createDrizzleVersionStore(t.db).newestReady(PROJECT_ID, CONFIG.name));
+      return { status: "succeeded", log: "", spendUsd: 0, toolNotes: NOTES };
+    },
+  };
+  await runSandboxBuild(PROJECT_ID, { buildId: build.id }, inProcessDeps(port));
+  assert.deepEqual(seen, [null]);
+  const listed = await createDrizzleVersionStore(t.db).list(PROJECT_ID, 5);
+  assert.deepEqual(
+    listed.map(({ onlyById, origin }) => [onlyById, origin?.pullRequest]),
+    [[true, 12]],
+  );
 });
 
 test("Ratel Cloud builds: from upload to a ready local version, with no request to the install", async () => {

@@ -50,9 +50,10 @@ organization's:
 
 - `resolveDecisionEngine(config, vendor?)`, `decisionEngineConfigured(config, vendor?)`,
   `judgeFromConfig(config, { vendor })`, `decisionClosedQuestions({ vendor })`,
-  `projectClosedQuestions(projectId)`. `decisions.apiKey`, `decisions.baseUrl` and
+  `vendorClosedQuestions(vendor)`, `projectClosedQuestions(projectId)`. `decisions.apiKey`, `decisions.baseUrl` and
   `decisions.model` belong to the vendor the configuration names; another vendor named for an
-  organization is reached with its own key, address and model only.
+  organization is reached with its own key, address and model only. `vendors.sageBaseUrl`
+  (`SAGE_BASE_URL`) is Sage's address in both cases, so an edition that promises a region sets it.
 - `anthropicClient(options, config, backend?)`, `anthropicConfigured(config, backend?)`,
   `servingBackend(config, backend?)`, `models.text`/`models.chat`/`claudeFor` with `{ claude }`,
   `agentModelConfig(config, claude?)`. One process can hold an API client for one organization and
@@ -68,6 +69,21 @@ an action resolves the providers once and passes them down (`labelProjectWorkflo
 `assignProjectTopics`, `runIntentEngine`, `liveProposeDeps`). A function called without them keeps
 the configuration, so its tests and scripts are unchanged.
 
+**Ratel's own spans follow the same promise.** An operator can export Ratel's model calls, agent
+runs and MCP tool calls, with their text, to a Ratel project of its own. That project can be
+analyzed in another region. So the exporter of both exports has one guard in front of it
+(`lib/platform/otel/text-guard.ts`), and an edition may say which organizations' text may leave
+(`TelemetryPort.organizationsWithExportableText`, asked once per batch). With a rule, a span keeps
+its text only when the rule names every organization that the span is about. No subject, an unknown
+id, a failed read or a late answer exports the metadata only (names, ids, model, tokens, cost,
+timing, outcome), from a list of what may stay. Without a rule (the open-source edition) nothing
+changes. The words of Ratel's own agents never leave where a rule exists: a User Agent carries words
+between the organizations of its user, and a Project Agent keeps what it was asked, so no id says
+whose they are (`withAgentText`: the calls of both agents, and the MCP tools that read or write
+their threads, cards, memory and routines, or the improvement loop, where a finding is the title of a
+fix). Words that a member accepts into ordinary project data (a prompt, an alert, an eval) are that
+project's data. The guard runs after the call, in the batch exporter, so it cannot delay or fail the call.
+
 ### Inventory
 
 Each outbound call of `web/src` that carries customer content to a third party.
@@ -80,8 +96,8 @@ Each outbound call of `web/src` that carries customer content to a third party.
 | Label gate of a signal run | `readings/trace-signals/signals/compute-job.ts` (`canLabel`) | both | yes (organization) | yes |
 | Topics: names, placement, sentiment | `readings/topics/job.ts`, job `assign_topics` | both | yes (project) | yes |
 | Intent names | `readings/intent-engine/names-job.ts`, `job.ts`, job `cluster_intents` | Claude | yes (project) | yes |
-| Outcome questions (Sentiment analysis) | `readings/trace-signals/outcomes/run-job.ts`, `views/traces/sentiment/page-load.ts` | decisions | yes (project) | yes: the core's engine. The edition's `closedQuestions` port is asked first and routes itself |
-| Session issue judge, checks and reads | `views/health/issue-judge/job.ts` | both | yes (organization) | yes |
+| Outcome questions (Sentiment analysis) | `readings/trace-signals/outcomes/run-job.ts`, `views/traces/sentiment/page-load.ts` | decisions | yes (project) | yes: the edition's `closedQuestions` port names its vendor and is asked only for an organization with that vendor; else the core's engine |
+| Session issue judge, checks and reads | `views/health/issue-judge/job.ts` | both | yes (organization) | yes; the checks and reads ask the edition's `closedQuestions` port as the outcome questions do |
 | Eval judge | `views/evals/adapters/decision-judge.ts` (`judgeFor(subject)`) | decisions | yes (organization) | yes: the core's judge. The edition's `evalJudge` port wins and routes itself |
 | Change selection | `views/repositories/selection/classify.ts` via `before-after/check.ts` | decisions | yes (project) | yes |
 | Ask suggestions | `views/ask/suggest-pick.ts` | decisions | yes (project) | yes |

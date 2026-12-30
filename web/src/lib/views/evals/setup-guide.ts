@@ -62,7 +62,7 @@ Find real turns with \`list_traces\`. Create a fixed dataset with \`evals_create
 
 ## 8. Create the eval
 
-Pick scorers with \`evals_list_scorers\`, then call \`evals_create\` with the sandbox, the dataset and the scorers.
+Pick scorers with \`evals_list_scorers\`, then call \`evals_create\` with the sandbox, the dataset and the scorers. When the output must be exactly the expected answer of its row, as for a router, a classifier or an extractor, use the pre-defined scorer "Output equals the expected answer" or "Output field equals the expected answer": no judge runs. Give each row its \`expectedOutput\`. A row from a trace has none by itself, and with a gating scorer that needs one its trial is invalid. For such rows use a scorer such as "Answer follows the instructions".
 
 ## 9. Start the first run
 
@@ -75,6 +75,8 @@ When the run is complete and its scores are right, pin it with \`evals_pin_basel
 ## 11. After a change
 
 Push the changed agent with \`ratel push\`, start a run with \`evals_start_run\`, and compare it with the baseline with \`evals_compare\`. Pin the new run only when it becomes the new reference.
+
+A run takes the newest ready version of the default branch. It never takes a version of a pull request (\`ratel push --ci\` on a pull request) by itself: give the id of that version as \`sandboxVersion\`. \`sandbox_list\` marks such a version with \`onlyById\`.
 
 When a tool result has \`personStep\`, relay that sentence to the person with its \`consoleUrl\`: only they can do it.
 `;

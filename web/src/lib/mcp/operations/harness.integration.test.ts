@@ -308,7 +308,7 @@ test("the list says if a new run is worth its cost, as the page does", async () 
   await seedTurns(t.db, [{ session: "s", minute: 1 }]);
   const open = await advice();
   assert.equal(open.parts.prompt.state, "wait");
-  assert.equal(open.maxCostUsd?.toFixed(2), "4.80");
+  assert.equal(open.maxCostUsd?.toFixed(2), "3.60");
   assert.equal(t.queued.length, 1, "to read the advice starts nothing");
 });
 

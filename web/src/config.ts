@@ -642,6 +642,19 @@ export const CONFIG_SCHEMA = schema({
     typesafeApiKey: optional("TYPESAFE_API_KEY", headerKey, { sensitive: true }),
     /** The decision vendor `levanto` (Sage 2.1). */
     sageApiKey: optional("SAGE_API_KEY", headerKey, { sensitive: true }),
+    /**
+     * The address of `levanto`, an http or https one, for Sage in one region; unset,
+     * `https://sage.levanto.ai`. `SAGE_API_KEY` is sent there. `decisions.baseUrl` is ahead of it
+     * when `decisions.vendor` names `levanto`.
+     */
+    sageBaseUrl: optional(
+      "SAGE_BASE_URL",
+      configured.pipe(
+        z
+          .url({ protocol: /^https?$/, error: "write it as an http:// or https:// address" })
+          .optional(),
+      ),
+    ),
     /** The decision vendor `google` (the Gemini API, not Google Cloud). */
     geminiApiKey: optional("GEMINI_API_KEY", headerKey, { sensitive: true }),
     /** The text vendor `openrouter`: one key for many vendors' models, written `vendor/model`. */

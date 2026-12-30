@@ -43,7 +43,9 @@ const GROK: BedrockRates = { regional: 1.1, govcloud: 1.32, onePriceForAnyLength
  *   https://assets.claude.com/b53f28c41b080e9544977cc2e67c482f1a137781.pdf. Sonnet 4.5 in GovCloud:
  *   https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-gov-west-1/index.json
  * - OpenAI and xAI: the price table of each model card,
- *   https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html
+ *   https://docs.aws.amazon.com/bedrock/latest/userguide/model-cards.html. The 6.2, 6.3 and Cyber
+ *   models: checked 2026-12-29. The card of gpt-6-cyber has no price, the price list of us-east-1 has:
+ *   https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrockFoundationModels/current/us-east-1/index.json
  *
  * Mistral models are left out: Bedrock prices them per region, and a model id names no region.
  */
@@ -72,6 +74,11 @@ const BEDROCK_RATES: Readonly<Record<string, BedrockRates>> = {
   "claude-haiku-5-5": CLAUDE,
   "claude-haiku-4-5": CLAUDE_NOT_IN_GOVCLOUD,
 
+  "gpt-6.3-astra": OPENAI,
+  "gpt-6.2-astra": OPENAI,
+  "gpt-6.2-sol": OPENAI,
+  "gpt-6.2-cyber": OPENAI,
+  "gpt-6-cyber": OPENAI,
   "gpt-6-astra": OPENAI,
   "gpt-6.1-sol": OPENAI,
   "gpt-6.1-terra": OPENAI,
@@ -80,6 +87,7 @@ const BEDROCK_RATES: Readonly<Record<string, BedrockRates>> = {
   "gpt-5.6-sol": OPENAI,
   "gpt-5.6-terra": OPENAI_IN_GOVCLOUD,
   "gpt-5.6-luna": OPENAI_IN_GOVCLOUD,
+  "gpt-5.6-cyber": OPENAI_IN_GOVCLOUD,
   "gpt-5.5": OPENAI,
   "gpt-5.4": OPENAI_IN_GOVCLOUD,
 

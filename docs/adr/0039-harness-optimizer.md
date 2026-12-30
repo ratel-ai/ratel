@@ -20,10 +20,10 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
    (`trainer.ts`): it only proposes candidates (`setup`, `propose`). The registry
    (`methods/index.ts`) names the methods. The split, the scores, the choice of the winner, the
    budget and the arms are the pipeline's and are the same for each method.
-   - **GEPA** (`gepa`) rewrites the prompt: a model reads the best prompt until now with the hard cases
-     that it fails, and the last try with the cases that it broke, and writes a new text.
+   - **GEPA** (`gepa`) edits the prompt: a model reads the best prompt until now with the hard cases
+     that it fails, and the last try with the cases that it broke, and changes a few lines.
    - **ACE** (`ace`) builds a playbook: one call reads a recorded run and writes lessons (reflect),
-     one call for each 4 runs puts the new ones in the playbook (curate). The playbook after each 4
+     one call for each 4 runs puts at most 3 new ones in the playbook (curate). The playbook after each 4
      runs is a candidate. The recorded runs had no playbook, so nothing counts which lesson helped.
    **A person chooses the part, and the part says the method**: the prompt gives GEPA, the playbook
    gives ACE. The run keeps the part (`harness_runs.part`, migration 0176), and nothing picks one for
@@ -53,7 +53,10 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
    version of it, and adds the playbook one time (`systemOf`, `withoutPlaybook`). A sandbox gets both
    parts as one pinned text. With no candidate, no arm runs. Each
    arm keeps its pass rate, its cost, its latency and the result of each case (`case_results`,
-   migration 0173); what nothing measured is null, never 0.
+   migration 0173); what nothing measured is null, never 0. It also keeps the mean tokens of an answer,
+   and the candidate keeps the change in the cost of an answer (`cost_change`, migration 0179): in
+   dollars when both arms have them, else in tokens. The stand-in agent counts its tokens. A sandbox
+   gives only the dollars. More than 10% is a warning in the notes of the run, and refuses nothing.
    A playbook is one fixed section at the end of the system prompt, so both kinds of candidate are a
    text that the agent reads.
 5. **One evaluator for the training and the arms.** `HarnessEvaluator` scores a variant on cases,
@@ -76,26 +79,49 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
 6. **A method never sees the test cases or the validation cases.** The pipeline gives it the training
    cases with the scores of their recorded answers, and the scores of its own candidates.
    The split is by session and by time: all turns of a session are in one set, and the test set is
-   the newest sessions. The run reads the newest 200 turns. The test set is 30% of the cases, at most
-   60. The validation set is 20%, at most 20. The rest is for training. A project with fewer cases
-   gets smaller sets, down to 5 to train, 3 to validate and 5 to test. With less, the run is refused
-   and trains nothing. A whole session can push a set over its limit: the oldest cases over it are in
-   no set. The run stores the split, so a later run can use it. The runs of a sandbox are never cases.
-   The text of a case is frozen in an eval dataset only when the project lets Ratel read captured text
-   (`read_content`).
-7. **One training plan, with early stops** (`train.ts`, `plan.ts`). An agent answer is the most
-   expensive part of a run, so only a candidate that looks good gets many. A run uses at most 120
-   agent answers to train and 120 to test. The first version used up to 470.
+   the newest sessions that no round of the part learned from. A round chooses from the newest 200 turns
+   that are not read yet (decision 17). The test set is 60% of them, at least 20 and at most 60. Of the
+   others, the round learns from at most 40: the ones that failed first, and then the newest. At most
+   half of those validate, at most 20, and the rest is for training. With fewer than 20 to test, 5 to
+   train or 3 to validate, the run is refused and trains nothing. A whole session can push a set over its
+   limit: the oldest cases over it are in no set. The run stores the split, so a later run can use it. The
+   runs of a sandbox are never cases. The text of a case is frozen in an eval dataset only when the
+   project lets Ratel read captured text (`read_content`).
+7. **One training plan, with small edits and early stops** (`train.ts`, `plan.ts`, `small-edit.ts`). An
+   agent answer is the most expensive part of a run, so only a candidate that looks good gets many. A
+   run uses at most 60 agent answers to train and 120 to test, 180 together. The first version used up
+   to 470, and the second up to 240.
    1. Score the recorded answers of the training and the validation cases (decision 5).
    2. Choose 10 hard cases: training cases that failed, filled up with ones that passed. The seed
       decides. All candidates get the same 10.
-   3. Ask the method for a candidate and score it on the 10 cases with new answers, up to 8 times.
+   3. Ask the method for a candidate and score it on the 10 cases with new answers, up to 3 times.
       Stop when a candidate fails none of them.
-   4. Score the best 2 on the validation cases. The split chose those with no look at a result, so a
-      candidate that was only lucky on the hard cases does not win.
-   5. The winner passes the most validation cases, then the most hard cases. When it does not pass
-      more validation cases than the recorded answers did, there is no candidate and no arm runs.
-   6. The final test runs the baseline and the winner on the test cases, both with new answers.
+   4. Only the best one goes on, and only when it passes more of the 10 cases than the recorded answers.
+   5. Run it on the saved hard cases (decision 17). It must pass each one. An agent does not answer the
+      same each time, so a case that fails gets one second try, while there is room for it. A case that
+      fails both times is broken: the run ends with no candidate and says how many cases it broke.
+   6. Run it on the validation cases. The split chose those with no look at a result, so a candidate
+      that was only lucky on the hard cases does not win. It must pass more of them than the recorded
+      answers did. Steps 5 and 6 use at most 30 answers together: more saved cases leave fewer
+      validation cases, and never fewer than 3.
+   7. The final test runs the baseline and the candidate on the test cases, both with new answers.
+
+   **A candidate is a small edit of the live text.** A person can read what changed, and the candidate
+   keeps what the live text learned before. A new prompt keeps at least 80% of the live words in their
+   order, and adds at most 150 words, or 30% of the live words when that is more. A new playbook keeps
+   each live lesson and adds at most 9: 3 for each candidate. The limit counts from the live text, also
+   when a candidate starts from an earlier one, so a row of small edits is never a rewrite. GEPA asks for
+   at most 5 edits (a text to find and its new text), and tells the model why it refused an answer. The
+   pipeline checks the limit again for each method. These numbers are a first choice: no data chose them.
+
+   **The test looks at its result after 20, 40 and 60 cases.** Both arms run the same cases, in an order
+   that the seed decides. The test stops when the difference is proven, when the cases that are left
+   cannot prove a gain, or when the candidate does not lead after 40. So a result that is clear after 20
+   uses at most 100 agent answers in the whole run. Each look is one more chance to be wrong, so each one
+   has the stricter limit of 2.21% in place of 5% (the limit of Pocock for three looks). For example, 6
+   improved and 0 regressed is not enough, and 7 and 0 is. A simulation in `looks.test.ts` shows that a
+   candidate with no real gain wins in at most 5% of the tests. All verdicts use this one limit, also
+   those of older runs with one look.
 
    When no recorded answer fails in the training cases, or none fails in the validation cases, the run
    ends before it asks the agent or the method's model. The run page says how many agent answers a run
@@ -112,9 +138,9 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
    calls count in the organization's one daily model budget (`evalGateSeams.spendSince`). Sandbox runs
    count in `sandbox_runs_per_day`: a run whose arms do not fit is refused before any sandbox run
    starts, and a scoring of the training is refused when it would take the runs of the arms.
-9. **New tables only** (migrations 0170 to 0177): `harness_runs`, `harness_candidates`,
+9. **New tables only** (migrations 0170 to 0179): `harness_runs`, `harness_candidates`,
    `harness_evaluations` (the scorings that a training or a measurement asked for),
-   `harness_arm_results` and `harness_measurements`.
+   `harness_arm_results`, `harness_measurements`, `harness_read_points` and `harness_hard_cases`.
 10. **A stand-in agent for a project that sends only traces.** Ratel's own agent runs the cases on
     the replay loop of the eval gate (`eval-gate/replay.ts`), with the conversation, the system
     prompt, the tools and the model of the trace. A candidate replaces the base text of
@@ -178,7 +204,7 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
     - `list_harness_runs` and the page say for each part if a new run is worth its cost (`advice.ts`),
       from the last run of that part. It is worth it when the prompt changed, when the other part
       changed, or when 20 failed turns ended after that run. The number is a first guess. A text that the run itself wrote is not a change. They also give what
-      the 240 agent answers cost at most, from the mean cost of a recorded turn, or say that it is not
+      the 180 agent answers cost at most, from the mean cost of a recorded turn, or say that it is not
       known. Only a person starts a run.
 14. **Approve and ship is one act of a person**, on the page and as `approve_harness_candidate`. The
     project agent cannot do it. `harness_shipments` (migration 0174) keeps each one.
@@ -214,6 +240,19 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
     - A gain that the test does not prove is never green, and an unreliable result says so first.
     - The light that runs through the map stops with reduced motion, and says nothing that the text
       does not.
+17. **A round reads only what is new, and remembers what was hard** (`rounds.ts`, migration 0178).
+    - `harness_read_points` keeps, for each part, the end of the newest task that a finished round read.
+      The next round reads only later tasks. The prompt part is one Catalog prompt: two prompts of a
+      project do not share a point.
+    - A round that was refused or that failed does not move the point. Neither does one that ended
+      before it scored a candidate, because its model failed or a budget was used. The next round reads
+      those tasks again, and none of them that a training saw can test.
+    - `harness_hard_cases` keeps at most 20 cases for each part: test cases that failed before, and that
+      the version which a person accepted repaired. They are saved when it ships, and the oldest make
+      room. They come from the test, so no training of the part learned from them, and no method reads
+      them. The table has no text: it points at the frozen row in the eval dataset.
+    - The saved cases count only while the version that repaired them is live. After a change by hand
+      or a withdrawal, the round does not check them, and its notes say so.
 
 ## Consequences
 

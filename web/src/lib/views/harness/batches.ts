@@ -5,6 +5,7 @@ import { checkSandboxBudget, type SandboxBudget } from "./budget";
 import type { HarnessEvaluator } from "./evaluator";
 import { variantText } from "./playbook";
 import { dropScoringVersions, type HarnessDb, nameOf } from "./queries";
+import type { ScoringOptions } from "./run";
 import { type HarnessEvaluationRow, type HarnessRunRow, harnessEvaluations } from "./schema";
 import type { TrainerEvaluation } from "./trainer";
 import type { HarnessCase, HarnessVariant } from "./types";
@@ -23,9 +24,10 @@ export async function scoreBatch(
   cases: readonly HarnessCase[],
   variant: HarnessVariant,
   deps: BatchDeps,
+  { again = false }: ScoringOptions = {},
 ): Promise<TrainerEvaluation> {
   const { db, evaluator } = deps;
-  const key = keyOf(cases, variantText(run, variant));
+  const key = keyOf(cases, variantText(run, variant), again);
   let row = await find(run.id, key, db);
   if (!row) {
     const budget = await checkSandboxBudget(
@@ -108,9 +110,9 @@ async function find(
   return row;
 }
 
-function keyOf(cases: readonly HarnessCase[], text: string): string {
+function keyOf(cases: readonly HarnessCase[], text: string, again: boolean): string {
   const ids = cases.map(({ id }) => id).sort();
   return createHash("sha256")
-    .update(JSON.stringify([ids, text]))
+    .update(JSON.stringify([ids, text, ...(again ? ["again"] : [])]))
     .digest("hex");
 }

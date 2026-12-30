@@ -101,6 +101,46 @@ export async function countWindowTurns(
 const CALL_EVENT_TYPES = ["invoke_start", "invoke_end", "invoke_error"];
 
 /**
+ * The newest captured model calls whose messages are opened to see what the project sends. Each
+ * check opens a call's whole message text, so with no tool message to stop at, a whole window took
+ * up to 16 s; what a project sends shows in its newest calls.
+ */
+export const COVERAGE_EVENTS = 500;
+
+/**
+ * Whether the window's newest {@link COVERAGE_EVENTS} captured model calls carry a conversation
+ * (`replies`), and one with a call's result (`toolContent`: a tool message). One read for both, in
+ * the order of `events_project_event_time_idx`.
+ */
+async function loadMessageContent(
+  projectId: string,
+  window: PageWindow,
+  db: PageDb,
+): Promise<Pick<PageCoverage, "replies" | "toolContent">> {
+  const eventTime = sql`coalesce(${events.occurredAt}, ${events.receivedAt})`;
+  const newest = db
+    .select({ messages: sql`${events.payload} -> 'messages'`.as("messages") })
+    .from(events)
+    .where(
+      and(
+        eq(events.projectId, projectId),
+        sql`${eventTime} >= ${window.from.toISOString()}::timestamptz`,
+        sql`${eventTime} < ${window.to.toISOString()}::timestamptz`,
+      ),
+    )
+    .orderBy(sql`${eventTime} desc`)
+    .limit(COVERAGE_EVENTS)
+    .as("newest");
+  const [found] = await db
+    .select({
+      replies: sql<boolean | null>`bool_or(jsonb_typeof(${newest.messages}) = 'array')`,
+      toolContent: sql<boolean | null>`bool_or(${newest.messages} @> '[{"role":"tool"}]'::jsonb)`,
+    })
+    .from(newest);
+  return { replies: found?.replies === true, toolContent: found?.toolContent === true };
+}
+
+/**
  * What the window holds for each group's rules to read (`PageCoverage`), as
  * yes or no: the tool name the agent asked for (`requested_tool_id`), an error
  * in words (not just a type id like `tool_error`), the agent's replies, and
@@ -130,27 +170,13 @@ export async function loadCoverage(
       return false;
     }
   };
-  const [requestedToolIds, errorText, replies, modelReads, toolContent] = await Promise.all([
+  const [requestedToolIds, errorText, modelReads, content] = await Promise.all([
     chExists(ch`JSONHas(payload, 'requested_tool_id')`),
     // Words: a message with spaces, the words ingest kept (`error_text`), or a code made of words
     // (`project_not_found`, which `error-shapes.ts` reads); not a bare type like `404` or `error`.
     chExists(
       ch`(match(ifNull(error_message, ''), '\\s') OR match(ifNull(error_message, ''), '[A-Za-z]_[A-Za-z]')
         OR ${payloadFilled("error_text")})`,
-    ),
-    exists(
-      db
-        .select({ one: sql`1` })
-        .from(events)
-        .where(
-          and(
-            eq(events.projectId, projectId),
-            gte(events.occurredAt, window.from),
-            lt(events.occurredAt, window.to),
-            sql`jsonb_typeof(${events.payload} -> 'messages') = 'array'`,
-          ),
-        )
-        .limit(1),
     ),
     exists(
       db
@@ -166,23 +192,9 @@ export async function loadCoverage(
         )
         .limit(1),
     ),
-    // The conversation with a call's result: a captured model call that carries a tool message.
-    exists(
-      db
-        .select({ one: sql`1` })
-        .from(events)
-        .where(
-          and(
-            eq(events.projectId, projectId),
-            gte(events.occurredAt, window.from),
-            lt(events.occurredAt, window.to),
-            sql`${events.payload} -> 'messages' @> '[{"role":"tool"}]'::jsonb`,
-          ),
-        )
-        .limit(1),
-    ),
+    loadMessageContent(projectId, window, db),
   ]);
-  return { requestedToolIds, errorText, replies, modelReads, toolContent };
+  return { requestedToolIds, errorText, modelReads, ...content };
 }
 
 /** Turns read to see whether the agent's replies are sent. */

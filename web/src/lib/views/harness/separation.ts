@@ -3,8 +3,12 @@
 /** The score of one arm against another: `close` is not a tie, it is "this test cannot tell". */
 export type Separation = "better" | "worse" | "close";
 
-/** Below this, a difference is more than chance: the usual 5%. */
-const CHANCE = 0.05;
+/**
+ * Below this, a difference is more than chance. A test looks at its result up to three times (`LOOKS`
+ * in `plan.ts`), and each look is one more chance to be wrong. With 2.21% at each of three looks, the
+ * whole test keeps the usual 5% (the limit of Pocock). `looks.test.ts` counts it.
+ */
+const CHANCE = 0.0221;
 
 /**
  * Whether two arms on the same cases can be told apart. Only the cases with another result count:

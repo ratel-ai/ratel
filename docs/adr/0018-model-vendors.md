@@ -71,7 +71,9 @@ run past a budget. `MODEL_PRICES` is read first, and `0` is a price. A gateway's
 priced as the model behind it, by `MODEL_PRICES` too when that names the model and not the id.
 
 **9. Decision vendors are named.** `typesafe` (Jev), `levanto` (Sage) and `google` (Gemini
-Decision) share one client; `custom` is any other System One server. Models are pinned. The hosted
+Decision) share one client; `custom` is any other System One server. Models are pinned.
+`SAGE_BASE_URL` is Sage's own address (one region), which gets `SAGE_API_KEY`; `DECISION_BASE_URL`
+is ahead of it for the vendor `DECISION_PROVIDER` names, and gets `DECISION_API_KEY` only. The hosted
 embedding endpoint's vendor stays private.
 
 **10. Thresholds belong to the model.** OpenAI's keeps its measured 0.8. Another vendor's model has

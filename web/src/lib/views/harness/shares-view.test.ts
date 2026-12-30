@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MAX_MEASURE_ANSWERS } from "./measure";
-import { MAX_AGENT_ANSWERS } from "./plan";
 import { shapleyOf } from "./shapley";
 import type { HarnessShares } from "./shares";
 import { sharesView } from "./shares-view";
@@ -94,5 +93,4 @@ test("one improved part shows its gain and no share", () => {
 test("a person sees the most that a measurement needs before the start", () => {
   const view = sharesView(PROJECT, sharesWith({ result: null }));
   assert.match(view.limit, /at most 240 agent answers, and less/);
-  assert.equal(MAX_MEASURE_ANSWERS, MAX_AGENT_ANSWERS, "the cost of a run is the cost of this too");
 });

@@ -199,7 +199,7 @@ async function finish(
   await updateHarnessRun(runId, { status: "completed", finishedAt: new Date(), ...outcome }, db);
 }
 
-const NEW_PROMPT = { baseline: "ffffffffpppp", prompt: "ppppppppfpii" };
+const NEW_PROMPT = { baseline: "fffffffffpppp", prompt: "pppppppppfpii" };
 const PLAYBOOK = { baseline: "ffffffffpppp", playbook: "pfffffffpppp" };
 
 test("a finished run answers what was trained, before and after, what changed, the proof and the full text, in this order", async () => {
@@ -210,14 +210,14 @@ test("a finished run answers what was trained, before and after, what changed, t
   assert.deepEqual(
     model.arms?.map(({ arm, passed, scored, invalid }) => [arm, passed, scored, invalid]),
     [
-      ["baseline", 4, 12, 0],
-      ["prompt", 9, 10, 2],
+      ["baseline", 4, 13, 0],
+      ["prompt", 10, 11, 2],
     ],
   );
   const places = [
-    "New system prompt passes 90% of your test cases. The old one passed 33%.",
-    "4 of 12 cases passed",
-    "9 of 10 cases passed",
+    "New system prompt passes 91% of your test cases. The old one passed 31%.",
+    "4 of 13 cases passed",
+    "10 of 11 cases passed",
     "Copy prompt",
     "Approve and ship",
     "What changed",
@@ -232,22 +232,22 @@ test("a finished run answers what was trained, before and after, what changed, t
   );
   assert.deepEqual(
     [model.gain?.kind, model.gain?.headline],
-    ["better", "+57 points, better than the old prompt"],
+    ["better", "+60 points, better than the old prompt"],
   );
   assert.match(html, /text-success[^>]*data-gain="better"/);
-  assert.match(text, /The test proves it: 8 cases improved and 1 regressed/);
+  assert.match(text, /The test proves it: 9 cases improved and 1 regressed/);
   assert.match(text, /the case that got worse/);
-  assert.deepEqual(model.proof?.counts, { better: 8, worse: 1, same: 1, unscored: 2 });
+  assert.deepEqual(model.proof?.counts, { better: 9, worse: 1, same: 1, unscored: 2 });
   // Three of the better cases show, and each worse one does.
   assert.equal(html.match(/data-case="better"/g)?.length, 3);
   assert.equal(html.match(/data-case="worse"/g)?.length, 1);
-  assert.match(text, /Show 5 more better cases/);
-  assert.match(text, /Worse \(1\) Question Where is order 8\?/);
+  assert.match(text, /Show 6 more better cases/);
+  assert.match(text, /Worse \(1\) Question Where is order 9\?/);
   assert.match(text, /All other cases \(3\)/);
   const worse = model.proof?.cases.find(({ change }) => change === "worse");
   assert.match(html, new RegExp(`/project/${PROJECT_ID}/traces/turns/${worse?.id}`));
   assert.equal(html.match(/data-interval/g)?.length, 2);
-  assert.match(text, /95% interval: 14% to 61%/);
+  assert.match(text, /95% interval: 13% to 58%/);
   assert.match(text, /Cost per answer \$0\.00077, was \$0\.00077/);
   assert.match(text, /5\.2\s?s/);
   // The name of the method is only in the closed part.
@@ -269,7 +269,7 @@ test("a result that the test does not prove says No clear gain, and Copy is not 
   assert.match(text, /The test cannot tell the two apart: 1 case improved and 0 regressed/);
   assert.match(
     text,
-    /This test of 12 cases is too small to prove a gain of this size: with 0 regressed, at least 6 must improve/,
+    /This test of 12 cases is too small to prove a gain of this size: with 0 regressed, at least 7 must improve/,
   );
   assert.match(text, /\+9 points, not proven/);
   assert.match(text, /Ratel does not advise you to use this text\. You can still copy it/);
@@ -490,7 +490,7 @@ test("the page opens the part that waits for a person, and each choice has its s
   const playbook = await t.started({ part: "playbook" });
   await finish(t, playbook, PLAYBOOK);
   const both = await linesOf();
-  assert.match(both.text, /System prompt 33% → to 90% Ready to copy/);
+  assert.match(both.text, /System prompt 31% → to 91% Ready to copy/);
   assert.match(both.text, /Playbook 33% → to 42% No clear gain/);
   assert.equal(both.part, "prompt", "the proven result waits, also when it is not the newest run");
   assert.deepEqual([...both.waiting], [["prompt", prompt]]);
@@ -498,7 +498,7 @@ test("the page opens the part that waits for a person, and each choice has its s
 
   // A newer run that found nothing does not hide the result that waits.
   const newer = await t.started();
-  assert.match((await linesOf()).text, /System prompt 33% → to 90% Ready to copy/);
+  assert.match((await linesOf()).text, /System prompt 31% → to 91% Ready to copy/);
   await updateHarnessRun(newer, { status: "completed", outcomeCode: "no_candidate" }, t.db);
   const { runs } = await linesOf();
   assert.deepEqual(

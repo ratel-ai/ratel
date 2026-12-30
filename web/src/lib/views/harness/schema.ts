@@ -9,6 +9,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -208,7 +209,8 @@ export const harnessEvaluations = pgTable(
 
 /**
  * One result for each arm of a run, on the same test cases: `baseline`, and `prompt` (the prompt
- * candidate) or `playbook` (the baseline with the playbook). A rate, a cost or a latency that nothing measured is null, never 0.
+ * candidate) or `playbook` (the baseline with the playbook). The test looks at its result after 20, 40
+ * and 60 cases and stops when it is clear: `cases` is how many it asked for. A rate, a cost or a latency that nothing measured is null, never 0.
  */
 export const harnessArmResults = pgTable(
   "harness_arm_results",
@@ -238,6 +240,14 @@ export const harnessArmResults = pgTable(
     /** The mean of the trials that reported it. */
     costUsd: doublePrecision("cost_usd"),
     latencyMs: doublePrecision("latency_ms"),
+    /** The mean tokens of one answer. Null: the evaluator does not know them, as a sandbox. */
+    inputTokens: doublePrecision("input_tokens"),
+    outputTokens: doublePrecision("output_tokens"),
+    /**
+     * How much more one answer of the candidate costs than one of the baseline: 0.1 is 10% more
+     * (`cost-change.ts`). Null on the baseline, and when it is not known.
+     */
+    costChange: doublePrecision("cost_change"),
     /** The model, the fidelity and the made-up answers of the stand-in agent; null for a sandbox. */
     standIn: jsonb("stand_in").$type<StandInFacts>(),
     /**
@@ -286,6 +296,71 @@ export const harnessMeasurements = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("harness_measurements_project_idx").on(t.projectId, t.createdAt)],
+);
+
+/**
+ * How far the finished rounds of a part have read: the end of the newest task that one of them read.
+ * The next round of the part reads only later tasks. `prompt_id` is null for the playbook, and for a
+ * prompt that is not in the Catalog.
+ */
+export const harnessReadPoints = pgTable(
+  "harness_read_points",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    part: text("part").$type<CandidateKind>().notNull(),
+    promptId: uuid("prompt_id").references(() => prompts.id, { onDelete: "cascade" }),
+    readUntil: timestamp("read_until", { withTimezone: true }).notNull(),
+    /** The last round that finished. */
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("harness_read_points_part_key").on(t.projectId, t.part, t.promptId).nullsNotDistinct(),
+    check("harness_read_points_part_check", sql`${t.part} in ('prompt', 'playbook')`),
+  ],
+);
+
+/**
+ * The hard cases of a part: test cases that failed until `version`, the version that a person
+ * accepted, repaired them. A new candidate must still pass them. The text is not here: it is the
+ * frozen row `eval_case_id` of `dataset_id`, which exists only when the project keeps captured text.
+ */
+export const harnessHardCases = pgTable(
+  "harness_hard_cases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    part: text("part").$type<CandidateKind>().notNull(),
+    promptId: uuid("prompt_id").references(() => prompts.id, { onDelete: "cascade" }),
+    /** The live version of the part that passes the case. */
+    version: integer("version").notNull(),
+    /** The turn. No foreign key: the case stays when its trace is deleted. */
+    caseId: uuid("case_id").notNull(),
+    sessionId: text("session_id").notNull(),
+    failed: boolean("failed").notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }).notNull(),
+    /** No foreign keys: the evals module owns its tables. */
+    datasetId: uuid("dataset_id").notNull(),
+    evalCaseId: uuid("eval_case_id").notNull(),
+    /** The run whose candidate became the version. */
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("harness_hard_cases_part_case_key")
+      .on(t.projectId, t.part, t.promptId, t.caseId)
+      .nullsNotDistinct(),
+    check("harness_hard_cases_part_check", sql`${t.part} in ('prompt', 'playbook')`),
+  ],
 );
 
 /**

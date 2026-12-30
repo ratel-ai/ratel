@@ -40,11 +40,16 @@ export const casesApiDeps: CasesApiDeps = {
   now: () => new Date(),
 };
 
-/** A tool that the newest version of any sandbox declares with side effects is not read-only. */
+/**
+ * A tool that the newest version of any sandbox declares with side effects is not read-only. A
+ * version of a pull request counts only when its sandbox has no other one: its code is not merged.
+ */
 export async function readOnlyTools(projectId: string): Promise<ReadonlySet<string>> {
   const newest = new Map<string, boolean>();
   const seen = new Set<string>();
-  for (const { sandboxId, tools } of await listSandboxVersions(projectId, 100)) {
+  const versions = await listSandboxVersions(projectId, 100);
+  const merged = versions.filter(({ onlyById }) => !onlyById);
+  for (const { sandboxId, tools } of [...merged, ...versions]) {
     if (seen.has(sandboxId)) continue;
     seen.add(sandboxId);
     for (const { name, sideEffect } of tools) {
