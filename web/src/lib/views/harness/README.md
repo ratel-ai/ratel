@@ -16,7 +16,8 @@ the same test cases.
 2. Implement `HarnessTrainer` (`trainer.ts`): `setup`, `step`, `finalize`. The state is plain JSON,
    because a run works in short jobs and keeps the state between them.
 3. Call a model with `context.complete(feature, request)` and score a variant with
-   `context.evaluate(cases, variant)`. When `evaluate` answers `pending`, keep the proposal in the
+   `context.evaluate(cases, variant)`. The baseline never runs in the training: `context.recorded(cases)`
+   scores the answers that the traces hold. When `evaluate` answers `pending`, keep the proposal in the
    state and return `next: "wait"`. When the training is over, give the `reason` with
    `next: "finalize"`: a run with no candidate shows it.
 4. Say in `choose-method.ts` when it runs.
@@ -49,6 +50,7 @@ depends on what the traces have says so in `inspect`, before the training.
 | `evaluators/stand-in.ts` | Ratel's own agent as the evaluator, for a project with traces only: it runs each case on the replay loop of the eval gate, some in each job, and says how far the score can be trusted |
 | `evaluators/recordings.ts` | The recorded runs and their model calls, which the stand-in agent runs again |
 | `recorded-prompt.ts` | `withCandidate` (pure): a prompt candidate in the system prompt that a trace recorded |
+| `recorded-answers.ts` | The scores of the answers that the traces hold: a judge call for each case, one time in a run, and no agent run |
 | `variant-score.ts` | The score of a variant from its cases, the same for each evaluator |
 | `batches.ts` | The scorings that a method asks for while it trains: each one is kept, and leaves enough sandbox runs for the arms |
 | `arms.ts` | The two arms, `baseline` and the candidate: their budget, their start and their results |

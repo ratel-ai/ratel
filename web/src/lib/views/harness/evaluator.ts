@@ -112,7 +112,7 @@ export async function chooseEvaluator(
       "The project has no agent that Ratel can run, and no model is configured for a stand-in agent.";
     return { ok: false, code: "no_model", message };
   }
-  const scorers = await standInScorers(projectId, asked, deps);
+  const scorers = await scorersOf(projectId, asked, deps);
   if (!scorers.ok) return scorers;
   const judged = scorers.scorers.some((one) => one.gating && one.definition.kind === "judge");
   if (judged && !(await deps.experiments.judge.judge.judgeFor(run))) {
@@ -144,14 +144,28 @@ export async function evaluatorOf(
   if (run.evaluator === "sandbox" && definition) {
     return { ok: true, evaluator: createSandboxEvaluator(run, definition, deps) };
   }
-  const scorers = await standInScorers(run.projectId, definition, deps);
+  const scorers = await scorersOf(run.projectId, definition, deps);
   if (!scorers.ok) return scorers;
   const { db, now, standIn, experiments } = deps;
   const ports = { ...standIn, db, now, judge: experiments.judge };
   return { ok: true, evaluator: createStandInEvaluator(run, scorers.scorers, ports) };
 }
 
-async function standInScorers(
+/** The scorers of the run: of its eval, else the default judge. */
+export async function runScorers(
+  run: Pick<HarnessRunRow, "projectId" | "evalId">,
+  deps: Pick<EvaluatorDeps, "experiments">,
+): ReturnType<typeof scorersOf> {
+  const definition = run.evalId
+    ? (await deps.experiments.evals.list(run.projectId)).find(({ id }) => id === run.evalId)
+    : null;
+  if (definition === undefined) {
+    return { ok: false, code: "no_eval", message: "The eval of the run is gone." };
+  }
+  return scorersOf(run.projectId, definition, deps);
+}
+
+async function scorersOf(
   projectId: string,
   definition: EvalDefinition | null,
   { experiments }: Pick<EvaluatorDeps, "experiments">,

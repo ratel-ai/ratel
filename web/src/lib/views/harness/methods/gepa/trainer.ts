@@ -19,7 +19,7 @@ import { REFLECT_FEATURE, readPrompt, reflect } from "./reflect";
 
 /**
  * The loop of GEPA (Agrawal et al., github.com/gepa-ai/gepa), as Hermit's evolver runs it. The live
- * prompt is scored on the validation cases and starts the pool. Then each iteration
+ * prompt starts the pool, with the score of the answers that the traces recorded. It never runs again. Then each iteration
  *
  * 1. takes a parent from the pool and scores it on a small batch of training cases,
  * 2. gives a model the parent and the cases that failed, and gets a child,
@@ -64,6 +64,13 @@ export function createGepaTrainer(limits: GepaLimits = GEPA_LIMITS): HarnessTrai
   const callCap = featureRow(REFLECT_FEATURE).maxCallUsd ?? Number.POSITIVE_INFINITY;
   const modelBudgetUsed = (state: GepaState) => state.modelUsd + callCap > limits.modelCapUsd;
 
+  /** The live prompt gets the scores of the recorded answers: no agent runs. They count as evals, so the loop ends. */
+  const score = (
+    cases: readonly HarnessCase[],
+    variant: HarnessVariant,
+    context: TrainerContext,
+  ) => (variant === BASELINE ? context.recorded(cases) : context.evaluate(cases, variant));
+
   /** Scores inside the eval budget, and goes on with the score. */
   async function scored(
     state: GepaState,
@@ -74,7 +81,7 @@ export function createGepaTrainer(limits: GepaLimits = GEPA_LIMITS): HarnessTrai
   ): Promise<Step> {
     const evals = state.evals + cases.length;
     if (evals > limits.evalBudget) return budgetUsed(state);
-    const answer = await context.evaluate(cases, variant);
+    const answer = await score(cases, variant, context);
     if (answer.status === "pending") return { state, next: "wait" };
     if (answer.status === "refused") return ends(state, answer.message);
     return goOn({ ...state, evals }, answer.score);
@@ -108,7 +115,7 @@ export function createGepaTrainer(limits: GepaLimits = GEPA_LIMITS): HarnessTrai
     const parent = parentOf(state);
     const batch = batchOf(state, context);
     // The first score of the same cases and prompt: nothing runs again.
-    const before = await context.evaluate(batch, variantOf(state));
+    const before = await score(batch, variantOf(state), context);
     if (before.status === "pending") return { state, next: "wait" };
     if (before.status === "refused") return ends(state, before.message);
     const failures = before.score.cases.flatMap((score) => {
@@ -185,7 +192,7 @@ export function createGepaTrainer(limits: GepaLimits = GEPA_LIMITS): HarnessTrai
           return rewrite(state, context);
         case "child": {
           const batch = batchOf(state, context);
-          const before = await context.evaluate(batch, variantOf(state));
+          const before = await score(batch, variantOf(state), context);
           if (before.status === "pending") return { state, next: "wait" };
           if (before.status === "refused") return ends(state, before.message);
           return scored(state, batch, childOf(state), context, (next, score) => {

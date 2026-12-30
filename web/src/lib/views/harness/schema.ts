@@ -175,6 +175,8 @@ export const harnessEvaluations = pgTable(
       .references(() => harnessRuns.id, { onDelete: "cascade" }),
     key: text("key").notNull(),
     ...scoring(),
+    /** `recorded`: the answer of the trace was scored, and no agent ran. */
+    evaluator: text("evaluator").$type<EvaluatorKind | "recorded">().notNull(),
     score: jsonb("score").$type<VariantScore>(),
   },
   (t) => [

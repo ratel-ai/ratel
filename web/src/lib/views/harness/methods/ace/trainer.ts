@@ -2,19 +2,15 @@ import { createHash } from "node:crypto";
 import type { TextRequest } from "@/lib/contracts/models";
 import { featureRow, type HarnessFeatureId } from "@/lib/readings/models/features";
 import { runInputOf } from "@/lib/views/evals/domain/case";
-import {
-  BASELINE,
-  type HarnessTrainer,
-  type TrainerContext,
-  type TrainerStep,
-} from "../../trainer";
+import type { HarnessTrainer, TrainerContext, TrainerStep } from "../../trainer";
 import type { CaseScore, HarnessCase, Playbook, VariantScore } from "../../types";
 import { applyEdits, lessonsOf, type PlaybookEdit, removals } from "./edits";
 import { curateRequest, readAdditions, readReflection, reflectRequest } from "./prompts";
 
 /**
- * The loop of ACE. It scores the baseline on the validation cases. Then, batch by batch, it runs
- * train cases with the playbook of that moment, reflects on each result, and curates the lessons
+ * The loop of ACE. It scores the recorded answers of the validation cases: they are the baseline. Then,
+ * batch by batch, it runs train cases with the playbook of that moment (with no lesson yet, the
+ * recorded answers are the runs), reflects on each result, and curates the lessons
  * into the playbook. It scores the playbook on the validation cases every few batches, and hands
  * back the one that scored best: a later playbook is longer and can be worse.
  *
@@ -27,7 +23,7 @@ const BATCH = 4;
 const VALIDATE_EVERY = 2;
 /** The times that the method reads each train case. */
 const MAX_PASSES = 3;
-/** The case scorings of one training, the ones of the baseline included. */
+/** The cases that an agent answers in one training. */
 export const EVAL_BUDGET = 150;
 /** The model cost of one training. */
 export const MODEL_BUDGET_USD = 5;
@@ -147,8 +143,7 @@ async function scoreBaseline(
 ): Promise<TrainerStep<AceState>> {
   const cases = readable(context.validation);
   if (cases.length === 0 || state.order.length === 0) return done(state, "no_text");
-  if (cases.length > EVAL_BUDGET) return done(state, "eval_budget");
-  const evaluation = await context.evaluate(cases, BASELINE);
+  const evaluation = await context.recorded(cases);
   if (evaluation.status === "pending") return { state, next: "wait" };
   if (evaluation.status === "refused") return done(state, "eval_refused");
   const { score } = evaluation;
@@ -156,7 +151,6 @@ async function scoreBaseline(
   const next: AceState = {
     ...state,
     phase: "attempt",
-    evalCases: state.evalCases + cases.length,
     baseline: { ...validatedOf(score), results },
   };
   if (score.passed + score.failed === 0) return done(next, "no_valid_case");
@@ -174,14 +168,17 @@ async function attempt(state: AceState, context: TrainerContext): Promise<Traine
   const calls = batch.length * capOf(REFLECT) + capOf(CURATE);
   if (state.modelUsd + calls > MODEL_BUDGET_USD) return stop(state, "model_budget");
 
-  const evaluation = await context.evaluate(batch, { prompt: null, playbook: state.playbook });
+  const isEmpty = state.playbook.items.length === 0;
+  const evaluation = isEmpty
+    ? await context.recorded(batch)
+    : await context.evaluate(batch, { prompt: null, playbook: state.playbook });
   if (evaluation.status === "pending") return { state, next: "wait" };
   if (evaluation.status === "refused") return stop(state, "eval_refused");
   return go({
     ...state,
     phase: "reflect",
     cursor: state.cursor + batch.length,
-    evalCases: state.evalCases + batch.length,
+    evalCases: state.evalCases + (isEmpty ? 0 : batch.length),
     // A case that nothing could score teaches nothing.
     results: evaluation.score.cases.filter(({ result }) => result !== "invalid"),
     read: 0,

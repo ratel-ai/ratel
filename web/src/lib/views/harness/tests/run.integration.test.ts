@@ -12,7 +12,12 @@ import { createHarnessRegistration } from "../register";
 import { advanceHarnessRun, type HarnessDeps, MAX_ERRORS } from "../run";
 import { harnessRuns } from "../schema";
 import { startHarnessRun } from "../start";
-import type { CandidateDraft, HarnessTrainer, TrainerEvaluation } from "../trainer";
+import {
+  BASELINE,
+  type CandidateDraft,
+  type HarnessTrainer,
+  type TrainerEvaluation,
+} from "../trainer";
 import type { HarnessCase, HarnessMethodId } from "../types";
 import { BASE_TEXT, dummyTrainer, methodsWith, seedPrompt } from "./test-support";
 
@@ -69,6 +74,7 @@ async function setup(method: HarnessMethodId, trainer: HarnessTrainer) {
     methods: methodsWith({ [method]: trainer }),
     prepare: async () => ({ ok: true, change: { evaluator: "sandbox", methods: [method] } }),
     loadCases: async () => cases,
+    scoreRecorded: (run, some) => deps.evaluate(run, some, BASELINE),
     evaluate: async () => answers.shift() ?? scored,
     complete: async () => ({ ok: false, reason: "no_model", message: "No model.", costUsd: 0 }),
     scoreArms: async (_run, { kind }) => {

@@ -51,6 +51,13 @@ export type TrainerContext = {
   train: readonly HarnessCase[];
   validation: readonly HarnessCase[];
   /**
+   * Scores the answers that the traces already hold for some of the cases above, with a judge and no
+   * agent run. A case with no recorded answer is `invalid`. A recorded answer comes from the real
+   * agent and a new one can come from the stand-in agent, so use it to find failures and to choose
+   * cases. The arms always run the baseline again.
+   */
+  recorded(cases: readonly HarnessCase[]): Promise<TrainerEvaluation>;
+  /**
    * Scores a variant on some of the cases above. The same cases and variant are scored one time in
    * a run: a second call reads the first score. `refused` says why, for example the daily limit.
    */

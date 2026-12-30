@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { TextRequest } from "@/lib/contracts/models";
-import type {
-  CandidateDraft,
-  TrainerContext,
-  TrainerEvaluation,
-  TrainerReply,
+import {
+  BASELINE,
+  type CandidateDraft,
+  type TrainerContext,
+  type TrainerEvaluation,
+  type TrainerReply,
 } from "../../trainer";
 import type { CaseScore, HarnessCase } from "../../types";
 import { gepa } from "./index";
@@ -62,6 +63,7 @@ async function train(world: World) {
     baseline: { promptName: "support", text: baseline },
     train: TRAIN.map(harnessCase),
     validation: VALIDATION.map(harnessCase),
+    recorded: (cases) => context.evaluate(cases, BASELINE),
     async evaluate(cases, variant) {
       calls += 1;
       const other = world.answer?.(calls);

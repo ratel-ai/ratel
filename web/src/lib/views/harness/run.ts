@@ -44,6 +44,8 @@ export type HarnessDeps = {
     | HarnessRefusal
   >;
   loadCases(run: HarnessRunRow): Promise<HarnessCases>;
+  /** Scores the recorded answers of the cases, each one time, with no agent run. */
+  scoreRecorded(run: HarnessRunRow, cases: readonly HarnessCase[]): Promise<TrainerEvaluation>;
   /** Scores a variant during the training. The same cases and variant are scored one time. */
   evaluate(
     run: HarnessRunRow,
@@ -197,6 +199,12 @@ function contextOf(
   deps: HarnessDeps,
 ): TrainerContext {
   const own = new Set([...train, ...validation].map(({ id }) => id));
+  const check = (cases: readonly HarnessCase[]) => {
+    if (cases.length === 0) throw new Error("an evaluation needs a case");
+    if (cases.some(({ id }) => !own.has(id))) {
+      throw new Error("a method scores only its train and validation cases");
+    }
+  };
   return {
     runId: run.id,
     projectId: run.projectId,
@@ -204,11 +212,12 @@ function contextOf(
     baseline: { promptName: run.promptName, text: run.baseText },
     train,
     validation,
+    async recorded(cases) {
+      check(cases);
+      return deps.scoreRecorded(run, cases);
+    },
     async evaluate(cases, variant) {
-      if (cases.length === 0) throw new Error("an evaluation needs a case");
-      if (cases.some(({ id }) => !own.has(id))) {
-        throw new Error("a method scores only its train and validation cases");
-      }
+      check(cases);
       return deps.evaluate(run, cases, variant);
     },
     complete: (feature, request) => deps.complete(run, feature, request),

@@ -3,7 +3,8 @@ import { scoreBatch } from "./batches";
 import { checkSandboxBudget, type SandboxBudget } from "./budget";
 import { type CasesDeps, loadHarnessCases, prepareCases } from "./cases";
 import { chooseMethod } from "./choose-method";
-import { chooseEvaluator, type EvaluatorDeps, evaluatorOf } from "./evaluator";
+import { chooseEvaluator, type EvaluatorDeps, evaluatorOf, runScorers } from "./evaluator";
+import { scoreRecordedAnswers } from "./recorded-answers";
 import type { HarnessDeps } from "./run";
 
 /** Puts the cases, the evaluator, the budget and the arms together as the parts of a run. */
@@ -58,6 +59,19 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
       };
     },
     loadCases: (run) => loadHarnessCases(run, { datasets }),
+    async scoreRecorded(run, cases) {
+      const found = await runScorers(run, parts);
+      if (!found.ok) return { status: "refused", message: found.message };
+      const { recordings, dailyBudgetUsd } = parts.standIn;
+      const { judge } = parts.experiments;
+      return scoreRecordedAnswers(run, cases, found.scorers, {
+        db,
+        now,
+        dailyBudgetUsd,
+        recordings,
+        judge,
+      });
+    },
     async evaluate(run, cases, variant) {
       const found = await evaluatorOf(run, parts);
       if (!found.ok) return { status: "refused", message: found.message };

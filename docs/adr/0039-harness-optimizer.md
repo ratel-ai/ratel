@@ -17,8 +17,8 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
    prompts, so it cannot be in L5 `synthesis/`. Its first version learns prompts and playbooks only:
    no tool descriptions and no skills.
 2. **One pipeline, one method for each run.** A method implements `HarnessTrainer`
-   (`trainer.ts`), in the shape of Hermit's Evolver: `setup`, `step`, `finalize`. The registry (`methods/index.ts`) names the
-   methods. The split, the candidates, the budget and the arms are the pipeline's and are the same
+   (`trainer.ts`), in the shape of Hermit's Evolver: `setup`, `step`, `finalize`. The registry
+   (`methods/index.ts`) names the methods. The split, the candidates, the budget and the arms are the pipeline's and are the same
    for each method.
    - **GEPA** (`gepa`) rewrites the prompt: a model reads scored cases and proposes a new text.
    - **ACE** (`ace`) builds a playbook: one call reads runs and writes lessons (reflect), one call
@@ -49,6 +49,12 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
    whose agent did not read the pinned version is invalid: it says nothing about the variant.
    A project with no such eval, or without sandboxes, gets the stand-in agent (decision 10). A
    project without the consent to read text is refused.
+   The training does not run the baseline again. The traces hold the answers of the agent as it is, so
+   the scorers of the run read those (`recorded-answers.ts`): it costs a judge call and no agent
+   answer, each case is scored one time in a run, and the judge calls count in the daily model
+   budget. The limit of this: a recorded answer comes from the real agent, and the answer of a
+   candidate can come from the stand-in agent. So recorded scores only find failures and choose
+   cases, and the final test always runs the baseline again beside the candidate.
 6. **A method never sees the test cases.** The pipeline gives it the train and validation cases, and
    refuses an evaluation of another case.
    The split is by session and by time: all turns of a session are in one set, and the test set is

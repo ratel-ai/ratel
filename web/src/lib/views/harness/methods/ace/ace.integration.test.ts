@@ -9,6 +9,7 @@ import { candidatesOf, getHarnessRun } from "../../queries";
 import { advanceHarnessRun, type HarnessDeps } from "../../run";
 import { startHarnessRun } from "../../start";
 import { harnessTraces, seedTurns } from "../../tests/test-support";
+import { BASELINE } from "../../trainer";
 import { HARNESS_METHODS } from "../index";
 
 const LESSON = "Look up the order before you answer.";
@@ -32,7 +33,10 @@ test("a run with ACE stores one playbook candidate, on frozen cases and the real
           }),
   });
   const now = () => new Date();
+  const scoreRecorded: HarnessDeps["scoreRecorded"] = (run, cases) =>
+    deps.evaluate(run, cases, BASELINE);
   const deps: HarnessDeps = {
+    scoreRecorded,
     db,
     now,
     methods: HARNESS_METHODS,

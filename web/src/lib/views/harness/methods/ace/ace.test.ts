@@ -3,7 +3,12 @@ import { test } from "node:test";
 import type { TextRequest } from "@/lib/contracts/models";
 import type { HarnessFeatureId } from "@/lib/readings/models/features";
 import { playbookSchema } from "../../playbook";
-import type { TrainerContext, TrainerEvaluation, TrainerReply } from "../../trainer";
+import {
+  BASELINE,
+  type TrainerContext,
+  type TrainerEvaluation,
+  type TrainerReply,
+} from "../../trainer";
 import type { CaseScore, HarnessCase, HarnessVariant, Playbook } from "../../types";
 import { HARNESS_METHODS } from "../index";
 import {
@@ -114,7 +119,8 @@ async function trainAce(world: World) {
     playbooks: [] as Playbook[],
     waits: 0,
   };
-  const scoredCases = () => saw.evaluated.reduce((sum, { ids }) => sum + ids.length, 0);
+  const scoredCases = () =>
+    saw.evaluated.reduce((sum, { ids, lessons }) => sum + (lessons.length ? ids.length : 0), 0);
   let asked = 0;
   const context: TrainerContext = {
     runId: "run",
@@ -123,6 +129,7 @@ async function trainAce(world: World) {
     baseline: { promptName: "support", text: world.text ?? "You are a support agent." },
     train,
     validation,
+    recorded: (cases) => context.evaluate(cases, BASELINE),
     async evaluate(cases, variant: HarnessVariant) {
       asked += 1;
       const given = world.evaluation?.(asked);
@@ -287,8 +294,8 @@ test("the training stops at its eval budget, with every playbook scored", async 
     reply: numbered(),
   });
   assert.equal(run.state.stopped, "eval_budget");
-  // The baseline, then two times two batches and their scoring. One more round does not fit.
-  assert.equal(run.scoredCases, 40 + 2 * (4 + 4 + 40));
+  // The baseline and the first batch are recorded answers. Three rounds of batches and a scoring fit.
+  assert.equal(run.scoredCases, 4 + 40 + 2 * (4 + 4 + 40));
   assert.ok(run.scoredCases <= EVAL_BUDGET);
   assert.equal(run.state.evalCases, run.scoredCases);
   assert.deepEqual(run.evaluated.at(-1)?.lessons, texts(run.state.playbook));

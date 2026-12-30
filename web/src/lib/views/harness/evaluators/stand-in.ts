@@ -248,7 +248,7 @@ function recordOf(
   };
 }
 
-function jsonOr(text: string | undefined): unknown {
+export function jsonOr(text: string | undefined): unknown {
   try {
     return JSON.parse(text ?? "null");
   } catch {
