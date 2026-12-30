@@ -55,7 +55,7 @@ async function setup(world: World) {
     "seed",
   );
   assert.ok(split.ok, JSON.stringify(split));
-  const cases = split.sets;
+  const cases: HarnessCases = { ...split.sets, saved: [] };
   const setOf = (id: string) =>
     (["train", "validation", "test"] as const).find((set) =>
       cases[set].some((one) => one.id === id),
@@ -193,10 +193,13 @@ for (const method of ["gepa", "ace"] as const) {
     const run = await t.advance();
     assert.deepEqual([run.status, run.outcomeCode], ["completed", null], run.outcomeMessage ?? "");
     const training = t.answersOn("train").length + t.answersOn("validation").length;
-    assert.deepEqual([training, t.answersOn("test").length], [120, 120]);
-    assert.deepEqual(await agentAnswersOf(t.id, t.db), { training: 120, test: 120 });
+    // ACE reads the 20 training cases in 5 batches, and each one makes a candidate.
+    const candidates = method === "ace" ? 5 : MAX_CANDIDATES;
+    const most = candidates * 10 + 40;
+    assert.deepEqual([training, t.answersOn("test").length], [most, 120]);
+    assert.deepEqual(await agentAnswersOf(t.id, t.db), { training: most, test: 120 });
     const tried = new Set(t.answersOn("train").map((one) => one.candidate));
-    assert.equal(tried.size, MAX_CANDIDATES);
+    assert.equal(tried.size, candidates);
     // The baseline runs only in the test.
     assert.ok(!tried.has(0) && t.answersOn("validation").every((one) => one.candidate > 0));
     assert.equal(t.answersOn("test").filter((one) => one.candidate === 0).length, 60);
@@ -221,7 +224,7 @@ for (const method of ["gepa", "ace"] as const) {
     const whole = await setup({ method, ...LONG });
     await whole.advance();
     // It stops after a scoring on the hard cases, and after one on the validation cases.
-    for (const stopAfter of [3, 9]) {
+    for (const stopAfter of method === "ace" ? [3, 6] : [3, 9]) {
       const t = await setup({ method, ...LONG, stopAfter });
       assert.equal((await t.advance()).status, "training", "the job stopped");
       const run = await t.advance();
@@ -310,9 +313,9 @@ test("with nothing to gain, the run ends before it asks the agent or the model",
 
 test("a project with few cases runs with smaller sets, down to the minimum", async () => {
   for (const [cases, sizes] of [
-    [13, [5, 3, 5]],
-    [100, [50, 20, 30]],
-    [200, [120, 20, 60]],
+    [28, [5, 3, 20]],
+    [50, [10, 10, 30]],
+    [200, [20, 20, 60]],
   ] as const) {
     const t = await setup({ method: "gepa", cases, passes: (candidate) => candidate > 0 });
     const { train, validation, test: held } = t.cases;
@@ -333,7 +336,7 @@ test("a long session does not push a set over its limit", () => {
   );
   assert.ok(split.ok);
   const { train, validation, test: held } = split.sets;
-  assert.deepEqual([validation.length, held.length], [20, 60]);
+  assert.deepEqual([train.length, validation.length, held.length], [15, 20, 60]);
   assert.equal(held.at(-1)?.id, "c199");
   const sessions = [train, validation, held].map((set) => new Set(set.map((c) => c.sessionId)));
   assert.equal(

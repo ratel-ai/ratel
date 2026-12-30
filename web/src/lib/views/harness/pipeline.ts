@@ -33,6 +33,7 @@ export function createHarnessDeps(parts: PipelineParts): HarnessDeps {
       const prepared = run.kind === "measurement" ? prepareMeasuredCases : prepareCases;
       const cases = await prepared(run, { db, datasets, traces: parts.experiments.traces });
       if (!cases.ok) return cases;
+      notes.push(...cases.notes);
       const { datasetId, split } = cases;
       if (!datasetId) {
         const message = "The cases have no captured text, so the agent cannot run them.";

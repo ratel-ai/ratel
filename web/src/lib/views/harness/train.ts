@@ -60,7 +60,7 @@ type Plan = {
 
 type Step =
   | { next: "continue" | "wait"; plan: Plan }
-  | { next: "done"; plan: Plan; draft: CandidateDraft | null; message: string };
+  | { next: "done"; plan: Plan; draft: CandidateDraft | null; message: string; unread?: true };
 
 const logger = getLogger("harness/train");
 
@@ -91,10 +91,10 @@ export async function trainMethod(
       const done = await step(plan);
       plan = done.plan;
       if (done.next === "done") {
-        const { draft, message } = done;
+        const { draft, message, unread } = done;
         const kept = draft && (await storeCandidate(run, id, draft, deps.db));
         const { steps } = progress;
-        await save({ phase: "done", steps, state: plan, ...(kept ? {} : { message }) });
+        await save({ phase: "done", steps, state: plan, ...(kept ? {} : { message, unread }) });
         return;
       }
       // A step that waits runs again: it is not one more step.
@@ -135,7 +135,7 @@ function stepper(
       recorded = await deps.scoreRecorded(run, [...train, ...validation]);
     }
     if (recorded.status === "pending") return { next: "wait", plan };
-    if (recorded.status === "refused") return noCandidate(plan, recorded.message);
+    if (recorded.status === "refused") return notLearned(plan, recorded.message);
     const before = new Map(recorded.score.cases.map((score) => [score.caseId, score]));
     const learnFrom = train.flatMap((one): ScoredCase[] => {
       const score = before.get(one.id);
@@ -144,7 +144,7 @@ function stepper(
     const has = (cases: ReadonlyArray<{ id: string }>, result: string) =>
       cases.some((one) => before.get(one.id)?.result === result);
     if (learnFrom.length === 0 || !(has(validation, "pass") || has(validation, "fail"))) {
-      return noCandidate(plan, "No recorded answer could be scored.");
+      return notLearned(plan, "No recorded answer could be scored.");
     }
     if (!has(train, "fail")) {
       return noCandidate(plan, "No recorded answer of the training cases fails.");
@@ -183,7 +183,7 @@ function stepper(
       const context = { train: learnFrom, hard, attempts };
       return proposeNext(plan, context);
     }
-    if (attempts.length === 0) return noCandidate(plan, plan.ended ?? "");
+    if (attempts.length === 0) return notLearned(plan, plan.ended ?? "");
 
     const finalists: Finalist[] = [];
     let isWaiting = false;
@@ -196,7 +196,7 @@ function stepper(
     }
     if (isWaiting) return { next: "wait", plan };
     const best = bestOf(finalists.map((one) => compare(one, before)));
-    if (!best) return noCandidate(plan, refusal);
+    if (!best) return notLearned(plan, refusal);
     const counts = `passed ${best.passed} of ${best.of} validation cases. The recorded answers passed ${best.before}.`;
     if (best.passed <= best.before) {
       const message = `The run found nothing better than the agent as it is. The best candidate ${counts}`;
@@ -249,9 +249,14 @@ function stepper(
   }
 }
 
-function noCandidate(plan: Plan, why: string): Step {
+function noCandidate(plan: Plan, why: string): Extract<Step, { next: "done" }> {
   const message = `The run made no candidate. ${why}`.trim();
   return { next: "done", plan, draft: null, message };
+}
+
+/** The same, when the round could not learn from its cases: a budget was used, or a model failed. */
+function notLearned(plan: Plan, why: string): Step {
+  return { ...noCandidate(plan, why), unread: true };
 }
 
 function kindOf(err: unknown): string {

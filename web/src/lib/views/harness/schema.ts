@@ -9,6 +9,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -286,6 +287,71 @@ export const harnessMeasurements = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("harness_measurements_project_idx").on(t.projectId, t.createdAt)],
+);
+
+/**
+ * How far the finished rounds of a part have read: the end of the newest task that one of them read.
+ * The next round of the part reads only later tasks. `prompt_id` is null for the playbook, and for a
+ * prompt that is not in the Catalog.
+ */
+export const harnessReadPoints = pgTable(
+  "harness_read_points",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    part: text("part").$type<CandidateKind>().notNull(),
+    promptId: uuid("prompt_id").references(() => prompts.id, { onDelete: "cascade" }),
+    readUntil: timestamp("read_until", { withTimezone: true }).notNull(),
+    /** The last round that finished. */
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("harness_read_points_part_key").on(t.projectId, t.part, t.promptId).nullsNotDistinct(),
+    check("harness_read_points_part_check", sql`${t.part} in ('prompt', 'playbook')`),
+  ],
+);
+
+/**
+ * The hard cases of a part: test cases that failed until `version`, the version that a person
+ * accepted, repaired them. A new candidate must still pass them. The text is not here: it is the
+ * frozen row `eval_case_id` of `dataset_id`, which exists only when the project keeps captured text.
+ */
+export const harnessHardCases = pgTable(
+  "harness_hard_cases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    part: text("part").$type<CandidateKind>().notNull(),
+    promptId: uuid("prompt_id").references(() => prompts.id, { onDelete: "cascade" }),
+    /** The live version of the part that passes the case. */
+    version: integer("version").notNull(),
+    /** The turn. No foreign key: the case stays when its trace is deleted. */
+    caseId: uuid("case_id").notNull(),
+    sessionId: text("session_id").notNull(),
+    failed: boolean("failed").notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }).notNull(),
+    /** No foreign keys: the evals module owns its tables. */
+    datasetId: uuid("dataset_id").notNull(),
+    evalCaseId: uuid("eval_case_id").notNull(),
+    /** The run whose candidate became the version. */
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique("harness_hard_cases_part_case_key")
+      .on(t.projectId, t.part, t.promptId, t.caseId)
+      .nullsNotDistinct(),
+    check("harness_hard_cases_part_check", sql`${t.part} in ('prompt', 'playbook')`),
+  ],
 );
 
 /**

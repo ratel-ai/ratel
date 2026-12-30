@@ -76,13 +76,14 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
 6. **A method never sees the test cases or the validation cases.** The pipeline gives it the training
    cases with the scores of their recorded answers, and the scores of its own candidates.
    The split is by session and by time: all turns of a session are in one set, and the test set is
-   the newest sessions. The run reads the newest 200 turns. The test set is 30% of the cases, at most
-   60. The validation set is 20%, at most 20. The rest is for training. A project with fewer cases
-   gets smaller sets, down to 5 to train, 3 to validate and 5 to test. With less, the run is refused
-   and trains nothing. A whole session can push a set over its limit: the oldest cases over it are in
-   no set. The run stores the split, so a later run can use it. The runs of a sandbox are never cases.
-   The text of a case is frozen in an eval dataset only when the project lets Ratel read captured text
-   (`read_content`).
+   the newest sessions that no round of the part learned from. A round chooses from the newest 200 turns
+   that are not read yet (decision 17). The test set is 60% of them, at least 20 and at most 60. Of the
+   others, the round learns from at most 40: the ones that failed first, and then the newest. At most
+   half of those validate, at most 20, and the rest is for training. With fewer than 20 to test, 5 to
+   train or 3 to validate, the run is refused and trains nothing. A whole session can push a set over its
+   limit: the oldest cases over it are in no set. The run stores the split, so a later run can use it. The
+   runs of a sandbox are never cases. The text of a case is frozen in an eval dataset only when the
+   project lets Ratel read captured text (`read_content`).
 7. **One training plan, with early stops** (`train.ts`, `plan.ts`). An agent answer is the most
    expensive part of a run, so only a candidate that looks good gets many. A run uses at most 120
    agent answers to train and 120 to test. The first version used up to 470.
@@ -112,9 +113,9 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
    calls count in the organization's one daily model budget (`evalGateSeams.spendSince`). Sandbox runs
    count in `sandbox_runs_per_day`: a run whose arms do not fit is refused before any sandbox run
    starts, and a scoring of the training is refused when it would take the runs of the arms.
-9. **New tables only** (migrations 0170 to 0177): `harness_runs`, `harness_candidates`,
+9. **New tables only** (migrations 0170 to 0178): `harness_runs`, `harness_candidates`,
    `harness_evaluations` (the scorings that a training or a measurement asked for),
-   `harness_arm_results` and `harness_measurements`.
+   `harness_arm_results`, `harness_measurements`, `harness_read_points` and `harness_hard_cases`.
 10. **A stand-in agent for a project that sends only traces.** Ratel's own agent runs the cases on
     the replay loop of the eval gate (`eval-gate/replay.ts`), with the conversation, the system
     prompt, the tools and the model of the trace. A candidate replaces the base text of
@@ -214,6 +215,19 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
     - A gain that the test does not prove is never green, and an unreliable result says so first.
     - The light that runs through the map stops with reduced motion, and says nothing that the text
       does not.
+17. **A round reads only what is new, and remembers what was hard** (`rounds.ts`, migration 0178).
+    - `harness_read_points` keeps, for each part, the end of the newest task that a finished round read.
+      The next round reads only later tasks. The prompt part is one Catalog prompt: two prompts of a
+      project do not share a point.
+    - A round that was refused or that failed does not move the point. Neither does one that ended
+      before it scored a candidate, because its model failed or a budget was used. The next round reads
+      those tasks again, and none of them that a training saw can test.
+    - `harness_hard_cases` keeps at most 20 cases for each part: test cases that failed before, and that
+      the version which a person accepted repaired. They are saved when it ships, and the oldest make
+      room. They come from the test, so no training of the part learned from them, and no method reads
+      them. The table has no text: it points at the frozen row in the eval dataset.
+    - The saved cases count only while the version that repaired them is live. After a change by hand
+      or a withdrawal, the round does not check them, and its notes say so.
 
 ## Consequences
 

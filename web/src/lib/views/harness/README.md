@@ -46,10 +46,11 @@ everything that can change a score, because a measurement uses a score with the 
 | `plan.ts` | Pure: the numbers of that plan and its choices, which are the hard cases, the finalists and the winner |
 | `methods/gepa/` | GEPA. `trainer.ts` picks the best prompt until now and what the model reads, `reflect.ts` is the model call |
 | `methods/ace/` | ACE. `trainer.ts` reads the recorded runs batch by batch (reflect, curate), and the playbook after a batch is a candidate. `edits.ts` adds lessons inside the size limit, `prompts.ts` has the two model calls |
-| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results`, `harness_measurements`, `harness_shipments` (migrations 0170 to 0177) |
+| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results`, `harness_measurements`, `harness_shipments`, `harness_read_points`, `harness_hard_cases` (migrations 0170 to 0178) |
 | `queries.ts` | The reads and writes of a run and its candidates, the claim of one job, the spend that counts in the shared daily budget |
-| `split.ts` | `splitCases` (pure): train, validation and test sets. A session is in one set, the test set is the newest sessions, and the seed picks the validation sessions. At most 60 cases to test and 20 to validate |
-| `cases.ts` | The newest closed turns as cases, without the runs of a sandbox: frozen in an eval dataset when the project allows it, else without text. A run can use the split of an earlier run |
+| `split.ts` | `splitCases` (pure): train, validation and test sets of the unread cases. A session is in one set, the test set (20 to 60 cases) is the newest sessions that no round learned from, and the round learns from at most 40 others, the failed ones first |
+| `cases.ts` | The closed turns after the last finished round as cases, without the runs of a sandbox: frozen in an eval dataset when the project allows it, else without text. A run can use the split of an earlier run |
+| `rounds.ts` | What a part keeps between its rounds: the point up to which its tasks are read (it moves only when a round finished), and the at most 20 hard cases that the live version repaired (saved when it ships) |
 | `playbook.ts` | What a playbook may hold, and `variantText`: the prompt with the playbook as one fixed section. A part that a variant does not change is the live one. `withoutPlaybook` takes the section out of a recorded prompt, so it is never there two times |
 | `evaluator.ts` | `HarnessEvaluator`: what scores a variant on cases. `chooseEvaluator` is the one place that decides it for a project |
 | `sandbox-evaluator.ts` | The project's own agent as the evaluator: one eval run on the frozen cases, with the variant's text pinned |

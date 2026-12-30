@@ -44,6 +44,11 @@ export type StoredSplit = {
   train: SplitCase[];
   validation: SplitCase[];
   test: SplitCase[];
+  /**
+   * The saved hard cases of the part, which guard against forgetting. They are frozen in the dataset
+   * of the run too. No method reads them. Absent on an older run.
+   */
+  saved?: SplitCase[];
 };
 
 /**
@@ -165,4 +170,6 @@ export type MethodProgress = {
   errors?: number;
   /** Why it failed, or why it ended with no candidate. */
   message?: string;
+  /** It ended before it could learn from its cases, so the next round reads them again. */
+  unread?: true;
 };

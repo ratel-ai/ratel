@@ -58,6 +58,7 @@ async function setup(method: HarnessMethodId, trainer: HarnessTrainer) {
     train: [harnessCase("train")],
     validation: [harnessCase("validation")],
     test: [harnessCase("test")],
+    saved: [],
   };
   const answers: TrainerEvaluation[] = [];
   const scoredKinds: string[] = [];

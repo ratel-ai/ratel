@@ -6,6 +6,7 @@ import { getDb } from "@/lib/platform/db/client";
 import { harnessOffForAll } from "./gate";
 import { playbookSection } from "./playbook";
 import { getHarnessRun, type HarnessDb, livePlaybookOf, promptOf } from "./queries";
+import { saveHardCases } from "./rounds";
 import {
   type HarnessCandidateRow,
   type HarnessRunRow,
@@ -93,9 +94,12 @@ export async function shipHarnessCandidate(
       shippedBy: input.actor,
       shippedAt: deps.now(),
     };
-    return candidate.kind === "playbook"
-      ? shipPlaybook(values, tx)
-      : shipPrompt(run, candidate, values, tx);
+    const shipped =
+      candidate.kind === "playbook"
+        ? await shipPlaybook(values, tx)
+        : await shipPrompt(run, candidate, values, tx);
+    if (shipped.ok) await saveHardCases(run, candidate, shipped.shipment.version, tx);
+    return shipped;
   });
 }
 

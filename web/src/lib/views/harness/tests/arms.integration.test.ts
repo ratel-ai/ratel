@@ -35,9 +35,9 @@ import {
 
 const REWRITE = "You are a support agent. Look up the order first.";
 const DRAFT: Proposal = { kind: "prompt", text: REWRITE };
-/** 20 turns in 10 sessions: the split keeps 6 of them for the test, and 4 to validate. */
-const TEST_CASES = 6;
-const HARD_CASES = 10;
+/** 32 turns in 16 sessions: the split keeps 20 of them for the test, 6 to validate and 6 to train. */
+const TEST_CASES = 20;
+const HARD_CASES = 6;
 
 /** What the eval of these tests forbids. */
 const REFUND = { kind: "invoke", ordinal: 1, targetId: "refund_order", outcome: "ok" } as const;
@@ -60,7 +60,7 @@ async function setup({ sandboxesOn = true, consent = true, limit = 5_000 }: Setu
   const prompt = await seedPrompt(db);
   await seedTurns(
     db,
-    Array.from({ length: 20 }, (_, minute) => ({ session: `s${Math.floor(minute / 2)}`, minute })),
+    Array.from({ length: 32 }, (_, minute) => ({ session: `s${Math.floor(minute / 2)}`, minute })),
   );
   await seedEval(db, { content: { sandboxName: "support-demo", trials: 1 } });
   const version = {
@@ -219,7 +219,7 @@ test("a run with a Catalog prompt trains only GEPA, and stores one result for ea
   assert.equal(batches[0]?.score?.cases[0]?.toolCalls, 'lookup({"id":1}) -> found');
   assert.deepEqual(run?.methods, ["gepa"]);
   // The traces of this test have no text of the model calls.
-  assert.match(run?.notes[0] ?? "", /for 14 the traces do not show which prompt was live/);
+  assert.match(run?.notes[0] ?? "", /for 12 the traces do not show which prompt was live/);
   assert.equal((await candidatesOf(runId, t.db)).length, 1);
   const arms = (await t.all()).filter(({ state }) => state === "running");
   assert.equal(arms.length, 2);
@@ -244,7 +244,7 @@ test("a run with a Catalog prompt trains only GEPA, and stores one result for ea
     );
     assert.equal(row?.passRate, count / (TEST_CASES - 1));
     assert.equal(row?.costUsd, 0.02, "only the trials that reported a cost");
-    assert.equal(row?.latencyMs, 3_000, "a trial that did not read the prompt does not count");
+    assert.equal(row?.latencyMs, 10_000, "a trial that did not read the prompt does not count");
   }
   const history = await listPromptVersions(PROJECT_ID, t.prompt.id, t.db);
   assert.deepEqual(history.map(({ text }) => text).sort(), [BASE_TEXT, REWRITE].sort());
@@ -273,7 +273,7 @@ test("a run whose arms do not fit the daily limit starts no sandbox run", async 
   assert.equal(await t.advance(runId), "refused");
   const run = await getHarnessRun(PROJECT_ID, runId, t.db);
   assert.equal(run?.outcomeCode, "limit_reached");
-  assert.match(run?.outcomeMessage ?? "", /need 12 sandbox runs/);
+  assert.match(run?.outcomeMessage ?? "", /need 40 sandbox runs/);
   assert.deepEqual(await t.all(), []);
 });
 
@@ -283,7 +283,7 @@ test("the training leaves the runs of the arms: without room for more, the run s
   assert.equal(await t.advance(runId), "completed");
   const run = await getHarnessRun(PROJECT_ID, runId, t.db);
   assert.equal(run?.outcomeCode, "no_candidate");
-  assert.match(run?.outcomeMessage ?? "", /made no candidate.*22 sandbox runs/);
+  assert.match(run?.outcomeMessage ?? "", /made no candidate.*46 sandbox runs/);
   assert.deepEqual(await t.all(), []);
 });
 
