@@ -110,6 +110,32 @@ Use `text-accent` or `text-accent-mark` for letters. Use `text-accent-glyph` for
 Use `bg-on` for checked controls. Use `bg-mark-track`, `bg-mark-faint` and `bg-mark` for chart marks.
 Use `border-line`, `border-line-strong` and `border-line-active` for borders. Their opacity varies by theme.
 
+### Papers
+
+A paper is the ground of the message of a card. It says what type of card it is. The six papers are
+the same in both themes. The values are in `src/components/paper.ts`, and `paperStyle` gives the
+semantic tokens their values on a paper, so a button, a text or a focus ring needs no variant.
+
+| Paper | Color | Meaning | Cards |
+|---|---|---|---|
+| `coral` | `#ee5a2f` | Something is wrong now | An alert of a medium, high or critical severity. An update of a high or critical severity |
+| `teal` | `#7fa6a4` | What a person watches | An alert of a low severity or for information. A dashboard, a scorer, an update with a chart |
+| `indigo` | `#1a1160` | A change of the agent itself | A fix, a prompt, a model, a skill, the memory, a routine, the catalog |
+| `evergreen` | `#03382d` | A change of the code | A code change, a fix for a coding agent. The setup before the first run |
+| `cream` | `#ece2cf` | A question for a person, or an answer | A decision, an answer. The setup after the first run |
+| `night` | `#0f1312` | Nothing to do | An update |
+
+- **Where.** Only on the message half of a card and on the edges of a pile. A mini card and a note at
+  the edge of the window have the color as their dot. No other part of a screen uses a paper color.
+- The evidence half stays on the neutral surface.
+- The type always has a word and a pictogram too (`Pictogram`, 5×5 pixels). A color is never its only
+  sign.
+- Each text on a paper has a contrast of 4.5:1 or more, and each mark and the focus ring 3:1 or more
+  (`test/paper.test.ts`). Coral on teal has less: a line there has a thin edge of ink.
+- An edge or a dot on `night` paper is a step lighter in the dark theme (`paperEdge`), because the
+  page has almost the same color.
+- A text field on a paper is a light field with dark words.
+
 ### Typography
 
 Geist Sans; Geist Mono for ids, code and keys; Geist Pixel Square for brand moments.
@@ -136,7 +162,7 @@ Declared exception: screens in the Micro style (see Declared exceptions) are out
 | Control | 6 px (`rounded-md`) | none | Button, input, badge, nav item, row |
 | Surface | 8 px (`rounded-lg`) | 1 px `border-line` | Section, table frame, code block |
 | Floating | 10 px (`rounded-xl`) | `shadow-overlay` | Popover, menu, dialog, panel |
-| Split card | 20 px (`surface-split`) | a hairline and one shadow | `SplitCard`, the strip of an empty pile |
+| Split card | 20 px (`surface-split`) | a hairline and one shadow | `SplitCard`, an edge of a pile, the row of an empty pile |
 | Fullscreen | 12 px (`rounded-2xl`) | `shadow-dialog` | Command menu, large dialog |
 
 Light cards and controls use subtle shadows. Dark cards use borders.
@@ -171,6 +197,7 @@ Enter with `ease-enter`, exit faster with `ease-exit`.
 | A trend under a stat | Columns of pixels per bucket, the latest coral | `DotSpark` |
 | Canvases, maps, empty areas | A dot grid at 8 px pitch | `dot-grid`, `dot-grid-fade` |
 | Status | A dot plus its word | `StatusDot` |
+| The type of a card | A sign of 5×5 square pixels beside its word | `Pictogram` |
 | Identity | The badger mark in the shell | `BadgerMark` |
 
 Dots rest in `mark-track` and `mark-faint`; coral lights only what is current. Never behind text,
@@ -210,7 +237,7 @@ Built on Base UI where it has the part, styled with the tokens, merged with `cn`
 | `CodeBlock`, `CopyButton`, `KeyReveal` | Snippets, API keys shown once |
 | `ScrollArea` | A row that must not wrap: it scrolls sideways, and an edge fades while there is more past it |
 | `ShareBar` | A share of a whole as one stacked bar |
-| `DotEmblem`, `DotLoader`, `DotMeter`, `DotSpark` | The brand marks |
+| `DotEmblem`, `DotLoader`, `DotMeter`, `DotSpark`, `Pictogram` | The brand marks |
 
 ### Overlays: which one
 
@@ -247,36 +274,74 @@ dialog to Add widget, and the page scrolls to a widget that was added out of vie
 no layer, drag or text field takes it. Below `lg`, one column in reading order: add, remove and reset only. Without the
 right to edit there is no Edit.
 
-**The split card.** `SplitCard` is one card that asks a person something. The message is on the left
-and the real evidence on the right, on one surface with a thin line between them.
+**The split card.** `SplitCard` is one card that asks a person something. The message is on the left,
+on its paper (see Papers). The real evidence is on the right, on the neutral surface.
 
-- One idea per card: a topic line, a title of at most two lines, one or two sentences, then one row
-  of actions. The primary action is last. No box inside the card.
+- One idea per card: a first line, a picture when the card has one, a title of at most two lines, one
+  or two sentences, then one row of actions. The primary action is last. No box inside the card.
+- The first line has the pictogram, the type in medium weight and the subject in a quiet color. At its
+  end: a high or critical severity as a word, the state, the age and the menu. Where the room is
+  short, the subject is cut first. On a phone, a severity or a state takes the place of the age.
 - The keyboard and a screen reader go message, actions, evidence, at each width.
 - Two columns from 870 px of its own width. Below that: message, actions, evidence, and a tall
-  evidence opens with "Show the evidence". `compact` (the floating agent) has one column with a
-  small `preview` of the evidence that opens in place.
+  evidence opens with "Show the evidence". `compact` (the floating agent) has one column, with its
+  picture or a small `preview` of the evidence over the actions. A button opens the evidence there.
 - When the evidence is the task itself (a form, a choice, a code to copy), it never folds
   (`foldable={false}`).
 - A card with no evidence is one narrow column (`SPLIT_CARD_NARROW`), never an empty half.
 
+**Piles.** Behind the front card, the edges of two more cards show, 12 px lower each, over the full
+width and in the color of their paper. Each edge lies in the shadow of the card over it, so two edges
+of one color stay two. When the deck moves, the card itself comes up, with its two halves.
+
+**Pictures.** A card with data has one picture in its message: a band of 140 px from edge to edge,
+between the first line and the title (92 px over the actions in the floating agent). The code draws it
+from the data of that card.
+
+| Data | Picture |
+|---|---|
+| A test of a fix, an eval | A ring with one disc for each case, thin ticks over 40 cases. A disc with a coral rim passes only with the fix. An outline fails. The count is in the middle |
+| A chart over time | A range of hills. The front line passes through each reading, from zero |
+| An alert | The same hills with the limit as a straight line. What is on the wrong side of it is solid |
+| One run | A tunnel. Each step starts at its offset, is as long as its time, and lies one level lower |
+| Some runs | One stem for each run, with a disc at the height of its time |
+| Anything else | No picture |
+
+- The picture has only what is in the data. No shape can read as data that is not there.
+- A time with no reading: the hills go down to the plain. For a rate, a score, or a limit that a value
+  must not fall under, that would read as a fall to zero. There the line stops, and a reading alone is
+  a dot.
+- With no reading at all, the plain is calm. An alert keeps its limit there: a rate has its true
+  height between 0% and 100%.
+- The accent colors one thing: the data that matters (the line, a failed run, the slowest step).
+- A line swells and tapers. No line has one width from end to end, but for the limit, a stem and a
+  step. A short speck is a defect.
+- The picture is decoration for a screen reader, and the evidence says the same in words. A large
+  figure is on one half only.
+- The band has its height from the first frame. What was read later fades in for 200 ms.
+- Only a card of the agent has one. No line of it goes behind a word.
+
 **Evidence.** The right half shows what the card talks about, as the page behind it shows it: the
-chart, the changed lines, the steps of the run, the score. Never a drawing of it, and never a number that the data
-does not have. A small icon and a title say what it is, a muted fact says when, and the footer says what
-Accept does. While it loads, a `Skeleton` holds the height of the body. A read that fails, or finds
-nothing, shows the card's own facts, never an empty chart.
+chart, the changed lines and the cases by name, the steps of the run, the scorers. An alert whose
+query can give a chart shows its rule, the chart and the limit, whatever else the card holds. Never a
+number that the data does not have. A small icon and a title say what it is, a muted fact says when,
+and the footer says what Accept does. The body starts at the same height on each card. While it loads,
+a `Skeleton` holds the height of the body. A read that fails, or finds nothing, shows the card's own
+facts, never an empty chart.
 
 **Setup cards.** The setup of a project is a pile of split cards on the Overview, one in front at a
 time, under "Getting started", its place ("2 of 4") and one small segment for each card. Green is
-done, a quiet grey is skipped, cream is now. `art` puts the badger's strip over the message, with the name of
-who speaks. The quiet action is "Not now" and has an Undo. A form keeps to what the step needs; the
-rest is behind one line that says how it is now, with "Change". The last card says in its place that the
+done, a quiet grey is skipped, cream is now. The message is on evergreen paper before the first run
+and on cream paper after it. The quiet action is "Not now" and has an Undo. A form keeps to what the
+step needs; the rest is behind one line that says how it is now, with "Change". All cards have one
+height, so the page does not move between two steps. The last card says in its place that the
 setup is complete. During the setup nothing else asks for the person: no checklist and no tour.
 
-**Illustrations.** The badger art is for Ratel's own words: a setup card and the empty pile ("All
-quiet"), as one flat evergreen strip (`art-ground`) with one badger and one disc (`BadgerStrip`). Cream is
-before the first run, coral after it. A card of the agent has evidence, never an illustration. One
-illustration per view, and none beside a chart.
+**Illustrations.** The badger art is for Ratel's own words: a setup card, the welcome card and the
+empty pile ("All quiet"). On a card, one badger stands on a thin line, on the paper, with one disc
+behind it (`BadgerScene`). The disc is cream before the first run and coral after it. "All quiet" has a
+flat evergreen strip (`art-ground`, `BadgerStrip`). A card of the agent has a picture of its data,
+never a badger. One illustration per view, and none beside a chart.
 
 **Widgets.** A widget's body fills it with no frame of its own, keeps the lines between numbers or
 rows, scrolls inside, and is whole at the widget's minimum size.

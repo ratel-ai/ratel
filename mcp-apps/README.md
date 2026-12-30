@@ -131,6 +131,8 @@ about 2 KB of classes and CSS out of the view.
 keys, without Base UI's menu (~90 KB).
 `shell/shims/rql-table.tsx` draws the rows of an RQL widget as plain cells, in place of the console's
 `RqlTable`, which links, sorts and reads the records of Traces.
+`shell/shims/card-drawings.tsx` and `card-bodies.tsx` stand in for the pictures and the evidence that a
+card reads from the project: a view reads neither, so a card has only the ring of a fix's test there.
 
 ## The show card
 
