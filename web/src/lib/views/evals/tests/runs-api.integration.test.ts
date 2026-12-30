@@ -288,22 +288,18 @@ test("a run by a key uses the matrix of its eval, but for what the request names
   ];
   const models = [{ model: "small" }, { model: "large" }];
   const own = [{ depth: 3 }, { depth: 4 }];
-  const kept =
-    /^depth=1 is a default.*uses the matrix of the eval \(5, 6\) for depth\..*"matrix": \{\}/;
-  const replaced = /^depth=3 is not a default.*only this value.*matrix of the eval \(5, 6\)/;
-  type Case = [body: object, variants: object[], note?: RegExp];
+  const kept = "depth: the run uses the matrix of the eval (5, 6), not the default 1.";
+  const replaced = "depth: the run uses only 3, not the matrix of the eval (5, 6).";
+  const small = "model: the run uses only small, not the matrix of the eval (small, large).";
+  type Case = [body: object, variants: object[], note?: string];
   // The CLI names a version id, or `latest` with the sandbox of its ratel.yaml. It sends each
   // default of the ratel.yaml, so a default does not count as named. The note says what the run does.
   const cli: Case[] = [
     [{}, all],
     [{ params: { depth: 1 } }, all, kept],
     [{ params: { depth: 3 } }, models, replaced],
-    [{ params: { depth: 3, model: "small" } }, [], /depth=3 is not.*model=small is not/],
-    [
-      { params: { depth: 1, model: "small" } },
-      [{ depth: 5 }, { depth: 6 }],
-      /model=small.*depth=1/,
-    ],
+    [{ params: { depth: 3, model: "small" } }, [], `${replaced} ${small}`],
+    [{ params: { depth: 1, model: "small" } }, [{ depth: 5 }, { depth: 6 }], `${kept} ${small}`],
     [{ params: { depth: 1 }, matrix: {} }, []],
     [{ params: { depth: 1 }, matrix: { depth: [3, 4] } }, own],
   ];
@@ -328,8 +324,7 @@ test("a run by a key uses the matrix of its eval, but for what the request names
       const run = await one(post(request));
       const params = "params" in body ? body.params : {};
       assert.deepEqual([run.variants, run.params], [variants, params], JSON.stringify(request));
-      if (note) assert.match(run.note ?? "", note);
-      else assert.equal(run.note, undefined, JSON.stringify(request));
+      assert.equal(run.note, note, JSON.stringify(request));
       assert.deepEqual((await each(post(request))).get("Refunds"), run, JSON.stringify(request));
     }
   }
@@ -346,7 +341,10 @@ test("the CLI in the folder of one sandbox: only the defaults of that sandbox do
   assert.deepEqual(runs.get("Refunds")?.variants, ALL_FOUR);
   assert.deepEqual(runs.get("Invoices")?.variants, ALL_FOUR);
   // Both reasons are in the note: another runtime, and a value that does not run.
-  assert.match(runs.get("Invoices")?.note ?? "", /runs on billing.*depth=1 is a default/);
+  assert.match(
+    runs.get("Invoices")?.note ?? "",
+    /runs on billing.*depth: the run uses the matrix of the eval \(1, 2\), not only the default 1\.$/,
+  );
   // `latest` names the sandbox of the ratel.yaml, for each eval and for one eval.
   const latest = { sandboxVersion: "latest", sandbox: "support-demo" };
   const starts = [
@@ -359,7 +357,10 @@ test("the CLI in the folder of one sandbox: only the defaults of that sandbox do
     // 2 is not in the ratel.yaml of the folder, so a person named it.
     const named = await start({ depth: 2 });
     assert.deepEqual(named?.variants, [{ model: "small" }, { model: "large" }]);
-    assert.match(named?.note ?? "", /depth=2 is not a default/);
+    assert.match(
+      named?.note ?? "",
+      /^depth: the run uses only 2, not the matrix of the eval \(1, 2\)\.$/,
+    );
   }
 });
 
@@ -369,7 +370,7 @@ test("a default of the local ratel.yaml that is not the one of the version repla
   const cli = { sandboxVersion: "latest", sandbox: "support-demo", params: { depth: 2 } };
   for (const run of [await one(post(cli)), (await each(post(cli))).get("Refunds")]) {
     assert.deepEqual([run?.variants, run?.params], [[], { depth: 2 }]);
-    assert.match(run?.note ?? "", /depth=2 is not a default.*ratel\.yaml/);
+    assert.equal(run?.note, "depth: the run uses only 2, not the matrix of the eval (5, 6).");
   }
 });
 

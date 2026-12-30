@@ -68,8 +68,7 @@ export const VERDICT_RULE: Record<Verdict | "nothing", string> = {
 };
 
 /** A verdict puts the trials of all the variants of a run together. */
-const VARIANTS_DIFFER =
-  "The variants of the two runs differ, so the verdict also shows the difference between their params. Pin a new baseline with the variants that you want to compare.";
+const VARIANTS_DIFFER = "The variants of the two runs differ: pin a new baseline.";
 
 /** `scorers` has all of them. The message names the first ones. */
 const NAMED_SCORERS = 3;

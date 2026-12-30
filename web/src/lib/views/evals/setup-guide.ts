@@ -78,5 +78,7 @@ Push the changed agent with \`ratel push\`, start a run with \`evals_start_run\`
 
 A run takes the newest ready version of the default branch. It never takes a version of a pull request (\`ratel push --ci\` on a pull request) by itself: give the id of that version as \`sandboxVersion\`. \`sandbox_list\` marks such a version with \`onlyById\`.
 
+A run uses the matrix that is saved on the eval, one variant for each combination. A param that you give replaces its part of the matrix. A default value does not replace it in \`ratel eval run\`, which sends each default of \`ratel.yaml\`, and in an API request that names a version id, or \`latest\` with a sandbox. To run only the default values, send \`"matrix": {}\` to the API or to \`evals_start_run\`, or turn the matrix off in "New run". When the note of \`ratel eval run\` says that the run uses only a value that you did not give, your \`ratel.yaml\` has another default than the version.
+
 When a tool result has \`personStep\`, relay that sentence to the person with its \`consoleUrl\`: only they can do it.
 `;

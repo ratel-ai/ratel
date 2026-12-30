@@ -50,34 +50,22 @@ export function namedParams(
 }
 
 /**
- * What the run does with each value of the request whose param is in the saved matrix of the eval.
- * Null when there is none.
+ * One sentence for each param that is in the request and in the saved matrix: what runs, and what
+ * does not. Null when there is none. The setup guide has the advice.
  */
 export function matrixNote(
   asked: Record<string, unknown>,
   named: Record<string, unknown>,
   saved: ParamMatrix,
 ): string | null {
-  const both = Object.entries(saved).filter(([name]) => Object.hasOwn(asked, name));
-  const used = both.filter(([name]) => Object.hasOwn(named, name));
-  const left = both.filter(([name]) => !Object.hasOwn(named, name));
-  const words = [
-    ...used.map(
-      ([name, values]) =>
-        `${name}=${asked[name]} is not a default of the version that the request names, so the run uses only this value, and not the matrix of the eval (${values.join(", ")}), for ${name}.`,
-    ),
-    ...(used.length > 0
-      ? ["If you did not choose it, your ratel.yaml has another default than that version."]
-      : []),
-    ...left.map(
-      ([name, values]) =>
-        `${name}=${asked[name]} is a default, so the run uses the matrix of the eval (${values.join(", ")}) for ${name}.`,
-    ),
-    ...(left.length > 0
-      ? [
-          'To run only the default, send "matrix": {} with the request, or turn the matrix off in "New run".',
-        ]
-      : []),
-  ];
-  return words.length > 0 ? words.join(" ") : null;
+  const sentences = Object.entries(saved)
+    .filter(([name]) => Object.hasOwn(asked, name))
+    .map(([name, values]) => {
+      const value = asked[name];
+      const matrix = `the matrix of the eval (${values.join(", ")})`;
+      if (Object.hasOwn(named, name)) return `${name}: the run uses only ${value}, not ${matrix}.`;
+      const not = values.includes(value as (typeof values)[number]) ? "not only" : "not";
+      return `${name}: the run uses ${matrix}, ${not} the default ${value}.`;
+    });
+  return sentences.length > 0 ? sentences.join(" ") : null;
 }

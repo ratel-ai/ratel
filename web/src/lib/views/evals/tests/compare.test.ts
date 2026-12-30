@@ -324,7 +324,7 @@ test("the rule says when the variants of the two runs differ, and the verdict st
     assert.equal(made.verdict, "regressed");
     return made.rule;
   };
-  const differ = /variants of the two runs differ.*Pin a new baseline/;
+  const differ = / The variants of the two runs differ: pin a new baseline\.$/;
   assert.match(ruleOf([], matrix("a", "b")), differ);
   assert.match(ruleOf(matrix("a", "b"), matrix("a", "c")), differ);
   // The order of the variants, and of the params in one, does not matter.
