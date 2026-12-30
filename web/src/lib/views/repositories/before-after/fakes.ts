@@ -73,14 +73,32 @@ export function fakeCheckStore(clock: () => Date): CheckStore & { all: Check[] }
       }
       return "current";
     },
-    async waitingFor(projectId, repositoryId, sha) {
-      return all.filter(
+    async renewWait(commit, waitUntil) {
+      const renewed = all.filter(
         (one) =>
-          one.projectId === projectId &&
-          one.repositoryId === repositoryId &&
-          one.headSha === sha &&
-          one.state === "waiting_image",
+          one.projectId === commit.projectId &&
+          one.repositoryId === commit.repositoryId &&
+          one.headSha === commit.sha &&
+          (one.state === "waiting_image" ||
+            (one.state === "timed_out" &&
+              !all.some(
+                (other) =>
+                  other.projectId === one.projectId &&
+                  other.repositoryId === one.repositoryId &&
+                  other.pullRequest === one.pullRequest &&
+                  other.createdAt > one.createdAt,
+              ))),
       );
+      for (const one of renewed) Object.assign(one, { state: "waiting_image", waitUntil });
+      return renewed.map((one) => ({ ...one }));
+    },
+    async timeOut(id, now, reason) {
+      const found = all.find((one) => one.id === id);
+      if (found?.state !== "waiting_image" || !found.waitUntil || found.waitUntil > now) {
+        return false;
+      }
+      Object.assign(found, { state: "timed_out", reason, waitUntil: null });
+      return true;
     },
     async active(limit) {
       return all.filter(unfinished).slice(0, limit);
@@ -137,7 +155,8 @@ export function fakeRuns(): FakeRuns {
 }
 
 export type FakeWorld = {
-  commits: Map<string, CommitFacts & { branch?: string }>;
+  /** `versionIds`: each version of the commit, the newest first; `sandboxVersionId` when absent. */
+  commits: Map<string, CommitFacts & { branch?: string; versionIds?: string[] }>;
   versions: Map<string, VersionFacts>;
   evals: EvalTarget[];
   /** The repository's code agents; none when absent. */
@@ -161,12 +180,26 @@ export function fakeDeps(
     checks: fakeCheckStore(now),
     commits: {
       find: async (_p, _r, sha) => world.commits.get(sha) ?? null,
-      newestReadyOnBranch: async (_p, _r, branch) => {
+      versionsAt: async (_p, _r, sha) => {
+        const commit = world.commits.get(sha);
+        return commit?.versionIds ?? (commit?.sandboxVersionId ? [commit.sandboxVersionId] : []);
+      },
+      readyVersionAt: async (_p, _r, sha, sandbox) => {
+        const version = world.versions.get(world.commits.get(sha)?.sandboxVersionId ?? "");
+        return version?.status === "ready" && version.sandbox === sandbox ? version.id : null;
+      },
+      newestReadyOnBranch: async (_p, _r, branch, sandbox) => {
         for (const commit of [...world.commits.values()].reverse()) {
           const version = commit.sandboxVersionId
             ? world.versions.get(commit.sandboxVersionId)
             : null;
-          if (commit.branch === branch && version?.status === "ready") return version.id;
+          if (
+            commit.branch === branch &&
+            version?.status === "ready" &&
+            version.sandbox === sandbox
+          ) {
+            return version.id;
+          }
         }
         return null;
       },
@@ -174,7 +207,7 @@ export function fakeDeps(
     versions: { get: async (_p, id) => world.versions.get(id) ?? null },
     evals: { targets: async () => world.evals },
     agents: async () => world.agents ?? [],
-    classify: null,
+    classify: async () => null,
     runs: fakeRuns(),
     now,
     ...(over as object),

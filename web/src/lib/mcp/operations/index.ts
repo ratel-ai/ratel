@@ -12,6 +12,7 @@ import { agentSlackOperations } from "@/lib/mcp/operations/agent-slack";
 import { agentsOperations } from "@/lib/mcp/operations/agents";
 import { calibrationOperations } from "@/lib/mcp/operations/calibration";
 import { catalogOperations } from "@/lib/mcp/operations/catalog";
+import { codeMcpServerOperations } from "@/lib/mcp/operations/code-mcp-servers";
 import { developerOperations } from "@/lib/mcp/operations/developer";
 import {
   adaptEditionOperations,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/mcp/operations/edition";
 import { evalDatasetsOperations } from "@/lib/mcp/operations/eval-datasets";
 import { evalsOperations } from "@/lib/mcp/operations/evals";
+import { evalsServerOperations } from "@/lib/mcp/operations/evals-servers";
 import { experimentOperations } from "@/lib/mcp/operations/experiments";
 import { healthOperations } from "@/lib/mcp/operations/health";
 import { improvementOperations } from "@/lib/mcp/operations/improvement";
@@ -64,7 +66,6 @@ import { observabilityOperations } from "@/lib/mcp/operations/observability";
 import { onboardingOperations } from "@/lib/mcp/operations/onboarding";
 import { overviewOperations, overviewWriteOperations } from "@/lib/mcp/operations/overview";
 import { overviewSetupOperations } from "@/lib/mcp/operations/overview-setup";
-import { playgroundOperations } from "@/lib/mcp/operations/playground";
 import { projectAgentOperations } from "@/lib/mcp/operations/project-agent";
 import { qualityOperations } from "@/lib/mcp/operations/quality";
 import { rankingOperations } from "@/lib/mcp/operations/ranking";
@@ -73,11 +74,13 @@ import {
   ratelCloudSimulatedOperations,
 } from "@/lib/mcp/operations/ratel-cloud";
 import { repositoryOperations } from "@/lib/mcp/operations/repositories";
+import { rootCausesOperations } from "@/lib/mcp/operations/root-causes";
 import { runsOperations } from "@/lib/mcp/operations/runs";
 import { sandboxOperations } from "@/lib/mcp/operations/sandboxes";
 import { scopeOperations } from "@/lib/mcp/operations/scope";
 import { shipOperations } from "@/lib/mcp/operations/ship";
 import { showOperations } from "@/lib/mcp/operations/show";
+import { taskEconomicsOperations } from "@/lib/mcp/operations/task-economics";
 import { toolCallOperations } from "@/lib/mcp/operations/tool-calls";
 import {
   toolCrafterOperations,
@@ -137,6 +140,19 @@ export interface AssembleOptions {
 const SESSION_ISSUES_OPERATION = "get_session_issues";
 
 /**
+ * Tools of other modules whose answer can hold what an agent wrote (a finding), and `show`, which
+ * draws what any tool answers. A module that is about the agents' work as a whole (their records,
+ * the improvement loop: a finding is the title of its fix, in each task, shipment and lineage) goes
+ * through `ofAgents` below.
+ */
+const READ_AGENT_TEXT: ReadonlySet<string> = new Set([
+  SESSION_ISSUES_OPERATION,
+  "list_incidents",
+  "get_incident",
+  "show",
+]);
+
+/**
  * Every console surface's tools, in the order the console's navigation lists
  * them. A module may mix reads and writes; `includeWrites: false` drops every
  * operation that declares `mutates`, which the contract test pins.
@@ -154,21 +170,27 @@ export function assembleOperations(
     ...scopeOperations(),
     // A person's setup tools: the agents' own toolsets never had them.
     ...(options.projectAgentToolset ? [] : [...onboardingOperations(), ...agentDraftOperations()]),
-    ...overviewOperations(),
+    ...ofAgents(overviewOperations()),
     ...catalogOperations(),
     ...agentConfigOperations(),
     ...observabilityOperations(),
     ...runsOperations(),
+    // Always listed; refused at call time while `sentimentAnalysis` is off.
+    ...rootCausesOperations(),
     ...mcpServersOperations(),
     ...agentsOperations(),
     ...healthOperations().filter(
       (operation) => options.sessionIssues || operation.id !== SESSION_ISSUES_OPERATION,
     ),
-    ...(options.issueArchive ? archiveOperations() : []),
-    ...(options.projectAgentToolset && options.sessionIssueAgent ? issueFindingOperations() : []),
+    // What to fix first names issues, as Agent health lists them.
+    ...ofAgents(taskEconomicsOperations()),
+    ...(options.issueArchive ? ofAgents(archiveOperations()) : []),
+    ...(options.projectAgentToolset && options.sessionIssueAgent
+      ? ofAgents(issueFindingOperations())
+      : []),
     ...intentsOperations(),
     ...calibrationOperations(),
-    ...experimentOperations(),
+    ...ofAgents(experimentOperations()),
     ...improvementOperations(),
     ...qualityOperations(),
     ...rankingOperations(),
@@ -182,18 +204,24 @@ export function assembleOperations(
     ...developerOperations(),
     ...toolCallOperations(),
     ...joinsOperations(),
-    ...playgroundOperations(),
-    ...shipOperations(),
+    // `get_session` too: its What-if lists the open fixes by their titles.
+    ...ofAgents(shipOperations()),
     // The simulated sandbox builds (`sandbox_build_*`) make sandboxes, so they come with `evals`.
     ...repositoryOperations().filter(
       (operation) => options.evals || !operation.id.startsWith(SANDBOX_BUILD_PREFIX),
     ),
+    ...codeMcpServerOperations(),
     ...(options.evals
-      ? [...sandboxOperations(), ...evalsOperations(), ...evalDatasetsOperations()]
+      ? [
+          ...sandboxOperations(),
+          ...evalsOperations(),
+          ...evalDatasetsOperations(),
+          ...evalsServerOperations(),
+        ]
       : []),
     ...(options.projectAgentToolset
       ? []
-      : [
+      : ofAgents([
           ...projectAgentOperations(),
           ...agentCardOperations(),
           ...agentApprovalOperations(),
@@ -201,31 +229,33 @@ export function assembleOperations(
           ...agentSlackOperations(),
           ...userAgentOperations(),
           ...overviewSetupOperations(),
-        ]),
-    ...agentRoutineOperations(),
-    ...loopReadOperations(),
-    ...loopTaskReadOperations(),
-    ...loopEvalSetReadOperations(),
+        ])),
+    ...ofAgents(agentRoutineOperations()),
+    ...ofAgents(loopReadOperations()),
+    ...ofAgents(loopTaskReadOperations()),
+    ...ofAgents(loopEvalSetReadOperations()),
     ...scorerReadOperations(),
     ...alertReadOperations(),
     ...dashboardReadOperations(),
     // A card of what the reads above answer, for a client that shows views.
     ...showOperations(),
     ...rqlOperations(),
-    ...askOperations(),
+    ...ofAgents(askOperations()),
     ...dashboardTemplateOperations(),
     ...locationReadOperations(),
     ...mapShapesOperations(),
     ...propertyReadOperations(),
     ...attributeMappingReadOperations(),
     ...writeOperations(),
-    ...overviewWriteOperations(),
+    ...ofAgents(overviewWriteOperations()),
     ...runtimeWriteOperations(),
     ...toolCrafterWriteOperations(),
-    ...loopWriteOperations(),
-    ...(options.fixRequests ? [...fixRequestOperations(), ...promptEditOperations()] : []),
-    ...loopTaskWriteOperations(),
-    ...loopEvalSetWriteOperations(),
+    ...ofAgents(loopWriteOperations()),
+    ...(options.fixRequests
+      ? ofAgents([...fixRequestOperations(), ...promptEditOperations()])
+      : []),
+    ...ofAgents(loopTaskWriteOperations()),
+    ...ofAgents(loopEvalSetWriteOperations()),
     ...scorerWriteOperations(),
     ...alertWriteOperations(),
     ...dashboardWriteOperations(),
@@ -233,9 +263,17 @@ export function assembleOperations(
     ...propertyWriteOperations(),
     ...attributeMappingWriteOperations(),
     ...((options.clickhouse ?? clickHouseEnabled()) ? clickHouseOperations() : []),
-  ];
+  ].map((operation) => (READ_AGENT_TEXT.has(operation.id) ? asAgentText(operation) : operation));
   const operations = placeEditionOperations(core, adaptEditionOperations(registrations, core));
   return includeWrites ? operations : operations.filter((operation) => !operation.mutates);
+}
+
+function ofAgents(operations: readonly McpOperation[]): McpOperation[] {
+  return operations.map(asAgentText);
+}
+
+function asAgentText(operation: McpOperation): McpOperation {
+  return { ...operation, agentText: true };
 }
 
 /**

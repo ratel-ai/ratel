@@ -16,6 +16,12 @@ export interface SlackCall {
 /** Calls one Slack Web API method. Never throws, and its answer never repeats what was sent. */
 export type CallSlack = (call: SlackCall) => Promise<SlackAnswer>;
 
+/** Posts a file's bytes to the upload URL that Slack gave. Never throws. */
+export type UploadSlackFile = (
+  uploadUrl: string,
+  bytes: Uint8Array,
+) => Promise<{ ok: true } | { ok: false; code: string }>;
+
 const TIMEOUT_MS = 5_000;
 const MAX_ANSWER_BYTES = 8_000_000;
 /** Anything else in an answer is not repeated. */
@@ -61,6 +67,49 @@ export function slackCaller(baseUrl: string, timeoutMs: number = TIMEOUT_MS): Ca
       );
       request.on("error", fail);
       request.end(payload);
+    });
+}
+
+/**
+ * One POST of the raw bytes to an upload URL, with one deadline and no redirect. No token: the URL
+ * is the permission. Only https, or http when Slack itself is called over http (a local fake).
+ * `bad_answer`: not such a URL. `upload_failed`: an answer that is not 200.
+ */
+export function slackUploader(baseUrl: string, timeoutMs: number = TIMEOUT_MS): UploadSlackFile {
+  const plain = new URL(baseUrl).protocol === "http:";
+  return (uploadUrl, bytes) =>
+    new Promise((resolve) => {
+      let url: URL;
+      try {
+        url = new URL(uploadUrl);
+      } catch {
+        return resolve({ ok: false, code: "bad_answer" });
+      }
+      if (url.protocol !== "https:" && !(plain && url.protocol === "http:"))
+        return resolve({ ok: false, code: "bad_answer" });
+      const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+      const request = send(
+        url,
+        {
+          method: "POST",
+          headers: { "content-type": "image/png", "content-length": bytes.byteLength },
+          signal: AbortSignal.timeout(timeoutMs),
+        },
+        (response) => {
+          response.resume();
+          response.on("error", () => resolve({ ok: false, code: "unreachable" }));
+          response.on("end", () =>
+            resolve(
+              response.statusCode === 200 ? { ok: true } : { ok: false, code: "upload_failed" },
+            ),
+          );
+        },
+      );
+      request.on("error", (error) => {
+        const timedOut = error.name === "AbortError" || error.name === "TimeoutError";
+        resolve({ ok: false, code: timedOut ? "timeout" : "unreachable" });
+      });
+      request.end(bytes);
     });
 }
 

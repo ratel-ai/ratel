@@ -1,4 +1,5 @@
 import type { TextModel } from "@/lib/contracts/models";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import { models } from "@/lib/readings/models";
 import { runAgentDraft } from "@/lib/views/ask/agent-draft";
 import type { AskDb } from "@/lib/views/ask/store";
@@ -39,7 +40,12 @@ export async function draftScorer(
 ): Promise<ScorerDraftResult> {
   const problem = scorerWordsProblem(input.words);
   if (problem) return { status: "invalid", message: problem };
-  const model = deps.model === undefined ? models.text("scorer_draft") : deps.model;
+  const model =
+    deps.model === undefined
+      ? models.text("scorer_draft", {
+          claude: (await providersForProject(input.projectId, { db: deps.db })).claude,
+        })
+      : deps.model;
   if (!model) return { status: "not_set_up", message: NOT_SET_UP };
   const answer = await runAgentDraft({
     projectId: input.projectId,

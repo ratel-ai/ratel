@@ -38,7 +38,6 @@ test("each operation without a console action exists, says why, and is no action
     "get_attribute_mapping",
     "get_clickhouse_sync_status",
     "github_commit_get",
-    "run_rql",
     "show",
   ]);
   const covering = new Set(Object.values(PARITY).filter((covered) => typeof covered === "string"));

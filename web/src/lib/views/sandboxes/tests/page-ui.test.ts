@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createElement } from "react";
-import { NewSandboxSteps } from "@/components/console/sandboxes/NewSandboxDialog";
+import { createElement, type ReactNode } from "react";
+import SandboxLayout from "@/app/(console)/(sandbox-gate)/project/[projectId]/sandboxes/[name]/layout";
+import { NewSandbox, NewSandboxSteps } from "@/components/console/sandboxes/NewSandboxDialog";
 import { LaneSettings } from "@/components/console/sandboxes/playground/LaneSettings";
 import { Reply } from "@/components/console/sandboxes/playground/Reply";
 import { SandboxesList } from "@/components/console/sandboxes/SandboxesList";
+import { sandboxAddress } from "@/components/console/sandboxes/SandboxHeader";
 import { SandboxView } from "@/components/console/sandboxes/SandboxView";
+import { underShell } from "@/components/console/traces/tests/traces-page";
 import { resolveConfig } from "@/config";
 import { consoleNav, flattenNav } from "@/lib/console/navigation";
-import { sandboxEntryWords } from "@/lib/console/sandboxes/entry-words";
 import { FRAMEWORK_ADAPTERS, OTHER_AGENTS } from "@/lib/views/sandboxes/framework-adapters";
 import { PROJECT_ID, render, visibleText } from "@/lib/views/tasks/test-support";
 import { sandboxOrganizationIds } from "../gate";
@@ -27,6 +29,7 @@ const version = (over: Partial<VersionRow> = {}): VersionRow => ({
   commit: COMMIT,
   dirty: false,
   origin: null,
+  onlyById: false,
   createdAt: NOW,
   buildLog: "> install command 1 (npm install)\n",
   smoke: null,
@@ -154,7 +157,6 @@ const listHtml = (over: Partial<SandboxListModel> = {}) =>
       projectName: "Agent",
       ratelUrl: "https://ratel.example",
       now: NOW,
-      words: sandboxEntryWords(false),
     }),
     { pathname: `/project/${PROJECT_ID}/sandboxes` },
   );
@@ -212,7 +214,13 @@ test("the list is a table of the sandboxes: name, newest version with its status
   assert.match(text, /support-demo\s+Ready\s+b1c2d3e4f5a6\s+3 versions/);
   assert.match(text, /No run yet/);
   assert.ok(page.includes(`href="/project/${PROJECT_ID}/sandboxes/support-demo"`));
-  assert.match(text, /New sandbox/);
+  // The page draws "New sandbox" in its header.
+  const newSandbox = createElement(NewSandbox, {
+    projectId: PROJECT_ID,
+    projectName: "Agent",
+    ratelUrl: "https://ratel.example",
+  });
+  assert.match(visibleText(render(newSandbox)), /New sandbox/);
   assert.match(visibleText(listHtml({ sandboxes: [] })), /No sandbox yet/);
 });
 
@@ -301,9 +309,26 @@ test("the New sandbox dialog starts with ratel init and points to the adapter of
   for (const mode of ["simulated", "recorded", "live"]) assert.ok(text.includes(mode), mode);
 });
 
+/** A sandbox's layout around a section, as the shell draws it at `pathname` (or outside it). */
+const layout = (pathname: string | null, children: ReactNode = null) => {
+  const frame = SandboxLayout({ children });
+  return render(
+    pathname === null ? frame : underShell({ pathname, projectId: PROJECT_ID }, frame),
+    { pathname: pathname ?? "/" },
+  );
+};
+
 test("a sandbox page has the sections Playground, Versions, Secrets and Configuration, each at its address", () => {
-  const page = html();
   const root = `/project/${PROJECT_ID}/sandboxes/support-demo`;
+  // The sandbox's layout draws its header for every section: the name and the tabs, from the address.
+  const page = layout(
+    `${root}/versions`,
+    createElement(SandboxView, {
+      model: detail(),
+      section: "versions",
+      now: NOW,
+    }),
+  );
   for (const href of [root, `${root}/versions`, `${root}/secrets`, `${root}/configuration`]) {
     assert.ok(page.includes(`href="${href}"`), href);
   }
@@ -314,6 +339,29 @@ test("a sandbox page has the sections Playground, Versions, Secrets and Configur
       text.indexOf("Secrets") < text.indexOf("Configuration"),
   );
   assert.ok(page.includes(`href="/project/${PROJECT_ID}/sandboxes"`), "the crumb to the list");
+  assert.match(page, /<h1[^>]*>support-demo<\/h1>/);
+  assert.match(page, /aria-current="page"[^>]*>Versions/, "this section selected");
+  assert.equal(page.match(/<h1/g)?.length, 1, "the section draws no header of its own");
+});
+
+test("outside the shell a sandbox's header holds its name and tabs, unlinked", () => {
+  const page = layout(null);
+  assert.match(page, /<h1[^>]*><span[^>]*animate-pulse/, "the name waits");
+  assert.doesNotMatch(page, /href="\/project\//, "no tab links before the address is known");
+  assert.match(visibleText(page), /Playground Pull requests Versions Secrets Configuration/);
+});
+
+test("a sandbox's address names its project, its sandbox and its section", () => {
+  const root = `/project/${PROJECT_ID}/sandboxes/support-demo`;
+  assert.deepEqual(sandboxAddress(root), {
+    projectId: PROJECT_ID,
+    name: "support-demo",
+    section: "playground",
+  });
+  assert.equal(sandboxAddress(`${root}/pull-requests`)?.section, "pull-requests");
+  assert.equal(sandboxAddress(`${root}/unknown`), null);
+  assert.equal(sandboxAddress(`/project/${PROJECT_ID}/sandboxes`), null);
+  assert.equal(sandboxAddress(undefined), null);
 });
 
 test("Versions is one row a version: commit, state, configuration, age, and why it failed", () => {
@@ -538,6 +586,31 @@ test("the rail shows Sandboxes with the flag on only, at the list address", asyn
   const entry = items.find((item) => item.id === "sandboxes");
   assert.equal(entry?.label, "Sandboxes");
   assert.equal(entry?.href, "/project/p1/sandboxes");
+});
+
+test("Versions marks each version of a pull request or another branch, also an older push", () => {
+  const origin = { branch: "fix/refund", pullRequest: 123, pullRequestTitle: null };
+  const id = (n: number) => `66666666-6666-4666-8666-66666666666${n}`;
+  const versions = [
+    version({ id: id(1), origin, onlyById: true }),
+    version({ id: id(2), origin, onlyById: true }),
+    version({
+      id: id(3),
+      origin: { ...origin, branch: "feat/x", pullRequest: null },
+      onlyById: true,
+    }),
+    version({
+      id: id(4),
+      commit: "f".repeat(40),
+      origin: { ...origin, branch: "main", pullRequest: null },
+    }),
+  ];
+  const text = visibleText(html({ versions }, "versions"));
+  assert.equal(text.match(/Pull request #123/g)?.length, 2);
+  assert.equal(text.match(/Other branch/g)?.length, 1);
+  // The Playground starts on the version that a run by name takes.
+  const playground = visibleText(html({ versions }));
+  assert.ok(playground.includes("fffffff"), playground);
 });
 
 test("Versions names a branch once, on its newest push: an older push is named by its commit", () => {

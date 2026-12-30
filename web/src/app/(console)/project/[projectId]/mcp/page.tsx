@@ -1,7 +1,11 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton } from "@ratel/design-system/states";
 import { Suspense } from "react";
-import { EntityListSkeleton } from "@/components/console/agents/AgentsSkeletons";
+import { WindowControl } from "@/components/console/agents/EntityFilters";
+import { McpServersSkeleton } from "@/components/console/mcp-servers/McpServersSkeletons";
 import { McpServersView } from "@/components/console/mcp-servers/McpServersView";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -22,7 +26,7 @@ import {
   type McpServerExtras,
   mcpServerId,
 } from "@/lib/views/project-entities/queries";
-import { type McpSearchParams, resolveMcpPageContext } from "./context";
+import { type McpSearchParams, mcpWindowOf, resolveMcpPageContext } from "./context";
 
 export const metadata = { title: "MCP servers" };
 
@@ -42,26 +46,61 @@ type McpServersPageProps = {
  * each server side with its calls per day, tools, calling agents (by their override names) and
  * last error.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the header draws at once, its window control from the address in a small
+ * Suspense, the list in its own.
  */
-export default function McpServersPage(props: McpServersPageProps) {
+export default function McpServersPage({ params, searchParams }: McpServersPageProps) {
   return (
-    <Suspense fallback={<EntityListSkeleton title="MCP servers" />}>
-      <McpServersPageContent {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title="MCP servers"
+        actions={
+          <Suspense fallback={<Skeleton className="h-7 w-32" />}>
+            {searchParams.then((search) => (
+              <McpWindowControl search={search} />
+            ))}
+          </Suspense>
+        }
+      />
+      <Suspense fallback={<McpServersSkeleton />}>
+        {Promise.all([params, searchParams]).then(([{ projectId }, search]) => (
+          <McpServersBody projectId={projectId} search={search} />
+        ))}
+      </Suspense>
+    </Page>
   );
 }
 
-async function McpServersPageContent({ params, searchParams }: McpServersPageProps) {
-  const { projectId } = await params;
+function McpWindowControl({ search }: { search: McpSearchParams }) {
+  const { range, environment } = mcpWindowOf(search);
+  return (
+    <WindowControl
+      filters={{
+        environments: [],
+        environment,
+        range: { preset: range.preset, from: range.from, to: range.to },
+      }}
+    />
+  );
+}
+
+async function McpServersBody({
+  projectId,
+  search,
+}: {
+  projectId: string;
+  search: McpSearchParams;
+}) {
   if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title="MCP servers">
-        MCP servers become available once setup finishes.
-      </DatabaseUnavailable>
+      <PageBody>
+        <DatabaseUnavailableNotice>
+          MCP servers become available once setup finishes.
+        </DatabaseUnavailableNotice>
+      </PageBody>
     );
   }
-  const context = await resolveMcpPageContext(projectId, await searchParams);
+  const context = await resolveMcpPageContext(projectId, search);
   const { project, organization, range, environment, window, query } = context;
 
   const loaded = await loadOrFallback<Loaded>({

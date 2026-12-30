@@ -147,6 +147,8 @@ export const SERVER_EVENT_NAMES = [
   "feature.alerts.recovered",
   "feature.alerts.delivery_failed",
   "feature.alerts.skipped",
+  "feature.alerts.incident_opened",
+  "feature.alerts.incident_resolved",
   "feature.rql.query_run",
   "feature.repositories.linked",
   "feature.repositories.unlinked",
@@ -154,6 +156,7 @@ export const SERVER_EVENT_NAMES = [
   "feature.repositories.installation_disconnected",
   "feature.repositories.code_agent_corrected",
   "feature.repositories.code_agents_redetected",
+  "feature.repositories.mcp_server_link_changed",
   "feature.repositories.before_after_posted",
   "feature.repositories.sandbox_built",
   "feature.repositories.sandbox_build_started",
@@ -165,6 +168,11 @@ export const SERVER_EVENT_NAMES = [
   "feature.repositories.ci_key_provisioned",
   "feature.repositories.setup_pr_opened",
   "feature.repositories.setup_completed",
+  "feature.mcp_evals.profile_saved",
+  "feature.mcp_evals.host_permission_changed",
+  "feature.mcp_evals.build_asked",
+  "feature.mcp_evals.check_started",
+  "feature.mcp_evals.eval_created",
   "dashboard_changed",
 ] as const;
 

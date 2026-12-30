@@ -19,7 +19,7 @@ import { createDrizzleBuildStore } from "../builder/adapters/drizzle";
 import { createDrizzleCodeAgentStore } from "../code-agents/adapters/drizzle-store";
 import { FakeGitHubApp } from "../github/fake";
 import { recordPushedCommit } from "../store";
-import { sourceBuildReads } from "./adapters/drizzle";
+import { sourceBuildFacts, sourceBuildReads } from "./adapters/drizzle";
 import {
   MAX_SOURCE_LOG_CHARS,
   runSourceBuild,
@@ -228,12 +228,17 @@ test("a source build makes a ready version from the commit through docker build,
   const commands = t.vms.execs.map((exec) => exec.command).join("\n");
   assert.match(
     commands,
-    /docker build -f 'agents\/support\/Dockerfile' -t ratel-agent:\S+ 'agents\/support'/,
+    /docker build -f 'agents\/support\/Dockerfile' -t ratel-agent:\S+ '\.\/agents\/support'/,
   );
   assert.doesNotMatch(commands, /docker load/);
   assert.ok(t.vms.snapshots.size > 0, "the prepare VM became the snapshot");
   const purposes = t.vms.starts.map((start) => start.purpose);
   assert.deepEqual(purposes, ["prepare", "smoke"]);
+  // Only the VM that runs `docker build` can need the size of a build.
+  assert.deepEqual(
+    t.vms.starts.map((start) => start.buildsSource ?? false),
+    [true, false],
+  );
 
   const { rows } = await t.client.query(
     "select source, sandbox_version_id, branch from repository_commits where sha = $1",
@@ -272,6 +277,72 @@ test("the version of a pull request build shows the branch, number and title its
     pullRequest: 12,
     pullRequestTitle: "Never refund an order twice",
   });
+});
+
+test("a push that moves the default branch to a built pull request commit makes its version run by name", async () => {
+  script();
+  const d = deps();
+  const start = (trigger: string, branch: string, pullRequest: number | null) =>
+    startSourceBuild(
+      {
+        projectId: PROJECT_ID,
+        codeAgentId: t.codeAgentId,
+        commitSha: SHA,
+        trigger,
+        branch,
+        pullRequest,
+      },
+      d,
+    );
+  const { build: first } = await start("pull_request", "fix/refund", 12);
+  await runSourceBuild(PROJECT_ID, { buildId: first.id }, d);
+  const versionId = (await d.builds.get(first.id))?.sandboxVersionId;
+  assert.ok(versionId);
+  const name = (await d.versions.get(PROJECT_ID, versionId))?.name ?? "";
+  assert.equal(await d.versions.newestReady(PROJECT_ID, name), null);
+  // Another event of the pull request changes nothing.
+  await start("pull_request", "fix/refund", 12);
+  assert.equal(await d.versions.newestReady(PROJECT_ID, name), null);
+  // A fast-forward merge: one commit is built one time, so main takes the build over.
+  assert.equal((await start("push", "main", null)).reused, true);
+  const merged = await d.versions.newestReady(PROJECT_ID, name);
+  assert.equal(merged?.id, versionId);
+  assert.deepEqual(merged?.origin, { branch: "main", pullRequest: null, pullRequestTitle: null });
+});
+
+test("a push that takes the build over while it stores its version makes that version run by name", async () => {
+  script();
+  const d = deps();
+  const start = (trigger: string, branch: string, pullRequest: number | null) =>
+    startSourceBuild(
+      {
+        projectId: PROJECT_ID,
+        codeAgentId: t.codeAgentId,
+        commitSha: SHA,
+        trigger,
+        branch,
+        pullRequest,
+      },
+      d,
+    );
+  const { build: first } = await start("pull_request", "fix/refund", 12);
+  // The build read its pull request already; the push to main comes before the version is there.
+  const versions = {
+    ...d.versions,
+    create: async (...input: Parameters<typeof d.versions.create>) => {
+      await start("push", "main", null);
+      return d.versions.create(...input);
+    },
+  };
+  await runSourceBuild(PROJECT_ID, { buildId: first.id }, { ...d, versions });
+  const versionId = (await d.builds.get(first.id))?.sandboxVersionId ?? "";
+  const version = await d.versions.get(PROJECT_ID, versionId);
+  assert.deepEqual(version?.origin, { branch: "main", pullRequest: null, pullRequestTitle: null });
+  assert.equal((await d.versions.newestReady(PROJECT_ID, version?.name ?? ""))?.id, versionId);
+  const { rows } = await t.client.query("select branch from repository_commits where sha = $1", [
+    SHA,
+  ]);
+  assert.deepEqual(rows, [{ branch: "main" }]);
 });
 
 test("a source build started by hand names no branch it does not know", async () => {
@@ -368,4 +439,36 @@ test("with no ratel.yaml the build uses the rules of ratel push: the agent's fol
     context: "agents/support",
   });
   assert.deepEqual(version?.config.input, { example: {} });
+});
+
+test("the build that decides is one that still runs, of any agent, then a failed one", async () => {
+  const facts = async () => {
+    const read = await sourceBuildFacts(t.db)(PROJECT_ID, REPOSITORY, SHA);
+    return read.mode === "ratel_build" ? (read.build?.state ?? null) : read.mode;
+  };
+  await t.client.query(
+    `insert into code_agents (project_id, repository_id, folder, language, name, entry_point,
+       framework, detected_at_sha, status)
+     values ($1, $2, 'agents/billing', 'typescript', 'Billing', 'a.ts', 'none', $3, 'detected')`,
+    [PROJECT_ID, REPOSITORY, SHA],
+  );
+  await t.client.query(
+    "update code_agents set sandbox_path = 'image', image_source = 'ratel_build'",
+  );
+  assert.equal(await facts(), null);
+  const { rows } = await t.client.query("select id from code_agents order by folder");
+  let minute = 0;
+  const build = (agent: number, state: string) =>
+    t.client.query(
+      `insert into sandbox_builds (project_id, code_agent_id, commit_sha, trigger, kind, state, created_at)
+       values ($1, $2, $3, 'pull_request', 'source', $4, now() + $5 * interval '1 minute')`,
+      [PROJECT_ID, rows[agent]?.id, SHA, state, minute++],
+    );
+  await build(0, "building");
+  await build(1, "ready");
+  assert.equal(await facts(), "building");
+  await t.client.query("update sandbox_builds set state = 'failed' where state = 'building'");
+  assert.equal(await facts(), "failed");
+  await build(0, "ready");
+  assert.equal(await facts(), "ready", "only the newest build of an agent counts");
 });

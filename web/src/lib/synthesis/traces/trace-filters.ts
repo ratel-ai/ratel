@@ -44,6 +44,10 @@ export interface TraceFilter {
   status?: "failed" | "ok";
   minCostUsd?: number;
   minTokens?: number;
+  /** The trace's duration (its root span's) is at least this, in ms. */
+  minDurationMs?: number;
+  /** The trace's time to first token is at least this, in ms: a trace without one is not kept. */
+  minTtftMs?: number;
   /**
    * Indexed trace properties (ADR-0012), by name: one of the values of each name. A name that is
    * not indexed has no stored values, so it keeps no trace: `runQuery` refuses it first.

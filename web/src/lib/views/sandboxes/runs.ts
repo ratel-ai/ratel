@@ -5,11 +5,17 @@ import { hashApiKey } from "@/lib/platform/api-keys";
 import { getLogger } from "@/lib/platform/logger";
 import type { SealedSecretsKey } from "@/lib/platform/sealed-secrets";
 import { storable } from "@/lib/platform/storable";
-import { type ContainerRun, DEFAULT_TIMEOUT_S, runContainer } from "./container-run";
+import {
+  type ContainerRun,
+  DEFAULT_TIMEOUT_S,
+  failedBeforeContainer,
+  runContainer,
+} from "./container-run";
 import { secretNamesOf } from "./domain/config";
 import {
   buildRunRequest,
   MAX_REQUEST_BYTES,
+  NOT_STARTED,
   type RunRequest,
   refusedChoice,
   type SandboxRun,
@@ -23,9 +29,11 @@ import {
   accountRefusedReason,
   ProviderAtCapacity,
   ProviderRateLimited,
+  ProviderRefused,
   ProviderUnavailable,
   refusalLogFields,
   type SandboxProvider,
+  type StartVmRequest,
   VM_START_TIMEOUT_MS,
   vmNotCreated,
 } from "./ports/sandbox-provider";
@@ -33,7 +41,7 @@ import type { SecretStore } from "./ports/secret-store";
 import type { VersionStore } from "./ports/version-store";
 import type { RunVm, VmClaim, VmStore } from "./ports/vm-store";
 import { openSecretValues } from "./secret-values";
-import { agentVmNetwork, attachVmSession, startVmSession } from "./vm-session";
+import { agentVmNetwork, attachVmSession, startVmSession, type VmSession } from "./vm-session";
 import { recordVmStart, vmStartCheck } from "./vm-starts";
 
 /**
@@ -83,6 +91,25 @@ export type StartRunOptions = {
    * all trials of a version go to one VM.
    */
   whenVmFull?: "start" | "queue";
+  /** What the run does in its VM. Absent: one container of the agent of the version. */
+  program?: RunProgram;
+};
+
+/**
+ * The work of a run that is not the container of an agent: a run of an MCP server
+ * (`views/mcp-evals`). It has its own network and its own secrets, so no address of this
+ * deployment and no secret of the project gets in. The rest is the same: the limits, the warm VMs,
+ * the sweep and the usage.
+ */
+export type RunProgram = {
+  /**
+   * The key of the VMs that the run may share: a UUID of the version and of the network. Two runs
+   * with another network never share a VM.
+   */
+  vmKey: string;
+  network: StartVmRequest["network"];
+  timeoutS: number;
+  run(vm: VmSession, run: { id: string; timeoutS: number }): Promise<ContainerRun>;
 };
 
 export type StartRunResult =
@@ -143,16 +170,19 @@ export async function startRun(
   if (Buffer.byteLength(JSON.stringify(request)) > MAX_REQUEST_BYTES) {
     return refused("input_too_large", "The input, the params and the fixtures are too large.");
   }
-  const secrets = await openSecretValues(
-    { projectId, sandboxName: version.name },
-    secretNamesOf(version.config),
-    deps,
-  );
+  const { program } = options;
+  const secrets = program
+    ? { ok: true as const, values: {} }
+    : await openSecretValues(
+        { projectId, sandboxName: version.name },
+        secretNamesOf(version.config),
+        deps,
+      );
   if (!secrets.ok) return secrets;
 
   const token = `rtl_run_${randomBytes(32).toString("base64url")}`;
   const timeoutS = Math.min(
-    version.config.run?.timeoutSeconds ?? DEFAULT_TIMEOUT_S,
+    program?.timeoutS ?? version.config.run?.timeoutSeconds ?? DEFAULT_TIMEOUT_S,
     await deps.limits.limit(subject, "sandbox_run_seconds"),
   );
   const created = await deps.runs.create(
@@ -189,7 +219,7 @@ export async function startRun(
   const now = deps.now();
   const claim: VmClaim = {
     projectId,
-    versionId,
+    versionId: program?.vmKey ?? versionId,
     runId,
     maxRuns: MAX_RUNS_PER_VM,
     startedAfter: new Date(now.getTime() - VM_CLAIM_MAX_AGE_S * 1000),
@@ -214,6 +244,7 @@ export async function startRun(
     subject,
     claim,
     check,
+    ...(program ? { program } : {}),
   };
   deps.background(() => executeRun(launch, provider, deps));
   return { ok: true, run: launch.run };
@@ -293,6 +324,7 @@ type Launch = {
   /** The claim of the VM, to claim again when the VM that the run waited for did not start. */
   claim: VmClaim;
   check: ReturnType<typeof vmStartCheck>;
+  program?: RunProgram;
 };
 
 /**
@@ -313,7 +345,7 @@ class VmStartRefused extends Error {
  * The long part of a run: the VM (a new one when the claim made it, else the VM of the claim, when
  * it is ready), a new container, the request and the answer. A provider failure deletes the VM and
  * ends the run `infra_error`, with the code `provider_refused` when the provider refused the account
- * (401, 402, 403). It never throws.
+ * (401, 402, 403), or `not_started` when a later try can work. It never throws.
  */
 async function executeRun(launch: Launch, provider: SandboxProvider, deps: RunDeps): Promise<void> {
   const { run, subject } = launch;
@@ -348,7 +380,7 @@ async function executeRun(launch: Launch, provider: SandboxProvider, deps: RunDe
     else logger.error({ ...logged(run), err: error }, "sandbox run broke");
     // A run that failed before it used the VM leaves it to the run that starts it.
     if (held.used) await deleteVm(held.vm, held.vmRef, deps);
-    const errorCode = accountRefusedReason(error) ? "provider_refused" : "infra_error";
+    const errorCode = errorCodeOf(error, held.used);
     await deps.runs
       .finish(run.id, { status: "infra_error", errorCode, message: infraReason(error) }, deps.now())
       .catch((failure: unknown) => logger.error({ ...logged(run), err: failure }, "run not ended"));
@@ -357,6 +389,19 @@ async function executeRun(launch: Launch, provider: SandboxProvider, deps: RunDe
       .touch(held.vm.id, deps.now())
       .catch((failure: unknown) => logger.warn({ ...logged(run), err: failure }, "vm not touched"));
   }
+}
+
+/**
+ * `not_started` only when the agent did not start for sure, and the same run can work later: no VM
+ * came, or the VM failed before the container. A VM that the service refused to make does not come
+ * later either. A refusal after that means that the VM is gone, and the next run gets another one.
+ */
+function errorCodeOf(error: unknown, vmReady: boolean): string {
+  if (accountRefusedReason(error)) return "provider_refused";
+  const canWork = vmReady
+    ? failedBeforeContainer(error)
+    : !(error instanceof ProviderRefused && vmNotCreated(error));
+  return canWork ? NOT_STARTED : "infra_error";
 }
 
 /**
@@ -451,7 +496,7 @@ async function startVm(
         "ratel-vm": vm.id,
       },
       // The runs go through `exec` and curl in the VM, so no caller reaches the VM.
-      network: agentVmNetwork(version.config, deps.callbackUrl()),
+      network: launch.program?.network ?? agentVmNetwork(version.config, deps.callbackUrl()),
       keepSnapshots: false,
     }));
     await deps.vms.markReady(vm.id, vmRef, deps.now());
@@ -472,7 +517,10 @@ function runIn(
   provider: SandboxProvider,
   deps: RunDeps,
 ): Promise<ContainerRun> {
-  const { run, version, token } = launch;
+  const { run, version, token, program } = launch;
+  if (program) {
+    return program.run(attachVmSession(provider, vmRef), { id: run.id, timeoutS: run.timeoutS });
+  }
   return runContainer(attachVmSession(provider, vmRef), {
     name: `run-${run.id}`,
     filePrefix: `/tmp/ratel-run-${run.id}-`,
@@ -495,10 +543,10 @@ function runSeconds({ durationMs, startedAt, finishedAt }: RunTime): number {
   return Math.max(0, Math.ceil(ms / 1000));
 }
 
-function outcomeOf({ answer, logs, durationMs }: ContainerRun): RunOutcome {
+function outcomeOf({ answer, logs, durationMs, notRun }: ContainerRun): RunOutcome {
   if (answer.ok) return { status: "completed", response: answer.response, logs, durationMs };
   const { code, message } = answer.error;
-  const status = code === "timeout" ? "timed_out" : "failed";
+  const status = notRun ? "infra_error" : code === "timeout" ? "timed_out" : "failed";
   return { status, errorCode: code, message, logs, durationMs };
 }
 

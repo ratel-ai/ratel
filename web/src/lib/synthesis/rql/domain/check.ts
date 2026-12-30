@@ -148,6 +148,10 @@ const INTERVAL = /^\s*(\d{1,4})\s*(minute|minutes|hour|hours|day|days|week|weeks
 const TIMESTAMP =
   /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(Z|[+-]\d{2}(?::?\d{2})?)?)?$/;
 
+/** What CASE and FILTER are usually written for: a count or a share of the rows of a condition. */
+const CONDITIONAL_FIX =
+  "Use count_if(condition) for a number of rows, or rate(condition) for a share of rows.";
+
 /** The Postgres functions an agent reaches for, and the RQL that does the same. */
 const POSTGRES_FUNCTIONS: Readonly<Record<string, string>> = {
   date_trunc: "Use time_bucket('1 hour', started_at).",
@@ -332,7 +336,7 @@ function refuseGroupedWindow(select: CheckedSelect, parsed: ParsedSelect): void 
 }
 
 /** The query groups: GROUP BY, an aggregate in the select, HAVING or an aggregate in ORDER BY. */
-function isGrouping(select: CheckedSelect): boolean {
+export function isGrouping(select: CheckedSelect): boolean {
   return (
     select.groupBy.length > 0 ||
     select.items.some((item) => item.expr.aggregate) ||
@@ -342,7 +346,7 @@ function isGrouping(select: CheckedSelect): boolean {
 }
 
 /** A node of `kind` anywhere in a checked tree. */
-function hasKind(node: unknown, kind: CheckedNode["kind"]): boolean {
+export function hasKind(node: unknown, kind: CheckedNode["kind"]): boolean {
   if (node === null || typeof node !== "object") return false;
   if (Array.isArray(node)) return node.some((child) => hasKind(child, kind));
   if ((node as { kind?: unknown }).kind === kind) return true;
@@ -1573,7 +1577,7 @@ function refuseForeign(node: ForeignNode): never {
       return fail(
         "unsupported_clause",
         "RQL has no CASE.",
-        "Filter the rows with WHERE, or group them with GROUP BY.",
+        `${CONDITIONAL_FIX} For other uses, filter the rows with WHERE, or group them with GROUP BY.`,
         node.at,
       );
     case "window_function":
@@ -1587,7 +1591,7 @@ function refuseForeign(node: ForeignNode): never {
       return fail(
         "unsupported_clause",
         `RQL has no FILTER on an aggregate (${node.detail}).`,
-        "Filter the rows with WHERE, or run one query for each group.",
+        `${CONDITIONAL_FIX} For other aggregates, filter the rows with WHERE, or run one query for each group.`,
         node.at,
       );
     case "aggregate_order":

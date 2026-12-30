@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { RepositoriesSettings } from "@/components/console/repositories/RepositoriesSettings";
 import { SettingsSkeleton } from "@/components/console/settings/SettingsSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { getConfig } from "@/config";
 import { COMMIT_DOCS, TRACES_DOCS } from "@/lib/console/docs-links";
 import { projectRoot } from "@/lib/console/navigation";
@@ -15,11 +15,13 @@ import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { getLogger } from "@/lib/platform/logger";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import { evalsEnabledForProject } from "@/lib/views/evals/gate";
 import {
   existingInstallationLink,
   githubAppSetupView,
   installLink,
   listCodeAgents,
+  listCodeMcpServers,
   listDetectionStatuses,
   listProjectRepositories,
   listSandboxBuilds,
@@ -48,40 +50,59 @@ type RepositoriesSettingsPageProps = {
  * which a person corrects here, and the GitHub connection. The URL holds the open pane. Builds and
  * pull request checks live in Sandboxes; this page only offers the wizard before the first build.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the project settings layout draws the header and the frame; the section loads in
+ * its own Suspense.
  */
-export default function RepositoriesSettingsPage(props: RepositoriesSettingsPageProps) {
+export default function RepositoriesSettingsPage({
+  params,
+  searchParams,
+}: RepositoriesSettingsPageProps) {
   return (
     <Suspense fallback={<SettingsSkeleton variant="repositories" />}>
-      <RepositoriesSettingsPageContent {...props} />
+      {Promise.all([params, searchParams]).then(([{ projectId }, search]) => (
+        <RepositoriesSettingsBody projectId={projectId} search={search} />
+      ))}
     </Suspense>
   );
 }
 
-async function RepositoriesSettingsPageContent({
-  params,
-  searchParams,
-}: RepositoriesSettingsPageProps) {
-  const [{ projectId }, search] = await Promise.all([params, searchParams]);
+async function RepositoriesSettingsBody({
+  projectId,
+  search,
+}: {
+  projectId: string;
+  search: SearchParamsRecord;
+}) {
   if (!(await dbConfigured())) {
     return (
-      <DatabaseUnavailable title="Settings">
+      <DatabaseUnavailableNotice>
         Repositories become available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   }
   const scope = await requireProjectScope(projectId);
-  const [repositories, codeAgents, detections, releases, builds, restricted, offer] =
-    await Promise.all([
-      listProjectRepositories(scope.project.id, repositoryLinkDeps()),
-      listCodeAgents(scope.project.id),
-      listDetectionStatuses(scope.project.id),
-      // RAT-2206: empty without a linked repository; a failed read hides the table.
-      releasesFor(scope.project.id, releaseServiceDeps()).catch(() => []),
-      listSandboxBuilds(scope.project.id),
-      isRestrictedBySupportSession(),
-      simulatedOffer(scope.project.id),
-    ]);
+  const [
+    repositories,
+    codeAgents,
+    detections,
+    releases,
+    builds,
+    restricted,
+    offer,
+    mcpServers,
+    evals,
+  ] = await Promise.all([
+    listProjectRepositories(scope.project.id, repositoryLinkDeps()),
+    listCodeAgents(scope.project.id),
+    listDetectionStatuses(scope.project.id),
+    // RAT-2206: empty without a linked repository; a failed read hides the table.
+    releasesFor(scope.project.id, releaseServiceDeps()).catch(() => []),
+    listSandboxBuilds(scope.project.id),
+    isRestrictedBySupportSession(),
+    simulatedOffer(scope.project.id),
+    listCodeMcpServers(scope.project.id),
+    evalsEnabledForProject(scope.project.id),
+  ]);
   const person = { projectId: scope.project.id, userId: scope.user.id };
   const offerId = typeof search.offer === "string" ? search.offer : null;
   const [installUrl, existingUrl, offered] = await Promise.all([
@@ -124,6 +145,8 @@ async function RepositoriesSettingsPageContent({
       root={`${projectSettingsRoot(scope.project.id)}/repositories`}
       repositories={repositories}
       agents={codeAgents}
+      mcpServers={mcpServers}
+      evals={evals}
       detections={detections}
       releases={releases}
       checklist={checklist}
@@ -141,7 +164,7 @@ async function RepositoriesSettingsPageContent({
       firstBuild={
         firstBuild
           ? {
-              href: wizardHref(scope.project.id, "repository"),
+              href: wizardHref(scope.project.id, "agent"),
               label: sandboxEntryWords(offer !== "none").firstAgent,
             }
           : null
@@ -195,7 +218,7 @@ async function repositoryChecklist(input: {
       tracesDocs: TRACES_DOCS,
       commitDocs: COMMIT_DOCS,
       evals: `${projectRoot(projectId)}/evals`,
-      sandboxes: wizardHref(projectId, "repository"),
+      sandboxes: wizardHref(projectId, "agent"),
     },
   });
 }

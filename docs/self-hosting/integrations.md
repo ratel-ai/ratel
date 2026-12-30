@@ -78,6 +78,13 @@ there (above).
    and (with the agents on) the signing secret. Paste them in Ratel and save. Ratel seals them.
 5. Click **Add to Slack** and allow the app in your workspace.
 
+A fired alert of the metric form also posts a chart of its metric under its text, in a channel of
+the app (a webhook gets the text only). The chart needs the scopes `files:write` (the upload) and
+`channels:join` (the app joins a public channel to share a file there; invite it to a private
+one). For an app made before Ratel asked for them: add both scopes under **OAuth & Permissions** in
+Slack, then in Ratel **Disconnect** Slack and click **Add to Slack** again. The alert channels stay.
+Until then, the alerts arrive as text only.
+
 For an app that exists already, **Organization settings › Slack** lists each setting and the URLs to
 copy into it. Keep Socket Mode off: Ratel receives Slack's requests over https only.
 
@@ -103,7 +110,7 @@ Evals are behind `FF_EVALS=1` (or `RATEL_EXPERIMENTAL_FEATURES=1`). With it off,
 
 | `SANDBOX_PROVIDER` | Needs | Use |
 |---|---|---|
-| `boat` | `BOAT_API_KEY` (optional: `BOAT_API_URL`, `BOAT_VM_TYPE`) | Your own account on the VM service. Make the key with the `evals` preset: the `ci` preset lacks `network.write`, and each build fails. |
+| `boat` | `BOAT_API_KEY` (optional: `BOAT_API_URL`, `BOAT_VM_TYPE`, `BOAT_BUILD_VM_TYPE`) | Your own account on the VM service. Make the key with the `evals` preset: the `ci` preset lacks `network.write`, and each build fails. |
 | `ratel` | `RATEL_CLOUD_API_KEY` | The VMs of Ratel Cloud (see [Ratel Cloud services](#ratel-cloud-services)). |
 | `local-docker` | Docker on the same machine | Development and tests only. Ratel refuses it in production. |
 
@@ -177,7 +184,7 @@ A self-hosted install can use some services of Ratel Cloud over HTTPS with a Rat
 | `APP_PUBLIC_URL`, `BASE_URL` | Slack app, sandbox callback |
 | `SLACK_URL` | Slack app (GovSlack only) |
 | `SANDBOX_PROVIDER` | Sandboxes |
-| `BOAT_API_KEY`, `BOAT_API_URL`, `BOAT_VM_TYPE` | Sandboxes (`boat`) |
+| `BOAT_API_KEY`, `BOAT_API_URL`, `BOAT_VM_TYPE`, `BOAT_BUILD_VM_TYPE` | Sandboxes (`boat`) |
 | `SANDBOX_SECRETS_KEY` | Sandboxes |
 | `SANDBOX_CALLBACK_URL` | Sandboxes |
 | `SANDBOX_BUNDLE_DIR` | Sandboxes |

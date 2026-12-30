@@ -6,10 +6,10 @@ import { experimentDeps } from "@/lib/views/evals/experiment-deps";
 import { getSandboxVersion } from "@/lib/views/sandboxes";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 import { configuredGitHubApp } from "../github/app";
-import { engineClassifier } from "../selection/classify";
+import { projectClassifier } from "../selection/classify";
 import { sourceBuildFacts } from "../source-build/adapters/drizzle";
 import { listRepositoryLinks } from "../store";
-import type { BeforeAfterDeps, VersionFacts } from "./check";
+import { type BeforeAfterDeps, type VersionFacts, versionToWaitFor } from "./check";
 import type { DrainDeps } from "./drain";
 import { compareRun, evalRuns, evalTargets } from "./evals";
 import { type PostDeps, postComment } from "./post";
@@ -27,7 +27,7 @@ export function beforeAfterDeps(): BeforeAfterDeps {
     versions: { get: versionFacts },
     evals: { targets: (projectId) => evalTargets(projectId, experiments) },
     agents: agentFacts(db),
-    classify: engineClassifier(),
+    classify: (projectId) => projectClassifier(projectId),
     runs: evalRuns(experiments, {
       organizationOf: async (projectId) =>
         (await getOrganizationByProjectId(projectId))?.id ?? null,
@@ -73,10 +73,12 @@ export function checkDrainDeps(): DrainDeps {
       organizationOf: async () => null,
       mayCopyContent: async () => false,
     }),
-    headVersion: async (check) => {
-      const head = await commits.find(check.projectId, check.repositoryId, check.headSha);
-      return head?.sandboxVersionId ? versionFacts(check.projectId, head.sandboxVersionId) : null;
-    },
+    headVersion: (check) =>
+      versionToWaitFor(check, {
+        commits,
+        versions: { get: versionFacts },
+        sourceBuild: sourceBuildFacts(db),
+      }),
     queue: (check) => queueBeforeAfter(check, db, { replace: false }),
     post: (checkId) => postComment(checkId, postDeps()),
     now: () => new Date(),
@@ -86,6 +88,11 @@ export function checkDrainDeps(): DrainDeps {
 async function versionFacts(projectId: string, versionId: string): Promise<VersionFacts | null> {
   const version = await getSandboxVersion(projectId, versionId);
   return version
-    ? { id: version.id, status: version.status, tools: version.tools.map((t) => t.name) }
+    ? {
+        id: version.id,
+        sandbox: version.name,
+        status: version.status,
+        tools: version.tools.map((t) => t.name),
+      }
     : null;
 }

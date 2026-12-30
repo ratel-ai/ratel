@@ -21,6 +21,7 @@ import {
 import { upsertRuntimeCatalogEntries } from "@/lib/ingest/runtime-catalog/queries";
 import type { NewRuntimeCatalogEntry } from "@/lib/ingest/runtime-catalog/schema";
 import {
+  ID_INDEX_UNDER_FINAL,
   onlyClient,
   storedClickHouseKeys,
   storedClickHouseRows,
@@ -69,6 +70,16 @@ export type DailyAggregateRow = {
   spend: SourceSums;
   /** History cached/uncached + tools used/unused, summed for the day. */
   splits: CategorySplits;
+  /**
+   * The part of `splits.history_uncached` from calls that reported their cache use, a reported 0
+   * included. The rest is history of calls that did not say, so it is unknown, not uncached.
+   */
+  historyUncachedReported: number;
+  /**
+   * The input tokens that the calls reported. The sum of `spend` can pass it: an export with a
+   * call's text and its usage on two spans counts that call in both. Not with `accurate`.
+   */
+  inputTokens?: number;
   outputTokens: number;
   latencyMs: number;
   costUsd: number;
@@ -210,8 +221,10 @@ export async function hasProjectIngestedEvents(
  * numbers. Uses event_metrics_project_time_idx. An optional `until` (exclusive)
  * caps the window's top end for past ranges.
  *
- * With `accurate`, `runs` counts distinct runs (joined to `events` for the trace
- * id), and the {@link AccurateDayFigures} join each day. A run that crosses
+ * Joined to `events`, which alone holds whether a call reported its cache use.
+ *
+ * With `accurate`, `runs` counts distinct runs (by the trace id), and the
+ * {@link AccurateDayFigures} join each day. A run that crosses
  * midnight counts on each of its days.
  */
 export async function getDailyAggregates(
@@ -227,7 +240,7 @@ export async function getDailyAggregates(
     sql<number>`coalesce(sum((${col} ->> ${k})::numeric), 0)::float8`;
   const tokenless = sql`coalesce(${eventMetrics.inputTokens}, 0) = 0 and coalesce(${eventMetrics.outputTokens}, 0) = 0`;
 
-  const query = db
+  const rows = await db
     .select({
       day,
       spend_skills: sumSrc(eventMetrics.tokensByCategory, "skills"),
@@ -239,8 +252,10 @@ export async function getDailyAggregates(
       spend_unattributed: sumSrc(eventMetrics.tokensByCategory, "unattributed"),
       history_cached: sumSrc(eventMetrics.splits, "history_cached"),
       history_uncached: sumSrc(eventMetrics.splits, "history_uncached"),
+      history_uncached_reported: sql<number>`coalesce(sum((${eventMetrics.splits} ->> 'history_uncached')::numeric) filter (where ${events.cachedTokens} is not null), 0)::float8`,
       tools_used: sumSrc(eventMetrics.splits, "tools_used"),
       tools_unused: sumSrc(eventMetrics.splits, "tools_unused"),
+      inputTokens: sql<number>`coalesce(sum(${eventMetrics.inputTokens}), 0)::float8`,
       outputTokens: sql<number>`coalesce(sum(${eventMetrics.outputTokens}), 0)::float8`,
       latencyMs: sql<number>`coalesce(sum(${eventMetrics.latencyMs}), 0)::float8`,
       costUsd: sql<number>`coalesce(sum(${eventMetrics.costUsd}), 0)::float8`,
@@ -252,14 +267,11 @@ export async function getDailyAggregates(
       tokenlessCalls: sql<number>`(count(*) filter (where ${tokenless}))::int`,
     })
     .from(eventMetrics)
-    .$dynamic();
-  const joined = options.accurate
-    ? query.innerJoin(events, eq(events.id, eventMetrics.eventId))
-    : query;
-  const rows = await joined
+    .innerJoin(events, eq(events.id, eventMetrics.eventId))
     .where(
       and(
         eq(eventMetrics.projectId, projectId),
+        eq(events.projectId, projectId),
         gte(eventTime, since),
         until ? lt(eventTime, until) : undefined,
       ),
@@ -283,6 +295,7 @@ export async function getDailyAggregates(
       tools_used: r.tools_used,
       tools_unused: r.tools_unused,
     },
+    historyUncachedReported: r.history_uncached_reported,
     outputTokens: r.outputTokens,
     latencyMs: r.latencyMs,
     costUsd: r.costUsd,
@@ -294,19 +307,27 @@ export async function getDailyAggregates(
           tokenlessCalls: r.tokenlessCalls,
           isLowerBound: r.unpricedCalls > 0 || r.tokenlessCalls > 0,
         }
-      : {}),
+      : { inputTokens: r.inputTokens }),
   }));
 }
 
 /** Cached and total input tokens over a window, for the prompt cache hit rate. */
-export type PromptCacheTotals = { cachedTokens: number; inputTokens: number };
+export type PromptCacheTotals = {
+  cachedTokens: number;
+  inputTokens: number;
+  /** The input tokens of the calls that reported their cache use, a reported 0 included. */
+  reportedInputTokens: number;
+  /** Some call reported its cache use, also one without its input tokens. */
+  reported: boolean;
+};
 
 /**
  * The window's summed `cached_tokens` and `input_tokens` (RC-382). Reads
  * `events`, since `event_metrics` holds no cached count, over the same event
  * time (`coalesce(occurred_at, received_at)`, events_project_event_time_idx)
  * as {@link getDailyAggregates}. Unlike the history split, it counts every
- * cached token, a cached system prompt included.
+ * cached token, a cached system prompt included, but for a call without its
+ * input tokens: it has nothing to be a share of.
  */
 export async function getPromptCacheTotals(
   projectId: string,
@@ -317,8 +338,10 @@ export async function getPromptCacheTotals(
   const eventTime = sql`coalesce(${events.occurredAt}, ${events.receivedAt})`;
   const [row] = await db
     .select({
-      cachedTokens: sql<number>`coalesce(sum(${events.cachedTokens}), 0)::float8`,
+      cachedTokens: sql<number>`coalesce(sum(${events.cachedTokens}) filter (where ${events.inputTokens} > 0), 0)::float8`,
       inputTokens: sql<number>`coalesce(sum(${events.inputTokens}), 0)::float8`,
+      reportedInputTokens: sql<number>`coalesce(sum(${events.inputTokens}) filter (where ${events.cachedTokens} is not null), 0)::float8`,
+      reported: sql<boolean>`coalesce(bool_or(${events.cachedTokens} is not null), false)`,
     })
     .from(events)
     .where(
@@ -328,7 +351,12 @@ export async function getPromptCacheTotals(
         until ? lt(eventTime, until) : undefined,
       ),
     );
-  return { cachedTokens: row?.cachedTokens ?? 0, inputTokens: row?.inputTokens ?? 0 };
+  return {
+    cachedTokens: row?.cachedTokens ?? 0,
+    inputTokens: row?.inputTokens ?? 0,
+    reportedInputTokens: row?.reportedInputTokens ?? 0,
+    reported: row?.reported ?? false,
+  };
 }
 
 /** Every run's per-tool footprint in the window, one map per `event_metrics` row (the Tools tab folds them). */
@@ -416,7 +444,15 @@ async function insertOtelSpansInClickHouse(
   const version = writeVersion();
   if (onConflict === "ignore") {
     const stored = await withOnlyRetries("spans", projectId, ids.length, (client) =>
-      storedClickHouseKeys(client, "spans", spansReader.keyExpr, projectId, ids),
+      // Every version of a span has one id, so the read may trust the index of `id` under `FINAL`.
+      storedClickHouseKeys(
+        client,
+        "spans",
+        spansReader.keyExpr,
+        projectId,
+        ids,
+        ID_INDEX_UNDER_FINAL,
+      ),
     );
     const fresh = rows.filter((row) => !stored.has(row.id));
     await writeClickHouseRows(

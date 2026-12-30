@@ -275,3 +275,31 @@ test("a few RFI drafts plant a hallucination: the call failed, nothing retried i
   assert.ok(planted.length < 10, "a few, not a pattern");
   for (const t of planted) assert.ok(claimsCompletion(t.reply), t.reply);
 });
+
+test("an id in a reply comes from the person or a tool, but for the planted mistakes", () => {
+  const unsupported: string[] = [];
+  for (const conversation of plan.conversations) {
+    const sources: string[] = [];
+    for (const turn of conversation.turns) {
+      sources.push(turn.ask, ...turn.calls.map((call) => JSON.stringify(call.result ?? "")));
+      const known = sources.join("\n").toUpperCase();
+      // A draft whose every create failed is the planted "sent" that never went out.
+      const planted =
+        turn.kind === "rfi_draft" && turn.calls.every(({ outcome }) => outcome !== "ok");
+      for (const id of turn.reply.match(/\b[A-Z]{2,4}-\d[\d-]*\d\b/g) ?? [])
+        if (!planted && !known.includes(id)) unsupported.push(id);
+    }
+  }
+  // The agent names another purchase order than the one it read: a mistake a reader should find.
+  assert.deepEqual([...new Set(unsupported.map((id) => id.slice(0, 2)))], ["PO"]);
+  assert.equal(unsupported.length, 3);
+});
+
+test("an RFI's state in the reply is the one the tool returned", () => {
+  for (const turn of turns) {
+    const read = turn.calls.findLast((call) => call.tool === "get_rfi" && call.outcome === "ok");
+    if (!read || turn.wrong) continue;
+    const { status } = read.result as { status: string };
+    assert.equal(/was answered/.test(turn.reply), status === "answered", turn.reply);
+  }
+});

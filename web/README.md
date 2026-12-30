@@ -24,7 +24,8 @@ src/              the app's code (Next.js src folder)
   instrumentation.ts, proxy.ts (Cloud, copied from the edition folder)  Next.js hooks; they sit beside app/
 public/           static files
 scripts/          dev, seed, migration and build scripts
-Dockerfile        targets `oss` and `cloud`; build context is the repository root
+sandbox/          the agents' eval entries for Ratel's sandbox evals (`project-agent/`, on the target `evals-agent` of the Dockerfile)
+Dockerfile        targets `oss`, `cloud`, `evals` and `evals-agent`; build context is the repository root
 next.config.ts    Cache Components (Partial Prefetching off), the edition folder (the #ee-composition alias, the build root, the TypeScript project), the browser's `@/config`, /v1 and /v2 rewrites, the default security headers (no page can be framed; set HSTS where you terminate TLS), standalone output
 config.example.json  a sample config file (see Configuration)
 ```
@@ -137,12 +138,13 @@ setting needs a comment there, unless it is a tuning threshold.
 Feature flags have semantic keys (`rankingCatalogDrift`, `mcpApps`,
 `piiRedaction`, `evals`, `sentimentAnalysis`, `hallucinationDetection`,
 `unifiedRunStatus`, `agentConnect`,
-`sessionIssues`, `sessionIssueModel`, `isometricMap`, `fixRequests`): in the file
+`sessionIssues`, `sessionIssueModel`, `fixRequests`, `alertInvestigation`): in the file
 `flags.<key>`, in the environment `FF_RANKING_CATALOG_DRIFT`, `FF_MCP_APPS`,
 `FF_PII_REDACTION`, `FF_EVALS`,
 `FF_SENTIMENT_ANALYSIS`, `FF_HALLUCINATION_DETECTION`, `FF_UNIFIED_RUN_STATUS`,
 `FF_AGENT_CONNECT`,
-`FF_SESSION_ISSUES`, `FF_SESSION_ISSUE_MODEL`, `FF_ISOMETRIC_MAP` and `FF_FIX_REQUESTS`.
+`FF_SESSION_ISSUES`, `FF_SESSION_ISSUE_MODEL`, `FF_FIX_REQUESTS` and
+`FF_ALERT_INVESTIGATION`.
 `agentConnect` gates `ratel connect`: connect codes, the device flow, `/connect` and `GET /init.sh`.
 RQL runs on ClickHouse and needs `CLICKHOUSE_RQL_PASSWORD` (the RQL README). The Overview map (agents and MCP servers), the Agents page and
 `list_agents` read ClickHouse when `CLICKHOUSE_URL` is set and the telemetry tables are migrated,
@@ -196,8 +198,9 @@ shows only after its check on the traces passes.
 Cloud ignores it and reads
 each flag on its own. Evals and Datasets live in the route group `app/(console)/(evals-gate)`,
 whose layout calls `notFound()` with the feature off. Sandboxes live in `(console)/(sandbox-gate)` and
-Settings › Repositories in `(console)/(repositories-gate)`, each gated the same way under the
-console shell. Everything else is on for everyone, with no flag: the eval gate,
+Settings › Repositories in `(console)/(repositories-gate)`, Sentiment analysis in
+`(console)/(sentiment-gate)` and `/connect` in `(console)/(connect-gate)`, each gated the same way
+under the console shell. Everything else is on for everyone, with no flag: the eval gate,
 session replay (with What-if and the session chat), the redesigned trace views, raw OTLP capture,
 Traces Sessions, adaptive labelling, the Health score and the quick and import first readings. The
 session pages keep their route group `(session-replay)`, and `(stage-spine)` (Tasks and Ship) is on
@@ -300,6 +303,28 @@ gh workflow run nightly.yml --ref <branch>                 # the coverage of a b
 gh run download <run id> --name coverage --dir before      # the coverage of a run
 node web/scripts/test-shards/coverage.mjs compare before/coverage.json after/coverage.json
 ```
+
+### Evals of Ratel's own MCP server
+
+The target `evals` of `Dockerfile` runs the app, Postgres and ClickHouse in one container with no network,
+with the synthetic project Site Copilot (`scripts/mcp-eval-image/`). No release publishes it. When the
+repository is linked, the page of the server in Ratel chooses the stage, the port 3000 and the path
+`/api/mcp` by itself. Two settings need a person:
+
+1. Under Secrets, add `EVAL_API_KEY` with a new test value: `rtl_` and 32 or more letters or digits
+   (`printf 'rtl_%s' "$(openssl rand -hex 24)"`). Never use a key of a real deployment.
+2. Choose `EVAL_API_KEY` as the token of the server.
+
+The stage `build-evals` builds the app of this image with no type check and no source maps
+(`SKIP_TYPECHECK=1`, `SKIP_SOURCE_MAPS=1`), because a VM that builds it has little memory: with
+the provider `boat`, 4 CPUs and 8 GB (`BOAT_BUILD_VM_TYPE`). CI checks the types, and the release images do not use this stage.
+
+The data has a fixed time: `EVAL_NOW` of the stage `evals-seed`, 2026-12-29T10:15:00Z by default. The
+build keeps the time at the end of the seed in `/data/now`, and each container starts at that time. So
+"the last 30 days" has the same answer on each day and after each build. The settings need no variable
+for this. `EVAL_NOW` in the environment of the container sets another start time. When you change the
+default, also change the expected answers that have dates. The build of the target `evals-agent`
+gives its own time and number of turns (`sandbox/project-agent/README.md`).
 
 ## API keys and scopes
 

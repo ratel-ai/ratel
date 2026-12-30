@@ -1,13 +1,14 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { STEP_GUIDANCE } from "@/lib/console/onboarding/flow/guidance";
-import type { OnboardingFlow } from "@/lib/console/onboarding/flow/steps";
+import type { OnboardingFlow, OnboardingStepId } from "@/lib/console/onboarding/flow/steps";
 import {
   checklistItems,
   checklistVisible,
   dismissedSteps,
   flowStepHref,
   type WalkState,
+  withoutStep,
 } from "@/lib/console/onboarding/flow/walk";
 import { ChecklistDismiss } from "./ChecklistDismiss";
 
@@ -29,14 +30,18 @@ const STATE_LABEL: Partial<Record<WalkState, string>> = {
  */
 export function OnboardingChecklist({
   projectId,
-  flow,
+  flow: whole,
   canDismiss,
+  askedElsewhere = null,
 }: {
   projectId: string;
   flow: OnboardingFlow;
   /** False inside a support session: the operator looks, and skips nothing. */
   canDismiss: boolean;
+  /** A step that another part of the page asks this member for: not listed here as well. */
+  askedElsewhere?: OnboardingStepId | null;
 }) {
+  const flow = askedElsewhere ? withoutStep(whole, askedElsewhere) : whole;
   if (!checklistVisible(flow) || !flow.next) return null;
   const items = checklistItems(flow);
   const more = items.length - CHECKLIST_SHOWN;
@@ -50,7 +55,7 @@ export function OnboardingChecklist({
           Next steps
         </h2>
         {canDismiss ? (
-          <ChecklistDismiss projectId={projectId} steps={dismissedSteps(flow)} />
+          <ChecklistDismiss projectId={projectId} steps={dismissedSteps(whole)} />
         ) : null}
       </div>
       <ol

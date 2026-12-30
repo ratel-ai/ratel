@@ -1,6 +1,7 @@
 import { type Config, getConfig } from "@/config";
 import { deploymentEnvironment } from "@/lib/platform/environment";
 import { recordModelCall } from "@/lib/platform/model-call";
+import type { AnthropicBackend } from "@/lib/readings/anthropic/client";
 import { models, providerFor } from "@/lib/readings/models";
 import { ANALYST_SCHEMA } from "@/lib/synthesis/match-quality/analyst";
 import type { ModelUsage } from "@/lib/views/eval-gate/models";
@@ -17,6 +18,8 @@ export interface DraftModel {
     system: string;
     user: string;
     maxTokens: number;
+    /** The answer's JSON schema. Absent: the rewrite analyst's. */
+    schema?: Record<string, unknown>;
   }): Promise<{ text: string; usage: ModelUsage }>;
 }
 
@@ -54,10 +57,11 @@ export function standInDraftModel(
 export function draftModelAvailable(
   config: Config = getConfig(),
   environment: string = deploymentEnvironment(),
+  claude?: AnthropicBackend | null,
 ): boolean {
   return (
     mockModelsEnabled(config, environment) ||
-    models.text(DRAFT_FEATURE, { config, environment }) !== null
+    models.text(DRAFT_FEATURE, { config, environment, claude }) !== null
   );
 }
 
@@ -70,17 +74,18 @@ export function draftModelFromEnv(
   config: Config = getConfig(),
   environment: string = deploymentEnvironment(),
   tools: ReadonlyArray<{ entryId: string; searchable: string }> = [],
+  claude?: AnthropicBackend | null,
 ): DraftModel | null {
   if (mockModelsEnabled(config, environment)) return standInDraftModel(tools);
-  const text = models.text(DRAFT_FEATURE, { config, environment });
+  const text = models.text(DRAFT_FEATURE, { config, environment, claude });
   if (!text) return null;
   return {
     model: text.model,
-    async complete({ system, user, maxTokens }) {
+    async complete({ system, user, maxTokens, schema }) {
       const reply = await text.complete({
         system,
         user,
-        schema: ANALYST_SCHEMA,
+        schema: schema ?? ANALYST_SCHEMA,
         effort: "low",
         maxTokens,
         maxRetries: 0,

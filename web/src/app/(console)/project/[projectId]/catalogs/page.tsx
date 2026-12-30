@@ -1,41 +1,79 @@
-import { notFound } from "next/navigation";
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
-import { CatalogHomeV2Page } from "@/components/console/catalog/CatalogPages";
+import {
+  CatalogHomeActions,
+  CatalogHomeBody,
+  catalogHomeDescription,
+  readAgentConfig,
+} from "@/components/console/catalog/CatalogPages";
 import { CatalogSkeleton } from "@/components/console/catalog/CatalogSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { dbConfigured } from "@/lib/platform/db/request";
-import { getProjectById } from "@/lib/platform/projects/queries";
-import { getSessionContext } from "@/lib/platform/session";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { readCatalogScope } from "./reads";
 
 export const metadata = { title: "Catalog" };
 
 type CatalogsPageProps = { params: Promise<{ projectId: string }> };
 
-/** Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once. */
-export default function CatalogsPage(props: CatalogsPageProps) {
+/**
+ * `/catalogs`: the tree of every tool and skill, the picked one beside it.
+ *
+ * Synchronous: the header draws at once; its line and its action wait on whether the project has
+ * Prompts and Models, each in a small Suspense, and the tree in its own.
+ */
+export default function CatalogsPage({ params }: CatalogsPageProps) {
   return (
-    <Suspense fallback={<CatalogSkeleton page="home" />}>
-      <CatalogsPageContent {...props} />
-    </Suspense>
+    // The explorer fills the screen under the header, and each pane scrolls on its own.
+    <Page className="lg:h-[calc(100dvh-var(--support-bar,0px))]">
+      <ConsoleHeader
+        title="Context"
+        description={
+          <Suspense fallback={<TextPlaceholder className="w-96" />}>
+            {params.then(({ projectId }) => (
+              <HomeDescription projectId={projectId} />
+            ))}
+          </Suspense>
+        }
+        actions={
+          <Suspense fallback={<Skeleton className="h-8 w-28" />}>
+            {params.then(({ projectId }) => (
+              <HomeActions projectId={projectId} />
+            ))}
+          </Suspense>
+        }
+      />
+      <Suspense fallback={<CatalogSkeleton page="home" />}>
+        {params.then(({ projectId }) => (
+          <HomeBody projectId={projectId} />
+        ))}
+      </Suspense>
+    </Page>
   );
 }
 
-async function CatalogsPageContent({ params }: CatalogsPageProps) {
-  if (!(await dbConfigured())) {
+async function HomeDescription({ projectId }: { projectId: string }) {
+  const scope = await readCatalogScope(projectId);
+  const agentConfig = scope ? await readAgentConfig(scope.project.id) : null;
+  return catalogHomeDescription(agentConfig !== null);
+}
+
+async function HomeActions({ projectId }: { projectId: string }) {
+  const scope = await readCatalogScope(projectId);
+  if (!scope) return null;
+  const agentConfig = await readAgentConfig(scope.project.id);
+  return <CatalogHomeActions projectId={scope.project.id} agentConfig={agentConfig !== null} />;
+}
+
+async function HomeBody({ projectId }: { projectId: string }) {
+  const scope = await readCatalogScope(projectId);
+  if (!scope)
     return (
-      <DatabaseUnavailable title="Catalog">
-        The catalog becomes available once setup finishes.
-      </DatabaseUnavailable>
+      <PageBody>
+        <DatabaseUnavailableNotice>
+          The catalog becomes available once setup finishes.
+        </DatabaseUnavailableNotice>
+      </PageBody>
     );
-  }
-
-  const context = await getSessionContext();
-  if (!context) notFound();
-
-  const { projectId } = await params;
-  // The project layout already checked the reader may see the project (a member of its organization).
-  const project = await getProjectById(projectId);
-  if (!project) notFound();
-  const { organization } = context;
-  return <CatalogHomeV2Page project={project} organization={organization} />;
+  return <CatalogHomeBody project={scope.project} organization={scope.organization} />;
 }

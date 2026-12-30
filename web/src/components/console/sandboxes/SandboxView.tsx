@@ -1,10 +1,8 @@
 "use client";
 
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Pending } from "@ratel/design-system/pending";
 import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { Section } from "@ratel/design-system/section";
-import { TabNav } from "@ratel/design-system/tabs";
 import { useRouter } from "next/navigation";
 import { useEffect, useOptimistic, useTransition } from "react";
 import { PullRequestChecks } from "@/components/console/repositories/PullRequestChecks";
@@ -12,9 +10,8 @@ import { SandboxBuilds } from "@/components/console/repositories/SandboxBuilds";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { PullRequestCheckView, SimulatedAgentView } from "@/lib/views/repositories";
 import type { SandboxDetailModel } from "@/lib/views/sandboxes/page-model";
-import { type SandboxSection, sandboxesHref, sandboxHref } from "@/lib/views/sandboxes/paths";
+import { type SandboxSection, sandboxHref } from "@/lib/views/sandboxes/paths";
 import type { PlaygroundPreset } from "@/lib/views/sandboxes/run-form";
-import { SANDBOX_SECTIONS } from "./SandboxesSkeletons";
 import { SandboxPlayground } from "./SandboxPlayground";
 import { SandboxSecrets } from "./SandboxSecrets";
 import { SandboxVersions } from "./SandboxVersions";
@@ -31,9 +28,10 @@ export type SandboxGitHub = {
   build: SimulatedAgentView | null;
   restricted: boolean;
 };
-const SECTIONS = SANDBOX_SECTIONS;
-
-/** One sandbox: its name, its sections as tabs, and the section of this address. */
+/**
+ * One sandbox's section, the one of this address. The sandbox's layout draws its header: its name
+ * and its sections as tabs (`SandboxHeader`).
+ */
 export function SandboxView({
   model,
   section,
@@ -53,7 +51,7 @@ export function SandboxView({
   canSaveCases?: boolean;
   /**
    * The pull request checks of this sandbox's versions and, for a simulated agent, its build.
-   * Null hides the `Pull requests` tab.
+   * Null leaves the `Pull requests` section empty.
    */
   github?: SandboxGitHub | null;
   /** ISO time the page was rendered, so relative times agree on server and client. */
@@ -71,55 +69,37 @@ export function SandboxView({
   }, [building, router]);
 
   return (
-    <Page>
-      <PageHeader
-        title={model.name}
-        crumbs={[{ label: "Sandboxes", href: sandboxesHref(model.projectId) }]}
-        tabs={
-          <TabNav
-            label="Sandbox sections"
-            tabs={SECTIONS.filter(({ section: tab }) => github || tab !== "pull-requests").map(
-              ({ section: tab, label }) => ({
-                href: sandboxHref(model.projectId, model.name, tab),
-                label,
-                exact: tab === "playground",
-              }),
-            )}
-          />
-        }
-      />
-      <PageBody wide>
-        <ProblemsCallout model={model} />
-        {section === "playground" ? (
-          <SandboxPlayground
-            projectId={model.projectId}
-            versions={model.versions}
-            runs={model.runs}
-            preset={preset}
-            canSaveCases={canSaveCases}
-            configured={model.configured}
-            now={now}
-          />
-        ) : null}
-        {section === "pull-requests" && github ? (
-          <PullRequestChecks repositories={github.repositories} checks={github.checks} />
-        ) : null}
-        {section === "versions" && github?.build ? (
-          <SandboxBuilds
-            projectId={model.projectId}
-            agents={[github.build]}
-            restricted={github.restricted}
-          />
-        ) : null}
-        {section === "versions" ? (
-          <SandboxVersions projectId={model.projectId} versions={model.versions} now={now} />
-        ) : null}
-        {section === "secrets" ? <SandboxSecrets model={model} now={now} /> : null}
-        {section === "configuration" ? (
-          <Configuration model={model} versionId={configurationVersionId} now={now} />
-        ) : null}
-      </PageBody>
-    </Page>
+    <>
+      <ProblemsCallout model={model} />
+      {section === "playground" ? (
+        <SandboxPlayground
+          projectId={model.projectId}
+          versions={model.versions}
+          runs={model.runs}
+          preset={preset}
+          canSaveCases={canSaveCases}
+          configured={model.configured}
+          now={now}
+        />
+      ) : null}
+      {section === "pull-requests" && github ? (
+        <PullRequestChecks repositories={github.repositories} checks={github.checks} />
+      ) : null}
+      {section === "versions" && github?.build ? (
+        <SandboxBuilds
+          projectId={model.projectId}
+          agents={[github.build]}
+          restricted={github.restricted}
+        />
+      ) : null}
+      {section === "versions" ? (
+        <SandboxVersions projectId={model.projectId} versions={model.versions} now={now} />
+      ) : null}
+      {section === "secrets" ? <SandboxSecrets model={model} now={now} /> : null}
+      {section === "configuration" ? (
+        <Configuration model={model} versionId={configurationVersionId} now={now} />
+      ) : null}
+    </>
   );
 }
 

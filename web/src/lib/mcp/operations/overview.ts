@@ -2,13 +2,15 @@ import { z } from "zod";
 import { cardDtos } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
+import { memberSetupCard } from "@/lib/agents/cards/wiring";
 import { GRID_COLUMNS } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
-import { isProjectBound, type McpAuthContext } from "@/lib/mcp/auth";
+import { isProjectBound, type McpAuthContext, membershipFor } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
 import { mcpActor } from "@/lib/mcp/operations/health";
 import { cappedResult, headline } from "@/lib/mcp/operations/monitoring/results";
 import { projectScoped } from "@/lib/mcp/operations/params";
+import { numbersView } from "@/lib/mcp/operations/task-economics";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { round, TruncationTracker } from "@/lib/mcp/serialize";
 import { mcpClientName, UNKNOWN_CLIENT } from "@/lib/mcp/telemetry/session";
@@ -18,6 +20,7 @@ import type { Organization } from "@/lib/platform/organizations";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getProjectById } from "@/lib/platform/projects/queries";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import { sentimentAnalysisEnabled } from "@/lib/readings/trace-signals/outcomes/gate";
 import { healthUnlockLine } from "@/lib/views/health/unlock";
 import type { AttentionItem } from "@/lib/views/home/attention";
 import {
@@ -25,10 +28,11 @@ import {
   type FocusedAttention,
   type FocusedHealth,
   type FocusedOverviewData,
+  type FocusedTasks,
   loadFocusedOverview,
   type MetricsData,
 } from "@/lib/views/home/focused-load";
-import type { NeedsYou, NeedsYouLoader } from "@/lib/views/home/needs-you";
+import { countedCards, type NeedsYou, type NeedsYouLoader } from "@/lib/views/home/needs-you";
 import { DEFAULT_OVERVIEW_WINDOW, overviewRangeParam } from "@/lib/views/home/overview-model";
 import {
   changeOverviewLayout,
@@ -47,6 +51,7 @@ import {
 import { createDrizzleOverviewLayoutStore } from "@/lib/views/overview-layout/adapters/drizzle-store";
 import { findDashboardWidget } from "@/lib/views/overview-layout/dashboard-widgets";
 import {
+  ALL_WIDGETS,
   dashboardItemId,
   isDashboardItem,
   type OfferedWidgets,
@@ -60,7 +65,6 @@ import {
   parseDashboardItem,
   placementTitle,
   visibleWidgets,
-  WIDGET_CATALOG,
 } from "@/lib/views/overview-layout/domain/layout";
 import type { OverviewLayoutStore } from "@/lib/views/overview-layout/ports/store";
 import type { Topology } from "@/lib/views/project-entities/topology";
@@ -106,6 +110,8 @@ export const WIDGET_DATA: Readonly<Record<OverviewWidgetId, WidgetData>> = {
   alerts: ({ alerts }) => alerts && alertsView(alerts),
   // The agent's block holds the caller's cards.
   agent: ({ needs_you }) => needs_you && needsYouView(needs_you),
+  // The same numbers as Agent health and get_task_economics, over Agent health's window.
+  tasks: ({ tasks }) => tasks && tasksView(tasks),
 };
 
 export const defaultOverviewDeps: OverviewOperationDeps = {
@@ -113,10 +119,12 @@ export const defaultOverviewDeps: OverviewOperationDeps = {
   getOrganization: getOrganizationByProjectId,
   loadOverview: loadFocusedOverview,
   layoutStore: () => createDrizzleOverviewLayoutStore(getDb()),
-  widgets: WIDGET_CATALOG,
-  offeredWidgets: async (projectId, auth) => offeredWidgets(await setupForCaller(projectId, auth)),
-  needsYou: async (project, auth) =>
-    needsYouFor(auth) ? mcpNeedsYou(project.id, auth) : undefined,
+  widgets: ALL_WIDGETS,
+  offeredWidgets: async (projectId, auth) =>
+    offeredWidgets(await setupForCaller(projectId, auth), {
+      tasks: await tasksOfferedTo(projectId),
+    }),
+  needsYou: async (project, auth) => (needsYouFor(auth) ? mcpNeedsYou(project, auth) : undefined),
   dashboardWidget: (projectId, ref) => findDashboardWidget(projectId, ref),
   widgetData: WIDGET_DATA,
   restricted: isRestrictedBySupportSession,
@@ -384,11 +392,23 @@ function needsYouFor(auth: McpAuthContext): boolean {
 }
 
 /** The caller's cards, as the widget lists them. */
-function mcpNeedsYou(projectId: string, auth: McpAuthContext): NeedsYouLoader {
+function mcpNeedsYou(
+  { id: projectId, organizationId }: { id: string; organizationId: string },
+  auth: McpAuthContext,
+): NeedsYouLoader {
   return async () => {
     const actor = mcpActor(auth, projectId);
+    const setup = memberSetupCard(
+      async () => {
+        const role = auth.kind === "oauth" ? membershipFor(auth, organizationId)?.role : null;
+        return role ? { kind: "member", role } : null;
+      },
+      async () => false,
+    );
     const [listed, organization] = await Promise.all([
-      memberCards(createDrizzleCardStore(getDb()), projectId, actor, new Date()),
+      memberCards(createDrizzleCardStore(getDb()), projectId, actor, new Date(), () =>
+        setup.read({ projectId, organizationId, actor, name: actor }),
+      ),
       getOrganizationByProjectId(projectId),
     ]);
     // A project key has no person: only the organization's cap applies to it.
@@ -738,7 +758,7 @@ function healthView({ windowDays, href, card }: FocusedHealth) {
 function needsYouView(needsYou: NeedsYou | "failed") {
   if (needsYou === "failed") return { failed: true };
   return {
-    count: needsYou.cards.length,
+    count: countedCards(needsYou.cards).length,
     cards: needsYou.cards.map((card) => ({
       id: card.id,
       kind: card.kind,
@@ -751,7 +771,9 @@ function needsYouView(needsYou: NeedsYou | "failed") {
       // RTL-2306: a card about a fix shows its stage, live metric and eval results, as on Overview.
       ...(card.fix ? { fix: card.fix } : {}),
       actions: card.actions,
-      threadHref: card.threadHref,
+      ...(card.threadHref ? { threadHref: card.threadHref } : {}),
+      // Ratel's own card: what it offers to set up, and where a person does it.
+      ...(card.setup ? { setup: card.setup } : {}),
     })),
     limit: needsYou.limit,
     hint: needsYou.limit.allowed
@@ -777,6 +799,16 @@ function attentionView(attention: FocusedAttention, root: string) {
     ...(attention.items.length === 0 && !attention.partial ? { state: attention.state } : {}),
     href: attention.healthHref,
     ...(attention.partial ? { partial: true } : {}),
+  };
+}
+
+function tasksView(tasks: FocusedTasks | "failed") {
+  if (tasks === "failed") return { failed: true };
+  return {
+    windowDays: tasks.windowDays,
+    href: tasks.href,
+    totals: { ...numbersView(tasks.totals), unknown: tasks.totals.unknown },
+    change: tasks.change,
   };
 }
 
@@ -807,6 +839,12 @@ function attentionRow(item: AttentionItem, root: string) {
     figure: `${item.figure.value} ${item.figure.caption}`,
     href: item.target.kind === "link" ? item.target.href : `${root}?peek=${item.target.peek}`,
   };
+}
+
+/** Successful tasks is offered while the project's organization has `sentimentAnalysis` on; a failed decision is off. */
+async function tasksOfferedTo(projectId: string): Promise<boolean> {
+  const organization = await getOrganizationByProjectId(projectId).catch(() => null);
+  return organization !== null && (await sentimentAnalysisEnabled(organization).catch(() => false));
 }
 
 /** A person (not a project key) has the agent's block in their layout. */

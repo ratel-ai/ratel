@@ -47,7 +47,7 @@ export const MAX_LOG_CHARS = 64 * 1024;
 export const MAX_RESPONSE_BYTES = 1024 * 1024;
 /** The longest `error.message` of an answer or of a tool call. */
 export const MAX_ERROR_MESSAGE_CHARS = 4000;
-const REDACTED = "[redacted]";
+export const REDACTED = "[redacted]";
 
 const errorCode = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
 const errorBodySchema = z
@@ -101,7 +101,14 @@ export const runResponseSchema = z
     path: ["output"],
     message: "A run response has an output.",
   });
-export type RunResponse = z.infer<typeof runResponseSchema>;
+type ContainerResponse = z.infer<typeof runResponseSchema>;
+/**
+ * The answer that a run keeps. `cachedTokens` is the part of the input that came from the prompt
+ * cache. Only the reference agent gives it: the contract of a container does not name it.
+ */
+export type RunResponse = Omit<ContainerResponse, "usage"> & {
+  usage?: NonNullable<ContainerResponse["usage"]> & { cachedTokens?: number };
+};
 
 /** The `run-request` of the smoke check: the example, the default params, simulated tools. */
 export function smokeRequest(config: RatelYaml, runId: string) {

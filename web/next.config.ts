@@ -23,6 +23,7 @@ const tsconfigPath =
   process.env.RATEL_EDITION_DIR && existsSync(editionTsconfig)
     ? fromWeb(editionTsconfig)
     : undefined;
+const skipSourceMaps = process.env.SKIP_SOURCE_MAPS === "1";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -57,6 +58,9 @@ const nextConfig: NextConfig = {
   // BROWSER_SOURCEMAPS=1, and its last builder step hands the maps to the edition and then deletes
   // them (web/Dockerfile), so they are never served. Plain builds emit none.
   productionBrowserSourceMaps: process.env.BROWSER_SOURCEMAPS === "1",
+  // SKIP_SOURCE_MAPS=1 (the stage `build-evals` of web/Dockerfile) makes no source map at all, so the
+  // build needs less memory and time. The traces of an error then name the built files.
+  enablePrerenderSourceMaps: !skipSourceMaps,
   transpilePackages: ["@ratel/brand", "@ratel/design-system"],
   // Next 16.3 type-checks the whole tsconfig project with `tsc`, tests included; the image has no
   // repo scripts/ for them. Keep the compiler-API checker; `pnpm typecheck` covers the tests.
@@ -64,9 +68,15 @@ const nextConfig: NextConfig = {
   // Next holds that much of each request body in memory before any route checks a key. A bundle
   // upload to `PUT /api/v1/sandboxes/versions/[id]/bundle` must not go through the proxy.
   // BUILD_CACHE=0 (web/Dockerfile) writes no Turbopack cache: a layer never gives it to a later build.
+  // `agentUpgrade: false`: from 16.5 `next dev` would write an upgrade block to web/AGENTS.md, and
+  // `next dev` and `next build` could stop on an upgrade reminder when an agent runs them.
   experimental: {
+    agentUpgrade: false,
     useTypeScriptCli: false,
     turbopackFileSystemCacheForBuild: process.env.BUILD_CACHE !== "0",
+    ...(skipSourceMaps
+      ? { turbopackSourceMaps: false, turbopackInputSourceMaps: false, serverSourceMaps: false }
+      : {}),
   },
   // The perf scripts' builds (web/scripts/perf, RATEL_PERF_BUILD=1) skip the type check: on a
   // busy machine it is most of a build, and `pnpm typecheck` and CI check the same code. So do image
@@ -85,14 +95,20 @@ const nextConfig: NextConfig = {
   // lib/mcp/apps/load.ts through the package's VIEWS_PATH. Turbopack copies that file into
   // .next/server/assets (it is a `new URL(..., import.meta.url)`); the include keeps it in the
   // standalone output for a build that does not bundle the package.
-  // `@confluentinc/kafka-javascript` (INGEST_KAFKA_CLIENT=confluent, ADR-0031) loads its librdkafka
+  // `@confluentinc/kafka-javascript` (the Kafka client, ADR-0031) loads its librdkafka
   // addon through `bindings`, which the trace does not follow. On Linux the addon is one file with
   // librdkafka linked in (it needs only glibc and libstdc++). The package sits at the root with the
   // image's hoisted install, and under .pnpm with the workspace's own; scripts/check-kafka-client.mjs
   // proves the standalone output loads it.
+  // The Slack chart of an alert (lib/views/alerts/chart.ts) draws its text with the Geist files of
+  // @ratel/brand, read from disk by path: a server image has no system fonts.
   outputFileTracingIncludes: {
     "/api/mcp": ["../mcp-apps/dist/views.json"],
     "/api/**": [
+      "../packages/brand/assets/fonts/Geist-Regular.ttf",
+      "../packages/brand/assets/fonts/Geist-SemiBold.ttf",
+      // SIL OFL 1.1: each copy of the fonts carries their licence.
+      "../packages/brand/assets/fonts/OFL.txt",
       "../node_modules/@confluentinc/kafka-javascript/build/Release/*.node",
       "../node_modules/.pnpm/@confluentinc+kafka-javascript@*/node_modules/@confluentinc/kafka-javascript/build/Release/*.node",
     ],
@@ -146,7 +162,8 @@ const nextConfig: NextConfig = {
       },
     ];
   },
-  // `@ratel-ai/sdk` loads a native addon through a platform-specific optional dependency, and the
+  // `@ratel-ai/sdk` and `@resvg/resvg-js` (the Slack chart of an alert) load a native addon through
+  // a platform-specific optional dependency, and the
   // OpenTelemetry instrumentations patch pg and pino through Node's module loader: neither can be
   // bundled into the server chunks. `@confluentinc/kafka-javascript` loads its librdkafka addon through
   // `bindings` (ADR-0031). The RQL compiler loads `pgsql-ast-parser` in a worker thread
@@ -159,9 +176,13 @@ const nextConfig: NextConfig = {
     "@ratel-ai/sdk-linux-arm64-gnu",
     "@ratel-ai/sdk-linux-x64-gnu",
     "@ratel-ai/sdk-win32-x64-msvc",
+    "@resvg/resvg-js",
+    "@resvg/resvg-js-darwin-arm64",
+    "@resvg/resvg-js-darwin-x64",
+    "@resvg/resvg-js-linux-arm64-gnu",
+    "@resvg/resvg-js-linux-x64-gnu",
     "aws-msk-iam-sasl-signer-js",
     "pgsql-ast-parser",
-    "kafkajs",
     "@confluentinc/kafka-javascript",
     "@clickhouse/client",
     "@opentelemetry/context-async-hooks",

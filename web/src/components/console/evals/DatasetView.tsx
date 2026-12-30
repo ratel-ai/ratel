@@ -5,7 +5,6 @@ import { IconButton } from "@ratel/design-system/button";
 import { CodeBlock } from "@ratel/design-system/code";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
 import { ConfirmDialog } from "@ratel/design-system/dialog";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { toast } from "@ratel/design-system/toast";
@@ -15,52 +14,54 @@ import { useRouter } from "next/navigation";
 import { useOptimistic, useState, useTransition } from "react";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
 import type { DatasetPageModel, DatasetRowView } from "@/lib/views/evals/datasets-page";
-import { datasetsHref } from "@/lib/views/evals/paths";
 import { AddRowsDialog } from "./AddRowsDialog";
 import { type QueryDraft, QueryPreview } from "./QueryFields";
 import { evalsApi, send } from "./request";
 
 /**
- * One dataset. A fixed dataset lists its rows, each trace row with a link to its trace, with "Add
- * rows" and remove. A query kind shows its query and what it reads now: a run reads it again and
- * freezes the rows that it finds.
+ * One dataset's body. A fixed dataset lists its rows, each trace row with a link to its trace,
+ * with remove. A query kind shows its query and what it reads now: a run reads it again and
+ * freezes the rows that it finds. The page draws the header: the dataset's name, its description
+ * and `DatasetActions`.
  */
 export function DatasetView({
   model,
-  tasks,
   canEdit,
   now,
 }: {
   model: DatasetPageModel;
-  tasks: ReadonlyArray<{ id: string; name: string }>;
   canEdit: boolean;
   now: string;
 }) {
-  const fixed = model.query === null;
   return (
-    <Page>
-      <PageHeader
-        title={model.name}
-        crumbs={[{ label: "Datasets", href: datasetsHref(model.projectId) }]}
-        description={model.description ?? undefined}
-        actions={
-          <>
-            <Badge tone="neutral">{model.kindLabel}</Badge>
-            {fixed && canEdit ? (
-              <AddRowsDialog
-                projectId={model.projectId}
-                datasetId={model.datasetId}
-                tasks={tasks}
-              />
-            ) : null}
-          </>
-        }
-      />
-      <PageBody wide>
-        <UsedBy model={model} />
-        {fixed ? <Rows model={model} canEdit={canEdit} now={now} /> : <Query model={model} />}
-      </PageBody>
-    </Page>
+    <>
+      <UsedBy model={model} />
+      {model.query === null ? (
+        <Rows model={model} canEdit={canEdit} now={now} />
+      ) : (
+        <Query model={model} />
+      )}
+    </>
+  );
+}
+
+/** The header's actions of a dataset: its kind, and "Add rows" for a fixed one. */
+export function DatasetActions({
+  model,
+  tasks,
+  canEdit,
+}: {
+  model: DatasetPageModel;
+  tasks: ReadonlyArray<{ id: string; name: string }>;
+  canEdit: boolean;
+}) {
+  return (
+    <>
+      <Badge tone="neutral">{model.kindLabel}</Badge>
+      {model.query === null && canEdit ? (
+        <AddRowsDialog projectId={model.projectId} datasetId={model.datasetId} tasks={tasks} />
+      ) : null}
+    </>
   );
 }
 

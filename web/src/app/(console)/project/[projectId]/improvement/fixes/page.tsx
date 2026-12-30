@@ -1,7 +1,11 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
 import { Suspense } from "react";
-import { loadFixesPage } from "@/app/(console)/project/[projectId]/improvement/fixes/data";
-import { FixesNoDatabase, FixesPage } from "@/components/console/fixes/FixesPage";
+import { readFixesPage } from "@/app/(console)/project/[projectId]/improvement/fixes/data";
+import { FIXES_PAGE_HEADER, FixesBody } from "@/components/console/fixes/FixesPage";
 import { FixesSkeleton } from "@/components/console/fixes/FixesSkeleton";
+import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 
 export const metadata = { title: "Need you" };
 
@@ -13,22 +17,54 @@ type FixesRouteProps = { params: Promise<{ projectId: string }> };
  * `?topic=`, `?release=`) and the open fix (`?peek=`) live in the URL and are read on
  * the client. Owned (ADR-0004): no Cloud flag gate.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the header (its words at once, the analysis status once the read lands) and the
+ * body in its own Suspense, so a click shows the header before any read.
  */
-export default function FixesRoute(props: FixesRouteProps) {
+export default function FixesRoute({ params }: FixesRouteProps) {
   return (
-    <Suspense fallback={<FixesSkeleton />}>
-      <FixesRouteContent {...props} />
+    <Page>
+      <ConsoleHeader {...FIXES_PAGE_HEADER} actions={<FixesStatus params={params} />} />
+      <PageBody wide>
+        <Suspense fallback={<FixesSkeleton />}>
+          {params.then(({ projectId }) => (
+            <FixesRouteBody projectId={projectId} />
+          ))}
+        </Suspense>
+      </PageBody>
+    </Page>
+  );
+}
+
+/**
+ * The analysis status in the header. It shows only while an analysis runs, so it has no
+ * placeholder: a skeleton would stand for nothing on most loads.
+ */
+function FixesStatus({ params }: FixesRouteProps) {
+  return (
+    <Suspense fallback={null}>
+      {params.then(({ projectId }) => (
+        <FixesStatusRead projectId={projectId} />
+      ))}
     </Suspense>
   );
 }
 
-async function FixesRouteContent({ params }: FixesRouteProps) {
-  const { projectId } = await params;
-  const data = await loadFixesPage(projectId);
-  if (data.kind === "no-db") return <FixesNoDatabase />;
+async function FixesStatusRead({ projectId }: { projectId: string }) {
+  const data = await readFixesPage(projectId);
+  if (data.kind === "no-db") return null;
+  return <AnalysisStatus projectId={data.projectId} section="fixes" initial={data.progress} />;
+}
+
+async function FixesRouteBody({ projectId }: { projectId: string }) {
+  const data = await readFixesPage(projectId);
+  if (data.kind === "no-db")
+    return (
+      <DatabaseUnavailableNotice>
+        Fixes become available once setup finishes.
+      </DatabaseUnavailableNotice>
+    );
   return (
-    <FixesPage
+    <FixesBody
       projectId={data.projectId}
       model={data.model}
       now={data.now}

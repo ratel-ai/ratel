@@ -1,6 +1,7 @@
 import { type AnalyzeOptions, analyzeProblems, detectInstances } from "../analyze";
 import { toolBaselines } from "../baselines";
 import type { Cause } from "../contrast";
+import { detectRunEndings } from "../detect-ending";
 import { detectContextGrowth, detectTruncatedAnswers } from "../detect-model";
 import { detectHiddenErrors } from "../detect-result";
 import { detectNoAnswerRuns, detectTimeLimitCut } from "../detect-run";
@@ -344,6 +345,7 @@ function windowOccurrences(window: BenchWindow, t: ProblemThresholds): ProblemIn
     ? [
         ...detectNeverWorks(timelines, toolBaselines(timelines)).instances,
         ...(window.runs ? detectTimeLimitCut(window.runs, timelines).instances : []),
+        ...(window.runs ? detectRunEndings(window.runs, timelines).instances : []),
       ]
     : [];
   return window.runs

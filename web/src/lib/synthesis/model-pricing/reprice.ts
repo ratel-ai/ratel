@@ -1,32 +1,26 @@
 import type { ClickHouseClient } from "@clickhouse/client";
-import {
-  and,
-  asc,
-  eq,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  notInArray,
-  or,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
 import { loadPriceBook } from "@/lib/ingest/model-pricing/price-book";
 import { projectModelPrices } from "@/lib/ingest/model-pricing/schema";
 import { loadPriceOverrides } from "@/lib/ingest/model-pricing/store";
 import { modelCallsReader } from "@/lib/ingest/otlp/clickhouse-write";
-import { GEN_AI } from "@/lib/ingest/otlp/constants";
-import { EMITTER_COST_KEYS, plausibleCostUsd } from "@/lib/ingest/otlp/emitter-cost";
+import { plausibleCostUsd } from "@/lib/ingest/otlp/emitter-cost";
 import { eventMetrics, events } from "@/lib/ingest/otlp/schema";
-import { costFor, extendsByDate, type PriceBook, resolvePrice } from "@/lib/ingest/pricing";
+import { CLAUDE_MODEL_ALIASES, costFor, type PriceBook, resolvePrice } from "@/lib/ingest/pricing";
 import { onlyClient } from "@/lib/platform/clickhouse/only";
-import { all, type ChSql, ch, chRows, raw } from "@/lib/platform/clickhouse/read-sql";
+import { type ChSql, ch, chRows } from "@/lib/platform/clickhouse/read-sql";
 import { withClickHouseWrites, writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
-import { stageTraces, withClickHouseStage } from "@/lib/synthesis/traces/clickhouse-stage";
+import {
+  type Correction,
+  type StagedTrace,
+  stagedKey,
+  stageTraces,
+  withClickHouseStage,
+} from "@/lib/synthesis/traces/clickhouse-stage";
 import { recomputeTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
+import { eventCalls, type PricedRow, spanCalls } from "./calls";
 
 /**
  * Re-price stored model calls (RC-482). Ingest prices a call once, with the
@@ -39,17 +33,25 @@ import { recomputeTraceSummaries } from "@/lib/synthesis/traces/summary-refresh"
  * - {@link repriceUnpriced}: give a cost to every row stored without one whose
  *   model has a price now (`scripts/backfill-costs.ts`).
  * - {@link repriceStored}: restate every row stored with a cost at the prices
- *   of now, after a price correction (`scripts/backfill-costs.ts --reprice`).
+ *   of the table now, after a price correction (`scripts/backfill-costs.ts --reprice`).
  *
  * Costs are computed exactly as ingest does: `costFor` with the project's
- * price book, then the emitter's own cost for a call the book has no price
+ * price book and the time of the call (a built-in price can have earlier prices,
+ * each with its last day), then the emitter's own cost for a call the book has no price
  * for (AOBS-3). A row is written only when its cost changes at the stored
  * `numeric(12,6)` precision, or when an event's `event_metrics` cost differs
- * from it, so a re-run writes nothing. Rows are read in id order, a page at a
- * time, and each page's `events` and `event_metrics` writes are one
- * transaction. Each page of spans restates the trace summaries of its traces
- * in the same transaction, since the summary sweep only follows newly
- * received spans.
+ * from it, so a re-run writes nothing, and a run that stopped goes on with the
+ * rest. Rows are read one project at a time, in the order of the `spans` table
+ * (`calls.ts`), and written a page at a time: each page's `events` and
+ * `event_metrics` writes are one transaction. Each page of spans restates the
+ * trace summaries of its traces in the same transaction, since the summary
+ * sweep only follows newly received spans.
+ *
+ * A corrected cost is not a new event. The summary keeps its `updated_at`, so no
+ * alert, scorer or repository link takes an old trace for a new one, and every
+ * other write of the same rows wins over a re-price (`withClickHouseStage`).
+ *
+ * The readings that stored a cost keep it: see "Stored costs" in `synthesis/README.md`.
  */
 
 export type RepriceDb = Pick<ReturnType<typeof getDb>, "select" | "execute" | "transaction">;
@@ -68,7 +70,6 @@ export interface RepriceOptions {
 /** What {@link repriceStored} changes (or would change) for one organization, model and table. */
 export interface CostChange {
   organizationId: string;
-  organizationSlug: string;
   model: string;
   table: "spans" | "events";
   /** Rows whose cost changes. */
@@ -77,18 +78,31 @@ export interface CostChange {
   unpricedNow: number;
   /** The stored cost of those rows, in USD. */
   oldUsd: number;
-  /** Their cost at the prices of now, in USD (an unpriced row counts 0). */
+  /** Their cost at the prices of the table now, each at its own day, in USD (an unpriced row counts 0). */
   newUsd: number;
 }
 
+export interface RepriceCallsOptions extends RepriceOptions {
+  /** The stored calls with no cost, or those that have one. */
+  calls: "unpriced" | "priced";
+  projectId?: string;
+  excludeOrganizationIds?: readonly string[];
+  /** Write nothing: the result says what would change. */
+  dryRun?: boolean;
+  /** A call with a cost whose model has no price now keeps it. */
+  keepUnpriced?: boolean;
+}
+
+/** The calls written in one transaction, and those left of the last trace. */
 const PAGE = 1_000;
-const CACHE_WRITE_KEY = GEN_AI.usageCacheCreation;
+/** How often a summary that another writer wrote meanwhile is recomputed. */
+const SETTLE_TRIES = 3;
 
 /**
- * Restate the rows of one project that the price key `model` prices: `model`
- * and its dated ids, unless a longer key prices them (saving `gpt-4o` never
- * touches `gpt-4o-mini`). `version` is the saved row's `updated_at`, null
- * after a reset.
+ * Restate the rows of one project that the price key `model` prices: `model`, its
+ * dated ids, its aliases, and the names of a gateway or of Amazon Bedrock that hold it, unless
+ * another key prices them (saving `gpt-4o` never touches `gpt-4o-mini`).
+ * `version` is the saved row's `updated_at`, null after a reset.
  *
  * Each page is priced and written under one lock per PROJECT, with the
  * project's price book read again under the lock: two runs for related keys
@@ -124,27 +138,30 @@ export async function repriceProjectModel(
             and(eq(projectModelPrices.projectId, projectId), eq(projectModelPrices.model, model)),
           );
         if ((saved?.updatedAt.getTime() ?? null) !== (version?.getTime() ?? null)) return STALE;
-        const book = { overrides: await loadPriceOverrides(projectId, tx) };
-        const priced = rows.filter((row) => {
-          if (!row.model || !extendsByDate(row.model, model)) return false;
-          const key = resolvePrice(row.model, book)?.key ?? null;
-          return key === null || key === model;
-        });
+        const overrides = await loadPriceOverrides(projectId, tx);
+        const book = { overrides };
+        // The rows a price of `model` prices, also after a reset, when no such price is left.
+        const withPrice = { overrides: { [model]: { input: 0, output: 0 }, ...overrides } };
+        const priced = rows.filter((row) => resolvePrice(row.model, withPrice)?.key === model);
         const updates = await changedCosts(priced, async () => book);
         if (updates.length > 0) await apply(tx, updates);
         return updates.length;
       }),
     );
   };
+  const names = namesOf(model);
   const spans = await repriceSpans(
-    ch`project_id = ${projectId} AND startsWith(model, ${model})`,
+    db,
+    [projectId],
+    ch`multiSearchAny(lowerUTF8(model), ${names})`,
     write,
     log,
   );
   if (spans === STALE) return { spans: 0, events: 0, stale: true };
   const repricedEvents = await repriceEvents(
     db,
-    and(eq(events.projectId, projectId), startsWith(events.model, model)),
+    [projectId],
+    holdsOneOf(events.model, names),
     write,
     log,
   );
@@ -159,100 +176,71 @@ export async function repriceProjectModel(
  */
 export async function repriceUnpriced(
   db: RepriceDb,
-  { projectId, log }: RepriceOptions & { projectId?: string } = {},
+  options: Omit<RepriceCallsOptions, "calls" | "keepUnpriced"> = {},
 ): Promise<RepriceResult> {
-  const prices = projectPrices(db);
-  const write: PageWriter = async (rows, apply) => {
-    const updates = await changedCosts(rows, prices);
-    if (updates.length > 0)
-      await withClickHouseWrites(db, () => db.transaction((tx) => apply(tx, updates)));
-    return updates.length;
-  };
-  const spans = await repriceSpans(
-    all(ch`cost_usd IS NULL`, projectId ? ch`project_id = ${projectId}` : undefined),
-    write,
-    log,
-  );
-  const repricedEvents = await repriceEvents(
-    db,
-    and(isNull(events.costUsd), projectId ? eq(events.projectId, projectId) : undefined),
-    write,
-    log,
-  );
-  return {
-    spans: spans === STALE ? 0 : spans,
-    events: repricedEvents === STALE ? 0 : repricedEvents,
-  };
+  const { spans, events: repriced } = await repriceCalls(db, { ...options, calls: "unpriced" });
+  return { spans, events: repriced };
 }
 
 /**
- * Restate every stored call that has a cost at the prices of now, in one
+ * Restate every stored call that has a cost at the prices of the table now,
+ * each at the day of the call, in one
  * project or in all of them, less the excluded organizations. A call whose
- * model has no price now loses its cost. With `dryRun` nothing is written:
- * the result says what would change, by organization, model and table. An
- * excluded id that names no organization fails the run before it reads a row.
+ * model has no price now loses its cost, unless `keepUnpriced`.
  */
 export async function repriceStored(
   db: RepriceDb,
+  options: Omit<RepriceCallsOptions, "calls"> = {},
+): Promise<RepriceResult & { changes: CostChange[] }> {
+  return repriceCalls(db, { ...options, calls: "priced" });
+}
+
+/**
+ * {@link repriceUnpriced} or {@link repriceStored}, with what changes by organization, model and
+ * table. With `dryRun` nothing is written: the result says what would change. An
+ * excluded id that names no organization fails the run before it reads a row.
+ */
+export async function repriceCalls(
+  db: RepriceDb,
   {
+    calls,
     projectId,
     excludeOrganizationIds = [],
     dryRun = false,
+    keepUnpriced = false,
     log,
-  }: RepriceOptions & {
-    projectId?: string;
-    excludeOrganizationIds?: readonly string[];
-    dryRun?: boolean;
-  } = {},
+  }: RepriceCallsOptions,
 ): Promise<RepriceResult & { changes: CostChange[] }> {
   await assertOrganizationsExist(db, excludeOrganizationIds);
   const prices = projectPrices(db);
   const owners = await projectOwners(db);
+  const excluded = new Set(excludeOrganizationIds);
+  const scope = (projectId ? [projectId] : [...owners.keys()].sort()).filter(
+    (id) => !excluded.has(owners.get(id) ?? ""),
+  );
   const totals = new Map<string, CostChange>();
   const writer =
     (table: CostChange["table"]): PageWriter =>
     async (rows, apply) => {
-      const updates = await changedCosts(rows, prices);
+      const updates = await changedCosts(rows, prices, { keepUnpriced });
       const byId = new Map(rows.map((row) => [row.id, row]));
       for (const update of updates) tally(totals, owners, table, byId.get(update.id)!, update.cost);
       if (updates.length > 0 && !dryRun)
         await withClickHouseWrites(db, () => db.transaction((tx) => apply(tx, updates)));
       return updates.length;
     };
-  const scope = (column: typeof events.projectId) =>
-    and(
-      projectId ? eq(column, projectId) : undefined,
-      excludeOrganizationIds.length > 0
-        ? notInArray(
-            column,
-            db
-              .select({ id: projects.id })
-              .from(projects)
-              .where(inArray(projects.organizationId, [...excludeOrganizationIds])),
-          )
-        : undefined,
-    );
-  const excluded =
-    excludeOrganizationIds.length > 0
-      ? (
-          await db
-            .select({ id: projects.id })
-            .from(projects)
-            .where(inArray(projects.organizationId, [...excludeOrganizationIds]))
-        ).map((row) => row.id)
-      : [];
+  const priced = calls === "priced";
   const spans = await repriceSpans(
-    all(
-      ch`cost_usd IS NOT NULL`,
-      projectId ? ch`project_id = ${projectId}` : undefined,
-      excluded.length > 0 ? ch`project_id NOT IN ${excluded}` : undefined,
-    ),
+    db,
+    scope,
+    priced ? ch`cost_usd IS NOT NULL` : ch`cost_usd IS NULL`,
     writer("spans"),
     log,
   );
   const repricedEvents = await repriceEvents(
     db,
-    and(isNotNull(events.costUsd), scope(events.projectId)),
+    scope,
+    priced ? isNotNull(events.costUsd) : isNull(events.costUsd),
     writer("events"),
     log,
   );
@@ -260,7 +248,7 @@ export async function repriceStored(
     .map((change) => ({ ...change, oldUsd: round(change.oldUsd), newUsd: round(change.newUsd) }))
     .sort(
       (a, b) =>
-        a.organizationSlug.localeCompare(b.organizationSlug) ||
+        a.organizationId.localeCompare(b.organizationId) ||
         a.model.localeCompare(b.model) ||
         a.table.localeCompare(b.table),
     );
@@ -272,7 +260,6 @@ export async function repriceStored(
 }
 
 type PricesFor = (projectId: string) => Promise<PriceBook>;
-type Owner = { id: string; slug: string };
 type Executor = Pick<RepriceDb, "execute">;
 type CostUpdate = { id: string; cost: string | null };
 /**
@@ -286,135 +273,170 @@ type PageWriter = (
 
 const STALE = Symbol("stale");
 
-interface PricedRow {
-  id: string;
-  projectId: string;
-  /** The call's trace and span: a span's own, or the anchor span of an event. */
-  traceId?: string | null;
-  spanId?: string | null;
-  model: string | null;
-  inputTokens: number | null;
-  outputTokens: number | null;
-  cachedTokens: number | null;
-  written: string | null;
-  /** What the call's span holds under each emitter cost key (AOBS-3), in priority order; nulls when it sent none or the span is gone. */
-  emitterCosts: (string | null)[] | null;
-  costUsd: string | null;
-  /** An event's `event_metrics` cost (the event's own cost when it has no metric row). Absent for spans. */
-  metricCostUsd?: string | null;
-}
-
 /** The spans of `where` (on ClickHouse's `spans`) with usage, a page at a time, priced on a stage. */
 async function repriceSpans(
+  db: RepriceDb,
+  projectIds: readonly string[],
   where: ChSql,
   write: PageWriter,
   log?: RepriceOptions["log"],
 ): Promise<number | typeof STALE> {
-  let changed = 0;
-  let after: string | null = null;
+  const progress = progressOf("spans", projectIds.length, log);
   const client = await onlyClient();
-  for (;;) {
-    const rows = await clickHouseSpanPage(client, where, after);
-    if (rows.length === 0) return changed;
-    after = rows[rows.length - 1]!.id;
-    const traceOf = new Map(rows.map((row) => [row.id, row]));
-    const written = await write(rows, (tx, updates) =>
-      // The update runs on a stage of the page's traces, which writes the changed spans and
-      // summaries to ClickHouse (`clickhouse-stage.ts`).
-      withClickHouseStage(tx, async () => {
-        await stageTraces(
-          updates.flatMap((update) => {
-            const row = traceOf.get(update.id);
-            return row?.traceId ? [{ projectId: row.projectId, traceId: row.traceId }] : [];
-          }),
+  const correction: Correction = new Map();
+  for (const [index, projectId] of projectIds.entries()) {
+    for await (const batch of spanCalls(client, projectId, where)) {
+      for (const rows of pagesOf(batch)) {
+        const byId = new Map(rows.map((row) => [row.id, row]));
+        const traces = new Map<string, StagedTrace>();
+        correction.clear();
+        const written = await write(rows, (tx, updates) =>
+          // The update runs on a stage of the page's traces, which writes the changed spans and
+          // summaries to ClickHouse (`clickhouse-stage.ts`).
+          withClickHouseStage(
+            tx,
+            async () => {
+              for (const { id } of updates) {
+                const { traceId, days } = byId.get(id)!;
+                traces.set(traceId, { projectId, traceId, days });
+              }
+              await stageTraces([...traces.values()]);
+              await tx.execute(sql`
+                update otel_spans as t set cost_usd = v.cost::numeric
+                from (values ${valuesList(updates)}) as v(id, cost)
+                where t.id = v.id::uuid`);
+              await recomputeTraceSummaries(tx, [...traces.values()], { keepUpdatedAt: true });
+            },
+            { correction },
+          ),
         );
-        const result = await tx.execute(sql`
-        update otel_spans as t set cost_usd = v.cost::numeric
-        from (values ${valuesList(updates)}) as v(id, cost)
-        where t.id = v.id::uuid
-        returning t.project_id, t.trace_id`);
-        const traces = (
-          result as unknown as { rows: Array<{ project_id: string; trace_id: string }> }
-        ).rows;
-        await recomputeTraceSummaries(
-          tx,
-          traces.map((trace) => ({ projectId: trace.project_id, traceId: trace.trace_id })),
-        );
-      }),
+        if (written === STALE) return STALE;
+        await settleSummaries(db, client, projectId, traces, correction);
+        progress.changed += written;
+      }
+      progress.read(index, batch.length);
+    }
+  }
+  return progress.changed;
+}
+
+/**
+ * Recomputes the summaries of a page that another writer wrote since the page read them. That row
+ * is newer, so it stays, but its cost can be the sum of the old costs. A recompute adds the new
+ * ones and keeps the rest of it. It looks at each trace of the page, also at one whose summary was
+ * right: a run that stopped can have written the summary and not the spans.
+ */
+async function settleSummaries(
+  db: RepriceDb,
+  client: ClickHouseClient,
+  projectId: string,
+  traces: ReadonlyMap<string, StagedTrace>,
+  correction: Correction,
+): Promise<void> {
+  for (let attempt = 0; attempt < SETTLE_TRIES && correction.size > 0; attempt += 1) {
+    const stored = await chRows<{ traceId: string; version: number }>(
+      client,
+      ch`SELECT trace_id AS traceId, version FROM traces FINAL
+        WHERE project_id = ${projectId} AND trace_id IN ${[...traces.keys()]}`,
     );
-    if (written === STALE) return STALE;
-    changed += written;
-    log?.info(`… spans: ${changed} with a new cost`);
+    const lost = stored.flatMap(({ traceId, version }) => {
+      const mine = correction.get(stagedKey("traces", projectId, traceId));
+      return mine !== undefined && Number(version) !== mine ? [traces.get(traceId)!] : [];
+    });
+    if (lost.length === 0) return;
+    correction.clear();
+    await withClickHouseWrites(db, () =>
+      db.transaction((tx) =>
+        withClickHouseStage(
+          tx,
+          async () => {
+            await stageTraces(lost);
+            await recomputeTraceSummaries(tx, lost, { keepUpdatedAt: true });
+          },
+          { correction },
+        ),
+      ),
+    );
   }
 }
 
 async function repriceEvents(
   db: RepriceDb,
+  projectIds: readonly string[],
   where: SQL | undefined,
   write: PageWriter,
   log?: RepriceOptions["log"],
 ): Promise<number | typeof STALE> {
-  let changed = 0;
-  let after: string | null = null;
+  const progress = progressOf("events", projectIds.length, log);
   const client = await onlyClient();
-  for (;;) {
-    // The cache-write count is not an `events` column: ingest read it off the
-    // anchor span, which the event keeps by trace and span id (`anchorSpanKeys`).
-    const rows: PricedRow[] = await db
-      .select({
-        id: events.id,
-        projectId: events.projectId,
-        traceId: events.traceId,
-        spanId: events.spanId,
-        model: events.model,
-        inputTokens: events.inputTokens,
-        outputTokens: events.outputTokens,
-        cachedTokens: events.cachedTokens,
-        written: sql<string | null>`null`,
-        emitterCosts: sql<(string | null)[] | null>`null`,
-        costUsd: events.costUsd,
-        metricCostUsd: sql<
-          string | null
-        >`case when ${eventMetrics.eventId} is null then ${events.costUsd} else ${eventMetrics.costUsd} end`,
-      })
-      .from(events)
-      .leftJoin(eventMetrics, eq(eventMetrics.eventId, events.id))
-      .where(and(where, hasUsage(events), after ? gt(events.id, after) : undefined))
-      .orderBy(asc(events.id))
-      .limit(PAGE);
-    if (rows.length === 0) return changed;
-    await anchorSpanKeys(client, rows);
-    after = rows[rows.length - 1]!.id;
-    const written = await write(rows, async (tx, updates) => {
-      const repriced = await tx.execute(sql`
-        update ${events} as t set cost_usd = v.cost::numeric
-        from (values ${valuesList(updates)}) as v(id, cost)
-        where t.id = v.id::uuid
-        returning t.id, t.project_id`);
-      await writeClickHouse(
-        tx,
-        modelCallsReader,
-        (repriced as unknown as { rows: Array<{ id: string; project_id: string }> }).rows.map(
-          (row) => ({ projectId: row.project_id, key: row.id }),
-        ),
-      );
-      await tx.execute(sql`
-        update ${eventMetrics} as t set cost_usd = v.cost::numeric
-        from (values ${valuesList(updates)}) as v(id, cost)
-        where t.event_id = v.id::uuid`);
-    });
-    if (written === STALE) return STALE;
-    changed += written;
-    log?.info(`… events: ${changed} with a new cost`);
+  for (const [index, projectId] of projectIds.entries()) {
+    for await (const batch of eventCalls(client, db, projectId, where)) {
+      for (const rows of pagesOf(batch)) {
+        const written = await write(rows, async (tx, updates) => {
+          const repriced = await tx.execute(sql`
+            update ${events} as t set cost_usd = v.cost::numeric
+            from (values ${valuesList(updates)}) as v(id, cost)
+            where t.id = v.id::uuid
+            returning t.id, t.project_id`);
+          await writeClickHouse(
+            tx,
+            modelCallsReader,
+            (repriced as unknown as { rows: Array<{ id: string; project_id: string }> }).rows.map(
+              (row) => ({ projectId: row.project_id, key: row.id }),
+            ),
+          );
+          await tx.execute(sql`
+            update ${eventMetrics} as t set cost_usd = v.cost::numeric
+            from (values ${valuesList(updates)}) as v(id, cost)
+            where t.event_id = v.id::uuid`);
+        });
+        if (written === STALE) return STALE;
+        progress.changed += written;
+      }
+      progress.read(index, batch.length);
+    }
   }
+  return progress.changed;
+}
+
+/**
+ * A batch in pages of {@link PAGE} calls, less at the end. The calls of one trace stay on one page,
+ * so a long trace is not staged again for each {@link PAGE} of its calls.
+ */
+function* pagesOf<T extends PricedRow>(batch: readonly T[]): Generator<T[]> {
+  for (let from = 0, to = 0; from < batch.length; from = to) {
+    to = Math.min(from + PAGE, batch.length);
+    while (to < batch.length && batch[to]?.traceId && batch[to]?.traceId === batch[to - 1]?.traceId)
+      to += 1;
+    yield batch.slice(from, to);
+  }
+}
+
+/** The progress lines of a run over `projects` projects: counts only. */
+function progressOf(table: CostChange["table"], projects: number, log?: RepriceOptions["log"]) {
+  let calls = 0;
+  return {
+    changed: 0,
+    read(project: number, count: number) {
+      calls += count;
+      log?.info(
+        `… ${table}: project ${project + 1} of ${projects}, ${calls} calls read, ${this.changed} with a new cost`,
+      );
+    },
+  };
 }
 
 /**
  * The rows whose cost, priced now, differs from the stored one at
  * `numeric(12,6)` precision, or from the stored `event_metrics` one: a run
- * cut short between the two writes left them apart.
+ * cut short between the two writes left them apart. With `keepUnpriced`, a call
+ * that has no price now is at its stored cost.
  */
-async function changedCosts(rows: readonly PricedRow[], prices: PricesFor): Promise<CostUpdate[]> {
+async function changedCosts(
+  rows: readonly PricedRow[],
+  prices: PricesFor,
+  { keepUnpriced = false }: { keepUnpriced?: boolean } = {},
+): Promise<CostUpdate[]> {
   const out: CostUpdate[] = [];
   for (const row of rows) {
     const written = row.written === null ? null : Number(row.written);
@@ -429,10 +451,11 @@ async function changedCosts(rows: readonly PricedRow[], prices: PricesFor): Prom
           cache_write_tokens: Number.isFinite(written) ? written : null,
         },
         book,
+        row.at,
         // As ingest: a call the book has no price for keeps the emitter's own cost.
       ) ?? storedEmitterCost(row.emitterCosts);
-    const next = cost === null ? null : cost.toFixed(6);
     const stored = atPrecision(row.costUsd);
+    const next = cost === null ? (keepUnpriced ? stored : null) : cost.toFixed(6);
     const metric = row.metricCostUsd === undefined ? stored : atPrecision(row.metricCostUsd);
     if (next === stored && next === metric) continue;
     out.push({ id: row.id, cost: next });
@@ -484,30 +507,29 @@ function projectPrices(db: RepriceDb): PricesFor {
 }
 
 /**
- * Each project's organization, read once per run. Owned (ADR-0004): organizations are the
- * edition's, so the owner is the project's organization id, which also stands for its slug.
+ * The organization id of each project, read once per run. The id and no name: the result of a run
+ * goes to a log.
  */
-async function projectOwners(db: RepriceDb): Promise<Map<string, Owner>> {
+async function projectOwners(db: RepriceDb): Promise<Map<string, string>> {
   const rows = await db
-    .select({ projectId: projects.id, id: projects.organizationId })
+    .select({ projectId: projects.id, organizationId: projects.organizationId })
     .from(projects);
-  return new Map(rows.map((row) => [row.projectId, { id: row.id, slug: row.id }]));
+  return new Map(rows.map((row) => [row.projectId, row.organizationId]));
 }
 
 /** Add one changed row to its organization, model and table. */
 function tally(
   totals: Map<string, CostChange>,
-  owners: Map<string, Owner>,
+  owners: Map<string, string>,
   table: CostChange["table"],
   row: PricedRow,
   next: string | null,
 ): void {
-  const owner = owners.get(row.projectId) ?? { id: "unknown", slug: "unknown" };
+  const organizationId = owners.get(row.projectId) ?? "unknown";
   const model = row.model ?? "";
-  const key = `${owner.id}\u0000${model}\u0000${table}`;
+  const key = `${organizationId}\u0000${model}\u0000${table}`;
   const change = totals.get(key) ?? {
-    organizationId: owner.id,
-    organizationSlug: owner.slug,
+    organizationId,
     model,
     table,
     rows: 0,
@@ -516,7 +538,7 @@ function tally(
     newUsd: 0,
   };
   change.rows += 1;
-  if (next === null) change.unpricedNow += 1;
+  if (next === null && row.costUsd !== null) change.unpricedNow += 1;
   change.oldUsd += Number(row.costUsd ?? 0);
   change.newUsd += Number(next ?? 0);
   totals.set(key, change);
@@ -526,17 +548,19 @@ function round(usd: number): number {
   return Math.round(usd * 1_000_000) / 1_000_000;
 }
 
-/** Ingest prices a call only when it reported input or output tokens. */
-function hasUsage(table: typeof events): SQL | undefined {
-  return and(
-    isNotNull(table.model),
-    or(isNotNull(table.inputTokens), isNotNull(table.outputTokens)),
+/**
+ * A cheap first cut of the calls that the price of `model` can price: their name holds one of these,
+ * in lower case. The exact rule runs in code.
+ */
+function namesOf(model: string): string[] {
+  const aliases = Object.keys(CLAUDE_MODEL_ALIASES).filter(
+    (alias) => CLAUDE_MODEL_ALIASES[alias] === model,
   );
+  return [model.toLowerCase(), ...aliases];
 }
 
-/** A cheap first cut: `column` starts with `model`. The exact rule (a dated id of the key) runs in code. */
-function startsWith(column: typeof events.model, model: string): SQL {
-  return sql`left(${column}, char_length(${model})) = ${model}`;
+function holdsOneOf(column: typeof events.model, names: readonly string[]): SQL | undefined {
+  return or(...names.map((name) => sql`strpos(lower(${column}), ${name}) > 0`));
 }
 
 function valuesList(updates: readonly CostUpdate[]): SQL {
@@ -544,77 +568,4 @@ function valuesList(updates: readonly CostUpdate[]): SQL {
     updates.map((update) => sql`(${update.id}, ${update.cost})`),
     sql`, `,
   );
-}
-
-/** The keys a price reads off a span, as ClickHouse's `spans` holds them (`->>` of the Map). */
-const CH_WRITTEN = raw(
-  `if(mapContains(attributes, '${CACHE_WRITE_KEY}'), attributes['${CACHE_WRITE_KEY}'], NULL)`,
-);
-const CH_EMITTER_COSTS = raw(
-  `[${EMITTER_COST_KEYS.map((key) => `if(mapContains(attributes, '${key}'), attributes['${key}'], NULL)`).join(", ")}]`,
-);
-
-type ChPricedRow = Omit<PricedRow, "inputTokens" | "outputTokens" | "cachedTokens"> & {
-  inputTokens: string | number | null;
-  outputTokens: string | number | null;
-  cachedTokens: string | number | null;
-};
-
-/** A page of `repriceSpans` from ClickHouse's `spans`, in id order. */
-async function clickHouseSpanPage(
-  client: ClickHouseClient,
-  where: ChSql,
-  after: string | null,
-): Promise<PricedRow[]> {
-  const rows = await chRows<ChPricedRow>(
-    client,
-    ch`SELECT id, project_id AS projectId, trace_id AS traceId, span_id AS spanId, model,
-        input_tokens AS inputTokens, output_tokens AS outputTokens, cached_tokens AS cachedTokens,
-        ${CH_WRITTEN} AS written, ${CH_EMITTER_COSTS} AS emitterCosts,
-        if(cost_usd IS NULL, NULL, toDecimalString(cost_usd, 6)) AS costUsd
-      FROM spans FINAL
-      WHERE is_deleted = 0 AND ${where}
-        AND model IS NOT NULL AND (input_tokens IS NOT NULL OR output_tokens IS NOT NULL)
-        AND id > ${after ?? ""}
-      ORDER BY id
-      LIMIT ${raw(String(PAGE))}`,
-  );
-  const count = (value: string | number | null) => (value === null ? null : Number(value));
-  return rows.map((row) => ({
-    ...row,
-    inputTokens: count(row.inputTokens),
-    outputTokens: count(row.outputTokens),
-    cachedTokens: count(row.cachedTokens),
-  }));
-}
-
-/** Sets `written` and `emitterCosts` of event rows from their anchor spans in ClickHouse. */
-async function anchorSpanKeys(client: ClickHouseClient, rows: PricedRow[]): Promise<void> {
-  const byProject = new Map<string, PricedRow[]>();
-  for (const row of rows) {
-    if (!row.traceId || !row.spanId) continue;
-    byProject.set(row.projectId, [...(byProject.get(row.projectId) ?? []), row]);
-  }
-  for (const [projectId, list] of byProject) {
-    const spans = await chRows<{
-      traceId: string;
-      spanId: string;
-      written: string | null;
-      emitterCosts: (string | null)[];
-    }>(
-      client,
-      ch`SELECT trace_id AS traceId, span_id AS spanId, ${CH_WRITTEN} AS written,
-          ${CH_EMITTER_COSTS} AS emitterCosts
-        FROM spans FINAL
-        WHERE is_deleted = 0 AND project_id = ${projectId}
-          AND trace_id IN ${[...new Set(list.map((row) => row.traceId as string))]}
-          AND span_id IN ${[...new Set(list.map((row) => row.spanId as string))]}`,
-    );
-    const found = new Map(spans.map((span) => [`${span.traceId}:${span.spanId}`, span]));
-    for (const row of list) {
-      const span = found.get(`${row.traceId}:${row.spanId}`);
-      row.written = span?.written ?? null;
-      row.emitterCosts = span ? span.emitterCosts : row.emitterCosts;
-    }
-  }
 }

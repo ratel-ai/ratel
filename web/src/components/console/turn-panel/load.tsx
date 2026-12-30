@@ -40,6 +40,7 @@ export async function loadPanelTurn({
         conversation={view.conversation}
         hallucinations={view.hallucinations}
         afterSearch={view.afterSearch}
+        taskOutcome={view.taskOutcome}
         embedded
       />
     ) : null,

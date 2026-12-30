@@ -109,7 +109,7 @@ In a file that also has other cases, only the cases that check the rule in the t
 | `web/src/lib/platform/api-keys/policy.test.ts` | Only the policy module reads the scopes of a key. |
 | `web/src/lib/mcp/operations/content-access.test.ts` | Each MCP module that reads the content opt-in also checks the credential. |
 | `web/src/lib/platform/db/tenant-scope.test.ts` | Each read of a telemetry table names a project, or gives its reason. |
-| `web/src/app/gated-pages.test.ts` | Each page in a gated route group checks its gate. |
+| `web/src/app/gated-pages.test.ts` | Each page in a gated route group checks its gate. Each page of a project or an organization checks the reader's scope, and none reads a project by its id alone. |
 | `web/src/lib/views/sandboxes/tests/vm-session-guard.test.ts` | Sandbox code reaches a VM only through `VmSession`. |
 | `web/src/lib/platform/db/migrate.test.ts` | The journal lists each migration in order, and a new index can be built before the deploy. |
 | `web/src/lib/platform/clickhouse/write-guard.test.ts` | Each write of a telemetry table also writes to ClickHouse, or gives its reason. |
@@ -168,7 +168,26 @@ adapters imports a vendor SDK, names a vendor's address, or calls with a feature
 How-to: [`web/src/lib/readings/models/README.md`](web/src/lib/readings/models/README.md).
 ## Console pages draw their header first
 
-A console page's default export is synchronous: it returns a `<Suspense>` whose fallback is the page's own skeleton (its real header), around an async component that does the reads. No `loading.tsx`. `web/src/lib/console/loading-skeletons.test.ts` checks it.
+A console page's default export is synchronous and draws the page's header outside every `<Suspense>`, so a click shows the title and crumbs before any read. When several pages share a header, their `layout.tsx` draws it instead.
+
+- Draw the header with `ConsoleHeader` (`web/src/components/console/shell/ConsoleHeader.tsx`). Give it crumbs from `web/src/lib/console/crumbs.ts` called without a project id: the shell turns their paths into links.
+- Read the route's params inside the Suspense (`params.then(…)`), never before the header.
+- Put each part of the header that is data (a name, an action that depends on a read) in its own small `<Suspense>` with a `TextPlaceholder` or `Skeleton` fallback. Dedupe the read it shares with the body with React `cache()`.
+- The skeleton is the fallback of the body's `<Suspense>` and draws only the body: no title, no crumbs.
+- No `loading.tsx`.
+
+`web/src/lib/console/loading-skeletons.test.ts` checks it. Its `HEADER_IN_SKELETON` list names the pages that still draw their header inside their skeleton. Take a page off the list when you convert it; never add one.
+
+## Access is checked where the data is read
+
+A layout never protects a page. Next renders a page beside its layouts, and a client navigation can ask for the page alone, so the data of a page can reach the browser when its layout says not found.
+
+1. Take the project from `requireProjectScope(projectId)` and the organization from `requireOrganizationScope(slug)` before the first read. Then use the id of the scope, not the id of the address.
+2. Do the same in each page, server action and route handler, and in each `cache()` read that a page shares between its Suspense boundaries.
+3. Never call `getProjectById` in `web/src/app` or `web/src/components/console`: it does not check the membership.
+4. A check in a layout is only for what the layout shows.
+
+`web/src/app/gated-pages.test.ts` checks the pages.
 
 ## Not-found pages in the console
 
@@ -205,6 +224,7 @@ A person uses the console. An agent uses MCP. Both must be able to do the same w
 3. Report each main view without a block of `show` as a finding.
 4. Report a feature module that the parity test does not cover as a finding.
 5. Report a proof without the MCP path as a finding.
+6. A PR that changes the model, the effort or the prompt of the project agent needs the result of the eval `project-agent`. Name this result in the review. Report a missing result as a finding. See `web/sandbox/project-agent/README.md`.
 
 ## Feature flags
 

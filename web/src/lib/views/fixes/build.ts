@@ -9,6 +9,7 @@ import {
   unknownToolStanding,
 } from "@/lib/readings/trace-signals/signals/unknown-tool-standing";
 import { agentHealthHref } from "@/lib/readings/trace-signals/view";
+import type { NewToolTally } from "@/lib/views/eval-gate/types";
 import {
   checkSentence,
   findingMark,
@@ -21,6 +22,17 @@ import {
   problemPeekHref,
   problemsHref,
 } from "@/lib/views/health/session-issues/paths";
+import { gainText, type IssueGain } from "@/lib/views/health/task-issues/gain";
+import {
+  ABILITY_AGENT_STEPS,
+  type AbilityFixes,
+  type AbilityFixInput,
+  abilityFixId,
+  abilityFixTitle,
+  abilityIssueRef,
+  abilityPrompt,
+  abilitySuggestion,
+} from "./ability-fixes";
 import { causeFix } from "./cause-fixes";
 import { type CatalogTool, catalogIndex, codeFreeFix } from "./code-free";
 import {
@@ -41,6 +53,12 @@ import { CHAIN_DRAFT_FIXES, craftOffered, searchesFact } from "./craft-proof";
 import type { EffectChip, SuggestionRow } from "./crafter-types";
 import { expectedEffect, expectedEffectNote } from "./expected-effect";
 import { fixGroup } from "./groups";
+import {
+  HALLUCINATION_FIX,
+  type HallucinationFix,
+  type HallucinationFixInput,
+  hallucinationFixes,
+} from "./hallucination-fixes";
 import { catalogToolHref, descriptionHref, issueHref, taskHref, topicHref } from "./href";
 import {
   CRAFT_FIX_KIND,
@@ -261,6 +279,10 @@ export interface FixesInput {
    * the widest first; absent or null reads none. A rule's own fix for the same issue comes first.
    */
   agentFixes?: readonly AgentFixRow[] | null;
+  /** What people ask for and the agent has no tool for, most tasks first; absent or null reads none. */
+  abilities?: AbilityFixes | null;
+  /** The causes the traces prove behind hallucinations (`hallucinationDetection`); absent or null reads none. */
+  hallucinations?: HallucinationFixInput | null;
 }
 
 /** A session issue whose fix was marked applied, measured. */
@@ -360,6 +382,9 @@ interface Seed {
   session?: FixSessionEvidence;
   /** What the session issues of a session fix are expected to save together, each at its target: its expected effect. */
   waste?: StoredWaste;
+  /** What a test on past runs proved of a tool to build (`Fix.toolTest`). */
+  toolTest?: NewToolTally | null;
+  recheck?: boolean;
 }
 
 export function buildFixes(raw: FixesInput): FixesModel {
@@ -619,6 +644,18 @@ export function buildFixes(raw: FixesInput): FixesModel {
     seeds.push(agentFixSeed(input.projectId, row));
   }
 
+  // 2e. What people ask for and the agent has no tool for: a tool to build each.
+  seeds.push(
+    ...(input.abilities?.open ?? []).map((ability) => abilitySeed(input.projectId, ability)),
+  );
+  // 2f. Hallucinations whose cause the traces prove: one fix per cause.
+  if (input.hallucinations)
+    seeds.push(
+      ...hallucinationFixes(input.projectId, input.hallucinations, input.names).map(
+        hallucinationSeed,
+      ),
+    );
+
   // 3. Finish every fix and order the lists.
   const colors = taskColors(input.tasks.map((task) => ({ id: task.id, runs: task.runs })));
   const fixes = seeds.map((seed) => finish(seed, input, name, colors));
@@ -663,6 +700,25 @@ export function buildFixes(raw: FixesInput): FixesModel {
       ),
     ];
   });
+  // Tools that shipped: measured beside them, the newest first.
+  for (const { input: ability, appliedAt, measured: read } of input.abilities?.applied ?? []) {
+    const seed = abilitySeed(input.projectId, ability);
+    measured.push(
+      finish(
+        {
+          ...seed,
+          status: "applied",
+          appliedAt,
+          dismiss: false,
+          detail: { ...(seed.detail as SessionIssueDetail), measured: read },
+        },
+        input,
+        name,
+        colors,
+      ),
+    );
+  }
+  measured.sort((a, b) => (b.appliedAt ?? "").localeCompare(a.appliedAt ?? ""));
   const open = fixes
     .filter((fix) => fix.status === "open")
     .sort((a, b) => compareFixes(a, b, FIX_KINDS));
@@ -680,7 +736,7 @@ export function buildFixes(raw: FixesInput): FixesModel {
     failed: [...(input.failed ?? [])],
     rewritesOn: input.rewrites !== null,
     overridesAdopted: input.overridesAdopted,
-    ...(input.sessionApplied ? { measured } : {}),
+    ...(input.sessionApplied || measured.length > 0 ? { measured } : {}),
     ...(input.provenOnly ? { provenOnly: true } : {}),
   };
 }
@@ -1108,6 +1164,101 @@ function agentFixSeed(projectId: string, row: AgentFixRow): Seed {
   };
 }
 
+/**
+ * A missing ability's fix: a tool to build. It is worded as a session issue's fix is, so its Panel
+ * and its instructions read the same. Shipping it is what marks it applied.
+ */
+function abilitySeed(projectId: string, input: AbilityFixInput): Seed {
+  const { row } = input;
+  const ref = abilityIssueRef(projectId, input);
+  const title = abilityFixTitle(row);
+  const rank = sessionFixRank({ severity: "medium", sessions: row.sessions });
+  const prompt = abilityPrompt(input, ref.claim);
+  const strength = strengthOf(row.sessions);
+  return {
+    id: abilityFixId(row.id),
+    source: "ability",
+    sourceId: row.id,
+    aliases: [],
+    kind: "build",
+    status: "open",
+    toolIds: [],
+    taskIds: [],
+    topicIds: [],
+    intentId: null,
+    intentName: null,
+    title: {},
+    titles: { title, short: title },
+    why: ref.claim,
+    effect: null,
+    gain: null,
+    evidence: {
+      strength,
+      label: EVIDENCE_LABEL[strength],
+      detail: `Seen in ${plural(row.sessions, "session", "sessions")} · ${plural(row.tasks, "refused request", "refused requests")}`,
+    },
+    copy: prompt ? { label: "Copy prompt", text: prompt } : null,
+    apply: false,
+    dismiss: true,
+    revert: false,
+    toolTest: input.test ?? null,
+    recheck: input.recheck ?? false,
+    detail: {
+      source: "session",
+      changes: [row.suggestion.what],
+      caveat: null,
+      figures: [
+        { label: "Sessions", value: row.sessions.toLocaleString("en-US") },
+        { label: "Refused requests", value: row.tasks.toLocaleString("en-US") },
+      ],
+      suggestions: [abilitySuggestion(input)],
+    },
+    measured: false,
+    score: rank.score,
+    count: rank.count,
+    appliedAt: null,
+    foundAt: input.firstSeenAt,
+    issues: [],
+    issueRefs: [ref],
+  };
+}
+
+/** A cause behind hallucinations, as the change that stops it: a prompt to copy, nothing stored. */
+function hallucinationSeed(fix: HallucinationFix): Seed {
+  // One that made a tool change data for another action comes first.
+  const rank = sessionFixRank({ severity: fix.acted ? "high" : "medium", sessions: fix.sessions });
+  return {
+    id: `${HALLUCINATION_FIX}${fix.sourceId}`,
+    source: "hallucination",
+    sourceId: fix.sourceId,
+    aliases: [],
+    kind: fix.kind,
+    status: "open",
+    toolIds: [...fix.toolIds],
+    taskIds: [],
+    topicIds: [],
+    intentId: null,
+    intentName: null,
+    title: {},
+    titles: { title: fix.title, short: fix.title },
+    why: fix.why,
+    effect: fix.effect,
+    gain: null,
+    evidence: fix.evidence,
+    copy: { label: "Copy prompt", text: fix.prompt },
+    apply: false,
+    dismiss: false,
+    revert: false,
+    detail: fix.detail,
+    measured: false,
+    score: rank.score,
+    count: rank.count,
+    appliedAt: null,
+    foundAt: null,
+    issues: [],
+  };
+}
+
 /* - Finishing ---------------------------------------------------------------- */
 
 /** The earliest of some ISO times, or null when none parses. */
@@ -1192,7 +1343,8 @@ function finish(
     const strength = strengthOf(leadCount);
     evidence = lead ? { strength, label: EVIDENCE_LABEL[strength], detail: lead.figureRaw } : null;
   }
-  if (seed.source === "session" && detail?.source === "session") {
+  // A tool to build with a drafted definition brings its own prompt.
+  if (detail?.source === "session" && !copy) {
     const claims = (seed.issueRefs ?? []).map((ref) => ref.claim);
     copy = {
       label: "Copy prompt",
@@ -1213,7 +1365,10 @@ function finish(
     };
   }
   // Proven fixes: the prompt becomes instructions, with Ratel's ids and how to read the runs.
-  if (input.provenOnly && copy && seed.source !== "rewrite") {
+  // A hallucination's is whole already: its evidence, its steps and its test.
+  if (input.provenOnly && copy && seed.source === "hallucination")
+    copy = { ...copy, label: AGENT_INSTRUCTIONS_LABEL };
+  else if (input.provenOnly && copy && seed.source !== "rewrite") {
     copy = {
       label: AGENT_INSTRUCTIONS_LABEL,
       text: agentInstructions(copy.text, {
@@ -1226,18 +1381,21 @@ function finish(
         ],
         issueIds: issues.map((issue) => issue.id),
         mcpSetupUrl: input.mcpSetupUrl ?? null,
+        ...(seed.source === "ability" ? { steps: ABILITY_AGENT_STEPS } : {}),
       }),
     };
   }
   // A measured effect leads only on solid evidence: "+100 pts" on one search is not the biggest effect.
   const solid = evidence !== null && evidence.strength !== "early";
   // A session issue's own fix resolves an issue too, by its own severity and size.
-  const ownIssue = seed.source === "session";
+  const stored = seed.source === "session";
+  const ownIssue = stored || seed.source === "ability";
+  const ranksAsIssue = ownIssue || seed.source === "hallucination";
   const tier = seed.worse
     ? 4
     : seed.measured && solid
       ? 0
-      : issues.length > 0 || ownIssue
+      : issues.length > 0 || ranksAsIssue
         ? 1
         : seed.measured
           ? 2
@@ -1247,8 +1405,8 @@ function finish(
     apply: seed.apply,
     dismiss: seed.dismiss,
     revert: seed.revert,
-    ...(ownIssue && seed.status === "open" ? { markApplied: true } : {}),
-    ...(ownIssue && seed.status === "applied" ? { reopen: true } : {}),
+    ...(stored && seed.status === "open" ? { markApplied: true } : {}),
+    ...(stored && seed.status === "applied" ? { reopen: true } : {}),
     catalogHref: tools.length === 1 ? tools[0]!.href : null,
     copy,
     descriptionHref:
@@ -1277,14 +1435,16 @@ function finish(
     ...(intent ? { intent } : {}),
     effect: seed.effect,
     gain: seed.gain,
+    ...(seed.toolTest ? { toolTest: seed.toolTest } : {}),
+    ...(seed.recheck ? { recheck: true as const } : {}),
     evidence,
     issues: issueRefs,
     actions,
     detail: detail!,
     rank: {
       tier,
-      score: tier === 1 ? (lead?.severity ?? (ownIssue ? seed.score : 0)) : seed.score,
-      count: tier === 1 ? (lead ? leadCount : ownIssue ? (seed.count ?? 0) : 0) : 0,
+      score: tier === 1 ? (lead?.severity ?? (ranksAsIssue ? seed.score : 0)) : seed.score,
+      count: tier === 1 ? (lead ? leadCount : ranksAsIssue ? (seed.count ?? 0) : 0) : 0,
     },
     appliedAt: seed.appliedAt,
     ...(seed.session ? { session: seed.session } : {}),

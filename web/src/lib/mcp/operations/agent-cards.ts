@@ -16,6 +16,7 @@ import { callerRole } from "@/lib/mcp/operations/monitoring/deps";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import { agentRefusal, mcpAgentAccess } from "@/lib/mcp/operations/project-agent";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
+import { countedCards } from "@/lib/views/home/needs-you";
 
 /**
  * The cards of "Needs you" over MCP (spec 8.3 to 8.5, D8): list them in the console's order, read
@@ -52,7 +53,7 @@ export function agentCardOperations(
       domain: "observability",
       title: "List the Needs you cards",
       description:
-        "The project agent's cards for the caller, as the Overview's Needs you widget orders them: open proposals first, then notifications and cards that others resolved; severity, then recency. Each card has its title, summary, evidence, the proposal's operation call, who resolved it, how and when, and the actions that apply. A card about a fix also has fix: its stage, live metric and eval results.",
+        "The project agent's cards for the caller, in the order of the Overview's Needs you: open proposals, then notifications and cards others resolved; severity, then recency. Each has its title, summary, evidence, the proposal's operation call, who resolved it, and the actions that apply. fix: a fix's stage, metric and evals. setup: Ratel's own offer, last and not in count; a person opens its href.",
       keywords: ["needs you", "agent cards", "agent proposals", "notifications", "inbox"],
       scope: "project",
       mutates: false,
@@ -63,13 +64,14 @@ export function agentCardOperations(
           deps.cardDeps(mcpAgentAccess(ctx), mcpApprover(ctx)),
         );
         if (!listed.ok) throw agentRefusal(listed.error);
+        const count = countedCards(listed.cards).length;
         return {
           data: {
-            count: listed.cards.length,
+            count,
             cards: await cardDtos(ctx.projectId, listed.cards),
             settings: listed.settings,
           },
-          ...(listed.cards.length === 0 ? { hint: "Nothing needs you now." } : {}),
+          ...(count === 0 ? { hint: "Nothing needs you now." } : {}),
         };
       },
     }),
@@ -78,7 +80,7 @@ export function agentCardOperations(
       domain: "observability",
       title: "Read a Needs you card",
       description:
-        "One card of the project agent: its content, its state, who resolved it, the result or the failure of an accepted operation, and the caller's own state of it (skipped, acked, deferred until). cardId accepts the full card id or the short id.",
+        "One card of the project agent: its content, its state, who resolved it, the result or the failure of an accepted operation, and the caller's own state of it (skipped, acked, deferred until). cardId accepts the full card id or the short id. A card with setup takes skip only: it dismisses the card for you in the whole organization.",
       keywords: ["agent card", "proposal"],
       scope: "project",
       mutates: false,

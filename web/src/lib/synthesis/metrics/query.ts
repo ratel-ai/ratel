@@ -39,6 +39,7 @@ import type { FunnelResult } from "@/lib/synthesis/metrics/funnel";
 import { type GeographyResult, runGeography } from "@/lib/synthesis/metrics/geography";
 import { runStepFlow, type StepFlowResult } from "@/lib/synthesis/metrics/step-flow";
 import { notIndexed } from "@/lib/synthesis/rql/domain/properties";
+import type { RqlResultShape } from "@/lib/synthesis/rql/domain/result-shape";
 import { withClause } from "@/lib/synthesis/traces/trace-filter-clauses";
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 
@@ -103,6 +104,11 @@ export interface SqlResult {
    * cap of RQL. `rows` holds the first ones.
    */
   truncated: boolean;
+  /**
+   * What a row is and which columns are ids, durations and costs, read from the checked query: for
+   * the tables of the console. Absent for rows no query gave. MCP leaves it out.
+   */
+  shape?: RqlResultShape;
 }
 
 export type QueryResult =
@@ -251,12 +257,14 @@ function seam<K extends "funnel" | "clusters" | "sql">(
 }
 
 /** A stored query is checked again: the contract may have moved since. */
-function checkedQuery(raw: Query, window: QueryWindow): Query {
+function checkedQuery(raw: Query, window: QueryScope): Query {
   const parsed = parseQuery(raw);
   if (!parsed.ok) throw new QueryError(parsed.error);
   const span = window.until.getTime() - window.since.getTime();
   if (!(span > 0)) throw new QueryError("The window is empty.");
-  if (span > MAX_METRIC_WINDOW_DAYS * STEP_MS.day)
+  // An agent's `run_rql` has a shorter limit: the compiler of RQL refuses the window and names it.
+  const rqlLimit = parsed.query.kind === "sql" && window.purpose === "agent";
+  if (!rqlLimit && span > MAX_METRIC_WINDOW_DAYS * STEP_MS.day)
     throw new QueryError(`The window is longer than ${MAX_METRIC_WINDOW_DAYS} days.`);
   return parsed.query;
 }

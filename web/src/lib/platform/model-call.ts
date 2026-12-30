@@ -7,7 +7,12 @@ import {
   trace,
 } from "@opentelemetry/api";
 import { composition } from "@/lib/composition/ports";
-import { isSelfTelemetryProject, MODEL_CALL_TRACER } from "@/lib/contracts/self-telemetry";
+import {
+  isSelfTelemetryProject,
+  MODEL_CALL_TRACER,
+  type SubjectIds,
+  setSpanSubject,
+} from "@/lib/contracts/self-telemetry";
 import type {
   ModelCallMeta,
   ModelCallRecord,
@@ -33,9 +38,12 @@ import { reportServerException } from "@/lib/platform/telemetry";
  * failure also goes to the exception reporter, once per call, with the feature, model and Bedrock
  * profile.
  *
- * `backend` says which endpoint served the call: `bedrock` for a Claude call when
- * `ANTHROPIC_BACKEND=bedrock`, else `api` (the provider's own API). It is read here once, so call
- * sites never name it; an edition that prices the line adds the EU premium for a Bedrock call.
+ * `backend` says which endpoint served the call: `bedrock` for a Claude call on Bedrock, else `api`
+ * (the provider's own API). A Claude call for an organization names the backend its client called
+ * (`servingBackend`, from the provider routing, ADR-0034), because two organizations in one process
+ * can be served by different ones. A call that names none was served by the deployment's
+ * `ANTHROPIC_BACKEND`, read here. An edition that prices the line adds the EU premium for a
+ * Bedrock call.
  *
  * A call Ratel pays for is also a `gen_ai.*` span for Ratel's own project (ratel-cloud #410), as
  * upstream makes it; the span is exported only where the self-telemetry export is configured
@@ -80,7 +88,7 @@ function errorType(error: unknown): string | undefined {
   return typeof error;
 }
 
-/** The endpoint that served the call: only Claude calls can go to Bedrock. */
+/** The endpoint that served the call, as the call names it, else the deployment's: only Claude calls can go to Bedrock. */
 function backendOf(meta: Pick<ModelCallMeta, "provider" | "backend">): string {
   if (meta.backend) return meta.backend;
   return meta.provider === "anthropic" ? anthropicBackend() : "api";
@@ -275,6 +283,9 @@ export function setModelCallTracer(next: Tracer | null): () => void {
  * Content (RC-721): a call site may offer its prompt and answer with
  * `content` (`anthropicContent(request)`). They ride the span of every
  * Ratel-paid call, capped per attribute (lib/platform/model-call-content.ts).
+ * The span also knows, in this process only, whose text it holds (the ids of
+ * the call and of its log context): an edition may keep the text of some
+ * organizations out of the export (lib/platform/otel/text-guard.ts).
  */
 
 function addContent<T>(
@@ -302,11 +313,16 @@ function operationOf(_provider: ModelProvider): "chat" | "embeddings" {
 function startModelCallSpan(meta: ModelCallMeta, startTime?: number): Span | undefined {
   try {
     if (meta.payer !== "ratel") return undefined;
-    const projectId = meta.projectId ?? currentLogContext().project_id ?? null;
+    const context = currentLogContext();
+    const projectId = meta.projectId ?? context.project_id ?? null;
     if (isSelfTelemetryProject(projectId)) return undefined;
+    const subject: SubjectIds[] = [
+      meta,
+      { organizationId: context.org_id, projectId: context.project_id },
+    ];
     const operation = operationOf(meta.provider);
     const tracer = tracerOverride ?? trace.getTracer(MODEL_CALL_TRACER);
-    return tracer.startSpan(
+    const span = tracer.startSpan(
       `${operation} ${meta.model}`,
       {
         kind: SpanKind.CLIENT,
@@ -318,8 +334,10 @@ function startModelCallSpan(meta: ModelCallMeta, startTime?: number): Span | und
           "gen_ai.agent.name": meta.feature,
         },
       },
-      agentRunParent(tracer),
+      agentRunParent(tracer, subject),
     );
+    setSpanSubject(span, ...subject);
+    return span;
   } catch {
     // A tracing failure is not the call's failure.
     return undefined;

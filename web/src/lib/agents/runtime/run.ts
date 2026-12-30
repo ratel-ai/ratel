@@ -23,7 +23,7 @@ import {
   type StepResult,
   type StepUsage,
 } from "./model";
-import { projectAgentSystemPrompt } from "./prompt";
+import { projectAgentSystemPrompt } from "./prompts/system";
 
 const log = getLogger("agents.run");
 
@@ -32,10 +32,12 @@ const log = getLogger("agents.run");
  * and answers them step by step. Between two model steps it reads the messages that arrived
  * meanwhile, acknowledges each one at once, and then steers (the message joins the work in
  * progress now) or queues it (it is answered after the current answer). Each model call writes one
- * usage record. Before each call the run reserves the call's worst case (its input, estimated high,
- * and its whole output cap) and stops when that may pass its budget, so no run ends above it. It
- * also asks `beforeModelCall` (the
- * edition's limits); either can stop it with a clear message in the thread. A run that throws
+ * usage record. Before each call the run reserves what the call can cost (its input, estimated high,
+ * and its whole output cap) and stops when that may pass its budget. The part of the prompt that the
+ * step before left in Claude's cache counts at the price of a read ({@link HeldPrompt}), so a run
+ * can pass its budget one time, when the cache loses that part early. It also asks
+ * `beforeModelCall` (the edition's limits), always with the worst case; either can stop it with a
+ * clear message in the thread. A run that throws
  * leaves the thread failed; a new message restarts it.
  */
 
@@ -65,11 +67,42 @@ export type RunTriage = {
 
 /** Characters per token in the worst-case estimate: fewer than the usual four, so it errs high. */
 const CHARS_PER_TOKEN = 3;
+/**
+ * How long a run counts on the prompt cache after a step starts. An entry lives 5 minutes from the
+ * start of the request that last used it, on the Claude API and on Bedrock. A minute less leaves
+ * room for the retries of the next request.
+ */
+const CACHE_HOLD_MS = 4 * 60_000;
 /** The tokens of the decision's own instructions, which the run does not see. */
 const DECIDE_OVERHEAD_TOKENS = 200;
 
 export const NO_ACTION = "NO_ACTION";
 export const INVESTIGATE = "INVESTIGATE";
+
+/**
+ * What the last step left in Claude's cache: its prompt, as the provider counted it. The next step
+ * reads it at the price of a read, and only the rest is new.
+ *
+ * The cache is not a promise: an entry can go before its time, above all on Bedrock, where another
+ * server may answer. That step then writes these tokens again, and it costs more than its reserve
+ * by `tokens` × (write price − read price): $0.24 for each 100k tokens on Sonnet 5.5 at the list
+ * price, and 10% more through a regional profile. A run passes its budget with one step at most:
+ * the next check sees the real cost and stops the run.
+ * The run paid the write price for these tokens before, so the excess stays below what it had
+ * already spent, and the run below twice its budget. Two cases can go a little above that: a prefix
+ * that another run left in the cache, and a model whose price rises with the length of the prompt
+ * (Haiku 5.5 above 100k tokens). The new part is an estimate ({@link CHARS_PER_TOKEN}), so text
+ * with fewer characters for each token, such as Chinese, can also pass the budget by its difference.
+ */
+type HeldPrompt = {
+  tokens: number;
+  /** The tokens of that prompt that the cache does not hold. */
+  others: number;
+  /** The messages of the conversation that the prompt had. */
+  messages: number;
+  /** When the step started: the cache counts its time from there. */
+  at: number;
+};
 
 export type RunDeps = {
   store: ThreadStore;
@@ -77,6 +110,11 @@ export type RunDeps = {
   toolset(thread: AgentThread): Promise<AgentToolset>;
   models: { cheap: string; strong: string };
   budgetUsd: number;
+  /**
+   * The budget is a cap that the run must never pass: each call reserves its worst case, as if the
+   * cache held nothing. For a run whose whole budget is held under another limit.
+   */
+  strictBudget?: boolean;
   maxSteps: number;
   /** What a call's usage costs, in USD. */
   price(model: string, usage: StepUsage): number;
@@ -84,6 +122,8 @@ export type RunDeps = {
   track<T extends { usage: StepUsage }>(model: string, call: () => Promise<T>): Promise<T>;
   /** The trace id of this run's `invoke_agent` span, once a model call made it. */
   traceId(): string | undefined;
+  /** The clock of the prompt cache, in milliseconds; `Date.now` by default. */
+  now?: () => number;
   /** Asked before each model call; absent, every call is allowed. */
   beforeModelCall?: ModelCallGate;
   /** A routine's triage before the strong model; absent, the run goes straight on. */
@@ -110,7 +150,13 @@ export type RunDeps = {
    */
   onFinish?: (
     thread: AgentThread,
-    outcome: { status: "idle" | "failed" | "stopped"; answer: string | null; error?: string },
+    outcome: {
+      status: "idle" | "failed" | "stopped";
+      answer: string | null;
+      error?: string;
+      /** The triage ended the run, with no strong model call: the answer is its reason. */
+      triaged?: boolean;
+    },
   ) => Promise<void>;
 };
 
@@ -151,6 +197,7 @@ class Run {
   private traceStored = false;
   private userId: string | null = null;
   private toolset: AgentToolset | undefined;
+  private held: HeldPrompt | null = null;
   /** The run's last answer: the text of its last step with text. */
   private answer: string | null = null;
 
@@ -187,14 +234,19 @@ class Run {
 
     while (true) {
       const tools = this.toolset?.tools ?? {};
-      const stop = await this.mayCall(this.deps.models.strong, {
-        inputTokens: worstTokens(system, conversation, toolsText(tools)),
-        outputTokens: STEP_MAX_OUTPUT_TOKENS,
-      });
+      const stop = await this.mayCall(
+        this.deps.models.strong,
+        {
+          inputTokens: worstTokens(system, conversation, toolsText(tools)),
+          outputTokens: STEP_MAX_OUTPUT_TOKENS,
+        },
+        this.nextPrompt(conversation),
+      );
       if (stop) return this.finish("stopped", stop);
       if (this.steps >= this.deps.maxSteps) {
         return this.finish("stopped", `The run stopped after ${this.deps.maxSteps} steps.`);
       }
+      const sent = { at: this.now(), messages: conversation.length };
       const step = await this.call(this.deps.models.strong, () =>
         this.deps.model.step({
           model: this.deps.models.strong,
@@ -205,6 +257,8 @@ class Run {
         }),
       );
       this.steps += 1;
+      const tokens = step.usage.cachedTokens + (step.usage.cacheWriteTokens ?? 0);
+      this.held = { ...sent, tokens, others: step.usage.inputTokens - tokens };
       if (step.text.trim()) this.answer = step.text.trim();
       conversation.push(...step.responseMessages);
       await this.writeStep(step);
@@ -287,7 +341,7 @@ class Run {
     });
     this.answer = text;
     if (await this.deps.store.finishRun(this.thread.id, this.runJobId, { status: "idle" })) {
-      await this.finished({ status: "idle" });
+      await this.finished({ status: "idle", triaged: true });
       return this.summary("idle");
     }
     return null;
@@ -313,7 +367,11 @@ class Run {
   }
 
   /** Tell `onFinish` how the run ended. It never fails the run. */
-  private async finished(outcome: { status: "idle" | "failed" | "stopped"; error?: string }) {
+  private async finished(outcome: {
+    status: "idle" | "failed" | "stopped";
+    error?: string;
+    triaged?: boolean;
+  }) {
     try {
       await this.deps.onFinish?.(this.thread, {
         ...outcome,
@@ -324,17 +382,49 @@ class Run {
     }
   }
 
+  /** The next step's prompt by what the cache holds of it, or null when it may hold nothing. */
+  private nextPrompt(
+    conversation: readonly ModelMessage[],
+  ): Pick<StepUsage, "inputTokens" | "cachedTokens"> | null {
+    const { held } = this;
+    if (this.deps.strictBudget || !held?.tokens) return null;
+    if (this.now() - held.at >= CACHE_HOLD_MS) return null;
+    const added = worstTokens(conversation.slice(held.messages));
+    return { inputTokens: held.tokens + held.others + added, cachedTokens: held.tokens };
+  }
+
+  private now(): number {
+    return (this.deps.now ?? Date.now)();
+  }
+
   /**
    * Why the next model call may not run, or null when it may. The call's worst case (`estimate`,
-   * priced with no cache) must fit in what is left of the budget.
+   * priced as if the cache holds none of its input and the call writes all of it) must fit in what
+   * is left of the budget. A call that writes no cache (a triage, a decision) costs less than that.
+   * `cached`, when the cache holds a part of the prompt, takes the place of the worst case for the
+   * run's own budget. The edition's caps always get the worst case: no cap is ever passed.
    */
   private async mayCall(
     model: string,
     estimate: { inputTokens: number; outputTokens: number },
+    cached: Pick<StepUsage, "inputTokens" | "cachedTokens"> | null = null,
   ): Promise<string | null> {
-    const worstUsd = this.deps.price(model, { ...estimate, cachedTokens: 0 });
-    if (this.costUsd >= this.deps.budgetUsd || this.costUsd + worstUsd > this.deps.budgetUsd) {
-      return `The run stopped: it reached its budget of $${this.deps.budgetUsd.toFixed(2)}.`;
+    const worstUsd = this.deps.price(model, {
+      ...estimate,
+      cachedTokens: 0,
+      // A written token costs more than a fresh one.
+      cacheWriteTokens: estimate.inputTokens,
+    });
+    const nextUsd = cached
+      ? this.deps.price(model, {
+          ...cached,
+          outputTokens: estimate.outputTokens,
+          cacheWriteTokens: cached.inputTokens - cached.cachedTokens,
+        })
+      : worstUsd;
+    const { budgetUsd } = this.deps;
+    if (this.costUsd >= budgetUsd || this.costUsd + nextUsd > budgetUsd) {
+      return budgetText(this.costUsd, budgetUsd);
     }
     const gate = await this.deps.beforeModelCall?.({
       organizationId: this.billedTo().organizationId,
@@ -368,6 +458,7 @@ class Run {
     work: () => Promise<T>,
   ): Promise<T> {
     const result = await this.deps.track(model, work);
+    const { inputTokens, outputTokens, cachedTokens } = result.usage;
     const costUsd = this.deps.price(model, result.usage);
     this.modelCalls += 1;
     this.costUsd += costUsd;
@@ -378,7 +469,9 @@ class Run {
       threadId: this.thread.id,
       runJobId: this.runJobId,
       model,
-      ...result.usage,
+      inputTokens,
+      outputTokens,
+      cachedTokens,
       costUsd,
     });
     const traceId = this.traceStored ? undefined : this.deps.traceId();
@@ -434,7 +527,7 @@ class Run {
         name: SEARCH_CAPABILITIES_ID,
         args: typeof input.query === "string" ? { query: input.query } : {},
         status: call.error ? "error" : "ok",
-        summary: searchSummary(call.output),
+        summary: call.error ? errorMessage(call.output) : searchSummary(call.output),
       };
     }
     const risk = this.toolset?.riskOf(call.toolName);
@@ -490,6 +583,15 @@ class Run {
   private summary(status: RunSummary["status"]): RunSummary {
     return { status, steps: this.steps, modelCalls: this.modelCalls, costUsd: this.costUsd };
   }
+}
+
+/** Why a run stops on its budget: the budget is used, or the next step may not fit in the rest. */
+function budgetText(usedUsd: number, budgetUsd: number): string {
+  const budget = `$${budgetUsd.toFixed(2)}`;
+  if (usedUsd >= budgetUsd) return `The run stopped: it reached its budget of ${budget}.`;
+  // Rounded down: a run that used $0.499 did not use $0.50.
+  const used = (Math.floor(usedUsd * 100 + 1e-6) / 100).toFixed(2);
+  return `The run stopped: it used $${used} of its budget of ${budget}, and the next step could cost more than the rest.`;
 }
 
 /**
@@ -579,7 +681,9 @@ function invokeOutcome(
   call: StepResult["toolCalls"][number],
 ): Pick<ToolCallPart, "status" | "summary"> {
   const output = call.output;
-  if (call.error || !isRecord(output)) return { status: "error", summary: "The tool failed." };
+  if (call.error || !isRecord(output)) {
+    return { status: "error", summary: errorMessage(output) ?? "The tool failed." };
+  }
   if (output.error === "needs_proposal") {
     return { status: "refused", summary: "Needs a proposal: it changes state." };
   }
@@ -597,6 +701,11 @@ function invokeOutcome(
     return { status: "error", summary: typeof output.error === "string" ? output.error : "error" };
   }
   return { status: "ok", ...(output.truncated === true ? { summary: "truncated" } : {}) };
+}
+
+/** The reason in a failed call's output, when it gives one (a call that did not run). */
+function errorMessage(output: unknown): string | undefined {
+  return isRecord(output) && typeof output.message === "string" ? output.message : undefined;
 }
 
 function searchSummary(output: unknown): string | undefined {

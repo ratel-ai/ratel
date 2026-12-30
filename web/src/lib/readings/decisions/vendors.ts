@@ -1,5 +1,6 @@
 import type { Config } from "@/config";
 import type { DecisionCapabilities } from "@/lib/contracts/models";
+import type { DecisionVendorName } from "@/lib/contracts/provider-routing";
 
 /**
  * The vendors a deployment can name in `decisions.vendor` (DECISION_PROVIDER, ADR-0018 §9). Each answers a
@@ -7,7 +8,8 @@ import type { DecisionCapabilities } from "@/lib/contracts/models";
  * format, so they share one client (`choice.ts`) and differ by a row here.
  */
 
-export type DecisionVendorName = "openai" | "typesafe" | "levanto" | "google" | "custom";
+/** The names are the contract's, so an edition's provider routing names the same vendors (ADR-0034). */
+export type { DecisionVendorName } from "@/lib/contracts/provider-routing";
 
 export interface DecisionVendor {
   name: DecisionVendorName;
@@ -17,6 +19,8 @@ export interface DecisionVendor {
   /** Its own key, out of the settings; a custom server has only `decisions.apiKey`. */
   key?: (config: Pick<Config, "openai" | "vendors">) => string | undefined;
   baseUrl?: string;
+  /** Another address of the vendor's own, out of the settings: its key is sent there. */
+  ownBaseUrl?: (config: Pick<Config, "vendors">) => string | undefined;
   /** The model when the deployment names none. */
   model?: string;
   /** List price per input token; none of them bills the output of a choice. */
@@ -74,16 +78,18 @@ export const DECISION_VENDORS: Readonly<Record<DecisionVendorName, DecisionVendo
     model: "jev-1.14.0",
     usdPerInputToken: 0.042 / 1_000_000,
   },
-  // https://docs.levanto.ai/systemone (checked 2026-11-23). Sage 2 is the one model it accepts.
-  // Its docs give no price per token; this is the highest one published elsewhere.
+  // Sage 2.1: the API refuses `levanto-sage-2` with a 422 (checked 2026-12-24), although
+  // https://docs.levanto.ai/systemone and `GET /v1/models` still name it.
+  // The price is the highest plan rate on https://levanto.ai/pricing.md (Free to Starter).
   levanto: {
     name: "levanto",
     label: "Levanto (Sage)",
     provider: "levanto",
     key: (config) => config.vendors.sageApiKey,
     baseUrl: "https://sage.levanto.ai",
-    model: "levanto-sage-2",
-    usdPerInputToken: 0.07 / 1_000_000,
+    ownBaseUrl: (config) => config.vendors.sageBaseUrl,
+    model: "levanto-sage-2.1",
+    usdPerInputToken: 0.1 / 1_000_000,
   },
   // https://aistudio.google.com/docs/decisions-api (checked 2026-11-23): the Gemini Developer
   // API only, so it takes a Gemini key and not the Google Cloud login.

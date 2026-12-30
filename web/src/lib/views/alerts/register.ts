@@ -35,6 +35,18 @@ export function alertsStep(deps: AlertsStepDeps = defaultDeps): DrainStep {
           change.projectId,
           { project_id: change.projectId, rule_id: change.ruleId, metric: change.metric },
         );
+        if (!change.incident) continue;
+        await deps.track(
+          change.incident.change === "opened"
+            ? "feature.alerts.incident_opened"
+            : "feature.alerts.incident_resolved",
+          change.projectId,
+          {
+            project_id: change.projectId,
+            rule_id: change.ruleId,
+            incident_id: change.incident.id,
+          },
+        );
       }
       for (const { projectId, ruleId } of skipped) {
         if (reported.has(ruleId)) continue;

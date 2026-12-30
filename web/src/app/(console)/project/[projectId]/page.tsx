@@ -1,74 +1,125 @@
-import { cookies } from "next/headers";
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
-import { FocusedOverviewPage } from "@/components/console/home/focused/FocusedOverviewPage";
-import { OverviewSkeleton } from "@/components/console/home/OverviewSkeleton";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
-import { composition } from "@/lib/composition/ports";
-import { TOUR_STATUS_COOKIE } from "@/lib/console/onboarding/tour-cookie";
-import { shouldOfferTour } from "@/lib/console/onboarding/tour-state";
-import { readTourStatus } from "@/lib/console/onboarding/tour-status";
-import { requireProjectScope } from "@/lib/console/scope/project-scope";
-import { dbConfigured } from "@/lib/platform/db/request";
-import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import { readFirstData } from "@/lib/views/home/first-data";
+import { EditBar, HeaderInEditMode } from "@/components/console/home/focused/EditMode";
+import {
+  FocusedOverviewPage,
+  OverviewHeaderStatus,
+  OverviewHeaderTour,
+} from "@/components/console/home/focused/FocusedOverviewPage";
+import { OverviewTitle } from "@/components/console/home/focused/FocusedOverviewView";
+import { OverviewLayoutHost } from "@/components/console/home/focused/OverviewLayout";
+import {
+  OverviewSkeleton,
+  OverviewStatusSkeleton,
+} from "@/components/console/home/OverviewSkeleton";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { readOverviewScope, readTourOffer } from "./overview-reads";
 
 export const metadata = { title: "Project home" };
-
-/**
- * A project's home: the Overview, a recap of it.
- *
- * Owned (ADR-0004): the project comes from the console scope (the session's
- * organization, a 404 otherwise). How a person left the guided tour is the
- * edition's to keep (`SessionPort.tourStatus`; upstream reads the user row), or
- * a cookie without one.
- */
-export default function ProjectHomePage(props: ProjectHomePageProps) {
-  // The page owns its skeleton: the prefetched App Shell shows it on click, before any read.
-  return (
-    <Suspense fallback={<OverviewSkeleton />}>
-      <ProjectHomeContent {...props} />
-    </Suspense>
-  );
-}
 
 type ProjectHomePageProps = {
   params: Promise<{ projectId: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-async function ProjectHomeContent({ params, searchParams }: ProjectHomePageProps) {
-  if (!(await dbConfigured())) {
+/**
+ * A project's home: the Overview, a recap of it.
+ *
+ * Owned (ADR-0004): the project comes from the console scope (the session's organization, a 404
+ * otherwise).
+ *
+ * Synchronous: the page draws its header (the project's name, the status and the tour, each in a
+ * small Suspense) before any read, then the body in its own Suspense. The edit bar and Edit read
+ * the layout through the host once the body has it (`OverviewLayoutHost`).
+ */
+export default function ProjectHomePage({ params, searchParams }: ProjectHomePageProps) {
+  return (
+    <Page>
+      <OverviewLayoutHost>
+        <EditBar />
+        <HeaderInEditMode>
+          <ConsoleHeader
+            title={
+              <Suspense fallback={<TextPlaceholder className="w-40" />}>
+                {params.then(({ projectId }) => (
+                  <ProjectName projectId={projectId} />
+                ))}
+              </Suspense>
+            }
+            actions={
+              <>
+                <Suspense fallback={<OverviewStatusSkeleton />}>
+                  {params.then(({ projectId }) => (
+                    <ProjectStatus projectId={projectId} />
+                  ))}
+                </Suspense>
+                <Suspense fallback={<Skeleton className="h-7 w-28 max-md:hidden" />}>
+                  {params.then(({ projectId }) => (
+                    <ProjectTour projectId={projectId} />
+                  ))}
+                </Suspense>
+              </>
+            }
+          />
+        </HeaderInEditMode>
+        {/* Wide: the widget grid and the map use the whole screen, not a 1200px column. */}
+        <PageBody wide>
+          <Suspense fallback={<OverviewSkeleton />}>
+            {Promise.all([params, searchParams]).then(([{ projectId }, { peek }]) => (
+              <ProjectHomeBody projectId={projectId} peek={peek} />
+            ))}
+          </Suspense>
+        </PageBody>
+      </OverviewLayoutHost>
+    </Page>
+  );
+}
+
+async function ProjectName({ projectId }: { projectId: string }) {
+  const scope = await readOverviewScope(projectId);
+  return scope ? <OverviewTitle project={scope.project} /> : "Overview";
+}
+
+async function ProjectStatus({ projectId }: { projectId: string }) {
+  const scope = await readOverviewScope(projectId);
+  return scope ? <OverviewHeaderStatus projectId={scope.project.id} /> : null;
+}
+
+async function ProjectTour({ projectId }: { projectId: string }) {
+  const scope = await readOverviewScope(projectId);
+  if (!scope) return null;
+  return (
+    <OverviewHeaderTour
+      isDemo={scope.project.isDemo}
+      offerTour={await readTourOffer(scope)}
+      inSupportSession={scope.inSupportSession}
+    />
+  );
+}
+
+async function ProjectHomeBody({
+  projectId,
+  peek,
+}: {
+  projectId: string;
+  peek: string | string[] | undefined;
+}) {
+  const scope = await readOverviewScope(projectId);
+  if (!scope) {
     return (
-      <DatabaseUnavailable title="Overview">
+      <DatabaseUnavailableNotice>
         Project data becomes available once setup finishes.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   }
-
-  const { projectId } = await params;
-  const { project, organization } = await requireProjectScope(projectId);
-  // Auto-start only for somebody who has never finished it. Everyone else keeps
-  // the button and decides for themselves.
-  // Inside an admin support session the operator came to look at the data,
-  // not to be onboarded: no auto-start, and finishing records nothing.
-  const cookieStore = await cookies();
-  const tourStatus = await readTourStatus({
-    edition: composition.session.tourStatus,
-    cookie: () => cookieStore.get(TOUR_STATUS_COOKIE)?.value,
-  });
-  const inSupportSession = await isRestrictedBySupportSession();
-  const { peek } = await searchParams;
-  const hasData =
-    project.isDemo || (await readFirstData(project.id).catch(() => ({ arrived: true }))).arrived;
   return (
     <FocusedOverviewPage
-      project={project}
-      organization={organization}
+      project={scope.project}
+      organization={scope.organization}
       peek={peek}
-      // The tour points at numbers, issues and cards: on a project with no run yet it would
-      // cover the one thing the page asks for, the first run.
-      offerTour={!inSupportSession && shouldOfferTour(tourStatus) && (project.isDemo || hasData)}
-      inSupportSession={inSupportSession}
+      inSupportSession={scope.inSupportSession}
     />
   );
 }

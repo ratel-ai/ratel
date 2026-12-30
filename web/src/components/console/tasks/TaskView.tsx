@@ -1,15 +1,11 @@
 import { Disclosure } from "@ratel/design-system/disclosure";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
+import { PageBody } from "@ratel/design-system/page-header";
 import { Section } from "@ratel/design-system/section";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { TASK_COLOR_CLASSES } from "@ratel/design-system/task-colors";
 import type { ReactNode } from "react";
 import { TaskFlowDiagram } from "@/components/console/tasks/TaskFlowDiagram";
-import {
-  TaskColorBar,
-  TaskStatusBadge,
-  TaskStatusIcon,
-} from "@/components/console/tasks/TaskMarks";
+import { TaskColorBar, TaskStatusIcon } from "@/components/console/tasks/TaskMarks";
 import { TaskPanels } from "@/components/console/tasks/TaskPanels";
 import {
   CorrectionsStrip,
@@ -24,7 +20,7 @@ import { compactNumber } from "@/lib/views/intents/map/map-model";
 import { buildIntentFlow } from "@/lib/views/tasks/flow-layout";
 import { formatMoney, formatMs, formatPer100, formatShare, plural } from "@/lib/views/tasks/format";
 import type { CostView, TaskDetailModel } from "@/lib/views/tasks/model";
-import { selfCorrectionsHref, tasksHref } from "@/lib/views/tasks/paths";
+import { selfCorrectionsHref } from "@/lib/views/tasks/paths";
 import type { ExampleRun } from "@/lib/views/tasks/queries";
 
 /** Arrows the drawing shows: any hop taken in at least this share of a step's visits. */
@@ -36,14 +32,14 @@ const FLOW_MIN_P = 0.1;
  * order: its steps as a drawing, how often the agent corrects itself, its
  * issues, the fixes for it, the intents it serves and example runs to open.
  * The faces carry marks and numbers; sentences wait in the panel a step or an
- * issue opens.
+ * issue opens. This is the page's body: the page draws the header (`TaskTitle`, the task's
+ * description and `TaskStatusBadge`).
  */
 export function TaskView({
   projectId,
   task,
   examples,
   now = new Date(),
-  listHref,
   scoring,
   testRuns,
 }: {
@@ -51,7 +47,6 @@ export function TaskView({
   task: TaskDetailModel;
   examples: ReadonlyMap<string, ExampleRun>;
   now?: Date;
-  listHref?: string;
   scoring?: ReactNode;
   testRuns?: readonly string[];
 }) {
@@ -67,69 +62,65 @@ export function TaskView({
     flow.nodes.length > task.steps.length ||
     flow.arrows.length > Math.max(0, task.steps.length - 1);
   return (
-    <Page>
-      <PageHeader
-        // One crumb: on a phone the task's name keeps the room (the rail says Agent health).
-        crumbs={[{ label: "Tasks", href: listHref ?? tasksHref(projectId) }]}
-        title={
-          <span className="inline-flex min-w-0 items-center gap-2.5">
-            <TaskColorBar color={task.color} />
-            <span className="truncate">{task.name}</span>
-          </span>
-        }
-        description={task.description ?? undefined}
-        actions={<TaskStatusBadge status={task.status} className="text-sm" />}
-      />
-      <PageBody>
-        <StatRow stats={stats(projectId, task)} />
-        <Section title={<NounTitle noun="task">Steps</NounTitle>} actions={orderNote(task)}>
-          <TaskPipeline
-            steps={task.steps}
-            sideSteps={task.sideSteps}
-            hasReading={task.hasReading}
-            color={task.color}
-          />
-          {branches ? (
-            <Disclosure
-              title="How runs move between steps"
-              hint={plural(flow.arrows.length, "hop", "hops")}
-            >
-              <TaskFlowDiagram
-                runs={task.runs}
-                layout={flow}
-                barClass={TASK_COLOR_CLASSES[task.color ?? "neutral"].fill}
-              />
-            </Disclosure>
-          ) : null}
-        </Section>
-        <CorrectionsStrip projectId={projectId} taskId={task.id} corrections={task.corrections} />
-        <IssuesList issues={task.issues} />
-        <div className="grid gap-8 lg:grid-cols-2">
-          <FixesList fixes={task.fixes} allHref={task.allFixesHref} />
-          <IntentsList projectId={projectId} topics={task.topics} runs={task.runs} />
-        </div>
-        <ExampleRuns
-          projectId={projectId}
-          taskId={task.id}
-          examples={task.examples}
-          runs={examples}
-          focusTools={task.focusTools}
-          now={now}
-          testRuns={testRuns}
-        />
-        <TaskPanels
-          projectId={projectId}
-          taskId={task.id}
-          taskName={task.name}
-          color={task.color}
+    <PageBody>
+      <StatRow stats={stats(projectId, task)} />
+      <Section title={<NounTitle noun="task">Steps</NounTitle>} actions={orderNote(task)}>
+        <TaskPipeline
           steps={task.steps}
           sideSteps={task.sideSteps}
-          issues={task.issues}
           hasReading={task.hasReading}
+          color={task.color}
         />
-        {scoring}
-      </PageBody>
-    </Page>
+        {branches ? (
+          <Disclosure
+            title="How runs move between steps"
+            hint={plural(flow.arrows.length, "hop", "hops")}
+          >
+            <TaskFlowDiagram
+              runs={task.runs}
+              layout={flow}
+              barClass={TASK_COLOR_CLASSES[task.color ?? "neutral"].fill}
+            />
+          </Disclosure>
+        ) : null}
+      </Section>
+      <CorrectionsStrip projectId={projectId} taskId={task.id} corrections={task.corrections} />
+      <IssuesList issues={task.issues} />
+      <div className="grid gap-8 lg:grid-cols-2">
+        <FixesList fixes={task.fixes} allHref={task.allFixesHref} />
+        <IntentsList projectId={projectId} topics={task.topics} runs={task.runs} />
+      </div>
+      <ExampleRuns
+        projectId={projectId}
+        taskId={task.id}
+        examples={task.examples}
+        runs={examples}
+        focusTools={task.focusTools}
+        now={now}
+        testRuns={testRuns}
+      />
+      <TaskPanels
+        projectId={projectId}
+        taskId={task.id}
+        taskName={task.name}
+        color={task.color}
+        steps={task.steps}
+        sideSteps={task.sideSteps}
+        issues={task.issues}
+        hasReading={task.hasReading}
+      />
+      {scoring}
+    </PageBody>
+  );
+}
+
+/** A task's title: its colour bar, then its name. */
+export function TaskTitle({ task }: { task: Pick<TaskDetailModel, "color" | "name"> }) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2.5">
+      <TaskColorBar color={task.color} />
+      <span className="truncate">{task.name}</span>
+    </span>
   );
 }
 

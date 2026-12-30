@@ -2,6 +2,7 @@ import { currentVersion as currentCase } from "@/lib/views/evals/domain/case";
 import { type CompareRefusal, type Comparison, compare } from "@/lib/views/evals/domain/compare";
 import { currentVersion, datasetOf, type EvalScorer } from "@/lib/views/evals/domain/eval";
 import type { Counts } from "@/lib/views/evals/domain/experiment";
+import { isMcpTarget } from "@/lib/views/evals/domain/target";
 import { startEachEvalRun } from "@/lib/views/evals/eval-runs";
 import type { ExperimentDeps } from "@/lib/views/evals/experiments";
 import type { EvalTarget } from "../selection/select";
@@ -27,6 +28,8 @@ export async function evalTargets(
 ): Promise<EvalTarget[]> {
   const targets: EvalTarget[] = [];
   for (const definition of await deps.evals.list(projectId)) {
+    // A check compares two versions of an agent: an eval of an MCP server runs no agent of the code.
+    if (isMcpTarget(currentVersion(definition).target)) continue;
     const rows = (await deps.datasets.rows(projectId, datasetOf(definition))).map((row) => ({
       id: row.id,
       tools: [...new Set((currentCase(row)?.toolFixtures ?? []).map((one) => one.tool))],
@@ -35,7 +38,13 @@ export async function evalTargets(
       ...rows.flatMap((row) => row.tools),
       ...currentVersion(definition).scorers.flatMap(scorerTools),
     ]);
-    targets.push({ id: definition.id, name: definition.name, tools: [...tools], rows });
+    targets.push({
+      id: definition.id,
+      name: definition.name,
+      sandbox: currentVersion(definition).sandboxName,
+      tools: [...tools],
+      rows,
+    });
   }
   return targets;
 }
@@ -71,8 +80,8 @@ export function evalRuns(
       if (!organizationId) {
         return evalIds.map((evalId) => ({ evalId, experimentId: null, error: "no organization" }));
       }
-      // An eval of another sandbox would run on its own runtime on both sides: paid runs that
-      // compare nothing. It starts no run.
+      // The selection has no eval of another sandbox (`check.ts`), but an edit since then can move
+      // one. It would run on its own runtime on both sides: paid runs that compare nothing.
       const version = await deps.sandboxes.getVersion(projectId, versionId);
       const definitions = await deps.evals.list(projectId);
       const sandboxOf = (evalId: string) => {

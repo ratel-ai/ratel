@@ -71,6 +71,7 @@ Service-to-service routes (`docs/internal-api.md`). Unset: they answer 404.
 | `DATABASE_SSL` | `database.ssl` | unset | `disable` turns TLS off; unset, TLS except for a localhost URL. |
 | `DATABASE_POOL_MAX` | `database.poolMax` | `10` | Connections of each process's pool. |
 | `DATABASE_CONNECT_TIMEOUT_MS` | `database.connectTimeoutMs` | `15000` | How long a new connection may take. |
+| `DATABASE_IDLE_TIMEOUT_MS` | `database.idleTimeoutMs` | `60000` | How long the pool keeps a connection that nothing uses. 0 keeps it for ever. |
 | `DATABASE_QUERY_TIMEOUT_MS` | `database.queryTimeoutMs` | `120000` | How long one query may wait for its answer, on the client side. |
 | `DATABASE_READ_TIMEOUT_MS` | `database.readTimeoutMs` | `15000` | The statement timeout of a page's reads. 0 turns the timeout off. |
 | `DATABASE_SUPPLEMENTARY_READ_TIMEOUT_MS` | `database.supplementaryReadTimeoutMs` | `5000` | The statement timeout of a page's optional reads, which the page shows without when they are slow. |
@@ -146,8 +147,8 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 | `FF_SESSION_ISSUE_MODEL` | `flags.sessionIssueModel` | unset | A model supports the session issues; its cause shows only after a check on the traces. Needs `sessionIssues` and a model. Values: `true`, `1`, `false` or `0`. |
 | `FF_UNIFIED_RUN_STATUS` | `flags.unifiedRunStatus` | unset | One failed-run rule for `list_traces`, `get_run_stats`, the Runs page and Agent health. Values: `true`, `1`, `false` or `0`. |
 | `FF_AGENT_CONNECT` | `flags.agentConnect` | unset | `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. Values: `true`, `1`, `false` or `0`. |
-| `FF_ISOMETRIC_MAP` | `flags.isometricMap` | unset | The isometric map of the Overview in place of the flat agent flow map. Values: `true`, `1`, `false` or `0`. |
 | `FF_FIX_REQUESTS` | `flags.fixRequests` | unset | A fix that needs a person opens one request, with one card linked to the fix. Values: `true`, `1`, `false` or `0`. |
+| `FF_ALERT_INVESTIGATION` | `flags.alertInvestigation` | unset | The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. Values: `true`, `1`, `false` or `0`. |
 
 ## Models: Claude
 
@@ -162,7 +163,7 @@ Each core flag: `true` or `false` forces it. Unset, the edition decides (its `fe
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `OPENAI_API_KEY` | `openai.apiKey` | unset | **Secret.** The OpenAI key: the decision model and the Playground's embeddings, unless another vendor is named. |
+| `OPENAI_API_KEY` | `openai.apiKey` | unset | **Secret.** The OpenAI key: the decision model and the embeddings, unless another vendor is named. |
 | `OPENAI_BASE_URL` | `openai.baseUrl` | unset | Another address for OpenAI's API, used with `apiKey`. |
 | `OPENAI_EMBEDDING_MODEL` | `openai.embeddingModel` | unset | The embedding model on OpenAI; unset, `text-embedding-3-small`. |
 | `OPENAI_DECISIONS_MODEL` | `openai.decisionsModel` | unset | The decision model on OpenAI's Decisions API; unset, the vendor's default. |
@@ -187,6 +188,7 @@ The vendor of the text and chat models (`lib/readings/models`); unset, Claude as
 | `MODEL_FEATURE_EVAL_GATE_REPLAY` | `modelVendor.features.eval_gate_replay` | unset | The model of `eval_gate_replay`: Replays a recorded run with a fix applied |
 | `MODEL_FEATURE_EVAL_GATE_WHAT_IF` | `modelVendor.features.eval_gate_what_if` | unset | The model of `eval_gate_what_if`: Replays a session with a What-if change |
 | `MODEL_FEATURE_EVAL_GATE_STAND_IN` | `modelVendor.features.eval_gate_stand_in` | unset | The model of `eval_gate_stand_in`: Answers for a tool, and for the person, in a replay |
+| `MODEL_FEATURE_MCP_EVAL_AGENT` | `modelVendor.features.mcp_eval_agent` | unset | The model of `mcp_eval_agent`: The reference agent of an eval of an MCP server, at most 10 USD a day for an organization |
 | `MODEL_FEATURE_EVAL_GATE_JUDGE` | `modelVendor.features.eval_gate_judge` | unset | The model of `eval_gate_judge`: Judges a replayed run against its criteria |
 | `MODEL_FEATURE_EVAL_GATE_TASK_JUDGE` | `modelVendor.features.eval_gate_task_judge` | unset | The model of `eval_gate_task_judge`: Judges a live task run against its criteria |
 | `MODEL_FEATURE_EVAL_GATE_TASK_TEST_DRAFT` | `modelVendor.features.eval_gate_task_test_draft` | unset | The model of `eval_gate_task_test_draft`: Drafts a test from a run |
@@ -204,7 +206,8 @@ What each vendor of `modelVendor` or `decisions` is reached with, beside `anthro
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
 | `TYPESAFE_API_KEY` | `vendors.typesafeApiKey` | unset | **Secret.** The decision vendor `typesafe` (Jev). |
-| `SAGE_API_KEY` | `vendors.sageApiKey` | unset | **Secret.** The decision vendor `levanto` (Sage 2). |
+| `SAGE_API_KEY` | `vendors.sageApiKey` | unset | **Secret.** The decision vendor `levanto` (Sage 2.1). |
+| `SAGE_BASE_URL` | `vendors.sageBaseUrl` | unset | The address of `levanto`, an http or https one, for Sage in one region; unset, `https://sage.levanto.ai`. `SAGE_API_KEY` is sent there. `decisions.baseUrl` is ahead of it when `decisions.vendor` names `levanto`. |
 | `GEMINI_API_KEY` | `vendors.geminiApiKey` | unset | **Secret.** The decision vendor `google` (the Gemini API, not Google Cloud). |
 | `OPENROUTER_API_KEY` | `vendors.openrouterApiKey` | unset | **Secret.** The text vendor `openrouter`: one key for many vendors' models, written `vendor/model`. |
 | `AI_GATEWAY_API_KEY` | `vendors.aiGatewayApiKey` | unset | **Secret.** The text vendor `vercel` (Vercel AI Gateway): one key for many vendors' models. |
@@ -223,11 +226,12 @@ The vendor of the decision model (`lib/readings/decisions`); unset, OpenAI as `o
 | `DECISION_BASE_URL` | `decisions.baseUrl` | unset | The address of a `custom` System One server, or another address for a hosted vendor. |
 | `DECISION_API_KEY` | `decisions.apiKey` | unset | **Secret.** Ahead of the vendor's own key, and the only one sent to `baseUrl`. |
 | `DECISION_MODEL` | `decisions.model` | unset | Another of the vendor's models; required for `custom`. |
-| `DECISION_MIN_CONFIDENCE` | `decisions.minConfidence` | unset | Below it the judge abstains; unset, the vendor's. |
+| `DECISION_MIN_CONFIDENCE` | `decisions.minConfidence` | unset | Below it the configured vendor's judge abstains; unset, the model's. |
+| `DECISION_MIN_CONFIDENCE_BY_VENDOR` | `decisions.minConfidenceByVendor` | unset | Each vendor's threshold, whichever vendor serves the call (`levanto=0.8,openai=0.8`): ahead of `minConfidence`, which counts for the configured vendor only. |
 
 ## Models: embeddings
 
-The Playground's embeddings; unset, OpenAI as `openai` says, else the local hash.
+The embeddings (checked in Settings › Models); unset, OpenAI as `openai` says, else the local hash.
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
@@ -280,7 +284,8 @@ Model overrides; unset, each job uses its own default.
 | `SANDBOX_PROVIDER` | `sandboxes.provider` | unset | The VM service: `ratel` (the VMs of Ratel Cloud, with `ratelCloud.apiKey`; refused in the Cloud composition), `boat`, or `local-docker` (the local Docker daemon, for development and proof only: refused in production and in the Cloud composition). Unset: `boat` when its key is set, else `ratel` when the Ratel Cloud key is set. Values: `ratel`, `boat`, `local-docker`. |
 | `BOAT_API_KEY` | `sandboxes.boatApiKey` | unset | **Secret.** The API key of the VM service. With none, Sandboxes shows "not configured". Make it with the `evals` preset: Ratel calls `sandbox.create`, `sandbox.read`, `sandbox.delete-own`, `exec`, `file.read`, `file.write`, `snapshot.read`, `snapshot.write` and `network.write`. The `ci` preset lacks `network.write`, and each build fails. |
 | `BOAT_API_URL` | `sandboxes.boatApiUrl` | `https://boat.dev/api/v1` | The base URL of the API of the VM service. |
-| `BOAT_VM_TYPE` | `sandboxes.boatVmType` | `small` | The machine size of each VM. Values: `small`, `default`, `large`, `xlarge`. |
+| `BOAT_VM_TYPE` | `sandboxes.boatVmType` | `small` | The machine size of each VM, except one that builds an image from its source (`BOAT_BUILD_VM_TYPE`). Values: `small`, `default`, `large`, `xlarge`. |
+| `BOAT_BUILD_VM_TYPE` | `sandboxes.boatBuildVmType` | unset | The machine size of a VM that builds an image from its source (`Build on Ratel`, the image of an MCP server). The VMs that run the image keep `BOAT_VM_TYPE`. Unset: `BOAT_VM_TYPE`, but `default` (4 vCPU, 8 GB) in place of `small`. The disk of `large` or `xlarge` is larger, so an image built there can be too large for a smaller VM that runs it. Values: `small`, `default`, `large`, `xlarge`. |
 | `SANDBOX_DEPLOYMENT_ID` | `sandboxes.deploymentId` | unset | The label of each VM this deployment starts. The sweep deletes only VMs with this label, so deployments that share one VM service account do not delete the VMs of each other. Unset: a hash of the public URL, else of the base URL (`sandboxDeploymentId`). |
 | `SANDBOX_CALLBACK_URL` | `sandboxes.callbackUrl` | unset | The address at which an instance reaches this deployment; the public URL when unset. |
 | `SANDBOX_BUNDLE_DIR` | `sandboxes.bundleDir` | unset | The folder of the pushed bundles; a folder of the system's temporary folder when unset. |
@@ -297,12 +302,13 @@ Model overrides; unset, each job uses its own default.
 | `SANDBOX_ORG_SOURCE_BUILDS_PER_DAY` | `sandboxes.limits.sandbox_org_source_builds_per_day` | `50` | Builds from source of all projects of one organization per day. |
 | `SANDBOX_VM_IDLE_SECONDS` | `sandboxes.vmIdleSeconds` | `300` | A run VM with no run for this time is deleted. |
 | `SANDBOX_KEEP_VERSIONS` | `sandboxes.keepVersions` | `5` | The ready versions of each sandbox that keep their snapshots. The sweep retires each older version that no eval and no run holds, and deletes its snapshot (`snapshot-sweep.ts`). |
+| `MCP_EVALS_ON_LOCAL_DOCKER` | `sandboxes.mcpEvalsOnLocalDocker` | off | Lets evals of MCP servers run on `local-docker`, which applies no network policy to a VM: only the gateway of each server container closes its network. For development and proof only. Values: `true`, `1`, `false` or `0`. |
 
 ## Agents
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `AGENTS_RUN_BUDGET_USD` | `agents.runBudgetUsd` | `0.5` | What one agent run may spend on model calls, in USD; the run stops with a message there. |
+| `AGENTS_RUN_BUDGET_USD` | `agents.runBudgetUsd` | `0.5` | What one agent run may spend on model calls, in USD; the run stops with a message before a step that may pass it. When Claude loses the prompt cache early, one step can pass it. |
 | `AGENTS_RUN_MAX_STEPS` | `agents.runMaxSteps` | `16` | Model steps one agent run may take. |
 | `AGENTS_CARD_DAILY_CAP` | `agents.cardDailyCap` | `20` | New cards one project's agent may open per day; a finding that updates a card is free. |
 | `AGENTS_CARD_MIN_SEVERITY` | `agents.cardMinSeverity` | `low` | The lowest severity of a new card; a finding below it opens none. Values: `info`, `low`, `medium`, `high`, `critical`. |
@@ -332,7 +338,6 @@ Model overrides; unset, each job uses its own default.
 | `INGEST_KAFKA_BROKERS` | `ingest.kafka.brokers` | unset | Comma-separated `host:port`. |
 | `INGEST_KAFKA_SECURITY` | `ingest.kafka.security` | `plaintext` | `iam`: Amazon MSK's IAM login over TLS, with the AWS credential chain. Values: `plaintext`, `tls`, `iam`. |
 | `INGEST_KAFKA_REGION` | `ingest.kafka.region` | unset | The AWS region of Amazon MSK, for `security` = `iam`. |
-| `INGEST_KAFKA_CLIENT` | `ingest.kafka.client` | `kafkajs` | The Kafka client of the reader and the writer (ADR-0031). `kafkajs` (the default) or `confluent` (`@confluentinc/kafka-javascript`). Both use the same groups and offsets, so a switch is this setting and a restart. Values: `kafkajs`, `confluent`. |
 | `INGEST_KAFKA_TOPICS` | `ingest.kafka.topics` | unset | The topics that the worker consumes, comma-separated: a list, never a pattern. |
 | `INGEST_KAFKA_GROUP_ID` | `ingest.kafka.groupId` | `ratel-ingest` | With `{topic}` here and in `deadLetterTopic`, each topic has a group of its own. |
 | `INGEST_KAFKA_DEAD_LETTER_TOPIC` | `ingest.kafka.deadLetterTopic` | `ratel-ingest-dead-letters` | Where a record that cannot be stored goes. |
@@ -408,6 +413,7 @@ Docker Compose, Next and the collector read these themselves.
 | `CONFIG_PATH` |  | unset | A JSON file with the keys of this reference (`{ "database": { "url": "…" } }`). Precedence: env > file > default. |
 | `NODE_ENV` |  | `production` in the image | Next's own. `local-docker` sandboxes are refused in production. |
 | `GITHUB_APP_FAKE` |  | unset | Local development only: `1` puts an in-memory GitHub behind linked repositories (`docs/github-repositories.md`). Ignored in production. |
+| `GITHUB_APP_FAKE_CHECKOUTS` |  | unset | Local development only, with `GITHUB_APP_FAKE=1`: git checkouts of this machine as more repositories, at their last commit (paths, with a comma between). |
 | `NEXT_MANUAL_SIG_HANDLE` |  | unset | `true` lets a process finish its work and flush its telemetry on SIGTERM. Docker Compose sets it on the worker. |
 | `OTEL_COLLECTOR_VERSION` |  | `0.166.0` | `docker-compose.collector.yml`: the OpenTelemetry Collector image. |
 | `OTEL_GRPC_PORT` |  | `4317` | `docker-compose.collector.yml`: the collector's OTLP/gRPC port. |

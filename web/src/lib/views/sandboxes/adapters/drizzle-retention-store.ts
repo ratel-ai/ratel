@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import type { getDb } from "@/lib/platform/db/client";
 import type { RetentionStore } from "../ports/retention-store";
 import { sandboxes, sandboxRuns, sandboxVersions, sandboxVms } from "../schema";
+import { ONLY_BY_ID } from "./only-by-id";
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinct" | "update" | "transaction">;
 
@@ -28,6 +29,7 @@ export function createDrizzleRetentionStore(db: Db): RetentionStore {
           name: sandboxes.name,
           createdAt: sandboxVersions.createdAt,
           imageRef: sandboxVersions.imageRef,
+          onlyById: ONLY_BY_ID,
         })
         .from(sandboxVersions)
         .innerJoin(sandboxes, eq(sandboxes.id, sandboxVersions.sandboxId))

@@ -31,6 +31,8 @@ export type Column<T> = {
    * Sorts in place instead of navigating, for tables whose rows are already
    * on the client: a plain click calls this (which should write the URL
    * through the History API), while the href still works in a new tab.
+   * Without `sortHref` the header is a button: for an order that is no part of
+   * the page's address, such as that of one result among several.
    */
   onSort?: (direction: SortDirection) => void;
   /** First direction when this column is not the current sort. Numbers default to descending. */
@@ -69,6 +71,9 @@ export type DataTableProps<T> = {
   /** Extra classes for one row, e.g. a group's heading row in a grouped list. */
   rowClassName?: (row: T) => string | undefined;
 };
+
+const SORT_HEADER =
+  "relative inline-flex items-center gap-1 rounded outline-none after:absolute after:-inset-x-1 after:-inset-y-2 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus";
 
 const INTERACTIVE = "a, button, input, select, textarea, label, [role='button'], [role='checkbox']";
 
@@ -140,6 +145,18 @@ export function DataTable<T>({
             {columns.map((column) => {
               const sorted = sort?.id === column.id ? sort.direction : null;
               const align = column.align === "right" ? "text-right" : "text-left";
+              const nextDirection = () =>
+                nextSortDirection(
+                  column.id,
+                  sort,
+                  column.defaultDirection ?? (column.align === "right" ? "desc" : "asc"),
+                );
+              const arrow =
+                sorted === "asc" ? (
+                  <ArrowUp className="size-3" aria-hidden />
+                ) : sorted === "desc" ? (
+                  <ArrowDown className="size-3" aria-hidden />
+                ) : null;
               return (
                 <th
                   key={column.id}
@@ -157,13 +174,7 @@ export function DataTable<T>({
                 >
                   {column.sortHref ? (
                     <Link
-                      href={column.sortHref(
-                        nextSortDirection(
-                          column.id,
-                          sort,
-                          column.defaultDirection ?? (column.align === "right" ? "desc" : "asc"),
-                        ),
-                      )}
+                      href={column.sortHref(nextDirection())}
                       scroll={false}
                       onClick={
                         column.onSort
@@ -177,28 +188,26 @@ export function DataTable<T>({
                               )
                                 return;
                               event.preventDefault();
-                              column.onSort?.(
-                                nextSortDirection(
-                                  column.id,
-                                  sort,
-                                  column.defaultDirection ??
-                                    (column.align === "right" ? "desc" : "asc"),
-                                ),
-                              );
+                              column.onSort?.(nextDirection());
                             }
                           : undefined
                       }
-                      className={cn(
-                        "relative inline-flex items-center gap-1 rounded outline-none after:absolute after:-inset-x-1 after:-inset-y-2 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus",
-                        sorted && "text-fg",
-                      )}
+                      className={cn(SORT_HEADER, sorted && "text-fg")}
                     >
                       {column.header}
-                      {sorted === "asc" ? <ArrowUp className="size-3" aria-hidden /> : null}
-                      {sorted === "desc" ? <ArrowDown className="size-3" aria-hidden /> : null}
+                      {arrow}
                       {/* A sort that navigates reloads the rows: they dim in the table's region. */}
                       <LinkPending reach="region" />
                     </Link>
+                  ) : column.onSort ? (
+                    <button
+                      type="button"
+                      onClick={() => column.onSort?.(nextDirection())}
+                      className={cn(SORT_HEADER, sorted && "text-fg")}
+                    >
+                      {column.header}
+                      {arrow}
+                    </button>
                   ) : (
                     column.header
                   )}

@@ -2,7 +2,6 @@
 
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { type Column, DataTable } from "@ratel/design-system/data-table";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { EmptyState } from "@ratel/design-system/states";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,10 +9,18 @@ import { MISSING } from "@/lib/synthesis/traces/v2/format";
 import { conditionText } from "@/lib/views/alerts/format";
 import { alertHref, newAlertHref } from "@/lib/views/alerts/links";
 import { RelativeTime } from "../traces/cells";
-import { ALERTS_DESCRIPTION } from "./NewAlertFrame";
 import { type AlertItem, PauseSwitch, RuleState } from "./parts";
 
-/** The project's alerts, or the way to the first one. */
+/** The page's one primary action, in its header once the page knows it has alerts. */
+export function CreateAlertLink({ projectId }: { projectId: string }) {
+  return (
+    <Link href={newAlertHref(projectId)} className={buttonVariants({ variant: "primary" })}>
+      Create alert
+    </Link>
+  );
+}
+
+/** The project's alerts, or the way to the first one: the body under the page's header. */
 export function AlertsList({
   projectId,
   alerts,
@@ -24,11 +31,6 @@ export function AlertsList({
   now: string;
 }) {
   const router = useRouter();
-  const create = (
-    <Link href={newAlertHref(projectId)} className={buttonVariants({ variant: "primary" })}>
-      Create alert
-    </Link>
-  );
   const columns: Column<AlertItem>[] = [
     {
       id: "name",
@@ -81,31 +83,20 @@ export function AlertsList({
       ),
     },
   ];
-  return (
-    <Page>
-      <PageHeader
-        title="Alerts"
-        description={ALERTS_DESCRIPTION}
-        actions={alerts.length > 0 ? create : undefined}
-      />
-      <PageBody wide>
-        {alerts.length === 0 ? (
-          <EmptyState
-            emblem
-            title="No alerts yet"
-            description="Pick a metric and a threshold. Ratel checks it every minute."
-            action={create}
-          />
-        ) : (
-          <DataTable
-            caption="Alerts"
-            columns={columns}
-            rows={alerts}
-            rowKey={(row) => row.id}
-            onRowOpen={(row) => router.push(alertHref(projectId, row.id))}
-          />
-        )}
-      </PageBody>
-    </Page>
+  return alerts.length === 0 ? (
+    <EmptyState
+      emblem
+      title="No alerts yet"
+      description="Pick a metric and a threshold. Ratel checks it every minute."
+      action={<CreateAlertLink projectId={projectId} />}
+    />
+  ) : (
+    <DataTable
+      caption="Alerts"
+      columns={columns}
+      rows={alerts}
+      rowKey={(row) => row.id}
+      onRowOpen={(row) => router.push(alertHref(projectId, row.id))}
+    />
   );
 }

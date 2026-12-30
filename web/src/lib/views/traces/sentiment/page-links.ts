@@ -77,11 +77,13 @@ export interface StatusView {
 /** A task to open in Traces: each of its turns, in order. */
 export interface TaskExampleView extends TaskExample {
   turnHrefs: string[];
+  /** Every turn of the task in order, each opening in Traces; `failing` marks the one the cause happened in. */
+  turnLinks: Array<{ turnId: string; ordinal: number; href: string; failing: boolean }>;
   /** The turn the cause happened in, in Traces. */
   traceHref: string;
 }
 
-export interface ReasonRowView extends Omit<ReasonRow, "examples"> {
+export interface ReasonRowView extends Omit<ReasonRow, "examples" | "taskIds"> {
   examples: TaskExampleView[];
   /** The page narrowed to this cause, and to this tool. */
   causeHref: string | null;
@@ -92,13 +94,42 @@ export interface ReasonRowView extends Omit<ReasonRow, "examples"> {
   catalogHref: string | null;
 }
 
-export interface ReasonGroupView extends Omit<ReasonGroup, "rows"> {
+export interface ReasonGroupView extends Omit<ReasonGroup, "rows" | "taskIds"> {
   label: string;
   meaning: string;
   /** The page narrowed to this reason, or back out when it is the active one: every row it holds shows. */
   href: string;
   active: boolean;
   rows: ReasonRowView[];
+}
+
+/** A task with every turn linked to Traces. */
+export function taskExampleView(projectId: string, example: TaskExample): TaskExampleView {
+  const turnHref = (turnId: string) =>
+    `/project/${encodeURIComponent(projectId)}/traces/turns/${encodeURIComponent(turnId)}`;
+  return {
+    ...example,
+    turnHrefs: example.turnIds.map(turnHref),
+    turnLinks: example.turnIds.map((turnId, index) => ({
+      turnId,
+      ordinal: index + 1,
+      href: turnHref(turnId),
+      failing: turnId === example.turnId,
+    })),
+    traceHref: turnHref(example.turnId),
+  };
+}
+
+/** A root cause's own key: its reason and result, then its cause and tool. */
+export const rootCauseKey = (group: Pick<ReasonGroup, "key">, row: Pick<ReasonRow, "key">) =>
+  `${group.key}:${row.key}`;
+
+/** The key under `?rc_open=` of a reason's tasks that no issue explains. */
+export const restKey = (group: Pick<ReasonGroup, "key">): string => `${group.key}:~no-issue`;
+
+/** The reason's one root cause, when it has exactly one: its heading opens it, there is nothing to pick. */
+export function soleRow(group: Pick<ReasonGroupView, "rows" | "moreRows">): ReasonRowView | null {
+  return group.rows.length === 1 && group.moreRows === 0 ? group.rows[0]! : null;
 }
 
 /** A choice above the reasons table: a status (null for every reason) or one reason, with the tasks it holds. */
@@ -229,7 +260,7 @@ export function sentimentLinks(
       active,
     };
   });
-  const reasonGroups = model.overview.groups.map((group): ReasonGroupView => {
+  const reasonGroups = model.overview.groups.map(({ taskIds: _ids, ...group }): ReasonGroupView => {
     const active = query.filters.reason === group.reason;
     return {
       ...group,
@@ -238,7 +269,8 @@ export function sentimentLinks(
         active ? { task: null, reason: null } : { task: group.result, reason: group.reason },
       ),
       active,
-      rows: group.rows.map((row) => {
+      // Its task ids stay on the server: a cause can hold thousands.
+      rows: group.rows.map(({ taskIds: _taskIds, ...row }) => {
         const entry = row.tool ? catalogEntryOf(row.tool) : null;
         return {
           ...row,
@@ -247,14 +279,7 @@ export function sentimentLinks(
           toolName: entry?.id ?? null,
           toolKind: entry?.kind ?? "tool",
           catalogHref: row.tool ? catalogHref(projectId, row.tool) : null,
-          examples: row.examples.map((example) => ({
-            ...example,
-            turnHrefs: example.turnIds.map(
-              (turnId) =>
-                `/project/${encodeURIComponent(projectId)}/traces/turns/${encodeURIComponent(turnId)}`,
-            ),
-            traceHref: `/project/${encodeURIComponent(projectId)}/traces/turns/${encodeURIComponent(example.turnId)}`,
-          })),
+          examples: row.examples.map((example) => taskExampleView(projectId, example)),
         };
       }),
     };

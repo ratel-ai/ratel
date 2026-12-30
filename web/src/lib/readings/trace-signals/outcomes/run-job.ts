@@ -1,9 +1,14 @@
 import { composition } from "@/lib/composition/ports";
 import type { ClosedQuestionsPort } from "@/lib/contracts/closed-questions";
 import { listClosedTurnsPage, TURN_PAGE_SIZE } from "@/lib/ledger/closed-turns";
-import { closedQuestionsPort } from "@/lib/readings/decisions/closed-questions";
+import {
+  closedQuestionsPort,
+  projectClosedQuestions,
+} from "@/lib/readings/decisions/closed-questions";
+import { loadTurnContents } from "@/lib/readings/trace-signals/hallucinations/content-queries";
 import {
   type AskDeps,
+  askQuestions,
   OUTCOME_MAX_ASK_TOKENS,
   OUTCOME_MAX_ASKS,
   outcomeReasoning,
@@ -22,6 +27,7 @@ import {
   noAnswerCompletionEnabled,
   sentimentQuestionsEnabled,
 } from "@/lib/readings/trace-signals/outcomes/questions-gate";
+import { loadQuietLastTurns } from "@/lib/readings/trace-signals/outcomes/quiet-sessions-queries";
 import {
   type OutcomeRunDeps,
   type OutcomeRunInput,
@@ -32,6 +38,7 @@ import {
   loadErrorMessages,
   loadLastCalls,
   loadRunEndings,
+  loadRunToolCalls,
   loadSessionTurns,
   loadTaskVerdicts,
   replaceSessionOutcomes,
@@ -42,6 +49,7 @@ import {
   writeTurnResults,
 } from "@/lib/readings/trace-signals/outcomes/run-queries";
 import {
+  loadFollowUpTurns,
   loadNextScopeReplies,
   loadOtlpSessionPrompts,
   loadReplies,
@@ -49,6 +57,7 @@ import {
   loadSessionMessages,
   loadTurnReplies,
 } from "@/lib/readings/trace-signals/outcomes/text-queries";
+import { loadTurnCosts } from "@/lib/readings/trace-signals/outcomes/turn-cost";
 import { loadRunBasisCounts } from "@/lib/readings/trace-signals/signals/analysis-context";
 import { chooseRunBasis } from "@/lib/readings/trace-signals/workflows/run-basis";
 
@@ -63,10 +72,11 @@ export interface OutcomeBudget {
 export const OUTCOME_QUESTIONS_FEATURE = "outcome_questions";
 
 /**
- * The model layer's deps: the client of the question engine (the edition's own,
- * `composition.closedQuestions`, while it is configured, else the deployment's
- * decision vendor), the caps and the answer cache. With neither configured,
- * the client is null and the layer is off.
+ * The model layer's deps: the client of the question engine, the caps and the
+ * answer cache. The engine is the edition's own (`composition.closedQuestions`)
+ * where it serves the decision vendor, else the core's over that vendor; unset,
+ * the vendor is the one the settings name. With no engine configured, the
+ * client is null and the layer is off.
  */
 export function modelReadDeps(
   projectId: string,
@@ -122,6 +132,8 @@ export function outcomeRunDeps(
           readModel: (projectId, turns, context) =>
             readModelLayer(projectId, turns, context, modelDeps(projectId)),
           writeTurnAnswers: (projectId, rows) => writeTurnAnswers(projectId, rows),
+          askQuestions: async (projectId, asks) =>
+            (await askQuestions(projectId, asks, modelDeps(projectId).ask)).verdicts,
           questionsSwitch,
         }
       : {
@@ -134,8 +146,13 @@ export function outcomeRunDeps(
     loadBasis: async (projectId, window) =>
       chooseRunBasis(await loadRunBasisCounts(projectId, window)),
     loadErrors: (projectId, eventIds) => loadErrorMessages(projectId, eventIds),
+    loadTurnContents: (projectId, turns) => loadTurnContents(projectId, turns),
     loadRunEndings: (projectId, traceIds) => loadRunEndings(projectId, traceIds),
-    noAnswerSwitch: (projectId) => noAnswerCompletionEnabled(projectId),
+    loadRunToolCalls: (projectId, traceIds) => loadRunToolCalls(projectId, traceIds),
+    endingsSwitch: (projectId) => noAnswerCompletionEnabled(projectId),
+    loadQuietLastTurns: (projectId, turnIds, quietBefore) =>
+      loadQuietLastTurns(projectId, turnIds, quietBefore),
+    loadRunReplies: (projectId, traceIds) => loadReplies(projectId, traceIds),
     loadSearchQueries: (projectId, eventIds) => loadSearchQueries(projectId, eventIds),
     loadLastCalls: (projectId, sessionIds) => loadLastCalls(projectId, sessionIds),
     replaceTurnRows: (projectId, range, rows, at) =>
@@ -145,6 +162,8 @@ export function outcomeRunDeps(
       replaceSessionOutcomes(projectId, sessionIds, rows, at),
     writeTurnResults: (projectId, rows) => writeTurnResults(projectId, rows),
     loadTaskVerdicts: (projectId, sessionIds) => loadTaskVerdicts(projectId, sessionIds),
+    loadFollowUpTurns: (projectId, sessionIds) => loadFollowUpTurns(projectId, sessionIds),
+    loadTurnCosts: (projectId, turnIds) => loadTurnCosts(projectId, turnIds),
     replaceTaskRows: (projectId, sessionIds, rows, at) =>
       replaceTaskOutcomes(projectId, sessionIds, rows, at),
     loadReplyTexts: (projectId, turns) => loadTurnReplies(projectId, turns),
@@ -155,11 +174,19 @@ export function outcomeRunDeps(
   };
 }
 
-/** One outcome reading of a signal run's window, against the app database. */
-export function recordOutcomesForRun(
+/**
+ * One outcome reading of a signal run's window, against the app database. The core's question
+ * engine asks the decision vendor of the project's organization (ADR-0034).
+ */
+export async function recordOutcomesForRun(
   projectId: string,
   input: OutcomeRunInput,
   budget: OutcomeBudget,
 ): Promise<OutcomeRunResult> {
-  return recordOutcomes(projectId, input, outcomeRunDeps(budget));
+  const port = await projectClosedQuestions(projectId);
+  return recordOutcomes(
+    projectId,
+    input,
+    outcomeRunDeps(budget, (id) => modelReadDeps(id, budget, port)),
+  );
 }

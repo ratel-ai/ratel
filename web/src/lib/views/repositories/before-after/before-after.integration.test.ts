@@ -20,7 +20,7 @@ import { FakeGitHubApp } from "../github/fake";
 import { recordPush } from "../push";
 import { receiveWebhook } from "../receive";
 import * as store from "../store";
-import { type BeforeAfterDeps, runBeforeAfter } from "./check";
+import { type BeforeAfterDeps, runBeforeAfter, versionToWaitFor } from "./check";
 import { advanceChecks } from "./drain";
 import { compareRun, evalRuns, evalTargets } from "./evals";
 import { diffOf } from "./fakes";
@@ -124,12 +124,17 @@ function deps(): BeforeAfterDeps {
     versions: {
       get: async (_, id) => {
         const one = summary(id);
-        return { id, status: one.status, tools: one.tools.map((t) => t.name) };
+        return {
+          id,
+          sandbox: one.name,
+          status: one.status,
+          tools: one.tools.map((t) => t.name),
+        };
       },
     },
     evals: { targets: (projectId) => evalTargets(projectId, experiments()) },
     agents: agentFacts(db),
-    classify: null,
+    classify: async () => null,
     runs: runs(),
     post,
     now: () => new Date(),
@@ -140,10 +145,7 @@ function drain(now = new Date()) {
   return advanceChecks({
     checks: checkStore(db),
     runs: runs(),
-    headVersion: async (check) => {
-      const head = await commitFacts(db).find(check.projectId, check.repositoryId, check.headSha);
-      return head?.sandboxVersionId ? await deps().versions.get("", head.sandboxVersionId) : null;
-    },
+    headVersion: (check) => versionToWaitFor(check, deps()),
     queue: (check) => queueBeforeAfter(check, db, { replace: false }),
     post,
     now: () => now,
@@ -154,10 +156,10 @@ before(async () => {
   ({ client, db } = await createEvalsDb());
   await client.exec(`
     insert into sandboxes (id, project_id, name) values ('${SANDBOX}', '${PROJECT_ID}', 'support');
-    insert into sandbox_versions (id, project_id, sandbox_id, bundle_sha256, bundle_bytes, config)
-      values ('${V_BASE}', '${PROJECT_ID}', '${SANDBOX}', '${"0".repeat(64)}', 1, '{}'),
-             ('${V_HEAD}', '${PROJECT_ID}', '${SANDBOX}', '${"1".repeat(64)}', 1, '{}'),
-             ('${V_NEXT}', '${PROJECT_ID}', '${SANDBOX}', '${"2".repeat(64)}', 1, '{}');
+    insert into sandbox_versions (id, project_id, sandbox_id, bundle_sha256, bundle_bytes, config, status)
+      values ('${V_BASE}', '${PROJECT_ID}', '${SANDBOX}', '${"0".repeat(64)}', 1, '{}', 'ready'),
+             ('${V_HEAD}', '${PROJECT_ID}', '${SANDBOX}', '${"1".repeat(64)}', 1, '{}', 'uploading'),
+             ('${V_NEXT}', '${PROJECT_ID}', '${SANDBOX}', '${"2".repeat(64)}', 1, '{}', 'uploading');
     insert into code_agents (project_id, repository_id, folder, language, name, entry_point,
         framework, model, tools, detected_at_sha, status)
       values ('${PROJECT_ID}', ${REPOSITORY.id}, '', 'python', 'Support agent', 'agent.py',
@@ -440,7 +442,177 @@ test("a check that waits past wait_until is timed out by the drain step", async 
     )
   ).rows;
   assert.equal(row.state, "timed_out");
-  assert.equal(row.reason, "no image of ccccccc arrived in 30 minutes");
+  assert.equal(
+    row.reason,
+    "no image of ccccccc arrived in 30 minutes. This is normal when your CI sends images only for some files. The evals start if one arrives while this is the newest commit",
+  );
+});
+
+/** A check of the pull request at the head commit, in this state since `age` minutes. */
+async function seedCheck(pullRequest: number, headSha: string, state: string, age = 60) {
+  const { rows } = await client.query<{ id: string }>(
+    `insert into pull_request_checks (project_id, repository_id, pull_request, head_sha, base_sha,
+        state, reason, created_at)
+      values ($1, $2, $3, $4, $5, $6, 'r', now() - make_interval(mins => $7)) returning id`,
+    [PROJECT_ID, REPOSITORY.id, pullRequest, headSha, BASE, state, age],
+  );
+  return rows[0].id;
+}
+
+test("an image that comes after the wait starts the timed-out check, one time for two pushes", async () => {
+  await client.exec("update jobs set status = 'done' where status = 'queued'");
+  const head = "7".repeat(40);
+  const id = await seedCheck(20, head, "timed_out");
+  const push = () =>
+    recordPush(
+      {
+        projectId: PROJECT_ID,
+        versionId: V_HEAD,
+        git: {
+          commit: head,
+          dirty: false,
+          repository: { id: REPOSITORY.id, fullName: REPOSITORY.full_name },
+          branch: "late",
+          pullRequest: 20,
+          baseCommit: BASE,
+          diff: diffOf("tools/refund_order.py"),
+        },
+      },
+      {
+        recordPushedCommit: (row) => store.recordPushedCommit(row, db),
+        resumeChecks: (input) => resumeWaitingChecks(input, db),
+      },
+    );
+  const started = async () =>
+    (
+      await client.query<{ n: number }>(
+        "select count(*)::int as n from eval_experiments where name like 'PR #20 %'",
+      )
+    ).rows[0].n;
+
+  await push();
+  await push();
+  const waiting = await checkStore(db).get(id);
+  assert.equal(waiting?.state, "waiting_image");
+  assert.equal(waiting?.reason, "waiting for the image of 7777777");
+  const wait = (waiting?.waitUntil?.getTime() ?? 0) - Date.now();
+  assert.ok(wait > 29 * 60_000 && wait <= 30 * 60_000, `waits ${wait} ms`);
+  assert.equal((await jobsOf()).filter((one) => one.status === "queued").length, 1);
+  // Two jobs of the check at the same time: one claims it, so its runs start one time.
+  const [job] = (await jobsOf()).filter((one) => one.status === "queued");
+  await client.query("update jobs set status = 'done' where id = $1", [job.id]);
+  const results = await Promise.all(
+    [1, 2].map(() => runBeforeAfter(PROJECT_ID, job.payload, deps())),
+  );
+  assert.equal(results.filter((one) => "state" in one && one.state === "running").length, 1);
+  const runs = (await checkStore(db).get(id))?.runs ?? [];
+  assert.equal(runs.length, 1);
+  const runsOfOne = await started();
+  assert.equal(runsOfOne, runs.filter((run) => !run.reused).length + runs.length);
+
+  // A push while the runs go on, or after them, starts nothing.
+  await push();
+  assert.equal((await jobsOf()).filter((one) => one.status === "queued").length, 0);
+  await checkStore(db).update(id, { state: "done" });
+  await push();
+  assert.equal((await checkStore(db).get(id))?.state, "done");
+  assert.equal(await started(), runsOfOne);
+});
+
+test("a push starts again only the newest check of a pull request, and only a timed-out one", async () => {
+  await client.exec("update jobs set status = 'done' where status = 'queued'");
+  const shaOf = (n: number) => `9${n}`.padEnd(40, "0");
+  await seedCheck(21, shaOf(1), "timed_out", 60);
+  await seedCheck(21, shaOf(2), "skipped", 30);
+  await seedCheck(22, shaOf(3), "failed");
+  await seedCheck(23, shaOf(4), "done");
+  await seedCheck(24, shaOf(5), "skipped");
+  for (const n of [1, 2, 3, 4, 5]) {
+    const input = { projectId: PROJECT_ID, repositoryId: REPOSITORY.id, sha: shaOf(n) };
+    assert.equal(await resumeWaitingChecks(input, db), 0, shaOf(n));
+  }
+  assert.equal((await jobsOf()).filter((one) => one.status === "queued").length, 0);
+});
+
+test("a time-out never ends a check that a job took, or whose wait is renewed", async () => {
+  const checks = checkStore(db);
+  const id = await seedCheck(25, "8".repeat(40), "waiting_image");
+  const now = new Date();
+  await checks.update(id, { waitUntil: new Date(now.getTime() + 1000) });
+  assert.equal(await checks.timeOut(id, now, "late"), false);
+  await checks.update(id, { waitUntil: now });
+  assert.equal(await checks.claim(id, now), true);
+  assert.equal(await checks.timeOut(id, now, "late"), false);
+  await checks.update(id, { state: "waiting_image", waitUntil: now });
+  assert.equal(await checks.timeOut(id, now, "late"), true);
+  assert.equal((await checks.get(id))?.state, "timed_out");
+});
+
+test("two sandboxes that push the same commits each find their own version before", async () => {
+  const shas = ["31", "32"].map((one) => one.padEnd(40, "0"));
+  const versionOf = (sandbox: number, commit: number) =>
+    `77777777-7777-4777-8777-77777777770${sandbox * 2 + commit}`;
+  const names = ["orders", "billing"];
+  for (const [s, name] of names.entries()) {
+    const sandboxId = `88888888-8888-4888-8888-88888888888${s}`;
+    await client.query("insert into sandboxes (id, project_id, name) values ($1, $2, $3)", [
+      sandboxId,
+      PROJECT_ID,
+      name,
+    ]);
+    for (const [c, sha] of shas.entries()) {
+      await client.query(
+        `insert into sandbox_versions (id, project_id, sandbox_id, bundle_sha256, bundle_bytes,
+            config, git_commit, git_dirty, status)
+          values ($1, $2, $3, $4, 1, '{}', $5, false, 'ready')`,
+        [versionOf(s, c), PROJECT_ID, sandboxId, "3".repeat(64), sha],
+      );
+    }
+  }
+  // One row per commit holds the version of the last push only: here always the one of billing.
+  for (const [c, sha] of shas.entries()) {
+    await store.recordPushedCommit(
+      {
+        projectId: PROJECT_ID,
+        repositoryId: REPOSITORY.id,
+        sha,
+        baseSha: null,
+        branch: "two",
+        pullRequest: null,
+        title: "Both",
+        author: null,
+        sandboxVersionId: versionOf(1, c),
+        diff: null,
+        diffTruncated: false,
+      },
+      db,
+    );
+    await client.query(
+      "update repository_commits set received_at = now() + $1 * interval '1 second' where sha = $2",
+      [c, sha],
+    );
+  }
+  const commits = commitFacts(db);
+  for (const [s, name] of names.entries()) {
+    const at = (sha: string) => commits.readyVersionAt(PROJECT_ID, REPOSITORY.id, sha, name);
+    assert.equal(await at(shas[0]), versionOf(s, 0));
+    assert.ok(
+      (await commits.versionsAt(PROJECT_ID, REPOSITORY.id, shas[0])).includes(versionOf(s, 0)),
+    );
+    assert.equal(
+      await commits.newestReadyOnBranch(PROJECT_ID, REPOSITORY.id, "two", name),
+      versionOf(s, 1),
+    );
+  }
+  assert.equal(await commits.readyVersionAt(PROJECT_ID, REPOSITORY.id, shas[0], "support"), null);
+  // A push with uncommitted changes is not the commit.
+  await client.query("update sandbox_versions set git_dirty = true where id = $1", [
+    versionOf(0, 1),
+  ]);
+  assert.equal(
+    await commits.newestReadyOnBranch(PROJECT_ID, REPOSITORY.id, "two", "orders"),
+    versionOf(0, 0),
+  );
 });
 
 test("a resume never replaces the queued job of a newer head commit", async () => {

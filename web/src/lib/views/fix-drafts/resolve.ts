@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { type Config, getConfig } from "@/config";
 import { jobs } from "@/lib/jobs/schema";
 import { getDb } from "@/lib/platform/db/client";
+import { providersForProject } from "@/lib/platform/provider-routing";
 import { changeOf, emptyChange, hasEffect } from "@/lib/views/eval-gate/change";
 import type { EvalDb } from "@/lib/views/eval-gate/runs";
 import type { FixChange } from "@/lib/views/eval-gate/types";
@@ -39,13 +40,32 @@ export async function resolveFixChange(
   const config = deps.config ?? getConfig();
   const fallback = changeOf(fix);
   const draft = await latestFixDraft(projectId, fix.id, db);
+  // A tool to build: its drafted definition is the whole change. The first ask queues the draft.
+  if (fix.source === "ability") {
+    if (draft?.status === "ready" && draft.change.replay?.tools.some((tool) => tool.added))
+      return { status: "ready", change: draft.change };
+    // Another tool already does it: there is nothing to build, until the fix is listed again.
+    if (draft?.status === "ready" && draft.change.unsupportedReason && !fix.recheck)
+      return { status: "unsupported", change: draft.change };
+    if (!draftModelAvailable(config, deps.environment))
+      return {
+        status: "unsupported",
+        change: { ...emptyChange(), unsupportedReason: NO_DRAFT_MODEL_MESSAGE },
+      };
+    await enqueueDraftFix(projectId, fix.id, deps.actor ?? DRAFT_FIX_ACTOR, db);
+    return {
+      status: "drafting",
+      change: { ...emptyChange(), unsupportedReason: DRAFTING_MESSAGE },
+    };
+  }
   if (draft?.status === "ready" && hasEffect(draft.change))
     return { status: "ready", change: changeOf(fix, draft.change) };
   if (hasEffect(fallback)) return { status: "ready", change: fallback };
   if (fix.kind !== "rewrite" && fix.kind !== "tell-apart")
     return { status: "unsupported", change: fallback };
   // Owned (ADR-0004): with no model there is nothing to draft, so nothing is queued.
-  if (!draftModelAvailable(config, deps.environment))
+  const { claude } = await providersForProject(projectId, { db });
+  if (!draftModelAvailable(config, deps.environment, claude))
     return {
       status: "unsupported",
       change: { ...emptyChange(), unsupportedReason: NO_DRAFT_MODEL_MESSAGE },

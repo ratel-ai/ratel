@@ -1,8 +1,12 @@
+import { type Config, getConfig } from "@/config";
 import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
 import { getDb } from "@/lib/platform/db/client";
 import { getLogger } from "@/lib/platform/logger";
+import { providersForProject } from "@/lib/platform/provider-routing";
+import { engineClient } from "@/lib/readings/decisions/client";
 import { resolveDecisionEngine } from "@/lib/readings/decisions/engine";
-import { type DecisionOption, decisionClient } from "@/lib/readings/decisions/openai";
+import type { DecisionOption } from "@/lib/readings/decisions/openai";
+import type { DecisionVendorName } from "@/lib/readings/decisions/vendors";
 import { type DashboardsDb, getDashboards } from "@/lib/views/dashboards/store";
 import { DASHBOARD_TEMPLATES, getTemplate } from "@/lib/views/dashboards/templates";
 import { loadDataProbes, templateData } from "@/lib/views/dashboards/templates/data";
@@ -110,7 +114,10 @@ export async function loadSuggestions(
     projectId,
   );
   const fixed: Suggestions = { prompts: fixedSuggestions(candidates), source: "fixed" };
-  const engine = deps.engine === undefined ? resolveSuggestEngine() : deps.engine;
+  const engine =
+    deps.engine === undefined
+      ? resolveSuggestEngine((await providersForProject(projectId)).decisions)
+      : deps.engine;
   if (!engine || candidates.length <= 1) return fixed;
 
   const key = [
@@ -173,21 +180,26 @@ export function suggestQuestion(
   };
 }
 
-/** The configured decision engine, as a ranker; null without one. */
-export function resolveSuggestEngine(): SuggestEngine | null {
-  const engine = resolveDecisionEngine();
+/**
+ * The configured decision engine, as a ranker; null without one. `vendor`: the decision vendor of
+ * the project's organization (ADR-0034); undefined, the configured one.
+ */
+export function resolveSuggestEngine(
+  vendor?: DecisionVendorName | null,
+  { config = getConfig(), fetchImpl }: { config?: Config; fetchImpl?: typeof fetch } = {},
+): SuggestEngine | null {
+  const engine = resolveDecisionEngine(config, vendor);
   if (!engine) return null;
-  const client = decisionClient({
-    apiKey: engine.apiKey,
-    baseUrl: engine.baseUrl,
+  const client = engineClient(engine, {
     feature: "ask_suggestions",
     timeoutMs: 5_000,
     attempts: 1,
+    fetchImpl,
   });
   return {
     async rank(question) {
       const { answer } = await client.ask(question);
-      if (answer === "refusal") return null;
+      if (!answer) return null;
       // The chosen prompt ranks first: above every probability, which is at most 1.
       return { ...answer.probabilities, [answer.choice]: 2 };
     },

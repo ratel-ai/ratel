@@ -87,6 +87,15 @@ function stateOf(
   return skipped.has(step) && skippable(step) ? "skipped" : "todo";
 }
 
+/** A flow of these steps, with its own next step and its own end. */
+export function flowOfSteps(steps: OnboardingStep[]): OnboardingFlow {
+  return {
+    steps,
+    next: steps.find((step) => step.state === "todo")?.id ?? null,
+    complete: steps.every((step) => step.state === "done" || step.state === "skipped"),
+  };
+}
+
 export function deriveFlow(
   facts: OnboardingFacts,
   skipped: ReadonlySet<OnboardingStepId>,
@@ -95,11 +104,7 @@ export function deriveFlow(
     const fact = facts[id];
     return fact ? [{ id, state: stateOf(id, fact, skipped) }] : [];
   });
-  return {
-    steps,
-    next: steps.find((step) => step.state === "todo")?.id ?? null,
-    complete: steps.every((step) => step.state === "done" || step.state === "skipped"),
-  };
+  return flowOfSteps(steps);
 }
 
 /**
@@ -112,11 +117,7 @@ export function firstRun(flow: OnboardingFlow): OnboardingFlow {
   const steps = flow.steps.filter(
     (step) => !laterStep(step.id) && (step.id !== "alert" || tracesIn),
   );
-  return {
-    steps,
-    next: steps.find((step) => step.state === "todo")?.id ?? null,
-    complete: steps.every((step) => step.state === "done" || step.state === "skipped"),
-  };
+  return flowOfSteps(steps);
 }
 
 /**

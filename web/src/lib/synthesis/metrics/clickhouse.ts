@@ -147,6 +147,8 @@ function keepsMissingTrace(filter: TraceFilter): boolean {
     filter.status !== undefined ||
     positive(filter.minCostUsd) ||
     positive(filter.minTokens) ||
+    positive(filter.minDurationMs) ||
+    positive(filter.minTtftMs) ||
     Object.values(filter.properties ?? {}).some((values) => some(values));
   return !matchesValue && (filter.and ?? []).every(keepsMissingTrace);
 }

@@ -103,6 +103,28 @@ test("filter by model and by tool narrows the Turns list", async () => {
   }
 });
 
+test("RTL-2424: a minimum duration and time to first token narrow the Turns list", async () => {
+  const { client, db } = await seeded({
+    // Trace 2 runs 5 s; trace 3's call has its first token after 900 ms.
+    20: { endedAt: new Date(T0 + 15_000), durationMs: 5_000 },
+    31: { ttftMs: 900 },
+  });
+  try {
+    const ids = async (traces: ListTracesOptions["traces"]) =>
+      (await listTraces(PROJECT_ID, { ...WINDOW, traces }, db)).items
+        .map((item) => item.traceId)
+        .sort();
+    assert.deepEqual(await ids({ minDurationMs: 1_000 }), [traceId(2)]);
+    assert.deepEqual(await ids({ minTtftMs: 500 }), [traceId(3)]);
+    assert.deepEqual(await ids({ minTtftMs: 1_000 }), []);
+    assert.deepEqual(await ids({ and: [{ minDurationMs: 1_000 }, { status: "failed" }] }), [
+      traceId(2),
+    ]);
+  } finally {
+    await client.close();
+  }
+});
+
 test("a trace that starts before the window but has an in-window root is in the filtered list as in the unfiltered one", async () => {
   const { client, db } = await seeded();
   try {

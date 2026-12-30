@@ -1,5 +1,5 @@
 import { getConfig } from "@/config";
-import { slackCaller } from "@/lib/views/slack/api";
+import { slackCaller, slackUploader } from "@/lib/views/slack/api";
 import type { SlackWorkspaceDeps } from "@/lib/views/slack/channels";
 import { markSlackLost, sealedSlackConnection } from "@/lib/views/slack/store";
 
@@ -9,5 +9,6 @@ export function slackWorkspace(): SlackWorkspaceDeps {
     connection: (organizationId) => sealedSlackConnection(organizationId),
     markLost: (connection) => markSlackLost(connection),
     call: slackCaller(getConfig().slack.url),
+    upload: slackUploader(getConfig().slack.url),
   };
 }

@@ -18,12 +18,14 @@ export interface ProcessStats {
   external_mb: number;
   /** p99 event loop delay over the last interval; high means the process is starved. */
   event_loop_p99_ms: number;
+  /** The longest delay of the interval. One freeze of many seconds is one sample: p99 does not show it. */
+  event_loop_max_ms: number;
 }
 
 /** One reading, from Node's own numbers; pure for tests. */
 export function readProcessStats(
   memory: NodeJS.MemoryUsage,
-  loopDelay: Pick<IntervalHistogram, "percentile"> | null,
+  loopDelay: Pick<IntervalHistogram, "percentile" | "max"> | null,
   role: string,
 ): ProcessStats {
   const mb = (bytes: number) => Math.round((bytes / MB) * 10) / 10;
@@ -34,6 +36,7 @@ export function readProcessStats(
     rss_mb: mb(memory.rss),
     external_mb: mb(memory.external),
     event_loop_p99_ms: loopDelay ? Math.round(loopDelay.percentile(99) / 1e4) / 100 : 0,
+    event_loop_max_ms: loopDelay ? Math.round(loopDelay.max / 1e4) / 100 : 0,
   };
 }
 

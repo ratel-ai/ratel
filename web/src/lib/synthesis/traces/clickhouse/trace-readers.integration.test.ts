@@ -25,11 +25,11 @@ import { listAttributeKeys } from "@/lib/synthesis/traces/attribute-keys";
 import { receiveSpansAt } from "@/lib/synthesis/traces/clickhouse-test-reads";
 import { type EventCursor, listProjectEvents } from "@/lib/synthesis/traces/events-queries";
 import { getPropertyFacets } from "@/lib/synthesis/traces/property-facets";
-import { getTraceAggregates, listTraces } from "@/lib/synthesis/traces/queries";
+import { getTraceAggregates, listSpans, listTraces } from "@/lib/synthesis/traces/queries";
 import { listRunAsks, listRunTools } from "@/lib/synthesis/traces/run-details";
 import { refreshTraceSummaries } from "@/lib/synthesis/traces/summary-refresh";
 import { getTraceFilterFacets, type TraceFilter } from "@/lib/synthesis/traces/trace-filters";
-import { listSessionList } from "@/lib/synthesis/traces/v2/sessions-list";
+import { listSessionList, listSessionsById } from "@/lib/synthesis/traces/v2/sessions-list";
 import {
   getLogsAggregate,
   getSessionsAggregate,
@@ -315,6 +315,48 @@ test("the trace list and aggregates filter by commit", async () => {
       getTraceAggregates(projectId, { ...WINDOW, traces }, db),
     );
   }
+});
+
+test("named traces, spans and sessions read as the lists read them, of their project only", async () => {
+  const other = "00000000-0000-4000-8000-0000000000ff";
+  const byId = <T>(rows: readonly T[], id: (row: T) => string) =>
+    Object.fromEntries(rows.map((row) => [id(row), row]));
+
+  const traces = (await listTraces(projectId, { ...WINDOW, limit: 5 }, db)).items;
+  const ids = traces.map(({ traceId }) => traceId);
+  const named = await listTraces(projectId, { traceIds: [...ids, "no-such-trace"], limit: 6 }, db);
+  assert.deepEqual(
+    byId(named.items, ({ traceId }) => traceId),
+    byId(traces, ({ traceId }) => traceId),
+  );
+  assert.deepEqual((await listTraces(other, { traceIds: ids }, db)).items, []);
+  assert.deepEqual((await listTraces(projectId, { traceIds: [] }, db)).items, []);
+
+  const spans = (await listSpans(projectId, { ...WINDOW, limit: 5 })).items;
+  const spanKeys = spans.map(({ traceId, spanId }) => ({ traceId, spanId }));
+  const namedSpans = await listSpans(projectId, {
+    // A span id of another trace names no span.
+    spanKeys: [...spanKeys, { traceId: "no-such-trace", spanId: spanKeys[0].spanId }],
+    limit: 6,
+  });
+  assert.deepEqual(
+    byId(namedSpans.items, ({ id }) => id),
+    byId(spans, ({ id }) => id),
+  );
+  assert.deepEqual((await listSpans(other, { spanKeys })).items, []);
+  assert.deepEqual((await listSpans(projectId, { spanKeys: [] })).items, []);
+
+  const sessions = (await listSessionList(projectId, { filter: "all", limit: 3, now: NOW }, db))
+    .items;
+  const sessionIds = sessions.map(({ id }) => id);
+  assert.deepEqual(
+    byId(
+      await listSessionsById(projectId, [...sessionIds, "no-such-session"], { now: NOW }, db),
+      ({ id }) => id,
+    ),
+    byId(sessions, ({ id }) => id),
+  );
+  assert.deepEqual(await listSessionsById(other, sessionIds, { now: NOW }, db), []);
 });
 
 // --- helpers ----------------------------------------------------------------------------------

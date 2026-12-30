@@ -109,7 +109,7 @@ export const PII_TYPES = [
     placeholder: "CITY",
     partial: "label",
     found: "field",
-    example: '{"city": "Madrid"}',
+    example: '{"customer": {"city": "Madrid"}}',
   },
   {
     id: "DATE_OF_BIRTH",

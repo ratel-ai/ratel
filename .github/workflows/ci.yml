@@ -235,7 +235,10 @@ jobs:
         run: pnpm install --frozen-lockfile --filter @ratel/platform... --filter @ratel/ee...
       - name: Route types
         run: pnpm --filter @ratel/platform exec next typegen
+      # The app's types need more than the 4 GB that Node takes by default on this runner.
       - name: Typecheck
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
         run: |
           pnpm --filter @ratel/platform typecheck
           pnpm --filter @ratel/mcp-apps typecheck
@@ -340,9 +343,9 @@ jobs:
   # worker, two batches with the same trace events at once, and the turn build racing an open
   # ingest, and the demo seed replacing a project while a job writes for it (two connections,
   # which PGlite does not have).
-  # Each test file runs once per Kafka client (ADR-0031, `TEST_KAFKA_CLIENT`) until KafkaJS goes.
+  # The Kafka client is `@confluentinc/kafka-javascript` (ADR-0031).
   kafka-ingest:
-    name: kafka-ingest (${{ matrix.client }}, ${{ matrix.shard }}/2)
+    name: kafka-ingest (${{ matrix.shard }}/2)
     needs: [changes, passed-legs]
     if: ${{ (needs.changes.outputs.platform == 'true' || github.event_name != 'pull_request') && !contains(fromJSON(needs.passed-legs.outputs.passed || '[]'), 'kafka-ingest') }}
     runs-on: ubuntu-latest
@@ -350,7 +353,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        client: [kafkajs, confluent]
         shard: [1, 2]
     services:
       postgres:
@@ -390,7 +392,6 @@ jobs:
         env:
           NODE_OPTIONS: --import=${{ github.workspace }}/web/scripts/report-before-exit.mjs
           TEST_KAFKA_BROKERS: localhost:9092
-          TEST_KAFKA_CLIENT: ${{ matrix.client }}
           TEST_POSTGRES_URL: postgres://ratel@localhost:5432/ratel
           TEST_CLICKHOUSE_URL: http://ratel:ratel@localhost:8123
         run: >

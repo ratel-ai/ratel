@@ -7,6 +7,7 @@ import type {
   StartRunOptions,
   StartRunResult,
 } from "@/lib/views/sandboxes";
+import { newestByName, onlyByIdRefusal } from "@/lib/views/sandboxes/domain/by-name";
 import { EVAL_TRIAL_PREFIX } from "@/lib/views/sandboxes/domain/run";
 import type { VersionStatus } from "@/lib/views/sandboxes/domain/version";
 import { refusedParam } from "@/lib/views/sandboxes/run-form";
@@ -24,7 +25,16 @@ import {
   type TrialOutcome,
   unscored,
 } from "./domain/experiment";
-import { type JudgeOutcome, scoreTrial, type TrialRecord } from "./domain/score";
+import { MAX_PROVIDER_FAILURES, nextTryAt, withFailure } from "./domain/outage";
+import { needsExpected } from "./domain/predefined-scorers";
+import {
+  hasExpectedAnswer,
+  type JudgeOutcome,
+  NO_EXPECTED_ANSWER,
+  scoreTrial,
+  type TrialRecord,
+} from "./domain/score";
+import { isMcpTarget, type McpTarget, SANDBOX_TARGET } from "./domain/target";
 import { type JudgeDeps, judgeTrial } from "./judge";
 import type { CaseStore } from "./ports/case-store";
 import type { DatasetStore } from "./ports/dataset-store";
@@ -51,6 +61,26 @@ export type SandboxPort = {
   missingSecrets?: (projectId: string, version: SandboxVersionSummary) => Promise<string[]>;
 };
 
+/**
+ * How the runs of an MCP server start and end. It has the shape of {@link SandboxPort} where an
+ * experiment uses it, so the trials, the scorers and the limits are the same.
+ */
+export type McpServerPort = {
+  /** The version of the image that a run of the server takes, or why it cannot run. */
+  runtime(
+    subject: UsageSubject,
+    target: McpTarget,
+    asked: string | undefined,
+  ): Promise<
+    { ok: true; version: SandboxVersionSummary } | Extract<StartExperimentResult, { ok: false }>
+  >;
+  runs(target: McpTarget): Pick<SandboxPort, "startRun" | "getRun">;
+  /** Whether a person of the project chose that Ratel may use the text of its traces in these evals. */
+  mayUseTraces(projectId: string): Promise<boolean>;
+  /** Whether one of these rows is a copy of a trace. */
+  hasTraceRows(projectId: string, versionIds: readonly string[]): Promise<boolean>;
+};
+
 export type ExperimentDeps = {
   experiments: ExperimentStore;
   cases: Pick<CaseStore, "list">;
@@ -60,6 +90,8 @@ export type ExperimentDeps = {
   /** The traces that a query dataset resolves when a run starts. */
   traces: TraceSource;
   sandboxes: SandboxPort;
+  /** Absent: no eval of an MCP server runs. */
+  mcpServers?: McpServerPort;
   judge: JudgeDeps;
   now: () => Date;
 };
@@ -103,6 +135,16 @@ export type StartExperimentResult =
        * still building: its status. A push does not help it, so a tool says no person's step.
        */
       versionStatus?: VersionStatus;
+      /**
+       * Set on `not_ready` when the ready versions are all of pull requests or other branches: the
+       * message says the two ways on, and a plain push is not one of them.
+       */
+      onlyById?: true;
+      /**
+       * Set when the eval runs on an MCP server: its id, and what a person does on its page. Null:
+       * an agent or a new run lifts the refusal. The steps of a sandbox do not help a server.
+       */
+      server?: { id: string; personStep: string | null };
     };
 export type StartRefusal =
   | "sandboxes_off"
@@ -128,9 +170,14 @@ export const CLAIM_STOPPED_MS = 10 * 60_000;
 export const MAX_RUNNING_EXPERIMENTS = 10;
 /**
  * The longest time that the VM start budgets of a minute and an hour hold a trial back. Each step
- * of the drain tries the start again. After this time the trial is invalid, with the limit name.
+ * of the run tries the start again. After this time the trial is invalid, with the limit name.
  */
 export const MAX_START_WAIT_MS = 30 * 60_000;
+/**
+ * The scorings of one trial. A failed one starts again when its claim ends, so 3 tries take 20
+ * minutes: enough for a short failure of the database, and a judge is paid 3 times at most.
+ */
+export const MAX_SCORING_TRIES = 3;
 /** The VM start budgets that free a unit in a short time: a refusal waits, not ends the trial. */
 const WAITING_LIMITS: readonly string[] = [
   "sandbox_account_vm_starts_per_minute",
@@ -213,6 +260,7 @@ export async function startExperiment(
     datasetId: null,
     variants: [],
     changes: {},
+    target: SANDBOX_TARGET,
     sandboxVersionId: version.id,
     sandboxName: version.name,
     name: name ?? null,
@@ -252,6 +300,10 @@ export function advanceExperiment(
   deps: ExperimentDeps,
   deadline: Date | null = null,
 ): Promise<{ started: number; finished: number; closed: boolean }> {
+  // Left for a process that has the servers: this one would close its trials as invalid.
+  if (isMcpTarget(experiment.target) && !deps.mcpServers) {
+    return Promise.resolve({ started: 0, finished: 0, closed: false });
+  }
   const attributes = {
     "project.id": experiment.projectId,
     "eval.experiment_id": experiment.id,
@@ -269,11 +321,12 @@ export function advanceExperiment(
         unscored("invalid", "The start was interrupted."),
       );
       const late = () => deadline !== null && deps.now() > deadline;
+      const vm: VmOfRun = { starts: false, upSince: null };
       const running = await experiments.listRunningTrials(experiment.id, OPEN_TRIALS);
       await inParallel(running, async (trial) => {
         if (late()) return;
         try {
-          if (await finishTrial(experiment, trial, deps)) finished += 1;
+          if (await finishTrial(experiment, trial, vm, deps)) finished += 1;
         } catch (error) {
           // The claim ends after a time, and the next step tries again.
           logger.error(
@@ -283,12 +336,9 @@ export function advanceExperiment(
         }
       });
       const mayStart = !late() && (await deps.sandboxes.enabled(experiment.projectId));
-      const starts = mayStart
-        ? await experiments.claimStarts(experiment, OPEN_TRIALS, deps.now())
-        : [];
-      await inParallel(starts, (trial) => startTrial(experiment, trial, deps));
+      const started = mayStart ? await startTrials(experiment, vm, deps) : 0;
       const closed = await experiments.close(experiment.id, deps.now());
-      return { started: starts.length, finished, closed };
+      return { started, finished, closed };
     },
     { attributes },
   );
@@ -328,7 +378,8 @@ export async function scoreRun(
     })),
     costUsd: record.costUsd,
     durationMs: record.durationMs,
-    traceId: run.traceId ?? result.traceId,
+    // A run of an MCP server has no trace.
+    traceId: run.traceId ?? (result.traceId || null),
   };
   if (run.status !== "completed") {
     const error = result.error
@@ -339,8 +390,14 @@ export async function scoreRun(
   const scorers = experiment.scorerSnapshots[trial.caseVersionId] ?? [];
   const judged = new Map<string, JudgeOutcome>();
   // At the same time: a trial has a few judges, and each one can wait for its model.
-  const judges = scorers.map(async ({ id, definition }) => {
+  const judges = scorers.map(async ({ id, definition, ref }) => {
     if (definition.kind !== "judge") return;
+    const compares = ref?.source === "predefined" && needsExpected(ref.key);
+    if (compares && !hasExpectedAnswer(version.expectedOutput)) {
+      const reason = NO_EXPECTED_ANSWER;
+      judged.set(id, { status: "not_scored", code: "no_expected_answer", reason });
+      return;
+    }
     const outcome = await judgeTrial(
       experiment,
       {
@@ -348,7 +405,10 @@ export async function scoreRun(
         input: version.input,
         earlierTurns: version.earlierTurns,
         expectedOutput: version.expectedOutput,
-        output: record.output,
+        // The answer to a task can quote text of the server. As JSON it is one line, so it cannot
+        // look like another part of what the judge reads.
+        output:
+          experiment.target.kind === "mcp_task" ? JSON.stringify(record.output) : record.output,
         toolCalls: record.toolCalls,
       },
       deps.judge,
@@ -356,22 +416,62 @@ export async function scoreRun(
     judged.set(id, outcome);
   });
   await Promise.all(judges);
-  const score = scoreTrial(record, scorers, judged);
+  const score = scoreTrial(record, scorers, judged, version.expectedOutput);
   return { ...base, result: score.result, reason: score.invalidReason, scorers: score.scorers };
 }
 
+/**
+ * Starts the next trials until there is no place. The first one goes alone: a run steps every few
+ * seconds, and most steps find its VM full. Such a step costs one claim and one refused start.
+ *
+ * In an outage of the VM provider one trial tries it, after a pause, and the others wait for its VM.
+ */
+async function startTrials(
+  experiment: Experiment,
+  vm: VmOfRun,
+  deps: ExperimentDeps,
+): Promise<number> {
+  const { experiments } = deps;
+  const outage = await experiments.outageOf(experiment.id);
+  const vmIsUp = outage && vm.upSince && vm.upSince > outage.failedAt;
+  const oneTry = outage !== null && !vmIsUp;
+  if (oneTry && (vm.starts || deps.now() < nextTryAt(outage))) return 0;
+  const tried = new Set<string>();
+  let full = false;
+  for (const limit of [1, OPEN_TRIALS]) {
+    if (full) break;
+    const claimed = await experiments.claimStarts(experiment, OPEN_TRIALS, deps.now(), limit);
+    await inParallel(claimed, async (trial) => {
+      tried.add(trial.id);
+      if (full) return experiments.releaseStart(trial.id);
+      const refused = await startTrial(experiment, trial, deps);
+      if (refused === "ended" || (refused === "started" && !oneTry)) return;
+      full = true;
+      // The trials that would start now wait from the same time, so they also end at the same time.
+      if (refused === "waiting") {
+        await experiments.holdStarts(experiment.id, OPEN_TRIALS, deps.now());
+      }
+    });
+  }
+  return tried.size;
+}
+
+/**
+ * `ended`: the trial is invalid. `full` and `waiting`: the trial went back, and no other trial of the run can start now. A trial
+ * that is `waiting` needs a new VM, and a start budget has none.
+ */
 async function startTrial(
   experiment: Experiment,
   trial: Trial,
   deps: ExperimentDeps,
-): Promise<void> {
+): Promise<"started" | "ended" | "full" | "waiting"> {
   const { projectId, organizationId } = experiment;
   let sandboxRunId: string | undefined;
   try {
     const version = await deps.experiments.caseVersion(trial.caseVersionId);
     if (!version) throw new Error("the case version is missing");
     // The earlier turns are part of the input, not of the params.
-    const started = await deps.sandboxes.startRun(
+    const started = await runsOf(experiment, deps).startRun(
       experiment.sandboxVersionId,
       runInputOf(version),
       {
@@ -387,7 +487,8 @@ async function startTrial(
     );
     if (started.ok) {
       sandboxRunId = started.run.id;
-      return await deps.experiments.markRunning(trial.id, sandboxRunId);
+      await deps.experiments.markRunning(trial.id, sandboxRunId);
+      return "started";
     }
     // A place gets free when a run ends.
     if (
@@ -396,14 +497,16 @@ async function startTrial(
         started.limit === "sandbox_concurrent_instances" &&
         started.max > 0)
     ) {
-      return await deps.experiments.releaseStart(trial.id);
+      await deps.experiments.releaseStart(trial.id);
+      return "full";
     }
     // A unit of the budget of a minute or an hour gets free soon. The daily limits do not change
     // in the time of a run.
     if (started.reason === "limit_reached" && WAITING_LIMITS.includes(started.limit)) {
       const since = trial.startWaitingSince;
       if (!since || deps.now().getTime() - since.getTime() <= MAX_START_WAIT_MS) {
-        return await deps.experiments.releaseStart(trial.id, deps.now());
+        await deps.experiments.releaseStart(trial.id, deps.now());
+        return "waiting";
       }
     }
     const why =
@@ -422,26 +525,78 @@ async function startTrial(
       unscored("invalid", reason, sandboxRunId ? { sandboxRunId } : {}),
     );
   }
+  return "ended";
 }
 
-/** Scores a trial whose run ended. False when the run has not ended, or another process has it. */
+/** Where the trials of an experiment run. */
+function runsOf(
+  { target }: Pick<Experiment, "target">,
+  deps: Pick<ExperimentDeps, "sandboxes" | "mcpServers">,
+): Pick<SandboxPort, "startRun" | "getRun"> {
+  if (!isMcpTarget(target)) return deps.sandboxes;
+  if (!deps.mcpServers) throw new Error("evals of MCP servers are not wired");
+  return deps.mcpServers.runs(target);
+}
+
+/** What a step sees of the VM of the run, in the sandbox runs that go on. */
+type VmOfRun = {
+  /** A sandbox run waits for its VM. */
+  starts: boolean;
+  /** The last time that a VM took a sandbox run. The agent can still fail to start in it. */
+  upSince: Date | null;
+};
+
+/** Scores a trial whose run ended. False when the trial goes on, or another process has it. */
 async function finishTrial(
   experiment: Experiment,
   trial: Trial,
+  vm: VmOfRun,
   deps: ExperimentDeps,
 ): Promise<boolean> {
   const { projectId } = experiment;
-  const run = trial.sandboxRunId
-    ? await deps.sandboxes.getRun(projectId, trial.sandboxRunId)
-    : null;
-  if (run?.status === "queued" || run?.status === "running") return false;
-  if (!(await deps.experiments.claimScoring(trial.id, deps.now()))) return false;
-  const version = await deps.experiments.caseVersion(trial.caseVersionId);
-  const outcome =
-    run && version
-      ? await scoreRun(experiment, trial, version, run, deps)
-      : unscored("invalid", "The sandbox run is not there.");
-  await deps.experiments.finish(trial.id, outcome);
+  const read = await readRun(experiment, trial, deps);
+  if (read.ok && read.run?.status === "queued") {
+    vm.starts = true;
+    return false;
+  }
+  if (read.ok && read.run?.status === "running") {
+    const { startedAt } = read.run;
+    if (startedAt && (!vm.upSince || startedAt > vm.upSince)) vm.upSince = startedAt;
+    return false;
+  }
+  const tries = await deps.experiments.claimScoring(trial, deps.now());
+  if (tries === null) return false;
+  let outcome: TrialOutcome;
+  try {
+    if (!read.ok) throw read.error;
+    if (tries > MAX_SCORING_TRIES) {
+      outcome = unscored("invalid", `The scoring was interrupted ${MAX_SCORING_TRIES} times.`);
+    } else if (read.run?.notStarted || read.run?.errorCode === "provider_refused") {
+      const ended = await endOfUnstarted(experiment, trial, read.run, deps);
+      if (!ended) return false;
+      outcome = ended;
+    } else {
+      const { startedAt } = read.run ?? {};
+      if (startedAt) await deps.experiments.providerWorked(experiment.id, startedAt);
+      const version = await deps.experiments.caseVersion(trial.caseVersionId);
+      outcome =
+        read.run && version
+          ? await scoreRun(experiment, trial, version, read.run, deps)
+          : unscored("invalid", "The sandbox run is not there.");
+    }
+    await deps.experiments.finish(trial.id, outcome);
+  } catch (error) {
+    // The claim ends after a time, and a later step tries again.
+    if (tries < MAX_SCORING_TRIES) throw error;
+    logger.error(
+      { project_id: projectId, trial_id: trial.id, err: error },
+      "eval trial not scored, and not tried again",
+    );
+    // Only the kind: the text of an error can quote the trial.
+    const kind = error instanceof Error ? error.constructor.name : typeof error;
+    outcome = unscored("invalid", `The scoring failed ${tries} times (${kind}).`);
+    await deps.experiments.finish(trial.id, outcome);
+  }
   logger.info(
     {
       project_id: projectId,
@@ -452,6 +607,63 @@ async function finishTrial(
     "eval trial finished",
   );
   return true;
+}
+
+/** A read that fails counts as a scoring that fails, so it does not keep the trial open for ever. */
+async function readRun(
+  experiment: Experiment,
+  trial: Trial,
+  deps: ExperimentDeps,
+): Promise<{ ok: true; run: SandboxRun | null } | { ok: false; error: unknown }> {
+  if (!trial.sandboxRunId) return { ok: true, run: null };
+  try {
+    const run = await runsOf(experiment, deps).getRun(experiment.projectId, trial.sandboxRunId);
+    return { ok: true, run };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
+/**
+ * The outcome of a trial whose agent did not start, or null when the trial went back and starts
+ * again. In an outage, the trials that did not start end with it: after the last try, or when the
+ * provider refuses the account. Each one could else take a try of its own, and a run of thousands of
+ * trials would stay open for days.
+ */
+async function endOfUnstarted(
+  experiment: Experiment,
+  trial: Trial,
+  run: SandboxRun,
+  deps: ExperimentDeps,
+): Promise<TrialOutcome | null> {
+  const { experiments } = deps;
+  const read = await experiments.outageOf(experiment.id);
+  const why = run.reason ?? "The run has no result.";
+  const { traceId } = run;
+  let outcome = unscored("invalid", `${run.status}: ${why}`, { traceId });
+  if (run.notStarted) {
+    const next = withFailure(read, run.finishedAt ?? deps.now());
+    if (next) await experiments.setOutage(experiment.id, read, next);
+    const failures = next?.failures ?? read?.failures ?? 0;
+    if (failures < MAX_PROVIDER_FAILURES) {
+      await experiments.startAgain(trial);
+      return null;
+    }
+    outcome = unscored("invalid", `No machine started in ${failures} tries. ${why}`, { traceId });
+  }
+  const ended = read
+    ? await experiments.endPending(experiment.id, { ...outcome, traceId: null })
+    : 0;
+  logger.warn(
+    {
+      project_id: experiment.projectId,
+      experiment_id: experiment.id,
+      trial_id: trial.id,
+      ended_trials: ended,
+    },
+    "eval trial got no machine",
+  );
+  return outcome;
 }
 
 /**
@@ -486,14 +698,20 @@ function chooseEvals(
   sandboxName: string,
 ): { ok: true; evals: EvalDefinition[] } | Extract<StartExperimentResult, { ok: false }> {
   const ofSandbox = (one: EvalDefinition) => {
-    const wanted = currentVersion(one).sandboxName;
-    return wanted === null || wanted === sandboxName;
+    const { target, sandboxName: wanted } = currentVersion(one);
+    return !isMcpTarget(target) && (wanted === null || wanted === sandboxName);
   };
   if (names === undefined) return { ok: true, evals: all.filter(ofSandbox) };
   const evals: EvalDefinition[] = [];
   for (const wanted of new Set(names)) {
     const found = all.find((one) => one.name === wanted || one.id === wanted);
     if (!found) return refused("not_found", `There is no eval named "${wanted}".`);
+    if (isMcpTarget(currentVersion(found).target)) {
+      return refused(
+        "wrong_sandbox",
+        `The eval "${found.name}" runs an MCP server, not a sandbox. Start a run of that eval.`,
+      );
+    }
     if (!ofSandbox(found)) {
       const other = currentVersion(found).sandboxName;
       return refused(
@@ -572,9 +790,7 @@ async function findVersion(
   const ofRun = sandbox ?? sandboxOfEvals(all, names);
   if (ofRun !== null && typeof ofRun === "object") return ofRun;
   const versions = await sandboxes.listVersions(projectId, LATEST_OF);
-  const version = versions.find(
-    ({ status, name }) => status === "ready" && (ofRun === null || name === ofRun),
-  );
+  const version = newestByName(versions, ofRun);
   if (version) return { ok: true, version };
   return notReady(projectId, ofRun, versions, { sandboxes });
 }
@@ -636,7 +852,8 @@ export function versionNotReady(
 }
 
 /**
- * The refusal when no version of the sandbox (or of the project, with no sandbox) is ready. When the
+ * The refusal when a run by name finds no version of the sandbox (or of the project, with no
+ * sandbox). When all ready versions are of pull requests or other branches, it names them. When the
  * newest version failed and needs secrets that are not set, it names them: a push alone does not
  * help, a person sets them first. Names only, never a value. `versions` is newest first.
  */
@@ -646,7 +863,10 @@ export async function notReady(
   versions: readonly SandboxVersionSummary[],
   deps: Pick<ExperimentDeps, "sandboxes">,
 ): Promise<Extract<StartExperimentResult, { ok: false }>> {
-  const newest = versions.find(({ name }) => sandbox === null || name === sandbox);
+  // A version of a pull request is not the one to wait for or to repair.
+  const newest = versions.find(
+    ({ name, onlyById }) => !onlyById && (sandbox === null || name === sandbox),
+  );
   const unset = newest?.status === "failed" ? await missingSecrets(projectId, newest, deps) : null;
   if (unset?.secrets && unset.sandbox) {
     return {
@@ -658,6 +878,8 @@ export async function notReady(
     };
   }
   if (newest && BUILDING.has(newest.status)) return versionNotReady(newest, "newest");
+  const unmerged = onlyByIdRefusal(versions, sandbox);
+  if (unmerged) return { ...refused("not_ready", unmerged), onlyById: true };
   return sandbox === null
     ? refused("not_ready", "No sandbox version is ready. Push one first.")
     : refused("not_ready", `No version of the sandbox ${sandbox} is ready. Push one first.`);

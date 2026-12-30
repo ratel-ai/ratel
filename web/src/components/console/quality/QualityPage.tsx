@@ -1,4 +1,6 @@
-import type { ReactNode } from "react";
+import { cache, type ReactNode, Suspense } from "react";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
+import { dbConfigured } from "@/lib/platform/db/request";
 import { entitled, loadQualityContext, type QualityContext } from "@/lib/views/quality/context";
 import { loadDescriptions } from "@/lib/views/quality/load-descriptions";
 import { loadExperiments } from "@/lib/views/quality/load-experiments";
@@ -22,7 +24,9 @@ import { DescriptionsView } from "./DescriptionsView";
 import { ExperimentsView } from "./ExperimentsView";
 import { RunMenu, WindowMenu } from "./HeaderControls";
 import { MissesView } from "./MissesView";
-import { HeadlineLine, QualityFrame } from "./QualityFrame";
+import { HeadlineLine, HeadlinePlaceholder, HeadlineSpace, QualityTabs } from "./QualityFrame";
+import { QualityActionsSkeleton } from "./QualitySkeleton";
+import { QualityTabsSkeleton } from "./QualityTabsSkeleton";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -31,74 +35,130 @@ function single(value: string | string[] | undefined): string | null {
   return first ? first : null;
 }
 
+/** What a Quality page's route hands its header parts and its body. */
+export type QualityRoute = {
+  params: Promise<{ projectId: string }>;
+  searchParams: Promise<SearchParams>;
+};
+
 /**
- * One Quality tab, loaded and framed. Every tab shares the header (title, the
- * headline share, the window and the run menu), so each reads the header's
- * data alongside its own. The rewrites an analysis drafts live on
- * Descriptions, whose tab counts the ones waiting.
+ * One Quality tab's reads, once per request (React `cache`): the header's parts (the headline,
+ * the menus, the tab counts) and the body each ask here, in their own Suspense, for the same
+ * reads. Keyed on the route's `searchParams` promise, the same object for every part of a request.
+ * Null without a database. The rewrites an analysis drafts live on Descriptions, whose tab counts
+ * the ones waiting.
  */
-export async function QualityPage({
-  projectId,
-  tab,
-  searchParams,
-}: {
-  projectId: string;
-  tab: QualityTab;
-  searchParams: SearchParams;
-}) {
-  const context = await loadQualityContext(projectId, tab, searchParams);
-  const { project, window, search } = context;
-  const unlocked = context.sources.matchQuality && entitled(context);
-  const state = await loadRunState(context);
-  const evidence = unlocked
-    ? await loadQualityEvidence({ projectId: project.id, window, run: state.run })
-    : null;
+const readQuality = cache(
+  async (projectId: string, tab: QualityTab, searchParamsPromise: Promise<SearchParams>) => {
+    if (!(await dbConfigured())) return null;
+    const searchParams = await searchParamsPromise;
+    const context = await loadQualityContext(projectId, tab, searchParams);
+    const { project, window } = context;
+    const unlocked = context.sources.matchQuality && entitled(context);
+    const state = await loadRunState(context);
+    const evidence = unlocked
+      ? await loadQualityEvidence({ projectId: project.id, window, run: state.run })
+      : null;
+    const path = qualityTabHref(project.id, tab);
+    const experiment = tab === "experiments" ? single(searchParams.experiment) : null;
+    const keep: Record<string, string | null> = { experiment };
+    return { context, state, evidence, unlocked, path, keep, experiment, searchParams };
+  },
+);
 
-  const path = qualityTabHref(project.id, tab);
-  const experiment = tab === "experiments" ? single(searchParams.experiment) : null;
-  const keep: Record<string, string | null> = { experiment };
-  const body = await tabBody({
-    tab,
-    context,
-    state,
-    evidence,
-    unlocked,
-    path,
-    keep,
-    experiment,
-    tool: single(searchParams.tool),
-  });
+type QualityPart = { projectId: string; tab: QualityTab; searchParams: Promise<SearchParams> };
 
+/**
+ * The header's description: the headline share, when match quality is on and on the plan; else
+ * its room, so the header does not move.
+ */
+export async function QualityHeadline({ projectId, tab, searchParams }: QualityPart) {
+  const read = await readQuality(projectId, tab, searchParams);
+  if (!read?.unlocked || !read.evidence) return <HeadlineSpace />;
+  const { evidence, context } = read;
   return (
-    <QualityFrame
-      projectId={project.id}
+    <HeadlineLine
+      headline={evidence.headline}
+      source={evidence.source}
+      windowPhrase={windowPhrase(context.window)}
+      versusPhrase={versusPhrase(context.window)}
+      cut={evidence.cut ? evidence.readLimit : null}
+    />
+  );
+}
+
+/** The header's actions: the time window and the run menu. */
+export async function QualityActions({ projectId, tab, searchParams }: QualityPart) {
+  const read = await readQuality(projectId, tab, searchParams);
+  if (!read) return null;
+  const { context, state, path, keep } = read;
+  return (
+    <>
+      <WindowMenu
+        label={windowLabel(context.window)}
+        options={windowOptions(path, context.window, keep)}
+      />
+      {state.menu ? <RunMenu projectId={context.project.id} model={state.menu} /> : null}
+    </>
+  );
+}
+
+/** The header's tabs, each carrying the window, with the misses and the rewrites waiting. */
+export async function QualityTabCounts({ projectId, tab, searchParams }: QualityPart) {
+  const read = await readQuality(projectId, tab, searchParams);
+  if (!read) return null;
+  const { context, state, evidence } = read;
+  return (
+    <QualityTabs
+      projectId={context.project.id}
       tabs={context.tabs}
-      search={search}
+      search={context.search}
       meta={{
         misses: evidence?.missCount,
         descriptions: state.proposals.filter((proposal) => proposal.status === "pending").length,
       }}
-      headline={
-        unlocked && evidence ? (
-          <HeadlineLine
-            headline={evidence.headline}
-            source={evidence.source}
-            windowPhrase={windowPhrase(window)}
-            versusPhrase={versusPhrase(window)}
-            cut={evidence.cut ? evidence.readLimit : null}
-          />
-        ) : undefined
-      }
-      actions={
-        <>
-          <WindowMenu label={windowLabel(window)} options={windowOptions(path, window, keep)} />
-          {state.menu ? <RunMenu projectId={project.id} model={state.menu} /> : null}
-        </>
-      }
-    >
-      {body}
-    </QualityFrame>
+    />
   );
+}
+
+/**
+ * The data parts of a Quality page's header, each in its own small Suspense with a placeholder of
+ * its size: the page draws the title and crumbs at once and spreads these into `ConsoleHeader`.
+ */
+export function qualityHeaderParts(tab: QualityTab, { params, searchParams }: QualityRoute) {
+  const part = (Part: (props: QualityPart) => Promise<ReactNode>) =>
+    params.then(({ projectId }) => (
+      <Part projectId={projectId} tab={tab} searchParams={searchParams} />
+    ));
+  return {
+    description: <Suspense fallback={<HeadlinePlaceholder />}>{part(QualityHeadline)}</Suspense>,
+    actions: <Suspense fallback={<QualityActionsSkeleton />}>{part(QualityActions)}</Suspense>,
+    tabs: (
+      <Suspense fallback={<QualityTabsSkeleton current={tab} />}>{part(QualityTabCounts)}</Suspense>
+    ),
+  };
+}
+
+/** One Quality tab's body; without a database, the notice. */
+export async function QualityBody({ projectId, tab, searchParams }: QualityPart) {
+  const read = await readQuality(projectId, tab, searchParams);
+  if (!read)
+    return (
+      <DatabaseUnavailableNotice>
+        Quality becomes available once setup finishes.
+      </DatabaseUnavailableNotice>
+    );
+  return tabBody({
+    tab,
+    context: read.context,
+    state: read.state,
+    evidence: read.evidence,
+    unlocked: read.unlocked,
+    path: read.path,
+    keep: read.keep,
+    experiment: read.experiment,
+    tool: single(read.searchParams.tool),
+  });
 }
 
 async function tabBody({

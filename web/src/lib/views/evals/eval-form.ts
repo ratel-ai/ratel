@@ -8,6 +8,7 @@ import {
   MAX_EVAL_TRIALS,
   type ScorerRef,
 } from "./domain/eval";
+import type { EvalTarget } from "./domain/target";
 import type { LibraryEntry } from "./scorer-library";
 
 /**
@@ -19,13 +20,16 @@ import type { LibraryEntry } from "./scorer-library";
 /** A sandbox of the project and its ready versions, the newest first. */
 export type SandboxOption = {
   name: string;
-  versions: Array<{ id: string; label: string; params: ParamSpec[] }>;
+  /** `onlyById`: not what "Newest ready version" runs, a person pins it. */
+  versions: Array<{ id: string; label: string; params: ParamSpec[]; onlyById?: true }>;
 };
 
 export type RuntimeDraft =
   | { kind: "sandbox"; sandboxName: string; version: "latest" | string }
   /** Runs against the production agent: not built yet ("coming soon"). */
-  | { kind: "production" };
+  | { kind: "production" }
+  /** The server of an eval of an MCP server. An edit keeps it. */
+  | { kind: "mcp_server" };
 
 export type DatasetDraft =
   | { kind: "existing"; datasetId: string }
@@ -72,7 +76,8 @@ export type DatasetBody =
 export type NewEvalBody = {
   name: string;
   taskId: string | null;
-  sandboxName: string;
+  /** Null for an eval of an MCP server. */
+  sandboxName: string | null;
   sandboxVersionId: string | null;
   dataset: DatasetBody;
   params: Record<string, string | number | boolean>;
@@ -112,7 +117,7 @@ export function runtimeParams(ctx: FormContext, runtime: RuntimeDraft): ParamSpe
   const sandbox = ctx.sandboxes.find(({ name }) => name === runtime.sandboxName);
   const version =
     runtime.version === "latest"
-      ? sandbox?.versions[0]
+      ? sandbox?.versions.find(({ onlyById }) => !onlyById)
       : sandbox?.versions.find(({ id }) => id === runtime.version);
   return version?.params ?? [];
 }
@@ -204,6 +209,7 @@ export function checkEvalDraft(draft: EvalDraft, ctx: FormContext): Checked<NewE
 }
 
 function checkRuntime(runtime: RuntimeDraft, ctx: FormContext, errors: Errors) {
+  if (runtime.kind === "mcp_server") return { sandboxName: null, versionId: null };
   if (runtime.kind === "production") {
     errors.runtime = PRODUCTION_SOON;
     return null;
@@ -340,6 +346,40 @@ export function checkScorers(
     : made;
 }
 
+/**
+ * One line for a chosen scorer that needs an expected answer, for `rows` that have none ("Trace
+ * rows"), or null. It informs the person and refuses nothing. A gating scorer comes first, because
+ * it makes the trial invalid.
+ */
+export function expectedAnswerNote(
+  picks: readonly ScorerPick[],
+  library: readonly LibraryEntry[],
+  rows: string,
+): string | null {
+  const names = new Map(
+    library
+      .filter(({ needsExpected }) => needsExpected)
+      .map((entry) => [libraryKey(entry), entry.name]),
+  );
+  const chosen = picks.filter(({ key }) => names.has(key));
+  const pick = chosen.find(({ gating }) => gating) ?? chosen[0];
+  if (!pick) return null;
+  const result = pick.gating ? "makes them invalid" : "does not score them";
+  return `${rows} have no expected answer: "${names.get(pick.key)}" ${result}.`;
+}
+
+/**
+ * Whether a query finds the rows of the dataset in the traces, so they have no expected answer. The
+ * rows of a fixed dataset can have one.
+ */
+export function rowsFromTraces(
+  dataset: DatasetDraft,
+  datasets: ReadonlyArray<{ id: string; fromTraces: boolean }>,
+): boolean {
+  if (dataset.kind !== "existing") return true;
+  return datasets.some(({ id, fromTraces }) => id === dataset.datasetId && fromTraces);
+}
+
 /** The key of an entry of the scorer library in the picker. */
 export function libraryKey(entry: Pick<LibraryEntry, "source" | "id">): string {
   return `${entry.source}:${entry.id}`;
@@ -442,6 +482,8 @@ export type RunDraft = {
 /** What the eval runs with, unless a run changes it. */
 export type RunDefaults = {
   datasetId: string;
+  /** What the eval runs. A run of an MCP server takes no trace turns and has no params. */
+  target: EvalTarget;
   sandboxName: string | null;
   /** The pinned version of the eval. Null: the newest ready version. */
   versionId: string | null;

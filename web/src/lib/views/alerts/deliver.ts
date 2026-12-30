@@ -6,6 +6,7 @@ import { projects } from "@/lib/platform/projects/schema";
 import type { AlertNotice, AlertNotifier, NoticeOutcome } from "@/lib/views/alerts/notifier";
 import { storedQuery } from "@/lib/views/alerts/parse-rule";
 import { alertEvents, alertRules } from "@/lib/views/alerts/schema";
+import { alertIncidents } from "@/lib/views/incidents/schema";
 
 type Db = ReturnType<typeof getDb>;
 
@@ -72,6 +73,7 @@ export async function deliverAlerts(
         .update(alertEvents)
         .set({ delivery, claimedAt: null, sentTo: outcome.sentTo, error: outcome.error })
         .where(eq(alertEvents.id, notice.eventId));
+      if (outcome.followUp) await followUp(outcome.followUp, notice);
       if (delivery === "sent") result.sent += 1;
       else if (delivery === "pending") result.retrying += 1;
       else result.failures.push({ projectId: notice.projectId, ruleId: notice.ruleId, attempts });
@@ -86,8 +88,14 @@ async function pendingEvents(
   now: Date,
   seen: ReadonlySet<string>,
 ): Promise<{ notice: AlertNotice }[]> {
+  // The incident a fire opened or a recovery resolved: by the event ids it keeps (both indexed).
+  const incidentId = sql<string | null>`(
+    select ${alertIncidents.id} from ${alertIncidents}
+    where ${alertIncidents.fireEventId} = ${alertEvents.id}
+      or ${alertIncidents.recoveryEventId} = ${alertEvents.id}
+    limit 1)`;
   const rows = await db
-    .select({ event: alertEvents, rule: alertRules, projectName: projects.name })
+    .select({ event: alertEvents, rule: alertRules, projectName: projects.name, incidentId })
     .from(alertEvents)
     .innerJoin(alertRules, eq(alertRules.id, alertEvents.ruleId))
     .innerJoin(projects, eq(projects.id, alertRules.projectId))
@@ -100,7 +108,7 @@ async function pendingEvents(
     )
     .orderBy(alertEvents.at, alertEvents.id)
     .limit(BATCH);
-  return rows.flatMap(({ event, rule, projectName }) =>
+  return rows.flatMap(({ event, rule, projectName, incidentId }) =>
     event.notice
       ? {
           notice: {
@@ -117,6 +125,7 @@ async function pendingEvents(
             value: event.value,
             at: event.at,
             sentTo: event.sentTo,
+            incidentId,
           },
         }
       : [],
@@ -158,6 +167,17 @@ async function attempt(
     const error = err instanceof Error ? err.name : "unknown";
     logger.error({ error, rule_id: notice.ruleId, attempts }, "alert message failed");
     return { sentTo: [...notice.sentTo], error: "The message could not be sent." };
+  }
+}
+
+/** After the record: a failure is a log line, and the message stays as it was recorded. */
+async function followUp(run: () => Promise<void>, notice: AlertNotice): Promise<void> {
+  try {
+    await run();
+  } catch (err) {
+    // The type only, as for a send.
+    const error = err instanceof Error ? err.name : "unknown";
+    logger.warn({ error, rule_id: notice.ruleId }, "alert follow-up failed");
   }
 }
 

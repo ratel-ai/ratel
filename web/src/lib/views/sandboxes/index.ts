@@ -10,6 +10,7 @@ import * as runs from "./runs";
 import { type SecretSource, secretSources } from "./secret-values";
 
 /** The public interface of the module: other modules import only this file. */
+export { newestByName, onlyByIdRefusal, runsByName } from "./domain/by-name";
 export type { RatelYaml } from "./domain/config";
 export type { SmokeResult } from "./domain/contract";
 export type { VersionOrigin } from "./domain/origin";
@@ -25,7 +26,7 @@ export { olderOfOriginIds, repeatedVersionIds, versionLabel } from "./version-la
 /** A version as another module reads it. */
 export type SandboxVersionSummary = Pick<
   SandboxVersion,
-  "id" | "projectId" | "sandboxId" | "name" | "git" | "status" | "createdAt"
+  "id" | "projectId" | "sandboxId" | "name" | "git" | "origin" | "onlyById" | "status" | "createdAt"
 > & {
   tools: ReadonlyArray<{ name: string; sideEffect: boolean }>;
   /** The params that `ratel.yaml` declares. */
@@ -44,6 +45,7 @@ export type SandboxVersionDetail = Pick<
   | "name"
   | "git"
   | "origin"
+  | "onlyById"
   | "status"
   | "reason"
   | "config"
@@ -64,12 +66,14 @@ export function getRun(projectId: string, runId: string): Promise<SandboxRun | n
   return runs.getRun(projectId, runId, runDeps());
 }
 
-/** The newest first. */
+/** The newest first, always with the version of each sandbox that a run by name takes. */
 export async function listSandboxVersions(
   projectId: string,
   limit: number,
 ): Promise<SandboxVersionSummary[]> {
-  const versions = await createDrizzleVersionStore(getDb()).list(projectId, limit);
+  const versions = await createDrizzleVersionStore(getDb()).list(projectId, limit, {
+    newestReadyOfEach: true,
+  });
   return versions.map(summary);
 }
 
@@ -81,12 +85,17 @@ export async function getSandboxVersion(
   return version ? summary(version) : null;
 }
 
-/** The newest first, with the configuration and the smoke check of each version. */
+/**
+ * The newest first, with the configuration and the smoke check of each version. `sandboxName`: only
+ * the versions of that sandbox.
+ */
 export async function listSandboxVersionDetails(
   projectId: string,
   limit: number,
+  sandboxName?: string,
 ): Promise<SandboxVersionDetail[]> {
-  const versions = await createDrizzleVersionStore(getDb()).list(projectId, limit);
+  const options = sandboxName === undefined ? {} : { sandboxName };
+  const versions = await createDrizzleVersionStore(getDb()).list(projectId, limit, options);
   return versions.map(detail);
 }
 
@@ -98,7 +107,7 @@ export async function getSandboxVersionDetail(
   return version ? detail(version) : null;
 }
 
-/** The newest version of the sandbox with this name that is ready, or null. */
+/** The version of the sandbox that a run by name takes, or null (`domain/by-name.ts`). */
 export async function newestReadySandboxVersion(
   projectId: string,
   name: string,
@@ -110,18 +119,27 @@ export async function newestReadySandboxVersion(
 /** A tool that does not run live in an eval has side effects: it is simulated or recorded. */
 function summary(version: SandboxVersion): SandboxVersionSummary {
   const { id, projectId, sandboxId, name, git, status, createdAt, config } = version;
+  const { origin = null, onlyById = false } = version;
   const tools = Object.entries(config.tools ?? {}).map(([name, tool]) => ({
     name,
     sideEffect: (tool.mode ?? "simulated") !== "live",
   }));
   const { params } = versionSpec(config);
-  return { id, projectId, sandboxId, name, git, status, createdAt, tools, params };
+  return {
+    ...{ id, projectId, sandboxId, name, git, origin, onlyById, status, createdAt },
+    tools,
+    params,
+  };
 }
 
 function detail(version: SandboxVersion): SandboxVersionDetail {
   const { id, projectId, sandboxId, name, git, status, reason, config, smoke, createdAt } = version;
-  const origin = version.origin ?? null;
-  return { id, projectId, sandboxId, name, git, origin, status, reason, config, smoke, createdAt };
+  const { origin = null, onlyById = false } = version;
+  return {
+    ...{ id, projectId, sandboxId, name, git, origin, onlyById, status, reason, createdAt },
+    config,
+    smoke,
+  };
 }
 
 /**

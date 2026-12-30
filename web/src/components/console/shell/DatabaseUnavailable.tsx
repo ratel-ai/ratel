@@ -11,8 +11,13 @@ export function DatabaseUnavailable({ title, children }: { title: string; childr
     <Page>
       <PageHeader title={title} />
       <PageBody>
-        <Callout title="No database connected yet">{children}</Callout>
+        <DatabaseUnavailableNotice>{children}</DatabaseUnavailableNotice>
       </PageBody>
     </Page>
   );
+}
+
+/** The same notice in a body whose page already draws its header. */
+export function DatabaseUnavailableNotice({ children }: { children: ReactNode }) {
+  return <Callout title="No database connected yet">{children}</Callout>;
 }

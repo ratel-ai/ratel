@@ -88,6 +88,10 @@ test("the library lists the project's scorers, the pre-defined set and the score
     entries.filter(({ source }) => source === "predefined").length,
     PREDEFINED_SCORERS.length,
   );
+  assert.deepEqual(
+    entries.filter(({ needsExpected }) => needsExpected).map(({ id }) => id),
+    ["output_equals_expected", "output_field_equals_expected", "matches_expected"],
+  );
   const fromEval = entries.filter(({ source }) => source === "eval");
   assert.deepEqual(
     fromEval.map(({ name, evalName }) => [name, evalName]),

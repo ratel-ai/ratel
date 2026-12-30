@@ -48,6 +48,8 @@ export type ContainerRun = {
   logs: string;
   /** False when the removal of the container or its files did not run. */
   cleaned: boolean;
+  /** Ratel did not do the work (a rule, a budget): the answer says nothing about what it tests. */
+  notRun?: boolean;
 };
 
 export const DEFAULT_PORT = 8080;
@@ -84,6 +86,14 @@ const COMMAND_TIMEOUT = 124;
 
 const logger = getLogger("sandboxes/container-run");
 
+/** The mark of an error that came before the first command that makes the container. */
+const BEFORE_CONTAINER = Symbol("ratel.sandbox.before_container");
+
+/** True when {@link runContainer} threw this error before the agent could start. */
+export function failedBeforeContainer(error: unknown): boolean {
+  return typeof error === "object" && error !== null && BEFORE_CONTAINER in error;
+}
+
 export async function runContainer(vm: VmSession, input: ContainerRunInput): Promise<ContainerRun> {
   const { config, secrets, filePrefix } = input;
   const port = config.run?.port ?? DEFAULT_PORT;
@@ -103,6 +113,7 @@ export async function runContainer(vm: VmSession, input: ContainerRunInput): Pro
   const run: Run = { ...input, port, files };
   let ran: Ran;
   let cleaned = false;
+  let agentMayRun = false;
   try {
     const envBody = Buffer.from(env);
     await vm.writeSecretFile({ path: files.env, body: envBody, size: envBody.length });
@@ -112,8 +123,14 @@ export async function runContainer(vm: VmSession, input: ContainerRunInput): Pro
       const message = `The image ${run.tag} is not in the VM after ${IMAGE_WAIT_S} s.`;
       ran = { answer: fail("no_health", message), durationMs: 0, logs: "" };
     } else {
+      agentMayRun = true;
       ran = config.run?.mode === "command" ? await commandMode(vm, run) : await httpMode(vm, run);
     }
+  } catch (error) {
+    if (!agentMayRun && error instanceof Error) {
+      Object.defineProperty(error, BEFORE_CONTAINER, { value: true });
+    }
+    throw error;
   } finally {
     cleaned = await clean(vm, run);
   }
@@ -303,7 +320,7 @@ function redactAnswer(answer: ContainerAnswer, hidden: readonly string[]): Conta
 }
 
 /** Each text of a JSON value with the secret values replaced. */
-function redactJson(value: unknown, hidden: readonly string[]): unknown {
+export function redactJson(value: unknown, hidden: readonly string[]): unknown {
   if (typeof value === "string") return redact(value, hidden);
   if (Array.isArray(value)) return value.map((item) => redactJson(item, hidden));
   if (value && typeof value === "object") {

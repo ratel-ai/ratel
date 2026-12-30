@@ -7,6 +7,7 @@ import {
 } from "@/lib/agents/threads/actions";
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
 import { isFixHandoff, isFixPublish, publishedOf } from "@/lib/views/fix-requests/handoff";
+import { SETUP_CARD_REFUSAL, type SetupCard } from "./connect-github";
 import { DEFER_PRESETS, type DeferPreset, deferUntil } from "./defer";
 import {
   type CardResolution,
@@ -19,7 +20,7 @@ import {
   visibleTo,
 } from "./domain";
 import { type CardView, memberCards, view } from "./list";
-import { isCardShortId } from "./prompt";
+import { cardShortId, isCardShortId } from "./prompt";
 import type { CardStore, ResolveResult, UserCardSettings } from "./store";
 import type { Card, CardLinkRow } from "./types";
 
@@ -41,6 +42,8 @@ export type ApplyResult = { ok: true; data: unknown } | { ok: false; message: st
 
 export interface CardActionDeps extends AgentAccessDeps {
   store: CardStore;
+  /** Ratel's own card in the member's list (`connect-github.ts`); absent: none. */
+  setup?: SetupCard;
   audit: Pick<AuditStore, "record">;
   /**
    * Why this approver may not run the card's call, or null when they may (`rights.ts`). Asked
@@ -83,7 +86,15 @@ export async function listAgentCards(raw: unknown, deps: CardActionDeps): Promis
   const access = await authorizeAgent(input.projectId, deps);
   if (!access.ok) return access;
   const { actor, projectId } = access.subject;
-  return { ok: true, ...(await memberCards(deps.store, projectId, actor, deps.now())) };
+  const { setup } = deps;
+  const listed = await memberCards(
+    deps.store,
+    projectId,
+    actor,
+    deps.now(),
+    setup && (() => setup.read(access.subject)),
+  );
+  return { ok: true, ...listed };
 }
 
 /** One card, also one the member skipped, acked or deferred. */
@@ -91,6 +102,7 @@ export async function readAgentCard(raw: unknown, deps: CardActionDeps): Promise
   const input = record(raw);
   const access = await authorizeAgent(input.projectId, deps);
   if (!access.ok) return access;
+  if (namesSetupCard(input.cardId, deps)) return setupView(access.subject, deps);
   const found = await cardIdOf(input.cardId, access.subject, deps);
   if (!found.ok) return found;
   return cardView(access.subject, found.cardId, deps);
@@ -104,6 +116,14 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
   const action = ACTIONS.find((entry) => entry === input.action);
   if (!action) return INVALID;
   const { subject } = access;
+  if (namesSetupCard(input.cardId, deps)) {
+    const shown = await setupView(subject, deps);
+    if (!shown.ok) return shown;
+    if (action !== "skip") return { ok: false, error: SETUP_CARD_REFUSAL };
+    // The member's own choice about Ratel, not about a finding: no memory learns from it.
+    await deps.setup?.dismiss(subject);
+    return setupView(subject, deps);
+  }
   const found = await cardIdOf(input.cardId, subject, deps);
   if (!found.ok) return found;
   const { cardId } = found;
@@ -226,6 +246,18 @@ const SURFACE_WORDS: Record<CardSurface, string> = {
   slack: "in Slack",
   mcp: "through MCP",
 };
+
+/** Whether a request names Ratel's own card, by its full or its short id. */
+function namesSetupCard(raw: unknown, deps: CardActionDeps): boolean {
+  if (!deps.setup || typeof raw !== "string") return false;
+  const id = raw.toLowerCase();
+  return id === deps.setup.id || id === cardShortId(deps.setup.id);
+}
+
+async function setupView(subject: AgentSubject, deps: CardActionDeps): Promise<CardResult> {
+  const card = await deps.setup?.read(subject);
+  return card ? { ok: true, card } : MISSING;
+}
 
 /**
  * The id of the card a request names: a full id as it is, or the one card of the project whose id

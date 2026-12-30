@@ -2,13 +2,23 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { metricQuery } from "@/lib/contracts/query";
-import { seedScores, seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
+import { saveModelPrice } from "@/lib/ingest/model-pricing/store";
+import {
+  seedScores,
+  seedSpans,
+  seedTraceSummaries,
+} from "@/lib/platform/clickhouse/seed/test-support";
 import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { metricSeams, runQuery } from "@/lib/synthesis/metrics/query";
+import {
+  repriceProjectModel,
+  repriceStored,
+  repriceUnpriced,
+} from "@/lib/synthesis/model-pricing/reprice";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate, type RqlGate } from "@/lib/synthesis/rql/run";
 import {
@@ -16,8 +26,11 @@ import {
   type RqlTestClickHouse,
 } from "@/lib/synthesis/rql/tests/clickhouse-support";
 import { formOf, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
+import { listIncidents } from "@/lib/views/incidents/store";
 import { scorersReader } from "@/lib/views/scorers/clickhouse-write";
 import { type AlertActionDeps, changeAlert } from "./actions";
+import { loadAlertSeries } from "./chart";
+import { chartFrame } from "./chart-scene";
 import { deliverAlerts, MAX_ATTEMPTS } from "./deliver";
 import {
   createChannelDestination,
@@ -118,7 +131,12 @@ test("a rule fires once, stays alerting in silence, then recovers with one messa
   );
   assert.deepEqual(
     tracked.filter((event) => event !== "feature.alerts.delivery_failed"),
-    ["feature.alerts.fired", "feature.alerts.recovered"],
+    [
+      "feature.alerts.fired",
+      "feature.alerts.incident_opened",
+      "feature.alerts.recovered",
+      "feature.alerts.incident_resolved",
+    ],
   );
   const history = await store.listAlertEvents(PROJECT, id, db);
   assert.deepEqual(
@@ -130,6 +148,12 @@ test("a rule fires once, stays alerting in silence, then recovers with one messa
     ],
   );
   assert.deepEqual(await store.listAlertEvents(OTHER, id, db), []);
+  // Both messages name the incident, so they link its page.
+  const [incident] = await listIncidents(PROJECT, db);
+  assert.deepEqual(
+    notifier.notices.map(({ incidentId }) => incidentId),
+    [incident.id, incident.id],
+  );
 });
 
 test("F446-1: a trace longer than the window fires once, when its summary is known", async () => {
@@ -270,6 +294,118 @@ test("every rule reads on the alert path: the alert gate, never the interactive 
   }
 });
 
+test("the chart of a fire reads the form's metric on the alert path, by buckets of its step", async () => {
+  await trace(true);
+  await trace(false);
+  await later(10);
+  await trace(true);
+  const entered: string[] = [];
+  const spy = (name: string, gate = createRqlGate(1)): RqlGate => ({
+    enter: (project) => (entered.push(name), gate.enter(project)),
+    wait: (project, ms) => (entered.push(name), gate.wait(project, ms)),
+  });
+  metricSeams.sql = sqlQueryRunner({
+    run: {
+      executor: rql.executor,
+      gate: spy("interactive"),
+      observe: async () => {},
+      organizationOf: async () => ORG,
+    },
+    alertGate: spy("alert"),
+  });
+  try {
+    const form = metric("error_rate", "rate").form;
+    assert.ok(form);
+    const series = await loadAlertSeries(PROJECT, form, chartFrame(5, now));
+    assert.deepEqual(
+      series
+        ?.map(({ at, value }) => [at.toISOString(), value])
+        .sort(([a], [b]) => String(a).localeCompare(String(b))),
+      [
+        ["2026-11-24T09:55:00.000Z", 0.5],
+        ["2026-11-24T10:05:00.000Z", 1],
+      ],
+    );
+    assert.deepEqual(entered, ["alert"]);
+  } finally {
+    useRql();
+  }
+});
+
+for (const [mode, stored, reprice] of [
+  ["backfill:costs", null, () => repriceUnpriced(db)],
+  ["backfill:costs --reprice", "9.000000", () => repriceStored(db)],
+  [
+    "a saved price of the project",
+    "9.000000",
+    async () => {
+      const version = await saveModelPrice(PROJECT, "gpt-4o", { input: 3, output: 3 }, "u", db);
+      return repriceProjectModel(PROJECT, "gpt-4o", version, db);
+    },
+  ],
+] as const)
+  test(`${mode}: a corrected cost of an old trace changes no rule, sends nothing and opens no incident`, async () => {
+    now = new Date();
+    const old = new Date(now.getTime() - 30 * 86_400_000);
+    await testProcessClickHouse()?.client.command({ query: "TRUNCATE TABLE spans" });
+    await seedSpans([
+      {
+        id: "b0000000-0000-4000-8000-000000000001",
+        projectId: PROJECT,
+        traceId: "old",
+        spanId: "s1",
+        name: "chat",
+        kind: 1,
+        spanClass: "llm_call",
+        startedAt: old,
+        endedAt: old,
+        durationMs: 1,
+        statusCode: 2,
+        model: "gpt-4o",
+        inputTokens: 4_000_000,
+        outputTokens: 0,
+        costUsd: stored,
+        attributes: {},
+        receivedAt: old,
+      },
+    ]);
+    await seedTraceSummaries([
+      {
+        projectId: PROJECT,
+        traceId: "old",
+        startedAt: old,
+        durationMs: 1,
+        hasError: true,
+        inputTokens: 4_000_000,
+        outputTokens: 0,
+        costUsd: stored ?? "0",
+        spansMaxReceivedAt: old,
+        updatedAt: old,
+      },
+    ]);
+    const cost = await rule({ query: metric("cost", "sum"), threshold: 5, windowMinutes: 60 });
+    const errors = await rule({ windowMinutes: 60 });
+    const incidents = (await listIncidents(PROJECT, db)).length;
+    const { tick, notifier } = stepper();
+    await tick();
+    const states = async () => [
+      (await store.getAlertRule(PROJECT, cost, db))?.state,
+      (await store.getAlertRule(PROJECT, errors, db))?.state,
+    ];
+    const before = await states();
+
+    assert.equal((await reprice()).spans, 1);
+    now = new Date(Date.now() + 61_000);
+    await tick();
+    assert.deepEqual(await states(), before);
+    assert.deepEqual(notifier.notices, []);
+    const { rows } = await client.query<{ n: number }>(
+      "select count(*)::int as n from alert_events where notice is not null",
+    );
+    assert.equal(rows[0]?.n, 0);
+    assert.equal((await listIncidents(PROJECT, db)).length, incidents);
+  });
+
 test("a rule is not evaluated twice in one tick, nor while it is paused", async () => {
   const id = await rule();
   await trace(true);
@@ -319,7 +455,10 @@ test("a rule whose stored query is malformed needs attention, is skipped with on
   await client.exec("update alert_events set delivery = 'pending' where notice is not null");
   const notifier = memoryNotifier();
   await deliverAlerts(notifier, { now: () => now }, db);
-  assert.match(slackMessage(notifier.notices[0], "https://x").text, /The value is above 0.5/);
+  assert.match(
+    slackMessage(notifier.notices[0], { alert: "https://x", traces: null, incident: null }).text,
+    /The value is above 0.5/,
+  );
 });
 
 test("a scorer metric fires on that scorer's results", async () => {
@@ -383,6 +522,28 @@ test("a failed message is tried again, 3 times at most, and never in two ticks a
     (await store.listAlertEvents(PROJECT, id, db))[0].error ?? "",
     /hooks\.slack/,
   );
+});
+
+test("a message's follow-up (its chart) runs after its sent_to is kept, and its failure changes nothing", async () => {
+  const id = await rule();
+  await trace(true);
+  await evaluate();
+  const seen: unknown[] = [];
+  const notifier: AlertNotifier = {
+    send: async () => ({
+      sentTo: ["channel-1"],
+      error: null,
+      followUp: async () => {
+        const [event] = await store.listAlertEvents(PROJECT, id, db);
+        seen.push([event.delivery, event.sentTo]);
+        throw new Error("upload");
+      },
+    }),
+  };
+  assert.equal((await deliverAlerts(notifier, { now: () => now }, db)).sent, 1);
+  assert.deepEqual(seen, [["sent", ["channel-1"]]]);
+  const [event] = await store.listAlertEvents(PROJECT, id, db);
+  assert.deepEqual([event.delivery, event.error], ["sent", null]);
 });
 
 test("F446-3: a message still pending after a day expires, with a log", async () => {
@@ -666,6 +827,7 @@ function change(input: Record<string, unknown>, over: Partial<AlertActionDeps> =
       isRestricted: async () => false,
       store: bound,
       observe: async () => {},
+      observeIncidentResolved: async () => {},
       ...over,
     },
   );

@@ -107,7 +107,8 @@ export interface DecisionClientConfig {
 /** The feature a decision client logs when its caller names none. */
 export const DEFAULT_DECISION_FEATURE = "decision";
 
-interface ChoiceRequest {
+/** One question as the caller words it. */
+export interface ChoiceRequest {
   input: string;
   instructions: string;
   options: readonly DecisionOption[];

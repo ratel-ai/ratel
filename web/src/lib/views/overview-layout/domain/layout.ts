@@ -27,6 +27,8 @@ export const OVERVIEW_WIDGETS = [
   "alerts",
   // The project agent's briefing and cards, offered only on the Overview's setup.
   "agent",
+  // Task economics, offered only while `sentimentAnalysis` is on.
+  "tasks",
 ] as const;
 export type OverviewWidgetId = (typeof OVERVIEW_WIDGETS)[number];
 
@@ -72,18 +74,22 @@ export const WIDGET_TITLES: Readonly<Record<OverviewWidgetId, string>> = {
   attention: "Needs attention",
   alerts: "Alerts",
   agent: "The agent",
+  tasks: "Successful tasks",
 };
 
 /** The widgets that are offered: the page, the dialog and the default layout know no other. */
 export type OfferedWidgets = readonly OverviewWidget[];
 
-/** The metrics on top, then the topology, then the Health score with Needs attention beside it, then the alerts. */
+/**
+ * The metrics on top, then the topology, then the Health score with Needs attention beside it, then the alerts.
+ * At 11 rows the isometric map shows the numbers of its systems at first.
+ */
 export const WIDGET_CATALOG: OfferedWidgets = [
   { id: "metrics", min: { w: 8, h: 3 }, place: { x: 0, y: 0, w: 12, h: 3 } },
-  { id: "topology", min: { w: 4, h: 4 }, place: { x: 0, y: 3, w: 12, h: 7 } },
-  { id: "health", min: { w: 4, h: 5 }, place: { x: 0, y: 10, w: 4, h: 6 } },
-  { id: "attention", min: { w: 5, h: 3 }, place: { x: 4, y: 10, w: 8, h: 6 } },
-  { id: "alerts", min: { w: 4, h: 3 }, place: { x: 0, y: 16, w: 12, h: 4 } },
+  { id: "topology", min: { w: 4, h: 4 }, place: { x: 0, y: 3, w: 12, h: 11 } },
+  { id: "health", min: { w: 4, h: 5 }, place: { x: 0, y: 14, w: 4, h: 6 } },
+  { id: "attention", min: { w: 5, h: 3 }, place: { x: 4, y: 14, w: 8, h: 6 } },
+  { id: "alerts", min: { w: 4, h: 3 }, place: { x: 0, y: 20, w: 12, h: 4 } },
 ];
 
 export interface OverviewPlacement extends GridItem {
@@ -110,6 +116,19 @@ export type OverviewLayoutChange =
 /** A place from a browser, which may draw a widget that is no longer offered. */
 export type OverviewPlace = GridItem;
 
+/**
+ * Successful tasks: the four numbers of task economics, under the alerts. Offered only while
+ * `sentimentAnalysis` is on; a saved layout gets it at the bottom.
+ */
+export const TASKS_WIDGET = {
+  id: "tasks",
+  min: { w: 6, h: 3 },
+  place: { x: 0, y: 20, w: 12, h: 3 },
+} as const satisfies OverviewWidget;
+
+/** Every widget there is, whatever is offered: what MCP's widget parameter lists. */
+export const ALL_WIDGETS: OfferedWidgets = [...WIDGET_CATALOG, TASKS_WIDGET];
+
 /** The agent's block: its briefing and its cards, on top and as wide as the grid. */
 const AGENT_WIDGET = {
   id: "agent",
@@ -127,9 +146,22 @@ export const SETUP_CATALOG: OfferedWidgets = [
   })),
 ];
 
-/** The widgets offered to a person: the setup's, when the agents are on for them. */
-export function offeredWidgets(setup: boolean): OfferedWidgets {
-  return setup ? SETUP_CATALOG : WIDGET_CATALOG;
+/** The setup's place for Successful tasks: under the agent's block, like every other widget. */
+const SETUP_TASKS_WIDGET: OverviewWidget = {
+  ...TASKS_WIDGET,
+  place: { ...TASKS_WIDGET.place, y: TASKS_WIDGET.place.y + AGENT_WIDGET.place.h },
+};
+
+/**
+ * The widgets offered to a person: the setup's, when the agents are on for them, and Successful
+ * tasks while `sentimentAnalysis` is on.
+ */
+export function offeredWidgets(
+  setup: boolean,
+  { tasks = false }: { tasks?: boolean } = {},
+): OfferedWidgets {
+  const base = setup ? SETUP_CATALOG : WIDGET_CATALOG;
+  return tasks ? [...base, setup ? SETUP_TASKS_WIDGET : TASKS_WIDGET] : base;
 }
 
 /** What a person without a stored layout sees, with every widget offered. */
@@ -212,7 +244,9 @@ export function widgetMinimum(
 ): GridMinimum {
   if (isDashboardItem(widget)) return DASHBOARD_ITEM_MINIMUM;
   const known =
-    offered.find(({ id }) => id === widget) ?? SETUP_CATALOG.find(({ id }) => id === widget);
+    offered.find(({ id }) => id === widget) ??
+    SETUP_CATALOG.find(({ id }) => id === widget) ??
+    (widget === TASKS_WIDGET.id ? TASKS_WIDGET : undefined);
   return known?.min ?? { w: 1, h: 1 };
 }
 

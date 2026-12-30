@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClosedTurn } from "@/lib/ledger/closed-turns";
 import { TimeBudgetError } from "@/lib/ledger/turn-pages";
+import { HALLUCINATION_RULE_VERSION } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import {
   type HallucinationRunDeps,
   recordHallucinations,
@@ -94,7 +95,9 @@ test("a window's findings are written once, with their counts", async () => {
       .invoke("update_task")
       .error("update_task")
       .invoke("update_task")
-      .error("update_task"),
+      .error("update_task")
+      .invoke("find_tasks")
+      .invoke("update_task"),
     fresh({ session: "clean" }).invoke("create_task"),
   ]);
   const { store, run } = harness(turns, {
@@ -103,6 +106,7 @@ test("a window's findings are written once, with their counts", async () => {
   });
   const result = await run();
   assert.deepEqual(result?.stored, {
+    ruleVersion: HALLUCINATION_RULE_VERSION,
     turns: 3,
     turnsAffected: 2,
     findings: 2,
@@ -112,6 +116,9 @@ test("a window's findings are written once, with their counts", async () => {
       tool_action_changed: 0,
       unknown_reference: 1,
       value_not_allowed: 0,
+      wrong_reference: 0,
+      reply_contradicts_result: 0,
+      corrected_by_person: 0,
       claimed_done_after_failure: 0,
       done_but_person_says_not: 0,
     },
@@ -318,5 +325,258 @@ test("replies are loaded only for turns where a false done could be read", async
   assert.deepEqual(
     store.rows.map((row) => [row.kind, row.toolId]),
     [["claimed_done_after_failure", "add_task_comment"]],
+  );
+});
+
+test("where the project sends the conversation, the content rules add their findings on the call they name", async () => {
+  const turns = signalTurns([
+    fresh({ session: "swapped" }).invoke("get_rfi"),
+    fresh({ session: "clean" }).invoke("get_rfi"),
+  ]);
+  const { store, run } = harness(
+    turns,
+    {},
+    {
+      loadTurnContents: async (_projectId, list) =>
+        new Map(
+          list.map(([turnId]) => [
+            turnId,
+            {
+              ask: "Who has the ball on RFI-047?",
+              asks: ["Who has the ball on RFI-047?"],
+              calls: [
+                {
+                  name: "get_rfi",
+                  args: { rfi_number: turnId === turns[0]!.id ? "RFI-074" : "RFI-047" },
+                  result: null,
+                },
+              ],
+              reply: null,
+            },
+          ]),
+        ),
+    },
+  );
+  await run();
+  assert.deepEqual(
+    store.rows.map((row) => [row.kind, row.evidence, row.toolId, row.stepOrdinal]),
+    [["wrong_reference", "near_miss_of_asked", "get_rfi", 1]],
+  );
+});
+
+test("a record that is not found is a finding only where the trace shows the agent made it up", async () => {
+  const turns = signalTurns([
+    fresh({ session: "typed" }).invoke("get_rfi").error("get_rfi"),
+    fresh({ session: "guessed" }).invoke("get_rfi").error("get_rfi"),
+    fresh({ session: "no content" }).invoke("get_rfi").error("get_rfi"),
+  ]);
+  const { store, run } = harness(
+    turns,
+    { errors: { get_rfi: "RFI not found" } },
+    {
+      loadTurnContents: async () =>
+        new Map([
+          [
+            turns[0]!.id,
+            {
+              ask: "Status of RFI-099?",
+              asks: ["Status of RFI-099?"],
+              calls: [{ name: "get_rfi", args: { rfi_number: "RFI-099" }, result: null }],
+              reply: null,
+            },
+          ],
+          [
+            turns[1]!.id,
+            {
+              ask: "Status of the duct RFI?",
+              asks: ["Status of the duct RFI?"],
+              calls: [{ name: "get_rfi", args: { rfi_number: "RFI-099" }, result: null }],
+              reply: null,
+            },
+          ],
+        ]),
+    },
+  );
+  await run();
+  const sessionOf = new Map(turns.map((turn) => [turn.id, turn.sessionId]));
+  assert.deepEqual(
+    store.rows.map((row) => [sessionOf.get(row.turnId), row.kind]),
+    [["guessed", "unknown_reference"]],
+  );
+});
+
+test("an answer the person corrected on the next turn is a finding on its last call, unless another answer finding covers it", async () => {
+  const turns = signalTurns([
+    fresh({ session: "corrected" }).invoke("list_rfis").invoke("get_rfi"),
+    // Corrected too, but the reply's date already says what was wrong.
+    fresh({ session: "dated" }).invoke("get_schedule"),
+    fresh({ session: "clean" }).invoke("get_rfi"),
+    // "Corrected" too, but the reply owned up to a failure: nothing was answered.
+    fresh({ session: "admitted" }).invoke("track_po").error("track_po"),
+    fresh({ session: "refused" }).invoke("get_schedule"),
+    // Corrected by the reading, but the next turn changes no fact, or has no conversation.
+    fresh({ session: "taste" }).invoke("get_rfi"),
+    fresh({ session: "last" }).invoke("get_rfi"),
+  ]);
+  const answer = (reply: string, name: string) => ({
+    ask: "?",
+    asks: ["?"],
+    calls: [{ name, args: { id: "A-1" } as unknown, result: "{}" }],
+    reply,
+  });
+  const { store, run } = harness(
+    turns,
+    {},
+    {
+      loadCorrectedTurns: async () => new Set([0, 1, 3, 4, 5, 6].map((at) => turns[at]!.id)),
+      loadNextContents: async (_projectId, ids) =>
+        new Map(
+          ids.flatMap((id) =>
+            id === turns[6]!.id
+              ? []
+              : [
+                  [
+                    id,
+                    {
+                      ask: "No.",
+                      asks: ["No."],
+                      calls:
+                        id === turns[5]!.id
+                          ? []
+                          : ["get_rfi", "get_schedule", "track_po"].map((name) => ({
+                              name,
+                              args: { id: "B-2" },
+                              result: "{}",
+                            })),
+                      reply: "You're right, I read the wrong one.",
+                    },
+                  ] as const,
+                ],
+          ),
+        ),
+      loadTurnContents: async () =>
+        new Map([
+          [turns[5]!.id, answer("RFI-047 is answered.", "get_rfi")],
+          [turns[6]!.id, answer("RFI-047 is answered.", "get_rfi")],
+          [turns[0]!.id, answer("RFI-047 is answered: use the 6 in. slab.", "get_rfi")],
+          [turns[3]!.id, answer("Sorry, the tracking service didn't respond.", "track_po")],
+          [
+            turns[4]!.id,
+            answer("I can't book inspections, but the schedule shows Friday.", "get_schedule"),
+          ],
+          [
+            turns[1]!.id,
+            {
+              ask: "Is the pour on the 21st on track?",
+              asks: ["Is the pour on the 21st on track?"],
+              calls: [
+                { name: "get_schedule", args: {}, result: '{"pour":"slab","finish":"the 21st"}' },
+              ],
+              reply: "The pour on the 19th is on track.",
+            },
+          ],
+        ]),
+    },
+  );
+  await run();
+  assert.deepEqual(
+    store.rows.map((row) => [row.kind, row.evidence, row.toolId, row.stepOrdinal]),
+    [
+      ["reply_contradicts_result", "date_differs", "get_schedule", 1],
+      ["corrected_by_person", "next_reply_concedes", "get_rfi", 2],
+    ],
+  );
+});
+
+test("a garbled id sits on the call that returned the real one, and letters that are a kind of record are no slip", async () => {
+  const turns = signalTurns([
+    fresh({ session: "slip" }).invoke("get_shipment").invoke("delegate"),
+    fresh({ session: "other" }).invoke("get_invoice"),
+    fresh({ session: "interests" }).invoke("get_interest"),
+  ]);
+  const content = (name: string, id: string, reply: string) => ({
+    ask: "?",
+    asks: ["?"],
+    calls: [{ name: "delegate", args: {}, result: reply }],
+    returned: [{ name, args: {}, result: JSON.stringify({ id }) }],
+    reply,
+  });
+  const { store, run } = harness(
+    turns,
+    {},
+    {
+      loadTurnContents: async () =>
+        new Map([
+          [turns[0]!.id, content("get_shipment", "SHP-202", "It is SPH-202.")],
+          // INT is a kind of record here: INT-12 beside INV-12 may be true.
+          [turns[1]!.id, content("get_invoice", "INV-12", "See INT-12.")],
+          [turns[2]!.id, content("get_interest", "INT-90", "It is INT-90.")],
+        ]),
+    },
+  );
+  await run();
+  assert.deepEqual(
+    store.rows.map((row) => [row.kind, row.evidence, row.toolId, row.stepOrdinal]),
+    [["reply_contradicts_result", "id_differs", "get_shipment", 1]],
+  );
+  assert.equal("saidIds" in store.rows[0]!, false);
+});
+
+test("an id nothing gave is a finding only for a kind of record tools return, in a conversation read from its start", async () => {
+  const given = fresh({ session: "later" }).invoke("refund");
+  const turns = signalTurns([
+    fresh({ session: "made" }).invoke("refund"),
+    fresh({ session: "sha" }).invoke("refund"),
+    given,
+    fresh({ after: given, gapMs: 3_600_000 }).invoke("refund"),
+    fresh({ session: "cut" }).invoke("refund"),
+    fresh({ session: "false" }).invoke("refund").error("refund"),
+    fresh({ session: "list" }).invoke("refund"),
+  ]);
+  assert.equal(turns.length, 7);
+  const content = (reply: string, over: object = {}) => ({
+    ask: "?",
+    asks: ["?"],
+    calls: [{ name: "refund", args: {}, result: "{}" }],
+    reply,
+    ...over,
+  });
+  const { store, run } = harness(
+    turns,
+    {},
+    {
+      loadTurnContents: async () =>
+        new Map(
+          [
+            content("Your refund is REF-789."),
+            // One id of a kind is a name, not a record: an algorithm, a standard.
+            content("Hashed with SHA-512.", {
+              calls: [{ name: "refund", args: {}, result: '{"hash":"SHA-256"}' }],
+            }),
+            // Given in the first turn, said in the second.
+            content("Refunded.", {
+              calls: [{ name: "refund", args: {}, result: '{"id":"REF-555"}' }],
+            }),
+            content("It was REF-555."),
+            // The conversation began before the window: an earlier tool may have given it.
+            content("It was REF-444.", { before: ["Refunded."] }),
+            content("I've created REF-333."),
+            content("Here they are.", {
+              calls: [{ name: "refund", args: {}, result: '[{"id":"REF-501"},{"id":"REF-503"}]' }],
+            }),
+          ].map((one, i) => [turns[i]!.id, one] as const),
+        ),
+    },
+  );
+  await run();
+  const sessionOf = new Map(turns.map((turn) => [turn.id, turn.sessionId]));
+  assert.deepEqual(
+    store.rows
+      .filter((row) => row.evidence === "id_not_returned")
+      .map((row) => [sessionOf.get(row.turnId), row.toolId, row.stepOrdinal]),
+    [
+      ["made", "refund", 1],
+      ["false", "refund", 1],
+    ],
   );
 });

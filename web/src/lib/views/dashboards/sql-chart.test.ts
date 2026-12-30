@@ -8,6 +8,7 @@ import {
   hasNoValue,
   scrollsInCard,
   sqlAsMetric,
+  sqlResultNotes,
 } from "@/lib/views/dashboards/sql-chart";
 import { formOf } from "@/lib/views/dashboards/widget";
 import { formatMetric } from "./chart-model";
@@ -298,4 +299,12 @@ test("a number of an RQL column keeps the digits of a small value", () => {
   assert.equal(formatMetric(0, "number"), "0");
   // A count stays whole.
   assert.equal(formatMetric(3, "count"), "3");
+});
+
+test("the note of cut rows in a table says that a sort orders only them", () => {
+  const cut = { ...table([["trace_id", "text"]], [["t1"]]), truncated: true };
+  assert.match(sqlResultNotes(cut, { sortable: true })[0], /first 1 rows.* orders only these rows/);
+  // Elsewhere nothing sorts, and the words are those MCP gives.
+  assert.doesNotMatch(sqlResultNotes(cut)[0], /orders only/);
+  assert.deepEqual(sqlResultNotes({ ...cut, truncated: false }, { sortable: true }), []);
 });

@@ -16,7 +16,7 @@ import { buildFixes } from "@/lib/views/fixes/build";
 import { fixesInput } from "@/lib/views/fixes/test-fixtures";
 import type { Fix } from "@/lib/views/fixes/types";
 import { loadEvalGatePage } from "./page-model";
-import { loadRuns } from "./runs";
+import { loadRuns, loadToolRunIds } from "./runs";
 import {
   addRunToSet,
   type EvalGateDeps,
@@ -678,4 +678,16 @@ test("a rewrite with no drafted text and no model to draft it is refused before 
   } finally {
     await client.close();
   }
+});
+
+test("the runs a lookup is answered from: the newest in which each tool worked, of this project only", async () => {
+  const { db } = await setup();
+  const ids = await loadToolRunIds(PROJECT, NOW, db);
+  // Four runs used get_purchase: its two newest, beside the one run of each other tool.
+  assert.deepEqual([...ids].sort(), [3, 4, 5, 6].map(turnId));
+  assert.deepEqual(await loadToolRunIds(OTHER_PROJECT, NOW, db), []);
+  assert.deepEqual(
+    await loadToolRunIds(PROJECT, new Date(NOW.getTime() + 60 * 86_400_000), db),
+    [],
+  );
 });

@@ -1,7 +1,11 @@
-import { Suspense } from "react";
-import { EntityListSkeleton } from "@/components/console/agents/AgentsSkeletons";
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton } from "@ratel/design-system/states";
+import { cache, Suspense } from "react";
+import { WindowControl } from "@/components/console/agents/EntityFilters";
+import { SystemsSkeleton } from "@/components/console/agents/SystemsSkeleton";
 import { SystemsView } from "@/components/console/agents/SystemsView";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -12,24 +16,77 @@ import { resolveAgentsPageContext } from "../agents/context";
 import type { AgentsPageProps } from "../agents/list";
 
 export const metadata = { title: "All Systems" };
-export default function SystemsPage(props: AgentsPageProps) {
+
+type SystemsQuery = Awaited<AgentsPageProps["searchParams"]>;
+type SystemsAddress = { projectId: string; query: SystemsQuery };
+
+/**
+ * Every agent and MCP server of the project in one list. Synchronous: the page draws its header
+ * (the window control in a small Suspense), then the rows in their own, so a click shows the
+ * header before any read.
+ */
+export default function SystemsPage({ params, searchParams }: AgentsPageProps) {
+  const address = Promise.all([params, searchParams]).then(
+    ([{ projectId }, query]): SystemsAddress => ({ projectId, query }),
+  );
   return (
-    <Suspense fallback={<EntityListSkeleton title={metadata.title} />}>
-      <Systems {...props} />
-    </Suspense>
+    <Page>
+      <ConsoleHeader
+        title={metadata.title}
+        actions={
+          <Suspense fallback={<Skeleton className="h-7 w-32" />}>
+            {address.then((systems) => (
+              <SystemsWindow {...systems} />
+            ))}
+          </Suspense>
+        }
+      />
+      <Suspense fallback={<SystemsSkeleton />}>
+        {address.then((systems) => (
+          <Systems {...systems} />
+        ))}
+      </Suspense>
+    </Page>
   );
 }
-async function Systems({ params, searchParams }: AgentsPageProps) {
-  if (!(await dbConfigured()))
-    return (
-      <DatabaseUnavailable title={metadata.title}>
-        Systems appear once setup finishes.
-      </DatabaseUnavailable>
-    );
-  const { project, window, query, range, environment } = await resolveAgentsPageContext(
-    (await params).projectId,
-    await searchParams,
+
+/**
+ * The page's window and filters, once per request (React `cache`): the header's window control
+ * and the rows each ask here. Null without a database.
+ */
+const readContext = cache(async (projectId: string, queryKey: string) => {
+  if (!(await dbConfigured())) return null;
+  return resolveAgentsPageContext(projectId, JSON.parse(queryKey) as SystemsQuery);
+});
+
+function read({ projectId, query }: SystemsAddress) {
+  return readContext(projectId, JSON.stringify(query));
+}
+
+async function SystemsWindow(systems: SystemsAddress) {
+  const context = await read(systems);
+  if (!context) return null;
+  const { range, environment } = context;
+  return (
+    <WindowControl
+      filters={{
+        environments: [],
+        environment,
+        range: { preset: range.preset, from: range.from, to: range.to },
+      }}
+    />
   );
+}
+
+async function Systems(systems: SystemsAddress) {
+  const context = await read(systems);
+  if (!context)
+    return (
+      <PageBody wide>
+        <DatabaseUnavailableNotice>Systems appear once setup finishes.</DatabaseUnavailableNotice>
+      </PageBody>
+    );
+  const { project, window, query, range, environment } = context;
   const projectId = project.id;
   const data = await loadOrFallback({
     operation: "systems_list",

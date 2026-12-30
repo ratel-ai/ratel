@@ -51,6 +51,8 @@ export interface EarlierAsk {
   outcome: AskOutcome | null;
   /** The titles of the widgets the draft gave. */
   widgets: string[];
+  /** The Project Agent may have written the words. */
+  agentText?: boolean;
 }
 
 /** The context of one project that a request may hold. Names and RQL texts only. */

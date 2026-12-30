@@ -55,14 +55,17 @@ export type UsageKind =
 /**
  * A budget that Ratel pays from, for each organization and UTC day: `eval_judge` for the judge of
  * eval runs, `tool_simulator` for the model that answers the simulated tools of a sandbox run,
- * `repo_builder` for the builder of the simulated sandbox of a code agent (`SandboxBuilderPort`).
+ * `repo_builder` for the builder of the simulated sandbox of a code agent (`SandboxBuilderPort`),
+ * `mcp_eval_agent` for the reference agent of the evals of MCP servers. That agent has a limit of its
+ * own also when the port gives null (`views/mcp-evals/agent/budget.ts`).
  */
-export type DailyBudgetName = "eval_judge" | "tool_simulator" | "repo_builder";
+export type DailyBudgetName = "eval_judge" | "tool_simulator" | "repo_builder" | "mcp_eval_agent";
 
 export const DAILY_BUDGET_NAMES: readonly DailyBudgetName[] = [
   "eval_judge",
   "tool_simulator",
   "repo_builder",
+  "mcp_eval_agent",
 ];
 
 export type UsageSubject = { organizationId: string; projectId: string };

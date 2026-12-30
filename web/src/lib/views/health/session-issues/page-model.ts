@@ -11,6 +11,7 @@ import {
 import type { MinorCount } from "@/lib/readings/trace-problems/importance";
 import {
   type ErrorIncident,
+  type IssueWhereabouts,
   PROBLEM_KINDS,
   type Problem,
   type ProblemAnalysis,
@@ -201,6 +202,13 @@ export interface ProblemsPageModel {
   found?: readonly FoundIssueRow[];
   /** Of those, the archived ones (`sessionIssues`). */
   archivedFound?: readonly FoundIssueRow[];
+  /** Where each listed issue and failed call happened, when the read asked for it. Server only: never sent to a client component. */
+  whereabouts?: IssueWhereabouts;
+  /**
+   * Errors the list leaves out as unclear or too small (`ProblemAnalysis.unlisted`),
+   * without the archived ones. `task-issues/` lists one that hurts tasks in enough sessions. Set with `whereabouts`.
+   */
+  unlisted?: readonly IssueRow[];
 }
 
 const EMPTY_TOTALS: ProblemTotals = {
@@ -538,6 +546,7 @@ export function buildProblemsPage({
   // A row "To look at" the judge read as usual leaves the list, as an archived one does.
   const normal = findings ? withoutArchived(unarchived, normalIds(unarchived, findings)) : null;
   const analysis = normal ? normal.analysis : unarchived;
+  const unlisted = read.unlisted ?? [];
   const withheld = analysis.withheld ?? [];
   const perKind = new Map<ProblemKind, number>();
   const perGroup = new Map<ProblemGroup, number>();
@@ -581,12 +590,22 @@ export function buildProblemsPage({
     minor: analysis.minor ?? [],
     ...(split && archivedKeys
       ? {
-          archived: split.archived.map(
+          archived: [
+            ...split.archived,
+            ...unlisted.filter((problem) => archivedKeys.has(problem.id)),
+          ].map(
             (problem): ArchivedIssueRow => ({
               ...issueRow(problem, wasteById(read)),
               archivedAt: archivedKeys.get(problem.id) ?? "",
             }),
           ),
+        }
+      : {}),
+    ...(read.unlisted
+      ? {
+          unlisted: unlisted
+            .filter((problem) => !archivedKeys?.has(problem.id))
+            .map((problem) => issueRow(problem, wasteById(read))),
         }
       : {}),
     ...(reads ? readsOf(reads, query, archivedKeys !== undefined) : {}),

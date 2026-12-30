@@ -1,5 +1,4 @@
 import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
-import { AnalysisStatus } from "@/components/console/freshness/AnalysisStatus";
 import { LENS_DESCRIPTIONS } from "@/components/console/intent-map/lens-descriptions";
 import { MapLensDescription } from "@/components/console/intent-map/MapLensDescription";
 import {
@@ -15,7 +14,7 @@ import {
   type MapTool,
   TopicsMapView,
 } from "@/components/console/intents/TopicsMapView";
-import { ReadingAge } from "@/components/console/intents/TopicsView";
+import { IntentsReadingStatus } from "@/components/console/intents/TopicsView";
 import { intentsCrumbs } from "@/lib/console/crumbs";
 import type { IntentMapModel } from "@/lib/views/intents/map/map-model";
 import { explorerCapabilityKey, type ToolStep } from "@/lib/views/intents/map/tool-network";
@@ -23,16 +22,7 @@ import type { IntentsReading } from "@/lib/views/intents/topics-view";
 
 export const MAP_DESCRIPTION = LENS_DESCRIPTIONS.map;
 
-/** Intents › Map: every intent as a blob holding its tools, the same as a flow, or the tools as a globe of their tasks. */
-export function MapView({
-  projectId,
-  reading,
-  map,
-  loadExamples,
-  loadDetail,
-  loadAsks,
-  requestReading,
-}: {
+type MapProps = {
   projectId: string;
   reading: IntentsReading;
   map: { model: IntentMapModel; steps: ToolStep[] } | null;
@@ -40,40 +30,60 @@ export function MapView({
   loadDetail: IntentDetailLoad;
   loadAsks: AsksLoad;
   requestReading: ReadingRequest;
-}) {
+};
+
+/**
+ * Intents › Map: every intent as a blob holding its tools, the same as a flow, or the tools as a
+ * globe of their tasks.
+ *
+ * The page in one piece. The route draws the header first and the reading's parts in their own
+ * Suspense (`IntentsReadingStatus`, `MapPageBody`).
+ */
+export function MapView(props: MapProps) {
   return (
     <Page>
       <PageHeader
-        crumbs={intentsCrumbs(projectId)}
+        crumbs={intentsCrumbs(props.projectId)}
         title="Map"
         description={<MapLensDescription />}
-        actions={
-          <AnalysisStatus projectId={projectId} section="intents">
-            <ReadingAge reading={reading} />
-          </AnalysisStatus>
-        }
+        actions={<IntentsReadingStatus projectId={props.projectId} reading={props.reading} />}
       />
-      <PageBody wide>
-        {reading.status === "failed" ? (
-          <IntentsReadFailed />
-        ) : reading.status === "none" ? (
-          <IntentsNoReading inFlight={reading.inFlight} request={requestReading} />
-        ) : reading.view.topics.length === 0 || !map ? (
-          <IntentsNothingToGroup turns={reading.turns} request={requestReading} />
-        ) : (
-          <TopicsMapView
-            projectId={projectId}
-            model={map.model}
-            steps={map.steps}
-            topics={reading.view.topics}
-            tools={mapTools(reading)}
-            loadExamples={loadExamples}
-            loadDetail={loadDetail}
-            loadAsks={loadAsks}
-          />
-        )}
-      </PageBody>
+      <MapPageBody {...props} />
     </Page>
+  );
+}
+
+/** Map's body: the map, or what fills the page before a reading. */
+export function MapPageBody({
+  projectId,
+  reading,
+  map,
+  loadExamples,
+  loadDetail,
+  loadAsks,
+  requestReading,
+}: MapProps) {
+  return (
+    <PageBody wide>
+      {reading.status === "failed" ? (
+        <IntentsReadFailed />
+      ) : reading.status === "none" ? (
+        <IntentsNoReading inFlight={reading.inFlight} request={requestReading} />
+      ) : reading.view.topics.length === 0 || !map ? (
+        <IntentsNothingToGroup turns={reading.turns} request={requestReading} />
+      ) : (
+        <TopicsMapView
+          projectId={projectId}
+          model={map.model}
+          steps={map.steps}
+          topics={reading.view.topics}
+          tools={mapTools(reading)}
+          loadExamples={loadExamples}
+          loadDetail={loadDetail}
+          loadAsks={loadAsks}
+        />
+      )}
+    </PageBody>
   );
 }
 

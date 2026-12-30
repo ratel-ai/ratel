@@ -96,6 +96,36 @@ test("each open issue is in the one list once: a row, or folded into the session
   assert.deepEqual([first.severity, first.impact, first.n, first.totalTurns], [0.3, 10, 20, 20]);
 });
 
+test("an issue that tells an error not listed itself stays a row, and is that error's home", () => {
+  const retry = (id: string, tool: string, share: number) =>
+    issue({ id, kind: "identical_retry", toolIds: [tool], subjectKey: tool, metrics: { share } });
+  const { rows, matched } = healthIssueRows(
+    "p",
+    [
+      retry("most", "search", 0.8),
+      retry("some", "read", 0.2),
+      retry("other", "write", 0.9),
+      issue({ id: "loop", kind: "error_loop", toolIds: ["read"] }),
+    ],
+    [],
+    {
+      oneList: true,
+      unlisted: [
+        session("error_group:search|k", "error_group", ["search"]),
+        session("error_group:read|k", "error_group", ["read"]),
+      ],
+    },
+  );
+  assert.deepEqual(rows.map((row) => row.signalId).sort(), ["loop", "most", "other", "some"]);
+  assert.deepEqual(
+    Object.entries(matched).map(([id, all]) => [id, all.map((one) => one.signalId)]),
+    [
+      ["error_group:search|k", ["most"]],
+      ["error_group:read|k", ["loop"]],
+    ],
+  );
+});
+
 test("without the one list, the rows are as before: the same kinds, without the sort figures", () => {
   const issues = ["release_failing", "magnet"].map((kind, index) =>
     issue({ id: `i-${index}`, kind, toolIds: [`tool_${index}`] }),

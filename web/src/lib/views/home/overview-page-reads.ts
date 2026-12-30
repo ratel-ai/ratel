@@ -9,6 +9,7 @@ import {
   loadDashboards,
   loadHealth,
   loadMetrics,
+  loadTasks,
   loadTopology,
   type OverviewAt,
   overviewAt,
@@ -68,6 +69,7 @@ export const getOverviewAttention = perRequest("attention", (at) =>
 export const getOverviewAlerts = perRequest("alerts", async (at, projectId) =>
   loadAlerts(at, { recentAlerts: await getOverviewSetup(projectId) }),
 );
+export const getOverviewTasks = perRequest("tasks", loadTasks);
 export const getOverviewDashboards = perRequest("dashboards", async (at, projectId) =>
   loadDashboards(at, (await getOverviewLayout(projectId)).layout),
 );
@@ -83,6 +85,7 @@ export const WIDGET_READS = {
   health: getOverviewHealth,
   attention: getOverviewAttention,
   alerts: getOverviewAlerts,
+  tasks: getOverviewTasks,
 } satisfies Record<ReadWidgetId, unknown>;
 
 /**

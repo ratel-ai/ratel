@@ -1,3 +1,5 @@
+import { bedrockCall, bedrockPrice } from "./bedrock-prices";
+
 /**
  * Model → token price table. The agent event no longer carries `cost_usd`, so
  * the ingest endpoint computes it from `usage` (see `costFor`). Rates are USD per
@@ -33,6 +35,17 @@ export type ModelPrice = {
   longContext?: { threshold: number } & Omit<ModelPrice, "longContext">;
 };
 
+/**
+ * What a built-in price was before: the whole price of a call up to the end of `lastDay`.
+ * `lastDay` (YYYY-MM-DD) is a UTC day: Ratel groups cost by UTC day (`getDailyCostSplit`), so each
+ * day of a model has one price. The announcements of these prices name a day and no time zone. If a
+ * provider means Pacific time, the first 8 hours of the next UTC day still had the earlier price.
+ */
+export type EarlierPrice = ModelPrice & { lastDay: string };
+
+/** A built-in price: the one of now, and the ones before it, oldest first. */
+export type BuiltInPrice = ModelPrice & { earlier?: readonly EarlierPrice[] };
+
 /** A project's own prices, keyed by model id. They win over {@link MODEL_PRICES}. */
 export type PriceOverrides = Readonly<Record<string, ModelPrice>>;
 
@@ -60,6 +73,35 @@ export const CURRENT_PRICES: PriceBook = Object.freeze({ overrides: Object.freez
 export type ResolvedPrice = { key: string; price: ModelPrice; source: "custom" | "built-in" };
 
 /**
+ * The prices of GPT-5.6 Sol before the one of now: the launch price, then the promotion.
+ * Sources of the earlier GPT-5.6 prices (checked 2026-12-24):
+ * - the launch prices, long context included: the price page of 2026-07-28,
+ *   https://web.archive.org/web/20260728103058/https://developers.openai.com/api/docs/pricing
+ * - Terra and Luna cut on 2026-07-30, Sol's promotion from 2026-08-21:
+ *   https://developers.openai.com/api/docs/changelog
+ * - the promotion "available until November 30, 2026": OpenAI's price page and Sol's model page,
+ *   until the promotion ended.
+ */
+const GPT_5_6_SOL_EARLIER: readonly EarlierPrice[] = [
+  {
+    lastDay: "2026-08-20",
+    input: 5,
+    output: 30,
+    cachedInput: 0.5,
+    cacheWrite: 6.25,
+    longContext: { threshold: 272_000, input: 10, output: 45, cachedInput: 1, cacheWrite: 12.5 },
+  },
+  {
+    lastDay: "2026-11-30",
+    input: 4,
+    output: 20,
+    cachedInput: 0.4,
+    cacheWrite: 5,
+    longContext: { threshold: 272_000, input: 8, output: 30, cachedInput: 0.8, cacheWrite: 10 },
+  },
+];
+
+/**
  * The current table (RC-482): the built-in price of every customer model
  * call (see {@link PriceBook}). Keyed by model id. Lookup
  * is exact first, then the longest key the id extends by a date (so
@@ -68,17 +110,20 @@ export type ResolvedPrice = { key: string; price: ModelPrice; source: "custom" |
  * Add models here as they appear.
  * Models with no canonical price (Llama, which every host prices on its own)
  * stay out: a project prices them with its own overrides.
+ * When a price changes, move the old one to `earlier` with its last day, so a stored call keeps
+ * the price of its day. A change that a provider announced can go in before its day.
  */
-export const MODEL_PRICES: Record<string, ModelPrice> = {
-  // Anthropic: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-11-09).
+export const MODEL_PRICES: Record<string, BuiltInPrice> = {
+  // Anthropic: https://platform.claude.com/docs/en/about-claude/pricing (checked 2026-12-24).
   // cacheWrite is the 5-minute write rate (1.25x input). Cache hits are 0.1x
-  // input, 0.05x on Opus 5.5 and Sonnet 5.5, 0.025x on Fable and Mythos 5.1 and 5.2.
+  // input, 0.05x on Opus and Sonnet 5.5 and 5.6, 0.025x on Fable and Mythos 5.1 and 5.2.
   "claude-fable-5-2": { input: 8, output: 40, cachedInput: 0.2, cacheWrite: 10 },
   "claude-mythos-5-2": { input: 8, output: 40, cachedInput: 0.2, cacheWrite: 10 },
   "claude-fable-5-1": { input: 10, output: 50, cachedInput: 0.25, cacheWrite: 12.5 },
   "claude-mythos-5-1": { input: 10, output: 50, cachedInput: 0.25, cacheWrite: 12.5 },
   "claude-fable-5": { input: 10, output: 50, cachedInput: 1, cacheWrite: 12.5 },
   "claude-mythos-5": { input: 10, output: 50, cachedInput: 1, cacheWrite: 12.5 },
+  "claude-opus-5-6": { input: 4, output: 20, cachedInput: 0.2, cacheWrite: 5 },
   "claude-opus-5-5": { input: 4, output: 20, cachedInput: 0.2, cacheWrite: 5 },
   "claude-opus-5": { input: 5, output: 25, cachedInput: 0.5, cacheWrite: 6.25 },
   "claude-opus-4-8": { input: 5, output: 25, cachedInput: 0.5, cacheWrite: 6.25 },
@@ -87,7 +132,16 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
   "claude-opus-4-5": { input: 5, output: 25, cachedInput: 0.5, cacheWrite: 6.25 },
   "claude-opus-4-1": { input: 15, output: 75, cachedInput: 1.5, cacheWrite: 18.75 },
   "claude-opus-4": { input: 15, output: 75, cachedInput: 1.5, cacheWrite: 18.75 },
-  "claude-sonnet-5-5": { input: 2, output: 10, cachedInput: 0.1, cacheWrite: 2.5 },
+  "claude-sonnet-5-6": { input: 2, output: 10, cachedInput: 0.1, cacheWrite: 2.5 },
+  // Cache reads cost $0.20 until 2026-10-07:
+  // https://platform.claude.com/docs/en/release-notes/overview (checked 2026-12-24).
+  "claude-sonnet-5-5": {
+    input: 2,
+    output: 10,
+    cachedInput: 0.1,
+    cacheWrite: 2.5,
+    earlier: [{ lastDay: "2026-10-06", input: 2, output: 10, cachedInput: 0.2, cacheWrite: 2.5 }],
+  },
   "claude-sonnet-5": { input: 2, output: 10, cachedInput: 0.2, cacheWrite: 2.5 },
   "claude-sonnet-4-6": { input: 3, output: 15, cachedInput: 0.3, cacheWrite: 3.75 },
   "claude-sonnet-4-5": { input: 3, output: 15, cachedInput: 0.3, cacheWrite: 3.75 },
@@ -158,20 +212,22 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
       cacheWrite: 0.25,
     },
   },
-  // Promotional price until 2026-11-30 (then $5/$30). `gpt-5.6` routes to Sol.
+  // `gpt-5.6` routes to Sol.
   "gpt-5.6-sol": {
-    input: 4,
-    output: 20,
-    cachedInput: 0.4,
-    cacheWrite: 5,
-    longContext: { threshold: 272_000, input: 8, output: 30, cachedInput: 0.8, cacheWrite: 10 },
+    input: 5,
+    output: 30,
+    cachedInput: 0.5,
+    cacheWrite: 6.25,
+    longContext: { threshold: 272_000, input: 10, output: 45, cachedInput: 1, cacheWrite: 12.5 },
+    earlier: GPT_5_6_SOL_EARLIER,
   },
   "gpt-5.6": {
-    input: 4,
-    output: 20,
-    cachedInput: 0.4,
-    cacheWrite: 5,
-    longContext: { threshold: 272_000, input: 8, output: 30, cachedInput: 0.8, cacheWrite: 10 },
+    input: 5,
+    output: 30,
+    cachedInput: 0.5,
+    cacheWrite: 6.25,
+    longContext: { threshold: 272_000, input: 10, output: 45, cachedInput: 1, cacheWrite: 12.5 },
+    earlier: GPT_5_6_SOL_EARLIER,
   },
   "gpt-5.6-terra": {
     input: 2,
@@ -179,6 +235,22 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
     cachedInput: 0.2,
     cacheWrite: 2.5,
     longContext: { threshold: 272_000, input: 4, output: 18, cachedInput: 0.4, cacheWrite: 5 },
+    earlier: [
+      {
+        lastDay: "2026-07-29",
+        input: 2.5,
+        output: 15,
+        cachedInput: 0.25,
+        cacheWrite: 3.125,
+        longContext: {
+          threshold: 272_000,
+          input: 5,
+          output: 22.5,
+          cachedInput: 0.5,
+          cacheWrite: 6.25,
+        },
+      },
+    ],
   },
   "gpt-5.6-luna": {
     input: 0.2,
@@ -192,6 +264,16 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
       cachedInput: 0.04,
       cacheWrite: 0.5,
     },
+    earlier: [
+      {
+        lastDay: "2026-07-29",
+        input: 1,
+        output: 6,
+        cachedInput: 0.1,
+        cacheWrite: 1.25,
+        longContext: { threshold: 272_000, input: 2, output: 9, cachedInput: 0.2, cacheWrite: 2.5 },
+      },
+    ],
   },
   "gpt-5.5": {
     input: 5,
@@ -199,8 +281,13 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
     cachedInput: 0.5,
     longContext: { threshold: 272_000, input: 10, output: 45, cachedInput: 1 },
   },
-  // No cached-input discount.
-  "gpt-5.5-pro": { input: 30, output: 180, cachedInput: 30 },
+  // No cached-input discount (checked 2026-12-24).
+  "gpt-5.5-pro": {
+    input: 30,
+    output: 180,
+    cachedInput: 30,
+    longContext: { threshold: 272_000, input: 60, output: 270, cachedInput: 60 },
+  },
   "gpt-5.4": {
     input: 2.5,
     output: 15,
@@ -234,15 +321,175 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
   "o3-mini": { input: 1.1, output: 4.4, cachedInput: 0.55 },
   "o4-mini": { input: 1.1, output: 4.4, cachedInput: 0.275 },
   "chat-latest": { input: 5, output: 30, cachedInput: 0.5 },
+  // https://developers.openai.com/api/docs/pricing (checked 2026-12-24), from here to
+  // gpt-5-search-api. No cache rate means that OpenAI publishes none.
+  "gpt-6.3-astra": {
+    input: 8,
+    output: 40,
+    cachedInput: 0.4,
+    cacheWrite: 10,
+    longContext: { threshold: 272_000, input: 16, output: 60, cachedInput: 0.8, cacheWrite: 20 },
+  },
+  "gpt-6.2-astra": {
+    input: 8,
+    output: 40,
+    cachedInput: 0.4,
+    cacheWrite: 10,
+    longContext: { threshold: 272_000, input: 16, output: 60, cachedInput: 0.8, cacheWrite: 20 },
+  },
+  "gpt-6.2-sol": {
+    input: 2,
+    output: 10,
+    cachedInput: 0.1,
+    cacheWrite: 2.5,
+    longContext: { threshold: 272_000, input: 4, output: 15, cachedInput: 0.2, cacheWrite: 5 },
+  },
+  "gpt-5.4-pro": {
+    input: 30,
+    output: 180,
+    longContext: { threshold: 272_000, input: 60, output: 270 },
+  },
+  "gpt-5.2-pro": { input: 21, output: 168 },
+  // Cyber and life sciences (trusted access).
+  "gpt-6.2-cyber": {
+    input: 40,
+    output: 200,
+    cachedInput: 2,
+    cacheWrite: 50,
+    longContext: { threshold: 272_000, input: 80, output: 300, cachedInput: 4, cacheWrite: 100 },
+  },
+  "gpt-6-cyber": {
+    input: 20,
+    output: 100,
+    cachedInput: 2,
+    cacheWrite: 25,
+    longContext: { threshold: 272_000, input: 40, output: 150, cachedInput: 4, cacheWrite: 50 },
+  },
+  "gpt-5.6-cyber": { input: 12.5, output: 75, cachedInput: 1.25, cacheWrite: 15.625 },
+  "gpt-5.5-cyber-preview": { input: 12.5, output: 75, cachedInput: 1.25 },
+  // Promotional price at least until 2026-12-31; OpenAI does not publish the next one.
+  "gpt-6-rosalind": {
+    input: 10,
+    output: 50,
+    cachedInput: 1,
+    cacheWrite: 12.5,
+    longContext: { threshold: 272_000, input: 20, output: 75, cachedInput: 2, cacheWrite: 25 },
+  },
+  "gpt-rosalind-research": { input: 5, output: 25, cachedInput: 0.5 },
+  "gpt-rosalind-discovery": { input: 5, output: 25, cachedInput: 0.5 },
+  // Law and healthcare. Promotional prices at least until 2026-12-31 (gpt-6.3-astra-law: until
+  // 2027-03-31); OpenAI does not publish the next ones.
+  "gpt-6.3-astra-law": {
+    input: 8,
+    output: 40,
+    cachedInput: 0.4,
+    cacheWrite: 10,
+    longContext: { threshold: 272_000, input: 16, output: 60, cachedInput: 0.8, cacheWrite: 20 },
+  },
+  "gpt-6.2-astra-law": {
+    input: 8,
+    output: 40,
+    cachedInput: 0.4,
+    cacheWrite: 10,
+    longContext: { threshold: 272_000, input: 16, output: 60, cachedInput: 0.8, cacheWrite: 20 },
+  },
+  "gpt-6-astra-law": {
+    input: 10,
+    output: 50,
+    cachedInput: 1,
+    longContext: { threshold: 272_000, input: 20, output: 75, cachedInput: 2 },
+  },
+  "gpt-6.3-astra-healthcare": {
+    input: 8,
+    output: 40,
+    cachedInput: 0.4,
+    cacheWrite: 10,
+    longContext: { threshold: 272_000, input: 16, output: 60, cachedInput: 0.8, cacheWrite: 20 },
+  },
+  "gpt-6.2-astra-healthcare": {
+    input: 8,
+    output: 40,
+    cachedInput: 0.4,
+    cacheWrite: 10,
+    longContext: { threshold: 272_000, input: 16, output: 60, cachedInput: 0.8, cacheWrite: 20 },
+  },
+  "gpt-6.2-sol-healthcare": {
+    input: 2,
+    output: 10,
+    cachedInput: 0.1,
+    cacheWrite: 2.5,
+    longContext: { threshold: 272_000, input: 4, output: 15, cachedInput: 0.2, cacheWrite: 5 },
+  },
+  "gpt-6-astra-healthcare": {
+    input: 10,
+    output: 50,
+    cachedInput: 1,
+    longContext: { threshold: 272_000, input: 20, output: 75, cachedInput: 2 },
+  },
+  "gpt-6.1-sol-healthcare": {
+    input: 2,
+    output: 10,
+    cachedInput: 0.1,
+    longContext: { threshold: 272_000, input: 4, output: 15, cachedInput: 0.2 },
+  },
+  "gpt-6.1-terra-healthcare": {
+    input: 1,
+    output: 5,
+    cachedInput: 0.05,
+    cacheWrite: 1.25,
+    longContext: { threshold: 272_000, input: 2, output: 7.5, cachedInput: 0.1, cacheWrite: 2.5 },
+  },
+  "gpt-6-luna-healthcare": {
+    input: 0.1,
+    output: 0.5,
+    cachedInput: 0.01,
+    cacheWrite: 0.125,
+    longContext: {
+      threshold: 272_000,
+      input: 0.2,
+      output: 0.75,
+      cachedInput: 0.02,
+      cacheWrite: 0.25,
+    },
+  },
+  // The tokens only: each search call has its own fee.
+  "gpt-5-search-api": { input: 1.25, output: 10, cachedInput: 0.125 },
 
   // Google Gemini: https://ai.google.dev/gemini-api/docs/pricing (checked
   // 2026-11-09). Paid tier, standard, text input. cachedInput is the context
-  // caching rate (storage per hour is not a token price). Gemini 4 Argon and
-  // the 3.6 and 3.8 Flash models are at introductory prices that double on the
-  // date noted: update them then.
-  "gemini-4-argon": { input: 2, output: 10, cachedInput: 0.1 }, // 4/20/0.2 from 2026-12-01
-  "gemini-3.8-flash": { input: 0.75, output: 3.75, cachedInput: 0.075 }, // 1.5/7.5/0.15 from 2027-01-01
-  "gemini-3.6-flash": { input: 0.75, output: 3.75, cachedInput: 0.075 }, // 1.5/7.5/0.15 from 2027-01-01
+  // caching rate (storage per hour is not a token price). The introductory
+  // prices and their last days: the same page and
+  // https://ai.google.dev/gemini-api/docs/changelog (checked 2026-12-24).
+  "gemini-4-argon": {
+    input: 4,
+    output: 20,
+    cachedInput: 0.2,
+    earlier: [{ lastDay: "2026-11-30", input: 2, output: 10, cachedInput: 0.1 }],
+  },
+  // Google answers the calls of gemini-4-argon with it since 2026-12-15, at the same price. Checked
+  // 2026-12-29; the introductory cache price:
+  // https://web.archive.org/web/20261115142310/https://aistudio.google.com/docs/whats-new-gemini-4-carbon
+  "gemini-4-carbon": {
+    input: 4,
+    output: 20,
+    cachedInput: 0.2,
+    earlier: [{ lastDay: "2026-11-30", input: 2, output: 10, cachedInput: 0.1 }],
+  },
+  "gemini-3.8-flash": {
+    input: 1.5,
+    output: 7.5,
+    cachedInput: 0.15,
+    earlier: [{ lastDay: "2026-12-31", input: 0.75, output: 3.75, cachedInput: 0.075 }],
+  },
+  "gemini-3.6-flash": {
+    input: 1.5,
+    output: 7.5,
+    cachedInput: 0.15,
+    earlier: [{ lastDay: "2026-12-31", input: 0.75, output: 3.75, cachedInput: 0.075 }],
+  },
+  // Global endpoint, checked 2026-12-28; other endpoints cost 10% more:
+  // https://cloud.google.com/vertex-ai/generative-ai/pricing
+  "gemini-3.5-flash": { input: 1.5, output: 9, cachedInput: 0.15 },
   "gemini-3.5-flash-lite": { input: 0.3, output: 2.5, cachedInput: 0.03 },
   "gemini-3.1-flash-lite": { input: 0.25, output: 1.5, cachedInput: 0.025 },
   "gemini-3.1-pro-preview": {
@@ -252,11 +499,22 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
     longContext: { threshold: 200_000, input: 4, output: 18, cachedInput: 0.4 },
   },
   "gemini-3-flash-preview": { input: 0.5, output: 3, cachedInput: 0.05 },
+  // Since 2026-12-01 Google answers these calls with gemini-3.8-flash and bills its price:
+  // https://ai.google.dev/gemini-api/docs/changelog (checked 2026-12-29).
   "gemini-2.5-pro": {
-    input: 1.25,
-    output: 10,
-    cachedInput: 0.125,
-    longContext: { threshold: 200_000, input: 2.5, output: 15, cachedInput: 0.25 },
+    input: 1.5,
+    output: 7.5,
+    cachedInput: 0.15,
+    earlier: [
+      {
+        lastDay: "2026-11-30",
+        input: 1.25,
+        output: 10,
+        cachedInput: 0.125,
+        longContext: { threshold: 200_000, input: 2.5, output: 15, cachedInput: 0.25 },
+      },
+      { lastDay: "2026-12-31", input: 0.75, output: 3.75, cachedInput: 0.075 },
+    ],
   },
   "gemini-2.5-flash": { input: 0.3, output: 2.5, cachedInput: 0.03 },
   "gemini-2.5-flash-lite": { input: 0.1, output: 0.4, cachedInput: 0.01 },
@@ -340,7 +598,7 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
 /**
  * The model aliases of Claude Code and the Claude Agent SDK (AOBS-3): a harness
  * that reports the picker alias as the model id sends `opus`, not
- * `claude-opus-5-5`. An alias names the newest model of its family, so it
+ * `claude-opus-5-6`. An alias names the newest model of its family, so it
  * prices as that model's {@link MODEL_PRICES} key (and as the project's own
  * price of that key).
  * The match is exact: `opus-custom` is not an alias.
@@ -349,10 +607,10 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
  * when a family gets a newer model.
  */
 export const CLAUDE_MODEL_ALIASES: Readonly<Record<string, string>> = Object.freeze({
-  opus: "claude-opus-5-5",
-  "opus[1m]": "claude-opus-5-5",
-  sonnet: "claude-sonnet-5-5",
-  "sonnet[1m]": "claude-sonnet-5-5",
+  opus: "claude-opus-5-6",
+  "opus[1m]": "claude-opus-5-6",
+  sonnet: "claude-sonnet-5-6",
+  "sonnet[1m]": "claude-sonnet-5-6",
   haiku: "claude-haiku-5-5",
   fable: "claude-fable-5-2",
   mythos: "claude-mythos-5-2",
@@ -362,7 +620,7 @@ export const CLAUDE_MODEL_ALIASES: Readonly<Record<string, string>> = Object.fre
  * A date after a known id, and nothing else: `-2024-08-06`, `-20250929`,
  * `@20250929`, `-2508` (YYMM), with an optional Bedrock `-v1:0`. A word
  * (`-mini`, `-pro`) or a minor version (`.2`, `-6`) is a different model, so
- * `gpt-5.2` never prices as `gpt-5` and `claude-opus-5-6` never as `claude-opus-5`.
+ * `gpt-5.2` never prices as `gpt-5` and `claude-opus-5-5` never as `claude-opus-5`.
  */
 const DATE_SUFFIX = /^[-@](?:\d{4}-\d{2}-\d{2}|\d{8}|\d{4})(?:-v\d+(?::\d+)?)?$/;
 
@@ -375,25 +633,51 @@ const DATE_SUFFIX = /^[-@](?:\d{4}-\d{2}-\d{2}|\d{8}|\d{4})(?:-v\d+(?::\d+)?)?$/
 export function priceFor(
   model: string | null | undefined,
   book?: PriceBook | null,
+  at?: Date,
 ): ModelPrice | null {
-  return resolvePrice(model, book)?.price ?? null;
+  return resolvePrice(model, book, at)?.price ?? null;
 }
 
 /**
  * {@link priceFor}, with the key that priced the model and where it came from.
  * The id as sent goes first. Then, when it differs, its normalized form: no
  * `vendor/` prefix (gateways such as OpenRouter send `anthropic/claude-…`) and
- * lower case (RP-1794).
+ * lower case (RP-1794). Then the model that an Amazon Bedrock name holds: its built-in price is the
+ * one of the scope of the call (`bedrock-prices.ts`), and a project's own price is used as it is.
+ * A built-in price is the one of the day `at`: pass the time of the call for each stored call.
+ * Absent or unreadable, it is today. A project's own price has no date.
  */
 export function resolvePrice(
   model: string | null | undefined,
   book?: PriceBook | null,
+  at?: Date,
 ): ResolvedPrice | null {
   if (!model) return null;
-  const resolved = resolveAsSent(model, book);
-  if (resolved) return resolved;
   const normalized = normalizeModelId(model);
-  return normalized && normalized !== model ? resolveAsSent(normalized, book) : null;
+  const resolved =
+    resolveAsSent(model, book) ??
+    (normalized && normalized !== model ? resolveAsSent(normalized, book) : null);
+  if (resolved) return onItsDay(resolved, at);
+  const bedrock = bedrockCall(model);
+  const behind = bedrock && resolveAsSent(bedrock.model, book);
+  if (!behind) return null;
+  const priced = onItsDay(behind, at);
+  if (priced.source !== "built-in") return priced;
+  return { ...priced, price: bedrockPrice(priced.key, priced.price, bedrock.scope) };
+}
+
+/** A built-in price as it was on the day `at`; a project's own price has no date. */
+function onItsDay(resolved: ResolvedPrice, at?: Date): ResolvedPrice {
+  if (resolved.source !== "built-in") return resolved;
+  return { ...resolved, price: priceOn(resolved.price, at) };
+}
+
+/** The price a built-in row had on the UTC day of `at`. */
+function priceOn(price: BuiltInPrice, at?: Date): ModelPrice {
+  if (!price.earlier) return price;
+  const time = at && Number.isFinite(at.getTime()) ? at : new Date();
+  const day = time.toISOString().slice(0, 10);
+  return price.earlier.find((earlier) => day <= earlier.lastDay) ?? price;
 }
 
 /** A model id without its `vendor/` prefixes, in lower case; empty when nothing is left. */
@@ -404,11 +688,14 @@ export function normalizeModelId(model: string): string {
 /** Exact key, Claude alias, then the longest key the id extends by a date only. */
 function resolveAsSent(model: string, book?: PriceBook | null): ResolvedPrice | null {
   const { overrides } = book ?? CURRENT_PRICES;
-  if (overrides[model]) return { key: model, price: overrides[model], source: "custom" };
+  const custom = own(overrides, model);
+  if (custom) return { key: model, price: custom, source: "custom" };
   // A project's own price of the alias itself won above; else the alias prices as the model it names.
-  model = CLAUDE_MODEL_ALIASES[model] ?? model;
-  if (overrides[model]) return { key: model, price: overrides[model], source: "custom" };
-  if (MODEL_PRICES[model]) return { key: model, price: MODEL_PRICES[model], source: "built-in" };
+  model = own(CLAUDE_MODEL_ALIASES, model) ?? model;
+  const named = own(overrides, model);
+  if (named) return { key: model, price: named, source: "custom" };
+  const builtIn = own(MODEL_PRICES, model);
+  if (builtIn) return { key: model, price: builtIn, source: "built-in" };
   let best: ResolvedPrice | null = null;
   for (const [table, source] of [
     [overrides, "custom"],
@@ -423,9 +710,9 @@ function resolveAsSent(model: string, book?: PriceBook | null): ResolvedPrice | 
   return best;
 }
 
-/** Whether `model` is `key` or `key` with a date after it: the ids one price key prices. */
-export function extendsByDate(model: string, key: string): boolean {
-  return model === key || (model.startsWith(key) && DATE_SUFFIX.test(model.slice(key.length)));
+/** The entry of a table itself: a model named `constructor` must not find the built-in of the object. */
+function own<T>(table: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(table, key) ? table[key] : undefined;
 }
 
 /** Token usage relevant to cost — a subset of the event's `usage`. */
@@ -443,14 +730,16 @@ export type CostUsage = {
  * at full rate; `cached_tokens` and `cache_write_tokens` are treated as subsets
  * of `input_tokens` (OTel semconv: input counts every prompt token). A model with
  * `longContext` rates bills the whole call at them when `input_tokens` is over
- * the threshold.
+ * the threshold. `at` is the time of the call ({@link resolvePrice}); absent, the
+ * call is happening now.
  */
 export function costFor(
   model: string | null | undefined,
   usage: CostUsage | null | undefined,
   book?: PriceBook | null,
+  at?: Date,
 ): number | null {
-  return costAt(priceFor(model, book), usage);
+  return costAt(priceFor(model, book, at), usage);
 }
 
 /** What `usage` costs at `base`, rounded to the stored precision; null without a price or usage. */
@@ -529,7 +818,7 @@ export function ratelBudgetCostFor(
 }
 
 function ratelBudgetPriceFor(model: string): ModelPrice | null {
-  const exact = RATEL_BUDGET_PRICES[model];
+  const exact = own(RATEL_BUDGET_PRICES, model);
   if (exact) return exact;
   let best: { key: string; price: ModelPrice } | null = null;
   for (const [key, price] of Object.entries(RATEL_BUDGET_PRICES)) {

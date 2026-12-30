@@ -13,12 +13,20 @@ import type { NeedsYouCard } from "./needs-you";
  * - `answer`: a notification that answers a question the member asked in the background.
  * - `notification`: any other notification, information only.
  * - `decision`: any other proposal.
+ * - `setup`: Ratel's own card, an offer to set something up.
  *
  * A proposal is named by what it changes, whatever led to it. Whether a card needs a decision is
  * not a topic: the card's primary button says so (`cardFace`).
  */
 
-export type CardTopicId = "notification" | "agent" | "monitoring" | "code" | "answer" | "decision";
+export type CardTopicId =
+  | "notification"
+  | "agent"
+  | "monitoring"
+  | "code"
+  | "answer"
+  | "decision"
+  | "setup";
 
 /** The icon's name; the component draws it. */
 export type CardTopicIcon = "bell" | "sliders" | "activity" | "git" | "message" | "scale";
@@ -34,7 +42,8 @@ export type CardTopic = {
   tone: CardTopicTone;
 };
 
-export type CardTopicInput = Pick<NeedsYouCard, "kind" | "action" | "origin">;
+export type CardTopicInput = Pick<NeedsYouCard, "kind" | "action" | "origin"> &
+  Partial<Pick<NeedsYouCard, "setup">>;
 
 const TOPICS: Record<CardTopicId, CardTopic> = {
   notification: { id: "notification", label: "Update", icon: "bell", tone: "neutral" },
@@ -43,6 +52,7 @@ const TOPICS: Record<CardTopicId, CardTopic> = {
   code: { id: "code", label: "Code change", icon: "git", tone: "success" },
   answer: { id: "answer", label: "Answer", icon: "message", tone: "accent" },
   decision: { id: "decision", label: "Decision", icon: "scale", tone: "warning" },
+  setup: { id: "setup", label: "Setup", icon: "git", tone: "neutral" },
 };
 
 /** The words of an operation id that name what it changes, singular. The first match wins. */
@@ -59,6 +69,7 @@ const OPERATION_WORDS: ReadonlyArray<{ topic: CardTopicId; words: readonly strin
 ];
 
 export function cardTopic(card: CardTopicInput): CardTopic {
+  if (card.setup) return TOPICS.setup;
   if (card.kind === "proposal") {
     const changed = card.action ? operationTopic(card.action.operationId) : null;
     return TOPICS[changed ?? (fromGithub(card.origin) ? "code" : "decision")];

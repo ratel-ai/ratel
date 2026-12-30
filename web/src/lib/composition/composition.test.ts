@@ -59,14 +59,6 @@ const cloudPorts: CompositionPorts = {
     async trackEvent() {},
     reportException() {},
   },
-  embeddingProvider: {
-    model: "hosted",
-    local: false,
-    isAvailable: () => true,
-    async embed(texts) {
-      return texts.map(() => [1]);
-    },
-  },
   registry: {
     registrations: () => [
       {
@@ -78,7 +70,7 @@ const cloudPorts: CompositionPorts = {
 };
 
 describe("createComposition", () => {
-  it("assembles the OSS edition with the five ports", async () => {
+  it("assembles the OSS edition with the four ports", async () => {
     const composition = createComposition("oss");
     assert.equal(composition.edition, "Ratel OSS");
     assert.deepEqual(
@@ -92,7 +84,6 @@ describe("createComposition", () => {
     assert.equal(await composition.session.actingAs(), null);
     assert.equal(composition.entitlements.planId({ id: "org" }), "oss");
     assert.deepEqual(await composition.entitlements.checkEventQuota({ id: "org" }), { ok: true });
-    assert.equal(composition.embeddingProvider.local, true);
     assert.deepEqual(composition.registry.registrations(), []);
   });
 
@@ -301,6 +292,7 @@ describe("registry root", () => {
       "judge_session_issues",
       "label_workflows",
       "match_quality_run",
+      "mcp_server_build",
       "propose_prompt_edits",
       "reconcile_fix_requests",
       "refresh_task_eval_set",
@@ -343,6 +335,7 @@ describe("registry root", () => {
         "before:sandbox_snapshots",
         "before:alerts_evaluate",
         "before:eval_experiments",
+        "before:mcp_server_builds",
         "after:runtime_event_rejects_prune:retention",
         "after:ingest_batches_drain",
         "after:ingest_batches_prune",
@@ -354,10 +347,13 @@ describe("registry root", () => {
         "after:quality_snapshot_refresh",
         "after:match_quality_sweep",
         "after:agent_events_prune",
+        // RTL-2428: an incident's investigation and its Slack reply, behind `alertInvestigation`.
+        "after:alert_investigations",
         // RTL-2304: ends the sandbox tests of fixes whose two eval runs ended.
         "after:fix_tests",
         "after:what_if_prune",
         "after:code_agent_links",
+        "after:code_mcp_server_links",
         "after:trace_commits",
         "after:pull_request_checks",
         "after:simulated_sandbox_builds",
@@ -365,6 +361,7 @@ describe("registry root", () => {
         "after:github_events_sweep",
         "after:scorers_sweep",
         "after:alert_events_prune",
+        "after:alert_incidents_prune",
         "after:clickhouse_project_deletes",
         "after:clickhouse_agent_run_rollup",
         "after:clickhouse_agent_run_prune",

@@ -50,6 +50,8 @@ export type BackgroundEventName = Extract<
   | "feature.alerts.recovered"
   | "feature.alerts.delivery_failed"
   | "feature.alerts.skipped"
+  | "feature.alerts.incident_opened"
+  | "feature.alerts.incident_resolved"
 >;
 
 export interface BackgroundObservabilityDeps {

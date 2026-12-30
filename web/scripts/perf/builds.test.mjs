@@ -101,7 +101,14 @@ function nextConfig(block, env) {
     {
       cwd: WEB,
       encoding: "utf8",
-      env: { ...process.env, RATEL_PERF_BUILD: "", SKIP_TYPECHECK: "", BUILD_CACHE: "", ...env },
+      env: {
+        ...process.env,
+        RATEL_PERF_BUILD: "",
+        SKIP_TYPECHECK: "",
+        SKIP_SOURCE_MAPS: "",
+        BUILD_CACHE: "",
+        ...env,
+      },
     },
   );
   assert.equal(read.status, 0, read.stderr);
@@ -128,6 +135,22 @@ test("BUILD_CACHE=0 writes no Turbopack build cache; every other build does", ()
   const cache = (env) => nextConfig("experimental", env).turbopackFileSystemCacheForBuild;
   assert.equal(cache({ BUILD_CACHE: "0" }), false);
   for (const value of ["", "1"]) assert.equal(cache({ BUILD_CACHE: value }), true);
+});
+
+// web/Dockerfile sets it for the image of the evals, which a small VM builds.
+test("SKIP_SOURCE_MAPS=1 makes no source map, and no other value does", () => {
+  const maps = (env) => {
+    const { turbopackSourceMaps, turbopackInputSourceMaps, serverSourceMaps } = nextConfig(
+      "experimental",
+      env,
+    );
+    return [turbopackSourceMaps, turbopackInputSourceMaps, serverSourceMaps];
+  };
+  assert.deepEqual(maps({ SKIP_SOURCE_MAPS: "1" }), [false, false, false]);
+  assert.equal(nextConfig("enablePrerenderSourceMaps", { SKIP_SOURCE_MAPS: "1" }), false);
+  for (const value of ["", "true"])
+    assert.deepEqual(maps({ SKIP_SOURCE_MAPS: value }), [undefined, undefined, undefined]);
+  assert.equal(nextConfig("enablePrerenderSourceMaps", {}), true);
 });
 
 test("a ref that has the switch is built with its own next.config.ts", () => {

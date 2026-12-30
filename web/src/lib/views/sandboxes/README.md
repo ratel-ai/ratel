@@ -13,7 +13,7 @@ picks one from the server settings. An explicit `SANDBOX_PROVIDER` wins. Unset, 
 | Name | Adapter | Notes |
 |---|---|---|
 | `ratel` | `adapters/ratel-provider.ts` | The VMs of Ratel Cloud (ADR-0015), through `lib/platform/ratel-cloud/client.ts`. Refused in the Cloud composition: Cloud never calls itself. A refused quota or a service that is off is an account refusal that names Ratel Cloud |
-| `boat` | `adapters/boat-provider.ts` | Your own account on the VM service. The key needs the `evals` preset (`network.write` for the allow-list network of a smoke or run VM). A 403 of a scoped key (`api_key_action_forbidden`, `api_key_sandbox_forbidden`, `api_key_expired`) is an account refusal that names the code and what the key lacks |
+| `boat` | `adapters/boat-provider.ts` | Your own account on the VM service. A VM that builds an image from its source (`buildsSource`) has the size `BOAT_BUILD_VM_TYPE` (unset: at least `default`, 4 vCPU and 8 GB), and each other VM has `BOAT_VM_TYPE`. The key needs the `evals` preset (`network.write` for the allow-list network of a smoke or run VM). A 403 of a scoped key (`api_key_action_forbidden`, `api_key_sandbox_forbidden`, `api_key_expired`) is an account refusal that names the code and what the key lacks |
 | `local-docker` | `adapters/local-docker-provider.ts` | The local Docker daemon, for development only. Refused in production; Cloud accepts it only on `next dev` |
 
 `provider-choices.ts` lists the three as equal choices for the notice "Sandboxes are not configured"
@@ -87,4 +87,15 @@ named by its commit, and its `text` and tooltip still name the origin. The MCP t
 of each version. A list shows the short
 version id too, and a chip or a reply shows it when another version has the same name
 (`repeatedVersionIds`): two pushes of one dirty HEAD, or two CI runs of one pull request.
+
+**A run by name** (a sandbox and no version id) never takes code that is not merged (RTL-847). One
+rule, `domain/by-name.ts` (`newestByName`), and `VersionStore.newestReady` choose the version for
+each reader: the newest ready one that is not `onlyById`. The store sets `onlyById`
+(`adapters/only-by-id.ts`) from the origin above: a pull request, or a branch that is not the default
+branch of the linked repository that has the commit (`project_repositories`,
+`repository_commits`; with no row of the commit, any linked repository of the project). A commit of
+a repository that is not linked is excluded only as a pull request, and a version with no origin
+runs by name. A build that did not end yet is found by its key (`build_key_id`). When only `onlyById` versions are ready, a run by name is refused with their ids
+(`onlyByIdRefusal`). The snapshot sweep always keeps the version that a run by name takes. The
+console marks an `onlyById` version (`OnlyByIdBadge`) and the MCP tools give the field.
 

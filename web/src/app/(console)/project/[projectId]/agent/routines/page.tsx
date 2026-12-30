@@ -1,14 +1,18 @@
+import { Page, PageBody } from "@ratel/design-system/page-header";
+import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
 import { Suspense } from "react";
 import { AgentRoutinesView } from "@/components/console/agent/AgentRoutines";
+import { AgentSectionTabs } from "@/components/console/agent/AgentSectionTabs";
 import { AgentSectionSkeleton } from "@/components/console/agent/AgentSkeletons";
-import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavailable";
+import { AGENT_TITLE, routinesDescription } from "@/components/console/agent/agent-copy";
+import { NewFormButton, NewFormProvider } from "@/components/console/agent/NewForm";
+import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
+import { DatabaseUnavailableNotice } from "@/components/console/shell/DatabaseUnavailable";
 import { routineDto, routineRunDto } from "@/lib/agents/routines/dto";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
-import { agentSectionLinks } from "@/lib/agents/sections";
-import { requireProjectScope } from "@/lib/console/scope/project-scope";
 import { selfTelemetryProjectId } from "@/lib/contracts/self-telemetry";
 import { getDb } from "@/lib/platform/db/client";
-import { dbConfigured } from "@/lib/platform/db/request";
+import { readAgentScope } from "../reads";
 
 export const metadata = { title: "Agent routines" };
 
@@ -22,26 +26,61 @@ type AgentRoutinesPageProps = {
 /**
  * The agent's routines and their run history (spec 6). Off, the page does not exist.
  *
- * Synchronous, so the prefetched App Shell carries its skeleton and a click shows it at once.
+ * Synchronous: the header (the title and the tabs at once, the description and New routine each
+ * in a small Suspense) and the routines in their own, so a click shows the header before any read.
  */
-export default function AgentRoutinesPage(props: AgentRoutinesPageProps) {
+export default function AgentRoutinesPage({ params }: AgentRoutinesPageProps) {
   return (
-    <Suspense fallback={<AgentSectionSkeleton section="routines" />}>
-      <AgentRoutinesPageContent {...props} />
-    </Suspense>
+    <Page>
+      <NewFormProvider>
+        <ConsoleHeader
+          title={AGENT_TITLE}
+          description={
+            <Suspense fallback={<TextPlaceholder className="w-96" />}>
+              {params.then(({ projectId }) => (
+                <RoutinesDescription projectId={projectId} />
+              ))}
+            </Suspense>
+          }
+          tabs={<AgentSectionTabs section="routines" />}
+          actions={
+            <Suspense fallback={<Skeleton className="h-8 w-28" />}>
+              {params.then(({ projectId }) => (
+                <NewRoutineAction projectId={projectId} />
+              ))}
+            </Suspense>
+          }
+        />
+        <PageBody>
+          <Suspense fallback={<AgentSectionSkeleton />}>
+            {params.then(({ projectId }) => (
+              <AgentRoutinesBody projectId={projectId} />
+            ))}
+          </Suspense>
+        </PageBody>
+      </NewFormProvider>
+    </Page>
   );
 }
 
-async function AgentRoutinesPageContent({ params }: AgentRoutinesPageProps) {
-  const { projectId } = await params;
-  if (!(await dbConfigured())) {
+async function RoutinesDescription({ projectId }: { projectId: string }) {
+  const scope = await readAgentScope(projectId);
+  return scope ? routinesDescription(scope.project.name) : null;
+}
+
+async function NewRoutineAction({ projectId }: { projectId: string }) {
+  return (await readAgentScope(projectId)) ? <NewFormButton>New routine</NewFormButton> : null;
+}
+
+async function AgentRoutinesBody({ projectId }: { projectId: string }) {
+  const scope = await readAgentScope(projectId);
+  if (!scope) {
     return (
-      <DatabaseUnavailable title="Agent">
+      <DatabaseUnavailableNotice>
         The agent needs a database. Set DATABASE_URL to connect one.
-      </DatabaseUnavailable>
+      </DatabaseUnavailableNotice>
     );
   }
-  const scope = await requireProjectScope(projectId);
   const store = createDrizzleRoutineStore(getDb());
   const routines = await store.list(scope.project.id, scope.user.externalId);
   const runs = Object.fromEntries(
@@ -54,12 +93,9 @@ async function AgentRoutinesPageContent({ params }: AgentRoutinesPageProps) {
       ]),
     ),
   );
-
   return (
     <AgentRoutinesView
       projectId={scope.project.id}
-      projectName={scope.project.name}
-      sections={agentSectionLinks(scope.project.id)}
       routines={routines.map(routineDto)}
       runs={runs}
     />

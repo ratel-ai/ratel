@@ -57,7 +57,11 @@ test("with every switch off, the page's count is the flag-off tools/list", async
 test("RATEL_EXPERIMENTAL_FEATURES=1 counts the tools its switches add, not those of the opt-in features", async () => {
   // D4: evals and agents need settings of their own, so only their own FF_* turns them on.
   const count = await agentToolCountFor(SUBJECT, oss({ experimentalFeatures: true }));
-  const listed = await listedTools({ sessionIssues: true, issueArchive: true, fixRequests: true });
+  const listed = await listedTools({
+    sessionIssues: true,
+    issueArchive: true,
+    fixRequests: true,
+  });
   assert.equal(count, listed);
   assert.ok(count > agentToolCount(), `${count} is more than the flag-off ${agentToolCount()}`);
 });
@@ -65,6 +69,14 @@ test("RATEL_EXPERIMENTAL_FEATURES=1 counts the tools its switches add, not those
 test("one switch on adds only its own tools", async () => {
   const count = await agentToolCountFor(SUBJECT, oss({ flags: { evals: true } }));
   assert.equal(count, await listedTools({ evals: true }));
+});
+
+test("get_root_causes is listed whether sentimentAnalysis is on or off", async () => {
+  const on = await agentToolCountFor(SUBJECT, oss({ flags: { sentimentAnalysis: true } }));
+  const off = await agentToolCountFor(SUBJECT, oss({ flags: { sentimentAnalysis: false } }));
+  assert.equal(on, off);
+  assert.equal(off, agentToolCount());
+  assert.ok(buildRequestRegistry({}).has("get_root_causes"));
 });
 
 test("the edition decides each switch for the page's subject", async () => {

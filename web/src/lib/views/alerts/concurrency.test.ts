@@ -151,6 +151,7 @@ function deps(db: store.AlertsDb): AlertActionDeps {
       deleteAlertRule: (p, i) => store.deleteAlertRule(p, i, db),
     } as AlertActionDeps["store"],
     observe: async () => {},
+    observeIncidentResolved: async () => {},
   };
 }
 

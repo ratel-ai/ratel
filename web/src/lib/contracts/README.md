@@ -39,6 +39,11 @@ open-source session and the database gate (`platform/db/request.ts`) wait on it,
 Components nothing they answer is prerendered into the build. Outside Next (a unit test, a script)
 it resolves at once; every other refusal Next raises still throws.
 
+`next-control-flow.ts` is `controlFlowDigest()`: the digest of an error that Next throws as control
+flow (`redirect()`, `notFound()`, the end of a prerender), the same set as Next's `unstable_rethrow`.
+The span helpers (`timing-spans.ts`, `feature-spans.ts`) record it as the span's outcome, never as an
+error. It does not import Next; its test holds the digests against Next's own errors.
+
 `agent-setup-prompt.ts` is the prompt a person copies into their coding agent to set Ratel up from
 nothing (`agentSetupPrompt`): `ratel connect`, the MCP server added with the client's own command
 (a restart when the client does not load it at once), then `onboarding_status`. The Cloud edition
@@ -51,7 +56,7 @@ shows it on its signed-out landing.
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`:
 `rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`,
-`agentConnect`, `sessionIssues`, `sessionIssueModel`, `isometricMap`, `fixRequests`) and the
+`agentConnect`, `sessionIssues`, `sessionIssueModel`, `fixRequests`, `alertInvestigation`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
@@ -79,8 +84,10 @@ keeps their snapshots. Evals depend on sandboxes, so the composition root
 (`lib/composition/registry.ts`) wires the evals answer into the sandboxes registration.
 
 `eval-judge.ts` is the judge of evals: one yes or no question about a trial, with a reason from a
-fixed list. The port supplies the model and says who pays. `eval-judge.contract.ts` is the test every
-adapter passes. The composition port is optional.
+fixed list. `eval-judge-evidence.ts` makes the text that the judge reads: each tool call has its
+share of the space, and a cut text says what is missing, also in the reason. The port supplies the
+model and says who pays. `eval-judge.contract.ts` is the test every adapter passes. The composition
+port is optional.
 
 `sandbox-builder.ts` is `SandboxBuilderPort`, the builder of a code agent's simulated sandbox, a
 Ratel Cloud feature. `build(request, tools)` gets plain data (the agent's facts, the commit, up to
@@ -173,8 +180,15 @@ the reader belongs to opens, whichever is active.
 `MODEL_CALL_TRACER` (the tracer whose spans the self-telemetry export selects) and
 `selfTelemetryProjectId` (the project those calls are not exported for). The core's model-call seam
 and the edition's copy start their spans with it, and `platform/otel/ratel-export.ts` selects them.
+`setSpanSubject` says whose text a span holds (ids of organizations and projects, in this process
+only, never exported). The text guard of the exports reads it (`platform/otel/text-guard.ts`): an
+edition with `TelemetryPort.organizationsWithExportableText` exports the text of the organizations
+that it names only, and a span with no subject exports no text there.
+`withAgentText` marks work with an agent's words, which can come from any organization of a user: it
+exports no text there. `spansWithExportableText` is the decision itself, for the guard and for an
+edition's tests.
 
-`timing-spans.ts` is the console's timing marks, shared so the edition marks its own slots the same way: `timed(name, work)`: one span named `name` on the `ratel/perf` tracer around a step of a console page, under the request's span, so server traces show where a page spends its time. Marks: `console.scope` and `console.session` (`getConsoleScope`), `flag.enabled` (each `featureEnabled`, with `flag.key` and `flag.source`), `flag.organizations` (`organizationIdsWithFeature`), `overview.layout`, `overview.agent`, `overview.load`, `dashboard.read`, `dashboard.widgets`, `dashboard.form`, `traces.sessions`, `traces.facets`, `traces.diagnostics`, `health.model`, `health.tasks`, `health.fixes`, `health.state`; in the edition, `ee.gate.auth`, `ee.gate.launch_access` (the console access gate), `ee.session` (`getSessionContext`), `ee.nav.hidden` (each organization the rail lists) and `ee.platform_admin` (the account menu). A name or a string attribute that is not an identifier is dropped, and a failure records the error's type only. Each mark prints `[perf] <name> <ms> ms` in development, or wherever `logging.perfSpans` (`RATEL_PERF_LOG`) is on. The edition marks its gate, session and billing nav with it.
+`timing-spans.ts` is the console's timing marks, shared so the edition marks its own slots the same way: `timed(name, work)`: one span named `name` on the `ratel/perf` tracer around a step of a console page, under the request's span, so server traces show where a page spends its time. Marks: `console.scope` and `console.session` (`getConsoleScope`), `flag.enabled` (each `featureEnabled`, with `flag.key` and `flag.source`), `flag.organizations` (`organizationIdsWithFeature`), `overview.layout`, `overview.agent`, `overview.load`, `dashboard.read`, `dashboard.widgets`, `dashboard.form`, `traces.sessions`, `traces.facets`, `traces.diagnostics`, `health.model`, `health.tasks`, `health.fixes`, `health.state`, `health.task_completion`, `health.hallucination_rate`, `health.root_causes`, `hallucinations.page`; in the edition, `ee.gate.auth`, `ee.gate.launch_access` (the console access gate), `ee.session` (`getSessionContext`), `ee.nav.hidden` (each organization the rail lists) and `ee.platform_admin` (the account menu). A name or a string attribute that is not an identifier is dropped, and a failure records the error's type only. Each mark prints `[perf] <name> <ms> ms` in development, or wherever `logging.perfSpans` (`RATEL_PERF_LOG`) is on. The edition marks its gate, session and billing nav with it.
 
 `registry.ts` is what a module contributes to the background machinery (job handlers, drain
 steps) and, from an edition only, `mcpOperations`: MCP tools over data only the edition holds
@@ -207,13 +221,32 @@ person who made a workspace for its name, prefilled from the edition's `proposal
 project renames it through `rename` (the edition's settings rules). The open-source edition has none:
 its organization is named by `RATEL_ORG_NAME`, and the step never asks.
 
+`providerRouting` (`provider-routing.ts`) is an optional port (ADR-0034): the decision vendor and
+the Claude backend (`api`, `bedrock` for the EU profiles, `bedrock-us` for the US ones) of one
+organization, or `null` for none, and an optional `forPlatform()` for a call with no organization
+(null keeps the configuration). `DECISION_VENDOR_NAMES` and `CLAUDE_BACKENDS` are the lists both
+sides name. `provider-routing.contract.ts` is what every adapter must do, and
+`provider-routing.fake.ts` routes each organization from a table, for tests. The open-source
+adapter answers the configuration for every organization.
+
+`claude-bedrock.ts` is not a port: it is where Claude runs on Amazon Bedrock, in the EU or the US.
+`CLAUDE_BEDROCK_US_REGION`, `CLAUDE_US_PROFILES` and `claudeUsProfile` are the US side;
+`bedrockAreaOf`, `bedrockRegionOf` and `claudeBedrockProfile` pick by geography.
+`CLAUDE_BEDROCK_REGION` is the Region that signs the call, `CLAUDE_EU_PROFILES` maps each model id
+to its EU inference profile, and `claudeEuProfile` gives the profile of a model id (a dated snapshot
+included), or null when it has none. The core's Claude client (`readings/anthropic`) and the
+edition's model proxy read the same table, so a model never goes to a global or US profile.
+
 `closedQuestions` (`closed-questions.ts`) is an optional port: an edition's question engine, which
 answers closed questions (yes/no, choice) about one piece of content with a probability. The file
 holds the request, answer and usage types, the failure (`ClosedQuestionError`, one class on both
 sides of the boundary), the request sizing (`estimate*`, `packBatches`) and the port:
-`configured()` and `client({ feature, projectId })`. The outcome reading behind Sentiment analysis
-(`readings/trace-signals/outcomes`) asks it; the edition's client records each call through the
-model-call seam. The open-source edition has none: nothing is asked and the reading is rule-only.
+`vendor`, `configured()` and `client({ feature, projectId })`. An engine that names its `vendor` is
+asked only for an organization with that decision vendor (ADR-0034); one that names none serves every
+organization. The outcome reading behind Sentiment analysis (`readings/trace-signals/outcomes`) and
+the session issue checks (`views/health/issue-judge`) ask it; the edition's client records each call
+through the model-call seam. The open-source edition has none: the questions go to the decision vendor
+(`readings/decisions/closed-questions.ts`), and with no vendor configured nothing is asked.
 
 `trace-metering.ts` and `analysis-filter.ts` are optional ports with an open-source default, so
 `composition.traceMetering` and `composition.analysisFilter` are always there. The first decides
@@ -259,10 +292,16 @@ shortcuts, and the optional `AccountMenuEndItems` after them, so an edition can 
 (its profile and feedback first, its tools and sign-out last). Without `AccountMenuEndItems`
 nothing follows the shortcuts.
 
-`ProjectPages` fills `/project/<id>/models/<key>` by key, `{ title, Page }`, with `Page` given the
-project id and showing its own loading state; any other key is a 404. `ProjectPageSkeleton` is
-what the route shows while such a page loads, so the project Overview's skeleton never flashes
-first. Its rail entries come from `composition.projectNav`. The open-source edition has none of them.
+`ProjectPages` fills `/project/<id>/models/<key>` by key, `{ title, description?, Actions?, Page }`;
+any other key is a 404. The route draws the header from `title`, `description` and `Actions`, and
+`Page`, given the project id, draws only the body. `ProjectPageSkeleton` is the body's skeleton
+while such a page loads, so the project Overview's skeleton never flashes first. Its rail entries
+come from `composition.projectNav`. The open-source edition has none of them.
+
+The edition's console pages draw only their body: the console page draws the header. So
+`OrganizationsPage`, `MembersPage` and `OrganizationBillingPage` are bodies, and the data parts of
+their headers are slots of their own: `OrganizationsPageActions`, `MembersPageActions` and
+`OrganizationBillingDescription`, each in a small Suspense of the header. The open-source edition has none of them.
 
 `linkPreview` gives the root layout the canonical origin, the words a shared link unfurls into and, optionally, its social card image
 (`metadataBase`, OpenGraph, Twitter card); without it they name this deployment (`APP_NAME`,

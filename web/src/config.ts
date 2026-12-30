@@ -48,6 +48,23 @@ const positive = z.number().finite().positive();
 const positiveCount = positive.transform(Math.floor);
 /** A share in (0, 1]. */
 const share = positive.max(1);
+/** `vendor=share` pairs, comma-separated (`levanto=0.8,openai=0.8`): a share in (0, 1] per name. */
+const vendorShares = z.string().transform((value, ctx) => {
+  const pairs: Record<string, number> = {};
+  for (const part of value.split(",")) {
+    const match = /^\s*([a-z][a-z0-9_-]*)\s*=\s*([0-9.]+)\s*$/i.exec(part);
+    const amount = match ? Number(match[2]) : Number.NaN;
+    if (!match || !(amount > 0 && amount <= 1)) {
+      ctx.addIssue({
+        code: "custom",
+        message: `expected vendor=share pairs with a share in (0, 1], such as levanto=0.8; got "${part.trim()}"`,
+      });
+      return z.NEVER;
+    }
+    pairs[match[1].toLowerCase()] = amount;
+  }
+  return pairs;
+});
 /** A ratio in [0, 1]. */
 const unit = z.number().min(0).max(1);
 const nonNegative = z.number().finite().min(0);
@@ -114,10 +131,10 @@ const FLAG_ENV = {
   unifiedRunStatus: "FF_UNIFIED_RUN_STATUS",
   /** `ratel connect`: a coding agent gets a project's ingest key without the key passing through the model. */
   agentConnect: "FF_AGENT_CONNECT",
-  /** The isometric map of the Overview in place of the flat agent flow map. */
-  isometricMap: "FF_ISOMETRIC_MAP",
   /** A fix that needs a person opens one request, with one card linked to the fix. */
   fixRequests: "FF_FIX_REQUESTS",
+  /** The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. */
+  alertInvestigation: "FF_ALERT_INVESTIGATION",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */
@@ -225,6 +242,8 @@ export const CONFIG_SCHEMA = schema({
       nonNegativeInt,
       D.database.connectTimeoutMs,
     ),
+    /** How long the pool keeps a connection that nothing uses. 0 keeps it for ever. */
+    idleTimeoutMs: setting("DATABASE_IDLE_TIMEOUT_MS", nonNegativeInt, D.database.idleTimeoutMs),
     /** How long one query may wait for its answer, on the client side. */
     queryTimeoutMs: setting("DATABASE_QUERY_TIMEOUT_MS", nonNegativeInt, D.database.queryTimeoutMs),
     /** The statement timeout of a page's reads. 0 turns the timeout off. */
@@ -490,16 +509,6 @@ export const CONFIG_SCHEMA = schema({
       ),
       /** The AWS region of Amazon MSK, for `security` = `iam`. */
       region: optional("INGEST_KAFKA_REGION", trimmed),
-      /**
-       * The Kafka client of the reader and the writer (ADR-0031). `kafkajs` (the default) or
-       * `confluent` (`@confluentinc/kafka-javascript`). Both use the same groups and offsets, so a
-       * switch is this setting and a restart.
-       */
-      client: setting(
-        "INGEST_KAFKA_CLIENT",
-        z.preprocess(lower, z.enum(["kafkajs", "confluent"])),
-        D.ingest.kafka.client,
-      ),
       /** The topics that the worker consumes, comma-separated: a list, never a pattern. */
       topics: optional("INGEST_KAFKA_TOPICS", trimmed),
       /** With `{topic}` here and in `deadLetterTopic`, each topic has a group of its own. */
@@ -593,7 +602,7 @@ export const CONFIG_SCHEMA = schema({
     bedrockBearerToken: optional("AWS_BEARER_TOKEN_BEDROCK", headerKey, { sensitive: true }),
   },
   openai: {
-    /** The OpenAI key: the decision model and the Playground's embeddings, unless another vendor is named. */
+    /** The OpenAI key: the decision model and the embeddings, unless another vendor is named. */
     apiKey: optional("OPENAI_API_KEY", headerKey, { sensitive: true }),
     /** Another address for OpenAI's API, used with `apiKey`. */
     baseUrl: optional("OPENAI_BASE_URL", configured),
@@ -629,8 +638,21 @@ export const CONFIG_SCHEMA = schema({
   vendors: {
     /** The decision vendor `typesafe` (Jev). */
     typesafeApiKey: optional("TYPESAFE_API_KEY", headerKey, { sensitive: true }),
-    /** The decision vendor `levanto` (Sage 2). */
+    /** The decision vendor `levanto` (Sage 2.1). */
     sageApiKey: optional("SAGE_API_KEY", headerKey, { sensitive: true }),
+    /**
+     * The address of `levanto`, an http or https one, for Sage in one region; unset,
+     * `https://sage.levanto.ai`. `SAGE_API_KEY` is sent there. `decisions.baseUrl` is ahead of it
+     * when `decisions.vendor` names `levanto`.
+     */
+    sageBaseUrl: optional(
+      "SAGE_BASE_URL",
+      configured.pipe(
+        z
+          .url({ protocol: /^https?$/, error: "write it as an http:// or https:// address" })
+          .optional(),
+      ),
+    ),
     /** The decision vendor `google` (the Gemini API, not Google Cloud). */
     geminiApiKey: optional("GEMINI_API_KEY", headerKey, { sensitive: true }),
     /** The text vendor `openrouter`: one key for many vendors' models, written `vendor/model`. */
@@ -656,10 +678,15 @@ export const CONFIG_SCHEMA = schema({
     apiKey: optional("DECISION_API_KEY", headerKey, { sensitive: true }),
     /** Another of the vendor's models; required for `custom`. */
     model: optional("DECISION_MODEL", configured),
-    /** Below it the judge abstains; unset, the vendor's. */
+    /** Below it the configured vendor's judge abstains; unset, the model's. */
     minConfidence: optional("DECISION_MIN_CONFIDENCE", share),
+    /**
+     * Each vendor's threshold, whichever vendor serves the call (`levanto=0.8,openai=0.8`): ahead of
+     * `minConfidence`, which counts for the configured vendor only.
+     */
+    minConfidenceByVendor: optional("DECISION_MIN_CONFIDENCE_BY_VENDOR", vendorShares),
   },
-  /** The Playground's embeddings; unset, OpenAI as `openai` says, else the local hash. */
+  /** The embeddings (checked in Settings › Models); unset, OpenAI as `openai` says, else the local hash. */
   embeddings: {
     /**
      * Any server that speaks `/embeddings`: an http or https address. The OpenAI key is never sent
@@ -697,7 +724,7 @@ export const CONFIG_SCHEMA = schema({
     agentStrong: optional("AGENTS_STRONG_MODEL", trimmed),
   },
   agents: {
-    /** What one agent run may spend on model calls, in USD; the run stops with a message there. */
+    /** What one agent run may spend on model calls, in USD; the run stops with a message before a step that may pass it. When Claude loses the prompt cache early, one step can pass it. */
     runBudgetUsd: setting("AGENTS_RUN_BUDGET_USD", nonNegative, D.agents.runBudgetUsd),
     /** Model steps one agent run may take. */
     runMaxSteps: setting(
@@ -960,11 +987,21 @@ export const CONFIG_SCHEMA = schema({
     boatApiKey: optional("BOAT_API_KEY", headerKey, { sensitive: true }),
     /** The base URL of the API of the VM service. */
     boatApiUrl: setting("BOAT_API_URL", trimmed, D.sandboxes.boatApiUrl),
-    /** The machine size of each VM. */
+    /** The machine size of each VM, except one that builds an image from its source (`BOAT_BUILD_VM_TYPE`). */
     boatVmType: setting(
       "BOAT_VM_TYPE",
       z.enum(["small", "default", "large", "xlarge"]),
       D.sandboxes.boatVmType,
+    ),
+    /**
+     * The machine size of a VM that builds an image from its source (`Build on Ratel`, the image of
+     * an MCP server). The VMs that run the image keep `BOAT_VM_TYPE`. Unset: `BOAT_VM_TYPE`, but
+     * `default` (4 vCPU, 8 GB) in place of `small`. The disk of `large` or `xlarge` is larger, so an
+     * image built there can be too large for a smaller VM that runs it.
+     */
+    boatBuildVmType: optional(
+      "BOAT_BUILD_VM_TYPE",
+      z.enum(["small", "default", "large", "xlarge"]),
     ),
     /**
      * The label of each VM this deployment starts. The sweep deletes only VMs with this label, so
@@ -1061,6 +1098,15 @@ export const CONFIG_SCHEMA = schema({
      * version that no eval and no run holds, and deletes its snapshot (`snapshot-sweep.ts`).
      */
     keepVersions: setting("SANDBOX_KEEP_VERSIONS", positiveCount, D.sandboxes.keepVersions),
+    /**
+     * Lets evals of MCP servers run on `local-docker`, which applies no network policy to a VM:
+     * only the gateway of each server container closes its network. For development and proof only.
+     */
+    mcpEvalsOnLocalDocker: setting(
+      "MCP_EVALS_ON_LOCAL_DOCKER",
+      flagValue,
+      D.sandboxes.mcpEvalsOnLocalDocker,
+    ),
   },
   topics: {
     maxTurns: setting("TOPICS_MAX_TURNS", positiveCount, D.topics.maxTurns),

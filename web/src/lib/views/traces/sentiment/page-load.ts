@@ -3,7 +3,14 @@ import { composition } from "@/lib/composition/ports";
 import type { ClosedQuestionsPort } from "@/lib/contracts/closed-questions";
 import { getDb } from "@/lib/platform/db/client";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
-import { closedQuestionsPort } from "@/lib/readings/decisions/closed-questions";
+import {
+  closedQuestionsPort,
+  projectClosedQuestions,
+} from "@/lib/readings/decisions/closed-questions";
+import {
+  hasCostedModelCalls,
+  loadTurnCosts,
+} from "@/lib/readings/trace-signals/outcomes/turn-cost";
 import type { WindowDays } from "@/lib/readings/trace-signals/view";
 import {
   buildSentimentPage,
@@ -14,7 +21,6 @@ import {
 import type { SentimentQuery } from "@/lib/views/traces/sentiment/page-paths";
 import {
   countTextTurns,
-  hasCostedModelCalls,
   loadFailedCalls,
   loadPageSessions,
   loadPageTasks,
@@ -23,9 +29,9 @@ import {
   loadTurnIntents,
   loadTurnTimes,
   loadTurnTotals,
-  loadTurnUsage,
   type PageDb,
 } from "@/lib/views/traces/sentiment/page-queries";
+import { loadTurnRequests, withTaskRequests } from "@/lib/views/traces/sentiment/task-requests";
 import { loadUnmetSearches, withUnmetSearches } from "@/lib/views/traces/sentiment/unmet-search";
 
 /**
@@ -40,8 +46,8 @@ export function sentimentMinSessions(config: Pick<Config, "traceOutcomes"> = get
 }
 
 /**
- * Whether the model that reads the person's words can be asked: an edition's question engine, else
- * the deployment's decision vendor, configured.
+ * Whether the model that reads the person's words can be asked: the question engine of the
+ * project's organization (`projectClosedQuestions`), or of the settings' decision vendor, configured.
  */
 export function outcomeModelConfigured(
   port: ClosedQuestionsPort | undefined = closedQuestionsPort(composition.closedQuestions),
@@ -96,7 +102,7 @@ export async function readSentimentPageInput(
       ],
       db,
     ),
-    loadTurnUsage(
+    loadTurnCosts(
       options.projectId,
       [...turnIds, ...explained.flatMap((task) => task.turnIds)],
       db,
@@ -128,7 +134,9 @@ export async function readSentimentPageInput(
     })),
     intents,
     totals: { ...totals, textTurns: text.turns, messages: text.messages },
-    modelConfigured: options.modelConfigured ?? outcomeModelConfigured(),
+    modelConfigured:
+      options.modelConfigured ??
+      outcomeModelConfigured(await projectClosedQuestions(options.projectId)),
     costKnown,
     capped: turns.capped || sessions.capped || answers.capped || tasks.capped,
     minSessions: options.minSessions ?? sentimentMinSessions(),
@@ -197,18 +205,32 @@ export async function loadSentimentPage(
   return buildSentimentPage(await readSentimentPageInput(options), options.query);
 }
 
-/** Root cause analysis: the page, with what was searched on the examples no tool fitted. */
+/**
+ * Root cause analysis: the page, with what was searched on the examples no
+ * tool fitted, and each listed task's first request. `mayReadContent` is
+ * whether the reader may read people's text: a signed-in member in the
+ * console may (true, the default); an MCP caller passes its own answer.
+ */
 export async function loadRootCauses(
-  options: LoadSentimentPageOptions,
+  options: LoadSentimentPageOptions & { mayReadContent?: boolean },
 ): Promise<SentimentPageModel> {
   const model = await loadSentimentPage(options);
-  return loadOrFallback({
+  const searched = await loadOrFallback({
     operation: "sentiment_unmet_searches",
     distinctId: `project:${options.projectId}`,
     fallback: model,
     load: () =>
       withUnmetSearches(model, (turnIds) =>
         loadUnmetSearches(options.projectId, turnIds, options.db),
+      ),
+  });
+  return loadOrFallback({
+    operation: "sentiment_task_requests",
+    distinctId: `project:${options.projectId}`,
+    fallback: searched,
+    load: () =>
+      withTaskRequests(searched, options.mayReadContent ?? true, (turnIds) =>
+        loadTurnRequests(options.projectId, turnIds, options.db),
       ),
   });
 }

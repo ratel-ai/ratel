@@ -35,7 +35,14 @@ history holds the earlier records and how they changed.
 | [0028](0028-one-project-per-repository.md) | A project is one repository in one environment; its agents and its MCP server are sources inside it (changes 0017's "Projects stay separate") |
 | [0029](0029-agent-run-rollup.md) | The agents activity reads a run rollup in ClickHouse, built from the deduplicated spans; the views only mark the trace-days a write changed |
 | [0030](0030-prompt-versions-and-proposed-edits.md) | Prompts keep their versions; Ratel proposes prompt edits from failed runs that a person publishes or restores (changes 0019's "no history") |
-| [0031](0031-kafka-client-confluent.md) | The Kafka client moves from KafkaJS to `@confluentinc/kafka-javascript`, chosen by `INGEST_KAFKA_CLIENT` until KafkaJS is removed (changes 0010's client) |
+| [0031](0031-kafka-client-confluent.md) | The Kafka client moves from KafkaJS to `@confluentinc/kafka-javascript`; KafkaJS and `INGEST_KAFKA_CLIENT` are removed after a week in production (changes 0010's client) |
+| [0032](0032-alert-incidents.md) | An alert fire opens an incident that its recovery resolves; it follows the rule's `firing`, keeps the condition of its fire, and shows the pinned and related dashboards |
+| [0033](0033-alert-investigations.md) | The project agent's event triage run of an alert fire is tied to its incident: the finding (or the triage's reason) is stored on the incident and replied once in the Slack thread of the alert message (behind `alertInvestigation`) |
+| [0034](0034-per-organization-provider-routing.md) | Each model call asks one port, with its organization, which decision vendor and which Claude backend serve it; the open-source adapter answers the configuration |
+| [0035](0035-hallucination-grounding-rules.md) | Hallucination detection reads what the tools returned, with rules and no model: error words kept at ingest, codes read as words, wrong records, replies that contradict a result and answers the person corrected |
+| [0036](0036-silent-causes-share-the-issue-rules.md) | Task completion reads silent failures (spans end OK, the work did not happen) with the same rule as the Agent health issue or hallucination kind each matches; one reader per cause, behind `sessionIssues` |
+| [0037](0037-tasks-and-issues-share-one-connection.md) | Each failed or slowed-down task has at most one main issue, so shares add up to 100%; the gain of a fix is a ceiling ("up to") over the union of the tasks; a missing ability is an issue; computed when read, one report for the console and MCP |
+| [0038](0038-task-economics.md) | Traffic, successful tasks (friction counts), success rate and the cost per successful task (spend of all priced tasks, failed ones included, ÷ priced successes; null, never $0) live in one pure function and one loader, behind `sentimentAnalysis` |
 
 The SDK decisions (engine, retrieval, bindings, adapters, rankers, releases) belong to
 [ratel-ai/ratel-sdk](https://github.com/ratel-ai/ratel-sdk), where that code lives. 0021 is here

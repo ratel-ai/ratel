@@ -4,6 +4,8 @@ Link a project to the GitHub repositories of your agents. Ratel then:
 
 - finds the agents in your code (their model, prompts and tools) and links them to the agents that
   send traces;
+- finds the MCP servers that your code provides (TypeScript and Python)
+  and links each one to the server that sends traces;
 - records the commit behind each trace, so a trace page shows the code that produced it;
 - turns a commit into a sandbox version, built by Ratel from your Dockerfile or by your own CI;
 - gives each pull request a before/after of the evals that the change touches, as one comment on the
@@ -28,7 +30,7 @@ The file-by-file detail is in
 
 ## 1. Create your GitHub App
 
-**Local development without an App:** set `GITHUB_APP_FAKE=1` (never in production). It puts an in-memory GitHub behind the console. `Connect GitHub` installs it at once, and it holds one repository, `ratel-demo/support-agents`, the demo repository of `web/scripts/demo-github-flow.mts`. What it is given (pull requests, secrets) lives in the server's memory until a restart.
+**Local development without an App:** set `GITHUB_APP_FAKE=1` (never in production). It puts an in-memory GitHub behind the console. `Connect GitHub` installs it at once, and it holds one repository, `ratel-demo/support-agents`, the demo repository of `web/scripts/demo-github-flow.mts`. `GITHUB_APP_FAKE_CHECKOUTS=/path/a,/path/b` adds git checkouts of this machine, at their last commit. What it is given (pull requests, secrets) lives in the server's memory until a restart.
 
 ### With one click (recommended)
 
@@ -135,7 +137,8 @@ walks you through it.
   - **Build on Ratel** (default): Ratel downloads the commit through the App and builds the
     Dockerfile on your sandbox provider. A push to the default branch, and a pull request from the
     same repository, that change the agent's folder start a build. A build has no build secrets and
-    stops after 20 minutes.
+    stops after 20 minutes. Then its log keeps the output so far, and its reason names the slowest
+    step.
   - **Build in your CI:** your GitHub Actions run `ratel push --ci` on each commit. Ratel sets the
     Actions secret `RATEL_API_KEY` and opens a pull request from `ratel/setup` with the workflow.
     Use it when the build needs private dependencies or build secrets.
@@ -154,12 +157,29 @@ For each pull request from the same repository, Ratel:
 
 1. reads what changed (the diff that `ratel push --ci` sent, else GitHub's comparison);
 2. picks the evals that the change touches. A file outside the agent's folder touches nothing, docs
-   touch nothing, and a change that Ratel cannot map runs every eval;
+   touch nothing, and a change that Ratel cannot map runs every eval. Only the evals of the
+   sandbox of the head commit's version count, and the evals with no sandbox. With none, the check
+   is skipped;
 3. runs each picked eval on the version before (the base commit's, else the newest of the default
-   branch) and after (the head commit's);
+   branch) and after (the head commit's). Both are versions of the same sandbox. With **Build on
+   Ratel**, it waits for the builds of all agents that the pull request touches;
 4. writes one comment on the pull request, updated in place: the verdict, the pass counts, up to 10
    changed cases with the reason of each eval, the tools that no eval tests, and a link to each
    comparison in Ratel.
+
+A check waits 30 minutes for the image of the head commit. Then it times out. This is normal when
+your workflow sends images only for some files (a `paths` filter). When the image comes later, the
+check starts again, if its commit is still the newest one of the pull request. A check that ended in
+another way does not start again.
+
+A run that names a sandbox and no version never uses code that is not merged. It takes the newest
+ready version of the default branch, or of a push that names no branch (`ratel push` without
+`--ci`). This is true for an eval run, `ratel run`, the API and the MCP tools. A version of a pull
+request or of another branch runs only in the check of its pull request, or when a run gives its id.
+The **Versions** tab marks it. It stays marked after the merge: the push to the default branch makes
+its own version. **Build on Ratel** builds a commit one time: when the default branch moves to the
+same commit (a fast-forward), its version becomes one of the default branch. Ratel knows the default
+branch from the linked repository. With no link, only the versions of pull requests are kept out.
 
 The comment holds names and scores only, never the content of a row or a trace. The checks of a
 sandbox are also in its **Pull requests** tab.
@@ -236,5 +256,9 @@ You can redeliver a delivery from there. Ratel handles each delivery id once.
   link keep their defaults (the default branch, on, `ratel.yaml`). No screen changes them yet.
 - A pull request of a simulated agent that needs no rebuild waits for a version of its head commit,
   and its before/after times out after 30 minutes.
+- A check compares the versions of one sandbox. When the head commit of a pull request makes images
+  for more than one sandbox, the check runs for the newest one with evals that the change
+  touches. When an image with no such eval is ready before the other image comes, the check is
+  skipped.
 - The before/after runs each picked eval with all its rows. It does not replay traces yet.
 - Ratel does not post a GitHub check run yet: the result is the pull request comment.

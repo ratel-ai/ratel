@@ -1,28 +1,23 @@
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
-import { Page, PageBody, PageHeader } from "@ratel/design-system/page-header";
 import { DIM_FOR_REGION, PENDING_REGION } from "@ratel/design-system/pending-reach";
 import { Section } from "@ratel/design-system/section";
 import { type StatProps, StatRow } from "@ratel/design-system/stat-row";
 import { Callout, EmptyState } from "@ratel/design-system/states";
 import { ChartBarBig, CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import {
-  formatHallucinationRate,
-  HALLUCINATIONS_DESCRIPTION,
-} from "@/components/console/hallucinations/copy";
+import { formatHallucinationRate } from "@/components/console/hallucinations/copy";
 import { GroupDonut } from "@/components/console/hallucinations/GroupDonut";
 import { KindPanel } from "@/components/console/hallucinations/KindPanel";
 import { KindTable } from "@/components/console/hallucinations/KindTable";
 import { NounTitle } from "@/components/console/health/v2/NounTitle";
-import { percent, plural } from "@/components/console/sentiment/copy";
-import { LinkSwitch, type LinkSwitchOption } from "@/components/console/settings/LinkSwitch";
+import { plural } from "@/components/console/sentiment/copy";
 import type { PanelTurn } from "@/components/console/turn-panel/useTurnPanel";
-import { insightsCrumbs } from "@/lib/console/crumbs";
 import { formatCount } from "@/lib/readings/trace-signals/claims";
 import { KIND_LABEL } from "@/lib/readings/trace-signals/hallucinations/kinds";
 import { agentHealthHref, windowPhrase } from "@/lib/readings/trace-signals/view";
 import { formatRelativeTime, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
+import { fixesRoot } from "@/lib/views/fixes/href";
 import { cleanResult } from "@/lib/views/health/hallucinations/clean";
 import {
   type HallucinationsLinks,
@@ -34,39 +29,25 @@ import type { ToolNameCheck } from "@/lib/views/health/hallucinations/tool-names
 
 /**
  * Hallucinations (Agent health): what the agent made up, read from the trace
- * by rules. Top to bottom: three numbers (the share of turns with one, the
+ * by rules. The page draws its header (`HALLUCINATIONS_DESCRIPTION`, the window as links); this is
+ * its body. Top to bottom: three numbers (the share of turns with one, the
  * occurrences, the turns), the groups as a ring with their share of every
  * occurrence (a slice narrows the table and opens the group's kinds, a kind
  * narrows it further), and the kinds under each group, each opening in the
- * Panel with its tools and the calls in Traces.
+ * Panel with its tools and the calls in Traces. What to change is on Need you.
  */
 export function HallucinationsView({
   model,
-  windows,
   now,
   turn = null,
 }: {
   model: HallucinationsPageModel;
-  /** The time windows the plan allows, as links. */
-  windows: readonly LinkSwitchOption[];
   /** The request's time, so relative times match between server and client. */
   now: string;
   /** The turn the address opens in the Panel, with what Traces shows of it. */
   turn?: PanelTurn | null;
 }) {
-  return (
-    <Page>
-      <PageHeader
-        title="Hallucinations"
-        crumbs={insightsCrumbs(model.projectId)}
-        description={HALLUCINATIONS_DESCRIPTION}
-        actions={windows.length > 1 ? <LinkSwitch label="Time window" options={windows} /> : null}
-      />
-      <PageBody wide>
-        <Body model={model} links={hallucinationsLinks(model)} now={now} turn={turn} />
-      </PageBody>
-    </Page>
-  );
+  return <Body model={model} links={hallucinationsLinks(model)} now={now} turn={turn} />;
 }
 
 function Body({
@@ -139,6 +120,14 @@ function Body({
           <Section
             title={<NounTitle icon={TriangleAlert}>Hallucinations by group</NounTitle>}
             description="Each group, then its kinds. Several failed tries in a row count once. Click a group to open it, a kind to see its tools and where it happened."
+            actions={
+              <Link
+                href={fixesRoot(model.projectId)}
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+              >
+                See the fixes
+              </Link>
+            }
           >
             {/* A new filter is a new table, so a group listed alone starts open. */}
             <div className={DIM_FOR_REGION}>
@@ -161,6 +150,8 @@ function Body({
 function NothingFound({ model, span }: { model: HallucinationsPageModel; span: string }) {
   const result = cleanResult({
     groups: model.groups,
+    uncheckedKinds: model.uncheckedKinds,
+    replyShare: model.replyShare,
     toolNames: model.toolNames,
     turns: model.totals.turns,
     span,
@@ -201,10 +192,12 @@ function byNameHeadline(model: HallucinationsPageModel, check: ToolNameCheck): S
   ];
 }
 
-/** Three numbers: the share of turns with a hallucination, how many there were, and the turns they sit in. */
+/**
+ * Two numbers: the share of turns with a hallucination, and how many there were. Each group's
+ * share is the ring's, below.
+ */
 function headline(model: HallucinationsPageModel): StatProps[] {
   const { totals } = model;
-  const top = [...model.groups].sort((a, b) => b.occurrences - a.occurrences)[0];
   return [
     {
       label: "Hallucination rate",
@@ -215,14 +208,6 @@ function headline(model: HallucinationsPageModel): StatProps[] {
       label: "Occurrences",
       value: formatCount(totals.occurrences),
       hint: "Several failed tries in a row count once",
-    },
-    {
-      label: "Most common group",
-      value: top && top.occurrences > 0 ? percent(top.share) : "None",
-      hint:
-        top && top.occurrences > 0
-          ? hallucinationsLinks(model).groups.find((group) => group.group === top.group)?.label
-          : "No hallucinations",
     },
   ];
 }

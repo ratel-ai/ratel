@@ -28,7 +28,10 @@ import { formatMetric } from "@/lib/views/dashboards/chart-model";
 import { rangeWindow } from "@/lib/views/dashboards/links";
 import { formAsMetric } from "@/lib/views/dashboards/sql-chart";
 import { metricOfForm } from "@/lib/views/dashboards/widget";
+import { mcpServerHref } from "@/lib/views/evals/paths";
 import { percentChange, pointChange } from "@/lib/views/home/overview-model";
+import { stopsRun } from "@/lib/views/mcp-evals/domain/hosts";
+import type { ServerEvalView } from "@/lib/views/mcp-evals/service";
 import { traceHref } from "@/lib/views/scorers/paths";
 
 const timeParam = z.string().max(40).optional().describe("ISO 8601. Default: the query's window.");
@@ -79,6 +82,15 @@ const cardsBlock = z.strictObject({
   limit: z.number().int().min(1).max(3).optional().describe("Default 3, the most urgent first."),
 });
 
+const serverBlock = z.strictObject({
+  kind: z.literal("server"),
+  serverId: z
+    .string()
+    .min(1)
+    .max(64)
+    .describe("An MCP server of the code, from evals_server_list."),
+});
+
 export const blockSchema = z.discriminatedUnion("kind", [
   numberBlock,
   chartBlock,
@@ -87,6 +99,7 @@ export const blockSchema = z.discriminatedUnion("kind", [
   healthBlock,
   dashboardBlock,
   cardsBlock,
+  serverBlock,
 ]);
 export type Block = z.infer<typeof blockSchema>;
 
@@ -97,6 +110,7 @@ const TALL: ReadonlySet<Block["kind"]> = new Set([
   "health",
   "dashboard",
   "cards",
+  "server",
 ]);
 
 /** The card's own rules: at most two blocks that are not number, and a dashboard alone. */
@@ -105,7 +119,7 @@ export const blocksParam = z
   .min(1)
   .max(4)
   .describe(
-    'number: one figure (compare "previous" adds the change on the window before). chart: spark (a line and its last value), line or bar. table: 5 rows at most. run: status, totals and steps. health: score and top issues. dashboard: its first figures, the grid on a click; alone in its card. cards: the open Needs you cards, which the person accepts, dismisses or defers in the card. At most 2 blocks that are not number.',
+    'number: one figure (compare "previous" adds the change on the window before). chart: spark (a line and its last value), line or bar. table: 5 rows at most. run: status, totals and steps. health: score and top issues. dashboard: its first figures, the grid on a click; alone in its card. cards: the open Needs you cards, which the person accepts, dismisses or defers in the card. server: the evals of an MCP server, its image, tools and refused hosts. At most 2 blocks that are not number.',
   )
   .superRefine((blocks, ctx) => {
     if (blocks.filter((block) => TALL.has(block.kind)).length > 2)
@@ -227,7 +241,19 @@ export type ShownBlock =
       /** get_dashboard's own view model, which the full screen draws as the console does. */
       console: Record<string, unknown>;
     }
-  | ShownCards;
+  | ShownCards
+  | {
+      kind: "server";
+      title: string;
+      /** Whether evals can run now, or what stops them. */
+      ready: boolean;
+      line: string;
+      evals: { name: string; kind: string }[];
+      moreEvals: number;
+      facts: { label: string; value: string; bad: boolean }[];
+      href: string;
+      source: string;
+    };
 
 /**
  * The open Needs you cards, as list_agent_cards gives them (cardDto): the view draws each with the
@@ -791,7 +817,10 @@ async function resolveDashboard(
   };
 }
 
-/** The cards that ask for the person: open, with an action left (list_agent_cards orders them). */
+/**
+ * The cards that ask for the person: open, with an action left (list_agent_cards orders them), and
+ * not Ratel's own (`setup`), which waits for no decision.
+ */
 async function resolveCards(
   index: number,
   block: z.infer<typeof cardsBlock>,
@@ -800,7 +829,11 @@ async function resolveCards(
 ): Promise<{ block: ShownBlock; line: string }> {
   const data = ok(index, await call("list_agent_cards", {}));
   const open = ((data.cards as Data[] | undefined) ?? []).filter(
-    (card) => card.status === "open" && Array.isArray(card.actions) && card.actions.length > 0,
+    (card) =>
+      card.status === "open" &&
+      Array.isArray(card.actions) &&
+      card.actions.length > 0 &&
+      !card.setup,
   );
   const limit = block.limit ?? 3;
   const shown: ShownCards = {
@@ -816,6 +849,62 @@ async function resolveCards(
       ? "No card needs the person now."
       : `${open.length} ${open.length === 1 ? "card needs" : "cards need"} the person: ${titles.join("; ")}${shown.more ? `; and ${shown.more} more` : ""}. They can accept, dismiss or defer each one in the card.`;
   return { block: shown, line };
+}
+
+/** The next step of a server, as its page names it. */
+const SETUP_LINES: Record<NonNullable<ServerEvalView["setup"]["step"]>, string> = {
+  settings: "Next: check the settings.",
+  build: "Next: build the image.",
+  tools: "Next: read the tools.",
+  eval: "Next: make the first eval.",
+  done: "The page of the server says why.",
+};
+
+/** The evals of an MCP server, as its page shows them. The names of its tools stay out of the line. */
+async function resolveServer(
+  index: number,
+  block: z.infer<typeof serverBlock>,
+  call: OperationCall,
+  projectId: string,
+): Promise<{ block: ShownBlock; line: string }> {
+  const result = await call("evals_server_get", { serverId: block.serverId });
+  const server = ok(index, result) as unknown as ServerEvalView;
+  const refused = server.hosts.filter(stopsRun).length;
+  const unset = server.secrets.filter(({ set }) => !set).length;
+  const image = server.image.building
+    ? "building"
+    : server.image.readyVersionId
+      ? "ready"
+      : (server.image.newest?.status ?? "none");
+  const ready = !server.problem && image === "ready" && refused === 0 && unset === 0;
+  const evals = server.evals.slice(0, 4).map(({ name, kind }) => ({
+    name,
+    kind: kind === "mcp_task" ? "Agent task" : "Direct calls",
+  }));
+  const shown: ShownBlock = {
+    kind: "server",
+    title: server.name,
+    ready,
+    line: ready
+      ? "Evals can run."
+      : (server.problem?.message ??
+        `Evals cannot run yet. ${SETUP_LINES[server.setup.step ?? "done"]}`),
+    evals,
+    moreEvals: server.evals.length - evals.length,
+    facts: [
+      { label: "Image", value: image, bad: image === "failed" },
+      { label: "Tools", value: String(server.tools.length), bad: false },
+      { label: "Refused hosts", value: String(refused), bad: refused > 0 },
+      { label: "Secrets with no value", value: String(unset), bad: unset > 0 },
+    ],
+    href: mcpServerHref(projectId, block.serverId),
+    source: "Ratel · Evals",
+  };
+  const facts = shown.facts.map(({ label, value }) => `${label.toLowerCase()} ${value}`).join(", ");
+  return {
+    block: shown,
+    line: `MCP server ${server.name}: ${shown.line} ${server.evals.length} evals, ${facts}.`,
+  };
 }
 
 /** Resolve every block, in order; the first one that fails fails the whole call. */
@@ -840,6 +929,8 @@ export async function resolveShow(
           return resolveDashboard(index, block, call);
         case "cards":
           return resolveCards(index, block, call, projectId);
+        case "server":
+          return resolveServer(index, block, call, projectId);
       }
     }),
   );

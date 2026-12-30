@@ -53,3 +53,22 @@ test("a private gateway overrides the base url", () => {
 test("the token budget prices at the engine's list price", () => {
   assert.equal(usdPerInputToken("openai"), OPENAI_USD_PER_INPUT_TOKEN);
 });
+
+test("a vendor named for an organization is reached with its own key, address and model only", () => {
+  const config = cfg({
+    DECISION_PROVIDER: "custom",
+    DECISION_API_KEY: "own-1",
+    DECISION_BASE_URL: "https://decide.internal",
+    DECISION_MODEL: "own-model",
+    TYPESAFE_API_KEY: "ts-1",
+  });
+  assert.deepEqual(resolveDecisionEngine(config, "typesafe"), {
+    name: "typesafe",
+    apiKey: "ts-1",
+    baseUrl: "https://api.typesafe.ai",
+    model: "jev-1.14.0",
+  });
+  assert.equal(resolveDecisionEngine(config, "custom")?.apiKey, "own-1");
+  assert.equal(resolveDecisionEngine(config, null), null);
+  assert.equal(decisionEngineConfigured(config, "levanto"), false);
+});
