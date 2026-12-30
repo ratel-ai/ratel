@@ -9,12 +9,12 @@ import { RQL_LIMITS } from "./limits";
  */
 
 const SYNTAX = [
-  "One SELECT from one table. There is no JOIN, UNION, WITH, CASE, INTERVAL, cast or now(). One subquery in FROM is permitted.",
-  `The params since and until of run_rql give the time window (default: the last ${RQL_LIMITS.defaultWindowHours} hours), not the query. Compare a timestamp with a text: '2026-11-01T00:00:00Z'.`,
+  "One SELECT from one table. There is no JOIN, UNION, WITH, CASE, INTERVAL, cast or now(). One subquery in FROM is permitted, with a name: from (select ...) as s.",
+  `The params of run_rql are text (the query), since and until. The window comes from since and until, not from the query: 2026-11-01T00:00:00Z, at most ${RQL_LIMITS.maxWindowDays} days. Without them it is the last ${RQL_LIMITS.defaultWindowHours} hours, and the result gives that window: read the time of now there. In a query, compare a timestamp with a text: '2026-11-01T00:00:00Z'.`,
   "Count rows with count(*), and the rows of a condition with count_if(condition).",
   "The size of a time bucket is a text and comes first: time_bucket('1 hour', started_at).",
   "Test a text_list with contains(tools, 'name'), and group by its values with each(tools).",
-  "On events, read a span attribute with attributes['key']: the tool of a tool_call span is attributes['gen_ai.tool.name'], and the type of an error is attributes['error.type'].",
+  "On events, read a span attribute with attributes['key']: the tool of a tool_call span is attributes['gen_ai.tool.name'], and the type of an error is attributes['error.type']. A key of the project's own works in the select only, not in WHERE or GROUP BY.",
   "No column has the text of an error. Select trace_id and span_id, then read one span with get_span.",
   "This is enough to write a query. Call describe_rql_schema only for the meaning of a column or for the names that properties['name'] reads.",
 ];
