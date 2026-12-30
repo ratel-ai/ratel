@@ -64,6 +64,15 @@
   filter: brightness(1.08);
 }
 /*
+ * The focus on an edge of a pile is a ring around that card: an outline of its button would be cut.
+ * A line of the page stands between the ring and the paper, whatever its color.
+ */
+[data-deck] > [data-pile]:has(> button:focus-visible) {
+  box-shadow:
+    0 0 0 2px var(--ds-app),
+    0 0 0 4px var(--ds-focus);
+}
+/*
  * The next card's words in the first card of the pile: hidden while it is only an edge, they show
  * as the deck lifts it to the open place. The card inside has no frame of its own: the pile is it.
  */

@@ -679,7 +679,7 @@ export function NeedsYouCards({
                 type="button"
                 onClick={() => (position === (at + 1) % count ? next() : go(position))}
                 aria-label={`Show the card ${card.title}`}
-                className="absolute inset-0 rounded-[inherit] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                className="absolute inset-0 rounded-[inherit] outline-none"
               />
             </div>
           ))}
@@ -964,7 +964,7 @@ function HudDeck({
                 aria-label={
                   index === 0 ? `Back to the card ${card.title}` : `Show the card ${card.title}`
                 }
-                className="absolute inset-0 z-10 cursor-pointer rounded-2xl outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                className="absolute inset-0 z-10 cursor-pointer rounded-2xl outline-none"
                 onClick={(event) => {
                   if (shift > 0) onShowCard?.();
                   else onGo(position);

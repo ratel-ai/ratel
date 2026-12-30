@@ -98,7 +98,8 @@ export function SplitCard({
   return (
     <article
       className={cn(
-        "surface-split @container/split w-full overflow-clip outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+        // No `outline-none` here: it would take the style of the focus outline too.
+        "surface-split @container/split w-full overflow-clip focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
         !split && !compact && SPLIT_CARD_NARROW,
         className,
       )}

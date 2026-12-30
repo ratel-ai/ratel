@@ -134,7 +134,8 @@ semantic tokens their values on a paper, so a button, a text or a focus ring nee
   (`test/paper.test.ts`). Coral on teal has less: a line there has a thin edge of ink.
 - An edge or a dot on `night` paper is a step lighter in the dark theme (`paperEdge`), because the
   page has almost the same color.
-- A text field on a paper is a light field with dark words.
+- A text field on a paper is a light field with dark words. Its focus is the ring of the buttons: its
+  border can have the color of the field.
 
 ### Typography
 
@@ -334,8 +335,9 @@ facts, never an empty chart.
 time, under "Getting started", its place ("2 of 4") and one small segment for each card. Green is
 done, a quiet grey is skipped, cream is now. The message is on evergreen paper before the first run
 and on cream paper after it. The quiet action is "Not now" and has an Undo. A form keeps to what the
-step needs; the rest is behind one line that says how it is now, with "Change". All cards have one
-height, so the page does not move between two steps. The last card says in its place that the
+step needs; the rest is behind one line that says how it is now, with "Change". All cards of the
+count have one height, so the page does not move between two steps. A card out of the count is as tall
+as its content. The last card says in its place that the
 setup is complete. During the setup nothing else asks for the person: no checklist and no tour.
 
 **Illustrations.** The badger art is for Ratel's own words: a setup card, the welcome card and the
@@ -474,7 +476,8 @@ WCAG 2.2 AA.
 
 - Every flow works by keyboard. Focus rings use `ring-focus` (2 px, 2 px offset) on
   `:focus-visible`. Text fields are the exception: the caret already says where you are, so their
-  border brightens to `fg-subtle` (5.8:1) and nothing coral rings them.
+  border brightens to `fg-subtle` (5.8:1) and nothing coral rings them. On a paper they have the ring.
+  An empty shadow is `0 0 #0000`, never `none`: in a list with a ring, `none` takes the ring away.
 - Hit targets at least 24 px, 44 px on touch.
 - Text contrast at least 4.5:1, large text and marks 3:1 (the color table above is measured
   against `bg-app`).
