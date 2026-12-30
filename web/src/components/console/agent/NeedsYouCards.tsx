@@ -2,7 +2,7 @@
 
 import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
-import { PAPERS, type Paper } from "@ratel/design-system/paper";
+import { PAPERS, type Paper, paperEdge } from "@ratel/design-system/paper";
 import { SPLIT_CARD_NARROW } from "@ratel/design-system/split-card";
 import { EmptyState } from "@ratel/design-system/states";
 import { ChevronLeft, ChevronRight, Inbox } from "lucide-react";
@@ -746,7 +746,7 @@ function sizeOf(node: HTMLElement | null): Size {
 
 /** The edge of a card behind the front one, in the color of its paper. */
 function edgeOf(paper: Paper): CSSProperties {
-  return { backgroundColor: PAPERS[paper].paper, borderColor: PAPERS[paper].edge };
+  return { backgroundColor: paperEdge(paper), borderColor: PAPERS[paper].edge };
 }
 
 /** Whether a card is only its message. */

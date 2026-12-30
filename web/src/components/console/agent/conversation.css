@@ -114,6 +114,10 @@
 [data-hud-deck] > [data-hud-card][data-open]:not([data-front]) [data-card] > * {
   opacity: 0.3;
 }
+/* Behind, a card on night paper is an edge: a step off the page (`paperEdge`). */
+[data-hud-deck] > [data-hud-card]:not([data-front]) [data-ground="night"] {
+  background-color: var(--ds-night-edge) !important;
+}
 /* A card that left (accepted, put off, dismissed) sinks and fades while the others step forward. */
 [data-hud-deck] > [data-leaving] {
   animation: hud-card-leave 280ms cubic-bezier(0.32, 0.72, 0, 1) forwards;

@@ -9,7 +9,7 @@ import type { NeedsYouCard } from "./needs-you";
 
 /**
  * The evidence of a card: the right half, beside its message. `cardEvidence` picks what it shows
- * from what the card holds, the first of this order: a widget, a fix, trace ids, an eval, a call
+ * from what the card holds, the first of this order: an alert whose query can give a chart, a widget, a fix, trace ids, an eval, a call
  * that makes an alert, a scorer or a dashboard, the facts, the reason, any other call. Some of
  * them are read from the project (`reads`), after the message shows: `CardEvidenceData` is that
  * read's answer (`lib/agents/cards/evidence.ts`). A read that failed falls back to what the card
@@ -177,7 +177,31 @@ export function runSteps(
   };
 }
 
+/** What an alert's call watches, as the card holds it: the measure of its query, and its limit. */
+export function alertOf({ action }: Pick<CardEvidenceInput, "action">): {
+  name: string | null;
+  /** Null for a query with no selection of the metric form: it gives one number, and no chart. */
+  measure: string | null;
+  threshold: number | null;
+  below: boolean;
+} | null {
+  // An alert that goes away has no rule to show.
+  if (action?.operationId !== "change_alert" || !isRecord(action.params.alert)) return null;
+  const { name, query, threshold, operator } = action.params.alert;
+  const form = isRecord(query) ? (query.kind === "metric" ? query : query.form) : null;
+  const [first] = isRecord(form) && Array.isArray(form.measures) ? form.measures : [];
+  return {
+    name: typeof name === "string" && name ? name : null,
+    measure: isRecord(first) && typeof first.measure === "string" ? first.measure : null,
+    threshold: typeof threshold === "number" ? threshold : null,
+    below: operator === "below",
+  };
+}
+
 function readBody(card: CardEvidenceInput): { body: EvidenceBody; title: string } | null {
+  const alert = alertOf(card);
+  const rule = { body: { kind: "alert" }, title: alert?.name ?? "Alert" } as const;
+  if (alert?.measure) return rule;
   const of = <T extends NonNullable<NeedsYouCard["visual"]>[number]["type"]>(type: T) =>
     card.visual?.find(
       (item): item is Extract<NonNullable<NeedsYouCard["visual"]>[number], { type: T }> =>
@@ -205,12 +229,7 @@ function readBody(card: CardEvidenceInput): { body: EvidenceBody; title: string 
       title: "Eval result",
     };
   }
-  // An alert that goes away has no rule to show.
-  if (card.action?.operationId === "change_alert" && isRecord(card.action.params.alert)) {
-    const { name } = card.action.params.alert;
-    return { body: { kind: "alert" }, title: typeof name === "string" && name ? name : "Alert" };
-  }
-  return null;
+  return alert ? rule : null;
 }
 
 function change(card: CardEvidenceInput, action: NonNullable<CardEvidenceInput["action"]>) {

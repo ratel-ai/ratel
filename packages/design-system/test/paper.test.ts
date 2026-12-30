@@ -35,6 +35,7 @@ for (const [name, c] of Object.entries(PAPERS)) {
     for (const [what, ratio] of [
       ["focus", contrast(c.text, c.paper)],
       ["ink", contrast(c.ink, c.paper)],
+      ["mark", contrast(c.mark, c.paper)],
       ["accent", accent],
     ] as const) {
       assert.ok(ratio >= MARK, `${what}: ${ratio.toFixed(2)}`);

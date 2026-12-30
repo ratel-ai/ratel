@@ -22,7 +22,9 @@ const HEIGHT = { large: 140, compact: 92 };
 
 /** Whether this card, on this surface, has a band: one that nobody can read here has none. */
 export function showsPicture(card: NeedsYouCard, view: CardEvidenceView | null): boolean {
-  return hasPicture(card) && (drawnFromCard(card) || Boolean(view?.reader || view?.held));
+  if (!hasPicture(card)) return false;
+  // The ring of a test needs only the card. The other pictures are drawn where evidence is read.
+  return Boolean((drawnFromCard(card) && card.fix?.eval?.total) || view?.reader || view?.held);
 }
 
 export function CardPicture({

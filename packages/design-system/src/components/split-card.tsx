@@ -103,6 +103,7 @@ export function SplitCard({
         className,
       )}
       data-split-card={compact ? "compact" : "large"}
+      data-ground={whole ? paper : undefined}
       style={
         whole
           ? { backgroundColor: PAPERS[paper].paper, borderColor: PAPERS[paper].edge }
@@ -301,15 +302,11 @@ export function SplitCardTopic({
         <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", dot)} />
       )}
       {label ? <span className="sr-only">{label}: </span> : null}
-      {/* Where the room is short, the subject gives way first. */}
-      <span className="min-w-0 truncate font-medium text-fg" title={first}>
-        {first}
+      {/* One line of text: where the room is short, the subject gives way before the type. */}
+      <span className="min-w-0 truncate" title={words.join(" ")}>
+        <span className="font-medium text-fg">{first}</span>
+        {second ? <span className="ml-2">{second}</span> : null}
       </span>
-      {second ? (
-        <span className="min-w-0 shrink-[99] truncate" title={second}>
-          {second}
-        </span>
-      ) : null}
     </p>
   );
 }
@@ -359,8 +356,8 @@ export function SplitCardText({
 }
 
 /**
- * The right half: what it is, one fact about it, its body, and a last line. The body takes the room
- * and stands in its middle; the head and the last line keep their places, level with the message's
+ * The right half: what it is, one fact about it, its body, and a last line. The body starts at
+ * one height on each card; the head and the last line keep their places, level with the message's
  * first line and its actions.
  */
 export function SplitCardEvidence({
@@ -394,9 +391,7 @@ export function SplitCardEvidence({
         </h4>
         {fact ? <div className="shrink-0 text-xs text-fg-subtle tabular-nums">{fact}</div> : null}
       </header>
-      <div className={cn("flex flex-1 flex-col justify-center pt-4", footer ? "pb-4" : "pb-6")}>
-        {children}
-      </div>
+      <div className={cn("flex flex-1 flex-col pt-4", footer ? "pb-4" : "pb-6")}>{children}</div>
       {footer ? (
         <footer className="mb-1 flex min-h-12 items-center gap-2.5 border-t border-line text-ui text-fg-muted @min-[870px]/split:min-h-16">
           {footer}

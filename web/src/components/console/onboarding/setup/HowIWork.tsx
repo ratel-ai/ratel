@@ -70,7 +70,7 @@ export function HowIWork() {
         role="tabpanel"
         id={`${id}-panel`}
         aria-labelledby={`${id}-${beat}`}
-        className={cn("flex flex-col justify-center gap-6", SETUP_BODY)}
+        className={cn("flex flex-col gap-6", SETUP_BODY)}
       >
         <Beat beat={beat} />
       </div>

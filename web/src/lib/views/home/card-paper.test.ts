@@ -7,6 +7,7 @@ type Input = Parameters<typeof cardPaper>[0] & Parameters<typeof hasPicture>[0];
 const card = (over: Partial<NeedsYouCard> = {}): Input => ({
   kind: "notification",
   status: "open",
+  severity: "low",
   why: null,
   evidence: [],
   action: null,
@@ -62,7 +63,6 @@ test("a card's paper says what it is about", () => {
     ],
     [call("decide_fix_request", { outcome: "handed_off" }), "evergreen"],
     [call("repository_link"), "evergreen"],
-    [call("change_alert"), "coral"],
     [call("change_dashboard"), "teal"],
     [call("change_scorer"), "teal"],
     [card({ visual: widget() }), "teal"],
@@ -73,6 +73,19 @@ test("a card's paper says what it is about", () => {
     [card({ visual: [{ type: "traces", traceIds: ["a"] }] }), "night"],
   ];
   for (const [input, paper] of expected) assert.equal(cardPaper(input), paper);
+});
+
+test("coral says that something is wrong now: an alert or an update that is severe", () => {
+  const papers = (input: Input) =>
+    (["info", "low", "medium", "high", "critical"] as const).map((severity) =>
+      cardPaper({ ...input, severity }),
+    );
+  assert.deepEqual(papers(call("change_alert")), ["teal", "teal", "coral", "coral", "coral"]);
+  assert.deepEqual(papers(card()), ["night", "night", "night", "coral", "coral"]);
+  assert.deepEqual(papers(card({ visual: widget() })), ["teal", "teal", "teal", "coral", "coral"]);
+  // A proposal to change the agent stays what it is.
+  assert.deepEqual(papers(call("edit_prompt")), Array(5).fill("indigo"));
+  assert.equal(cardPictogram({ ...call("change_alert"), severity: "low" }), PICTOGRAMS.bell);
 });
 
 test("the setup is evergreen until the first run, and cream after it", () => {

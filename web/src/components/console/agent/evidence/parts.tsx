@@ -15,7 +15,7 @@ export const CHANGE_HEIGHT = "h-30";
 export function ChangedLines({ change }: { change: Extract<CardEvidenceData, { kind: "fix" }> }) {
   const { lines, changes, more } = change;
   return (
-    <div className={cn("flex flex-col justify-center gap-1.5", CHANGE_HEIGHT)}>
+    <div className={cn("flex flex-col gap-1.5 pt-2", CHANGE_HEIGHT)}>
       {lines ? (
         <ul
           aria-label="Changed lines"

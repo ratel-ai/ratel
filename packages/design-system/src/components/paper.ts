@@ -12,9 +12,10 @@ export type Paper = "indigo" | "teal" | "coral" | "evergreen" | "cream" | "night
 export type PaperColors = {
   scheme: "dark" | "light";
   paper: string;
-  /** The lines of a picture, its highlights, and the one thing it is about. */
+  /** The lines of a picture, its highlights, its data, and the one thing it is about. */
   ink: string;
   light: string;
+  mark: string;
   accent: string;
   text: string;
   /** Second words: the subject, the age, a sentence. */
@@ -41,6 +42,7 @@ export const PAPERS: Readonly<Record<Paper, PaperColors>> = {
     paper: "#1a1160",
     ink: "#a79bff",
     light: "#f1e7d3",
+    mark: "#f1e7d3",
     accent: "#ff7a50",
     text: "#f6efe0",
     quiet: "#c5bdf2",
@@ -63,6 +65,7 @@ export const PAPERS: Readonly<Record<Paper, PaperColors>> = {
     paper: "#7fa6a4",
     ink: "#07231f",
     light: "#f3ead8",
+    mark: "#07231f",
     accent: "#ed5126",
     text: "#071f1b",
     quiet: "#153a35",
@@ -85,6 +88,7 @@ export const PAPERS: Readonly<Record<Paper, PaperColors>> = {
     paper: "#ee5a2f",
     ink: "#1c0b05",
     light: "#fff0dc",
+    mark: "#1c0b05",
     accent: "#fff0dc",
     text: "#170803",
     quiet: "#431507",
@@ -107,6 +111,7 @@ export const PAPERS: Readonly<Record<Paper, PaperColors>> = {
     paper: "#03382d",
     ink: "#cfe0c8",
     light: "#f3ead8",
+    mark: "#f3ead8",
     accent: "#ff7a50",
     text: "#f3ead8",
     quiet: "#b4cabc",
@@ -129,6 +134,7 @@ export const PAPERS: Readonly<Record<Paper, PaperColors>> = {
     paper: "#ece2cf",
     ink: "#023a2e",
     light: "#fffaf0",
+    mark: "#023a2e",
     // A step darker than the brand's coral, which has 2.8:1 on this paper.
     accent: "#df4418",
     text: "#06291f",
@@ -152,6 +158,7 @@ export const PAPERS: Readonly<Record<Paper, PaperColors>> = {
     paper: "#0f1312",
     ink: "#8f9a94",
     light: "#eee3ce",
+    mark: "#eee3ce",
     accent: "#ed5126",
     text: "#f0f1ee",
     quiet: "#aaafab",
@@ -171,6 +178,13 @@ export const PAPERS: Readonly<Record<Paper, PaperColors>> = {
   },
 };
 
+/**
+ * The ground of what shows only a paper's color: an edge of a pile, a dot. Night is a step lighter
+ * there in the dark theme, where its own color is almost the page's.
+ */
+export const paperEdge = (paper: Paper): string =>
+  paper === "night" ? "var(--ds-night-edge)" : PAPERS[paper].paper;
+
 /** The ground, and each token that a control on it reads. */
 export function paperStyle(paper: Paper): CSSProperties {
   const c = PAPERS[paper];
@@ -183,6 +197,7 @@ export function paperStyle(paper: Paper): CSSProperties {
     "--paper": c.paper,
     "--paper-ink": c.ink,
     "--paper-light": c.light,
+    "--paper-mark": c.mark,
     "--paper-accent": c.accent,
     "--paper-edge": c.edge,
     "--paper-field-fg": c.fieldText,

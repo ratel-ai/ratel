@@ -1,27 +1,24 @@
 "use client";
 
-import { memo, type ReactNode, useId, useMemo } from "react";
+import { memo, useMemo } from "react";
 import type { CardEvidenceData } from "@/lib/views/home/card-evidence";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
-import { blades } from "@/lib/views/home/pictures/blades";
 import { type CardPicture, cardPicture } from "@/lib/views/home/pictures/choose";
 import { type HillsBox, hills, plain } from "@/lib/views/home/pictures/hills";
-import { markAt, type RingCase, ring } from "@/lib/views/home/pictures/ring";
+import { discHatch } from "@/lib/views/home/pictures/ring";
+import { stems } from "@/lib/views/home/pictures/stems";
 import { num } from "@/lib/views/home/pictures/stroke";
 import { tunnel } from "@/lib/views/home/pictures/tunnel";
+import { ACCENT, Disc, INK, MARK, PAPER, type PictureSize, RingPicture, Svg } from "./RingPicture";
 
 /**
  * The pictures as SVG, in the inks of the paper they stand on (`--paper-*`). The geometry is in
  * `lib/views/home/pictures`. The accent colors one thing: the data that matters.
  */
 
-type Size = { width: number; compact: boolean };
 type Of<K extends CardPicture["kind"]> = Extract<CardPicture, { kind: K }>;
 
-const INK = "var(--paper-ink)";
 const LIGHT = "var(--paper-light)";
-const ACCENT = "var(--paper-accent)";
-const PAPER = "var(--paper)";
 
 /** The space of the card's words at each side. */
 const SIDE = { large: 28, compact: 20 };
@@ -33,7 +30,7 @@ export const PictureDrawing = memo(function PictureDrawing({
   data,
   width,
   compact,
-}: Size & { card: NeedsYouCard; data: CardEvidenceData | null }) {
+}: PictureSize & { card: NeedsYouCard; data: CardEvidenceData | null }) {
   const picture = useMemo(() => cardPicture(card, data), [card, data]);
   const size = { width, compact };
   switch (picture?.kind) {
@@ -43,104 +40,28 @@ export const PictureDrawing = memo(function PictureDrawing({
       return <HillsPicture picture={picture} {...size} />;
     case "tunnel":
       return <TunnelPicture picture={picture} {...size} />;
-    case "blades":
-      return <BladesPicture picture={picture} {...size} />;
+    case "stems":
+      return <StemsPicture picture={picture} {...size} />;
     case "plain":
-      return (
-        <Svg {...size}>
-          <path d={plain(hillsBox(size))} fill={INK} />
-        </Svg>
-      );
+      return <PlainPicture limit={picture.limit} {...size} />;
     default:
       return null;
   }
 });
 
-function RingPicture({
-  picture: { cases, passed },
-  width,
-  compact,
-}: Size & { picture: Of<"ring"> }) {
-  const hatch = `hatch${useId().replace(/\W/g, "")}`;
-  const box = compact
-    ? { w: width, h: 92, cx: 66, cy: 46, outer: 42, clear: { from: 110, to: 214 } }
-    : { w: width, h: 140, cx: width / 2, cy: 70, outer: 64 };
-  const drawn = ring({ cases, box });
-  const words = `of ${cases.length} pass`;
-  return (
-    <>
-      <Svg width={width} compact={compact}>
-        <path d={drawn.waves} fill={INK} />
-        <path d={drawn.collar} fill={LIGHT} />
-        {drawn.disc === null ? (
-          drawn.marks.map((mark) => (
-            <path
-              key={mark.turn}
-              d={drawn.tick}
-              transform={markAt(mark, true)}
-              fill={TICK[mark.state]}
-              opacity={mark.state === "fail" ? 0.55 : 1}
-            />
-          ))
-        ) : (
-          <>
-            <defs>
-              <path id={hatch} d={drawn.hatch} />
-            </defs>
-            {drawn.marks.map((mark) => (
-              <g key={mark.turn} transform={markAt(mark)}>
-                {mark.state === "fail" ? (
-                  <circle
-                    r={num((drawn.disc ?? 0) - 1)}
-                    fill={PAPER}
-                    stroke={INK}
-                    strokeWidth="1.2"
-                  />
-                ) : (
-                  <>
-                    {mark.state === "fixed" ? (
-                      <circle r={num((drawn.disc ?? 0) + 1.6)} fill={ACCENT} />
-                    ) : null}
-                    <circle r={num((drawn.disc ?? 0) - 0.3)} fill={LIGHT} />
-                    <use href={`#${hatch}`} fill={PAPER} />
-                  </>
-                )}
-              </g>
-            ))}
-          </>
-        )}
-      </Svg>
-      {compact ? (
-        <>
-          <p className="numeral absolute top-0 left-0 flex h-full w-33 items-center justify-center text-fg">
-            {passed}
-          </p>
-          <p className="absolute top-0 left-31 flex h-full items-center text-ui text-fg-muted">
-            {words}
-          </p>
-        </>
-      ) : (
-        <p className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="numeral h-7 text-fg">{passed}</span>
-          <span className="text-xs text-fg-muted">{words}</span>
-        </p>
-      )}
-    </>
-  );
-}
-
-const TICK: Record<RingCase, string> = { pass: LIGHT, fixed: ACCENT, fail: INK };
-
-function HillsPicture({ picture: { values, limit }, ...size }: Size & { picture: Of<"hills"> }) {
-  const max = Math.max(limit?.value ?? 0, ...values.map((value) => value ?? 0));
-  const drawn = hills({ values, max, box: hillsBox(size), limit });
+function HillsPicture({
+  picture: { values, max, limit, gaps },
+  ...size
+}: PictureSize & { picture: Of<"hills"> }) {
+  const drawn = hills({ values, max, box: hillsBox(size), limit, gaps });
   return (
     <Svg {...size}>
       <path d={drawn.shade} fill={INK} />
       <path d={drawn.shine} fill={LIGHT} />
       <path d={drawn.over} fill={LIGHT} />
       {limit ? (
-        <path d={drawn.line} fill={INK} />
+        // Round ends: a line of two hours is as short as it is wide.
+        <path d={drawn.line} fill={INK} stroke={INK} strokeWidth="0.8" strokeLinejoin="round" />
       ) : (
         // The ink under the accent keeps the line clear on a paper that is close to it.
         <path
@@ -152,14 +73,43 @@ function HillsPicture({ picture: { values, limit }, ...size }: Size & { picture:
           strokeLinejoin="round"
         />
       )}
-      {drawn.limitY === null ? null : (
-        <rect y={num(drawn.limitY - 0.75)} width={size.width} height="1.5" fill={LIGHT} />
+      {drawn.limitY === null ? null : <Limit y={drawn.limitY} width={size.width} />}
+      {drawn.dots.map(({ x, y, over }) => (
+        <circle
+          key={x}
+          cx={num(Math.min(size.width - DOT, Math.max(DOT, x)))}
+          cy={num(y)}
+          r={DOT}
+          fill={limit ? (over ? LIGHT : INK) : ACCENT}
+          stroke={INK}
+          strokeWidth="1.1"
+        />
+      ))}
+    </Svg>
+  );
+}
+
+/** The radius of a reading alone. */
+const DOT = 2.8;
+
+/** A plain with no data on it, and the limit of an alert that waits for its first reading. */
+function PlainPicture({ limit, ...size }: PictureSize & { limit: number | null }) {
+  const box = hillsBox(size);
+  return (
+    <Svg {...size}>
+      <path d={plain(box)} fill={INK} />
+      {limit === null ? null : (
+        <Limit y={box.base - limit * (box.base - box.top)} width={size.width} />
       )}
     </Svg>
   );
 }
 
-function TunnelPicture({ picture: { steps }, ...size }: Size & { picture: Of<"tunnel"> }) {
+function Limit({ y, width }: { y: number; width: number }) {
+  return <rect y={num(y - 0.75)} width={width} height="1.5" fill={LIGHT} />;
+}
+
+function TunnelPicture({ picture: { steps }, ...size }: PictureSize & { picture: Of<"tunnel"> }) {
   const { width, compact } = size;
   const side = compact ? SIDE.compact : SIDE.large;
   const { rooms, shafts, ground } = tunnel({
@@ -186,13 +136,13 @@ function TunnelPicture({ picture: { steps }, ...size }: Size & { picture: Of<"tu
         stroke={PAPER}
         strokeWidth={compact ? 9 : 11}
       />
-      <path d={down} fill="none" stroke={LIGHT} strokeWidth="1" opacity="0.75" />
+      <path d={down} fill="none" stroke={MARK} strokeWidth="1" opacity="0.75" />
       {rooms.map((room) => (
         <path
           key={`${room.x}-${room.y}`}
           d={level(room)}
           fill="none"
-          stroke={room.marked ? ACCENT : LIGHT}
+          stroke={room.marked ? ACCENT : MARK}
           strokeWidth={room.marked ? 5 : 3}
         />
       ))}
@@ -200,52 +150,39 @@ function TunnelPicture({ picture: { steps }, ...size }: Size & { picture: Of<"tu
   );
 }
 
-function BladesPicture({ picture: { runs }, ...size }: Size & { picture: Of<"blades"> }) {
+function StemsPicture({ picture: { runs }, ...size }: PictureSize & { picture: Of<"stems"> }) {
   const { width, compact } = size;
   const side = compact ? SIDE.compact : SIDE.large;
-  const base = compact ? 74 : 112;
-  const drawn = blades({
+  const base = compact ? 76 : 116;
+  const drawn = stems({
     runs,
-    box: { w: width, top: 8, base, left: side, right: compact ? BUTTON : side },
+    box: { w: width, top: 4, base, left: side, right: compact ? BUTTON : side },
   });
+  const hatch = discHatch(drawn.disc);
   return (
     <Svg {...size}>
-      <path d={plain({ w: width, top: 8, base, floor: compact ? 92 : 140 }, 7)} fill={INK} />
-      {drawn.map((blade) => (
-        <path key={blade.x} d={blade.path} fill={blade.failed ? ACCENT : LIGHT} />
+      <path d={plain({ w: width, top: 4, base, floor: compact ? 92 : 140 }, 7)} fill={INK} />
+      <rect y={base - 0.75} width={width} height="1.5" fill={INK} />
+      {drawn.stems.map(({ x, y, failed }) => (
+        <g key={x}>
+          <path
+            d={`M${num(x)} ${num(y)}V${base}`}
+            stroke={failed ? ACCENT : MARK}
+            strokeWidth="1.6"
+          />
+          <g transform={`translate(${num(x)} ${num(y)})`}>
+            {/* Clear of the lines behind it. */}
+            <circle r={num(drawn.disc + 2.5)} fill={PAPER} />
+            <Disc r={drawn.disc} hatch={hatch} fill={failed ? ACCENT : MARK} />
+          </g>
+        </g>
       ))}
-      <rect y={base - 0.5} width={width} height="1.5" fill={INK} />
     </Svg>
   );
 }
 
-function hillsBox({ width, compact }: Size): HillsBox {
+function hillsBox({ width, compact }: PictureSize): HillsBox {
   return compact
     ? { w: width, top: 8, base: 64, floor: 90 }
     : { w: width, top: 10, base: 100, floor: 138 };
-}
-
-function Svg({
-  width,
-  compact,
-  children,
-  ...svg
-}: Size & {
-  children: ReactNode;
-  strokeLinecap?: "round";
-  strokeLinejoin?: "round";
-}) {
-  const height = compact ? 92 : 140;
-  return (
-    <svg
-      aria-hidden
-      width={width}
-      height={height}
-      viewBox={`0 0 ${width} ${height}`}
-      className="absolute inset-0 block"
-      {...svg}
-    >
-      {children}
-    </svg>
-  );
 }

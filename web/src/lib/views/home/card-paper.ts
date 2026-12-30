@@ -12,13 +12,17 @@ import type { NeedsYouCard } from "./needs-you";
  * - `indigo`: a change of the agent itself, such as a fix, a prompt or a model.
  * - `evergreen`: a change of code, also a fix that a coding agent makes; and the setup before the
  *   first run.
- * - `coral`: a card that makes or changes an alert.
- * - `teal`: what a person watches, such as a dashboard, or an update that shows a chart.
+ * - `coral`: something is wrong now: an alert of a medium severity or more, or an update of a high
+ *   one or more.
+ * - `teal`: what a person watches, such as a quiet alert, a dashboard, or an update with a chart.
  * - `cream`: an answer or a decision; and the setup after the first run.
  * - `night`: an update that asks for nothing.
  */
 
-export type CardPaperInput = Pick<NeedsYouCard, "kind" | "action" | "origin" | "visual"> &
+export type CardPaperInput = Pick<
+  NeedsYouCard,
+  "kind" | "action" | "origin" | "visual" | "severity"
+> &
   Partial<Pick<NeedsYouCard, "setup" | "fix">>;
 
 /** The steps of the setup that come before the first run. */
@@ -54,14 +58,26 @@ export const PICTOGRAMS = {
   paw: [".#.#.", "#...#", "..#..", ".###.", ".###."],
 } as const satisfies Record<string, Pictogram>;
 
-type Look = "change" | "code" | "alert" | "watch" | "question" | "update" | "night" | "day";
+type Look =
+  | "change"
+  | "code"
+  | "alarm"
+  | "alert"
+  | "watch"
+  | "question"
+  | "trouble"
+  | "update"
+  | "night"
+  | "day";
 
 const LOOK: Record<Look, { paper: Paper; pictogram: keyof typeof PICTOGRAMS }> = {
   change: { paper: "indigo", pictogram: "change" },
   code: { paper: "evergreen", pictogram: "prompt" },
-  alert: { paper: "coral", pictogram: "bell" },
+  alarm: { paper: "coral", pictogram: "bell" },
+  alert: { paper: "teal", pictogram: "bell" },
   watch: { paper: "teal", pictogram: "bars" },
   question: { paper: "cream", pictogram: "question" },
+  trouble: { paper: "coral", pictogram: "tile" },
   update: { paper: "night", pictogram: "tile" },
   night: { paper: "evergreen", pictogram: "paw" },
   day: { paper: "cream", pictogram: "paw" },
@@ -74,17 +90,20 @@ function lookOf(card: CardPaperInput): Look {
   if (isFixHandoff(card.action) || card.fix?.handoff) return "code";
   const shows = (type: "fix" | "widget") => card.visual?.some((item) => item.type === type);
   if (card.fix || shows("fix")) return "change";
+  const severe = card.severity === "high" || card.severity === "critical";
   switch (cardTopic(card).id) {
     case "agent":
       return "change";
     case "code":
       return "code";
     case "monitoring":
-      return card.action && isAlert(card.action.operationId) ? "alert" : "watch";
+      if (!card.action || !isAlert(card.action.operationId)) return "watch";
+      return severe || card.severity === "medium" ? "alarm" : "alert";
     case "answer":
     case "decision":
       return "question";
     default:
+      if (severe) return "trouble";
       return shows("widget") ? "watch" : "update";
   }
 }

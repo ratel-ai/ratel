@@ -67,7 +67,7 @@ export function GitHubCard({
             </p>
           }
         >
-          <div className={cn("flex flex-col justify-center", SETUP_BODY)}>
+          <div className={cn("flex flex-col", SETUP_BODY)}>
             <WhatItDoes />
           </div>
         </SplitCardEvidence>

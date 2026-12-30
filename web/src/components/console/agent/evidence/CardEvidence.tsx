@@ -47,6 +47,9 @@ import { type EvidenceRead, useCardEvidence } from "./reader";
  * fails leaves what the card says itself.
  */
 
+/** The facts under the rule of an alert with no chart. */
+const FACTS_IN_PLACE = 3;
+
 const FOOTER_ACTION =
   "shrink-0 rounded-sm font-medium text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus";
 
@@ -272,17 +275,24 @@ function Body({
   }
   if (plan.reads && reader) {
     const Read = reader.reader.Body;
+    // An alert with no reading yet has room: what the card found takes the place of the chart.
+    const quiet =
+      data?.kind === "alert" && !data.chart?.result.series.some(({ samples }) => samples > 0);
     return (
       <div className={cn("flex flex-col gap-3", EVIDENCE_HEIGHT)}>
-        <div className="min-h-0 flex-1">
+        <div className={cn("min-h-0", !quiet && "flex-1")}>
           {data ? <Read projectId={projectId} data={data} /> : <Skeleton className="size-full" />}
         </div>
-        <FactsLine plan={plan} />
+        {quiet ? (
+          <FactRows rows={card.evidence.slice(0, FACTS_IN_PLACE).map(factRow)} />
+        ) : (
+          <FactsLine plan={plan} />
+        )}
       </div>
     );
   }
   const own = <OwnWords card={card} plan={plan} elsewhere={elsewhere} />;
-  return held ? <div className={cn("flex flex-col justify-center", HELD_HEIGHT)}>{own}</div> : own;
+  return held ? <div className={cn("flex flex-col", HELD_HEIGHT)}>{own}</div> : own;
 }
 
 /** What the card says itself, for a body with nothing to read. */
@@ -298,15 +308,7 @@ function OwnWords({
   const { body } = plan;
   switch (body.kind) {
     case "facts":
-      return (
-        <FactRows
-          rows={plan.facts.map((fact) => ({
-            key: JSON.stringify(fact),
-            label: fact.label,
-            value: fact.value,
-          }))}
-        />
-      );
+      return <FactRows rows={plan.facts.map(factRow)} />;
     case "change":
       return <FactRows rows={body.rows.map((row) => ({ key: row.label, ...row }))} />;
     case "reason":
@@ -325,6 +327,12 @@ function OwnWords({
       );
   }
 }
+
+const factRow = (fact: EvidencePlan["facts"][number]) => ({
+  key: JSON.stringify(fact),
+  label: fact.label,
+  value: fact.value,
+});
 
 /** Two facts at most, on one line under a body that has its own drawing. */
 function FactsLine({ plan }: { plan: EvidencePlan }): ReactNode {

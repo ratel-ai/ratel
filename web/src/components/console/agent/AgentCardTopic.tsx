@@ -1,5 +1,5 @@
 import { cn } from "@ratel/design-system/cn";
-import { PAPERS, type Paper } from "@ratel/design-system/paper";
+import { type Paper, paperEdge } from "@ratel/design-system/paper";
 import type { CardTopic, CardTopicTone } from "@/lib/views/home/card-topic";
 
 /**
@@ -26,7 +26,7 @@ export function PaperDot({ paper }: { paper: Paper }) {
     <span
       aria-hidden
       className="size-2 shrink-0 rounded-full ring-1 ring-fg/30"
-      style={{ backgroundColor: PAPERS[paper].paper }}
+      style={{ backgroundColor: paperEdge(paper) }}
     />
   );
 }

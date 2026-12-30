@@ -162,7 +162,7 @@ export function TracesCard({
             />
           }
         >
-          <div className={cn("flex flex-col justify-center gap-4", SETUP_BODY)}>
+          <div className={cn("flex flex-col gap-4", SETUP_BODY)}>
             {importing ? (
               importer
             ) : (

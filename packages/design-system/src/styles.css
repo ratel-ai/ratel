@@ -153,6 +153,8 @@
   --ds-accent-mark: #ed5126;
   /* The engraving's paper: the agent's portrait plate, the same in both themes. */
   --ds-paper: #ece2cf;
+  /* The edge and the dot of a card on night paper: off the page in both themes. */
+  --ds-night-edge: #333b37;
   /* Keep small text legible on selected rows and segments. */
   --ds-accent-text: #ff916f;
   /* `text-accent`. Use the text tone in both themes. */
@@ -285,6 +287,7 @@
   /* Use a separate coral tone for text on light surfaces. */
   --ds-accent-mark: #ed5126;
   --ds-paper: #ece2cf;
+  --ds-night-edge: #0f1312;
   --ds-accent-text: #b0360d;
   --ds-accent-link: var(--ds-accent-text);
   --ds-accent-subtle: color-mix(in oklab, #ed5126 11%, transparent);
@@ -514,8 +517,10 @@ button:not(:disabled),
   &[data-lifted="true"] {
     border-color: var(--ds-line-active);
   }
-  &[data-pile] {
-    box-shadow: none;
+  /* Each edge of a pile lies in the shadow of the card over it, so two of one paper stay two. */
+  &[data-pile],
+  [data-top] > & {
+    box-shadow: 0 5px 8px -4px rgb(0 0 0 / 0.38);
   }
 }
 /*

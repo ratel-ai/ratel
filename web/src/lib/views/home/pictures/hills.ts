@@ -3,7 +3,8 @@ import { clamp, outline, polygon, type StrokePoint, smooth, swell } from "./stro
 /**
  * A chart over time as a range of hills. The front line is the data: it passes through each reading,
  * from zero, and never over one. Beside a time with no reading it comes down at once to the plain, so
- * a reading alone is a peak. The lines under it follow its form and become the plain: the left sides
+ * a reading alone is a peak. Where that would read as a fall to zero (`gaps: "stop"`: a rate, or a
+ * limit that a value must not fall under), it stops at the last reading, and a reading alone is a dot. The lines under it follow its form and become the plain: the left sides
  * are in the light, the right sides are dark. A limit is a straight line, and what is on the wrong
  * side of it is solid.
  */
@@ -13,6 +14,9 @@ export type HillsBox = { w: number; top: number; base: number; floor: number };
 
 export type HillsLimit = { value: number; side: "above" | "below" };
 
+/** What a time with no reading is: nothing happened, or nothing is known. */
+export type HillsGaps = "fall" | "stop";
+
 export type Hills = {
   /** Where each reading stands; null where there is none. */
   readings: ({ x: number; y: number } | null)[];
@@ -20,6 +24,8 @@ export type Hills = {
   line: string;
   /** The parts of the data on the wrong side of the limit. */
   over: string;
+  /** The readings alone, when the line stops at a gap. */
+  dots: { x: number; y: number; over: boolean }[];
   limitY: number | null;
   shade: string;
   shine: string;
@@ -39,6 +45,7 @@ export function hills({
   max,
   box,
   limit = null,
+  gaps = "fall",
   lines = 14,
 }: {
   values: readonly (number | null)[];
@@ -46,6 +53,7 @@ export function hills({
   max: number;
   box: HillsBox;
   limit?: HillsLimit | null;
+  gaps?: HillsGaps;
   lines?: number;
 }): Hills {
   const { w, top, base } = box;
@@ -56,13 +64,27 @@ export function hills({
     value === null ? null : { x: xOf(index), y: yOf(value) },
   );
   const limitY = limit ? yOf(limit.value) : null;
-  const crests = crestsOf(readings, box);
+  const crests = crestsOf(readings, box, gaps);
+  const alone = gaps === "stop" ? crests.filter((crest) => crest.length === 1).flat() : [];
   return {
     readings,
-    line: crests.map((crest) => outline(weighed(crest))).join(""),
+    line: crests
+      .filter((crest) => crest.length > 1)
+      .map((crest) => outline(weighed(crest)))
+      .join(""),
+    dots: alone.map(({ x, y }) => ({
+      x,
+      y,
+      over: limit !== null && limitY !== null && wrongSide(limit.side, limitY, y),
+    })),
     over: limit && limitY !== null ? crests.map((c) => beyond(c, limitY, limit.side)).join("") : "",
     limitY,
-    ...slopes((x) => (base - heightAt(crests, x, base)) / (base - top), box, lines),
+    ...slopes(
+      (x) => (base - heightAt(crests, x, base, gaps)) / (base - top),
+      box,
+      lines,
+      gaps === "stop" ? (x) => crests.some((crest) => within(crest, x)) : undefined,
+    ),
   };
 }
 
@@ -73,8 +95,15 @@ export function plain(box: HillsBox, lines = 14): string {
 
 type Spot = { x: number; y: number };
 
+/** Where the limit's rule is broken; a smaller `y` is a higher value. */
+const wrongSide = (side: HillsLimit["side"], limitY: number, y: number) =>
+  side === "above" ? y < limitY : y > limitY;
+
+const within = (crest: readonly Spot[], x: number) =>
+  crest.length > 1 && x >= (crest[0]?.x ?? 0) && x <= (crest.at(-1)?.x ?? 0);
+
 /** The front line: one for each stretch of readings with no gap, from the plain and back to it. */
-function crestsOf(readings: Hills["readings"], { w, base }: HillsBox): Spot[][] {
+function crestsOf(readings: Hills["readings"], { w, base }: HillsBox, gaps: HillsGaps): Spot[][] {
   const stretches: Spot[][] = [];
   readings.forEach((reading, index) => {
     if (!reading) return;
@@ -82,8 +111,10 @@ function crestsOf(readings: Hills["readings"], { w, base }: HillsBox): Spot[][] 
     else stretches.push([reading]);
   });
   return stretches.map((stretch, index) => {
+    if (gaps === "stop" && stretch.length === 1) return stretch;
     const [first, last] = [stretch[0], stretch.at(-1)] as [Spot, Spot];
     const side = (from: Spot, way: 1 | -1) => {
+      if (gaps === "stop") return [];
       // Two stretches share the room between them.
       const other = way > 0 ? stretches[index + 1]?.[0] : stretches[index - 1]?.at(-1);
       const flank = other ? Math.min(FLANK, Math.abs(other.x - from.x) / 2) : FLANK;
@@ -115,8 +146,18 @@ function curved(stretch: readonly Spot[]): Spot[] {
   });
 }
 
-/** The height of the front line at `x`; the plain where there is none. */
-function heightAt(crests: readonly Spot[][], x: number, base: number): number {
+/**
+ * The height of the front line at `x`. Where there is none: the plain, or with `stop` the level
+ * between the two readings beside it, so the ground does not fall where nothing is known.
+ */
+function heightAt(crests: readonly Spot[][], x: number, base: number, gaps: HillsGaps): number {
+  if (gaps === "stop") {
+    const spots = crests.flat();
+    const next = spots.findIndex((spot) => spot.x >= x);
+    if (next <= 0) return (next === 0 ? spots[0] : spots.at(-1))?.y ?? base;
+    const [a, b] = [spots[next - 1], spots[next]] as [Spot, Spot];
+    return b.x === a.x ? b.y : a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x);
+  }
   for (const crest of crests) {
     const next = crest.findIndex((spot) => spot.x >= x);
     if (next < 0 || (next === 0 && (crest[0]?.x ?? 0) > x)) continue;
@@ -142,7 +183,8 @@ function beyond(
   limitY: number,
   side: HillsLimit["side"],
 ): string {
-  const wrong = (y: number) => (side === "above" ? y < limitY : y > limitY);
+  if (crest.length < 2) return "";
+  const wrong = (y: number) => wrongSide(side, limitY, y);
   const parts: number[][][] = [];
   crest.forEach((point, index) => {
     const before = crest[index - 1];
@@ -161,7 +203,13 @@ function beyond(
 }
 
 /** The lines under the crest, each one flatter and lower than the one before it. */
-function slopes(at: (x: number) => number, { w, top, base, floor }: HillsBox, lines: number) {
+function slopes(
+  at: (x: number) => number,
+  { w, top, base, floor }: HillsBox,
+  lines: number,
+  /** Whether a slope stands here; without one there is only the plain. */
+  stands: (x: number) => boolean = () => true,
+) {
   const xs = Array.from(
     { length: COLUMNS },
     (_, i) => -BLEED + (i / (COLUMNS - 1)) * (w + 2 * BLEED),
@@ -185,7 +233,13 @@ function slopes(at: (x: number) => number, { w, top, base, floor }: HillsBox, li
       (2 * step);
     const ends = 1 - smooth(0.42, 1.04, t);
     const line = (width: (slope: number, x: number) => number) =>
-      swell(xs.map((x, i) => ({ x, y: ys[i] ?? 0, w: width(slope(i), x) * ends })));
+      swell(
+        xs.map((x, i) => ({
+          x,
+          y: ys[i] ?? 0,
+          w: width(slope(i), x) * ends * (stands(x) ? 1 : smooth(0.4, 0.75, t)),
+        })),
+      );
     // On the plain a line breaks into long strokes that are never equal.
     const broken = (x: number) =>
       smooth(

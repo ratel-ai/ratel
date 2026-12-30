@@ -1,12 +1,12 @@
 import { getMetric } from "@/lib/synthesis/metrics/catalog";
 import { rangeWindow } from "@/lib/views/dashboards/links";
 import { formAsMetric } from "@/lib/views/dashboards/sql-chart";
-import type { CardEvidenceData } from "../card-evidence";
+import { alertOf, type CardEvidenceData, cardEvidence } from "../card-evidence";
 import { drawnFromCard, hasPicture, liveTrend } from "../card-paper";
 import type { NeedsYouCard } from "../needs-you";
-import type { BladesRun } from "./blades";
-import type { HillsLimit } from "./hills";
-import type { RingCase } from "./ring";
+import { type FixRing, fixRing, ringOf } from "./fix-ring";
+import type { HillsGaps, HillsLimit } from "./hills";
+import type { StemsRun } from "./stems";
 import type { TunnelStep } from "./tunnel";
 
 /**
@@ -15,36 +15,46 @@ import type { TunnelStep } from "./tunnel";
  */
 
 export type CardPicture =
-  | { kind: "ring"; cases: RingCase[]; passed: number }
-  | { kind: "hills"; values: (number | null)[]; limit: HillsLimit | null }
+  | FixRing
+  | {
+      kind: "hills";
+      values: (number | null)[];
+      /** The value at the top. */
+      max: number;
+      limit: HillsLimit | null;
+      gaps: HillsGaps;
+    }
   | { kind: "tunnel"; steps: TunnelStep[] }
-  | { kind: "blades"; runs: BladesRun[] }
-  /** Nothing to draw where a picture was to come. */
-  | { kind: "plain" };
+  | { kind: "stems"; runs: StemsRun[] }
+  /** Nothing to draw where a picture was to come; `limit`: the height of an alert's limit, 0 to 1. */
+  | { kind: "plain"; limit: number | null };
 
 type PictureCard = Parameters<typeof hasPicture>[0];
 type Data<K extends CardEvidenceData["kind"]> = Extract<CardEvidenceData, { kind: K }>;
+
+const PLAIN: CardPicture = { kind: "plain", limit: null };
 
 /** Null for a card with no picture. `data` is null when the read gave nothing. */
 export function cardPicture(card: PictureCard, data: CardEvidenceData | null): CardPicture | null {
   if (!hasPicture(card)) return null;
   if (card.fix && drawnFromCard(card)) return ofFix(card.fix);
   switch (data?.kind) {
-    case "chart":
-      return ofValues(overTime(data)?.result.series[0]?.values, null);
+    case "chart": {
+      const drawn = overTime(data);
+      return ofValues(drawn?.result.series[0]?.values, { unit: drawn?.unit });
+    }
     case "alert":
-      return ofValues(data.chart?.result.series[0]?.values, {
-        value: data.threshold,
-        side: sideOf(card),
-      });
+      return ofAlert(card, data.chart?.result.series[0]?.values, data.threshold);
     case "run":
       return ofRun(data);
     case "runs":
-      return { kind: "blades", runs: data.runs };
+      return { kind: "stems", runs: data.runs };
     case "eval":
-      return ofCounts({ passed: data.counts.pass, total: data.counts.pass + data.counts.fail });
+      return (
+        ringOf({ passed: data.counts.pass, total: data.counts.pass + data.counts.fail }) ?? PLAIN
+      );
     default:
-      return { kind: "plain" };
+      return cardEvidence(card)?.body.kind === "alert" ? ofAlert(card, undefined, null) : PLAIN;
   }
 }
 
@@ -59,44 +69,55 @@ export function overTime({ widget, result, range }: Data<"chart">) {
 }
 
 function ofFix(fix: NonNullable<NeedsYouCard["fix"]>): CardPicture {
-  if (fix.eval?.total) {
-    const { after, total, fixed } = fix.eval;
-    return ofCounts({ passed: after, total, fixed: fixed ?? 0 });
-  }
-  return ofValues(liveTrend(fix) ?? undefined, null);
+  return fixRing(fix) ?? ofValues(liveTrend(fix) ?? undefined, {});
 }
 
-/** The cases in the order fixed, pass, fail: how many there are of each is what the ring says. */
-function ofCounts({
-  passed,
-  total,
-  fixed = 0,
-}: {
-  passed: number;
-  total: number;
-  fixed?: number;
-}): CardPicture {
-  if (total <= 0) return { kind: "plain" };
-  const helped = Math.min(fixed, passed);
-  const cases = Array.from(
-    { length: total },
-    (_, index): RingCase => (index < helped ? "fixed" : index < passed ? "pass" : "fail"),
-  );
-  return { kind: "ring", cases, passed };
+/** The metric with the limit; with no reading, the limit alone. */
+function ofAlert(
+  card: PictureCard,
+  values: readonly (number | null)[] | undefined,
+  read: number | null,
+): CardPicture {
+  const alert = alertOf(card);
+  const threshold = read ?? alert?.threshold ?? null;
+  if (threshold === null) return ofValues(values, {});
+  const unit = getMetric(alert?.measure ?? "")?.unit;
+  const picture = ofValues(values, {
+    unit,
+    limit: { value: threshold, side: alert?.below ? "below" : "above" },
+  });
+  // A rate is from 0% to 100%. Any other metric has no scale without a reading.
+  return picture.kind === "plain"
+    ? { ...picture, limit: unit === "ratio" ? Math.min(1, Math.max(0, threshold)) : NO_SCALE }
+    : picture;
 }
+
+/** The height of the picture over a limit, as a share of the limit. */
+const HEADROOM = 1.3;
+
+/** Where a limit stands when nothing says how high it is. */
+const NO_SCALE = 0.6;
 
 function ofValues(
   values: readonly (number | null)[] | undefined,
-  limit: HillsLimit | null,
+  { unit, limit = null }: { unit?: string; limit?: HillsLimit | null },
 ): CardPicture {
-  if (!values || values.length < 2 || !values.some((value) => (value ?? 0) > 0)) {
-    return { kind: "plain" };
-  }
+  if (!values) return PLAIN;
+  // For a rate or a score, a time with no reading is not a zero; nor where a low value is the alarm.
+  const gaps = unit === "ratio" || unit === "score" || limit?.side === "below" ? "stop" : "fall";
   // The times before the first reading and after the last one say nothing: today has none yet.
   const first = values.findIndex((value) => value !== null);
   const last = values.findLastIndex((value) => value !== null);
-  if (last - first < 1) return { kind: "plain" };
-  return { kind: "hills", values: values.slice(first, last + 1), limit };
+  const drawn = values.slice(first, last + 1);
+  const some = gaps === "stop" ? drawn.length > 0 : drawn.some((value) => (value ?? 0) > 0);
+  if (first < 0 || last === first || !some) return PLAIN;
+  // Under a limit that nothing reached there is room over it, but no rate is over 100%.
+  const over = (limit?.value ?? 0) * HEADROOM;
+  const max = Math.max(
+    unit === "ratio" ? Math.min(1, over) : over,
+    ...drawn.map((value) => value ?? 0),
+  );
+  return { kind: "hills", values: drawn, max: max > 0 ? max : 1, limit, gaps };
 }
 
 /**
@@ -118,9 +139,4 @@ function ofRun({ steps, slowest }: Data<"run">): CardPicture {
       marked: failed ? step.failed : index === longest,
     })),
   };
-}
-
-function sideOf(card: PictureCard): HillsLimit["side"] {
-  const alert = card.action?.params.alert as { operator?: unknown } | undefined;
-  return alert?.operator === "below" ? "below" : "above";
 }

@@ -129,7 +129,7 @@ export function WatchCard({
           }
         >
           {setup ? (
-            <div className={cn("flex flex-col justify-center", SETUP_BODY)}>
+            <div className={cn("flex flex-col", SETUP_BODY)}>
               <SetupRows label="Signals to watch">
                 {(complete ? signals.filter(({ id }) => made.has(id)) : signals).map(
                   ({ id, kind, name, detail }) => (

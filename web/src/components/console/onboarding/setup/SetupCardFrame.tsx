@@ -29,6 +29,13 @@ import { PICTOGRAMS, setupPaper } from "@/lib/views/home/card-paper";
 import { useHelp } from "./HelpPair";
 import { useSetupHold } from "./hold";
 
+/**
+ * The height of the tallest card of the setup in one column on a phone, in one wide column and in
+ * two columns: the page under the cards keeps its place from step to step.
+ */
+const ONE_HEIGHT =
+  "[&>div]:min-h-[782px] [&>div]:@min-[440px]/split:min-h-[715px] [&>div]:@min-[870px]/split:min-h-[412px]";
+
 /** One card of the setup as the page gives it to the browser (`SetupStep`). */
 export type SetupCardView = {
   step: string;
@@ -80,6 +87,7 @@ export function SetupCardFrame({
         data-setup-card={card.step}
         tabIndex={-1}
         foldable={false}
+        className={evidence ? ONE_HEIGHT : undefined}
         paper={setupPaper(card.mood)}
         head={<SetupCardHead words={words.topic}>{closable ? <CloseCard /> : null}</SetupCardHead>}
         picture={<BadgerScene pose={words.pose ?? undefined} mood={card.mood} />}

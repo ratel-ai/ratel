@@ -66,7 +66,7 @@ export function ring({ cases, box }: { cases: readonly RingCase[]; box: RingBox 
   return {
     marks,
     disc: ticks ? null : r,
-    hatch: ticks ? "" : hatch(r),
+    hatch: ticks ? "" : discHatch(r),
     tick: ticks
       ? outline([-1, 0, 1].map((at) => ({ x: at * r, y: 0, w: at === 0 ? 1.7 : 1 })))
       : "",
@@ -113,8 +113,8 @@ function waves(
   return path;
 }
 
-/** The lines of a small globe: they swell at one side. */
-function hatch(r: number): string {
+/** The lines on a disc, as on a small globe: they swell at one side. */
+export function discHatch(r: number): string {
   const rows = Math.max(3, Math.round((r * 2) / 3));
   let path = "";
   for (let k = 1; k < rows; k++) {

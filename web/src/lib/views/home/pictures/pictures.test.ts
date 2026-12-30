@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blades } from "./blades";
 import { hills, plain } from "./hills";
 import { type RingCase, ring } from "./ring";
+import { stems } from "./stems";
 import { tunnel } from "./tunnel";
 
 /** The path text of one picture, at most. */
@@ -60,6 +60,48 @@ test("hills: what is on the wrong side of the limit is solid, on the side that t
   });
 });
 
+test("hills that stop at a gap have no line and no solid part over a time with no reading", () => {
+  each((random) => {
+    const count = 3 + Math.floor(random() * 80);
+    const values = Array.from({ length: count }, () => (random() < 0.4 ? null : random()));
+    const step = HILLS.w / (count - 1);
+    const known = (x: number) => {
+      const [a, b] = [Math.floor(x / step + 0.01), Math.ceil(x / step - 0.01)];
+      return (values[a] ?? null) !== null && (values[b] ?? null) !== null;
+    };
+    for (const side of ["above", "below"] as const) {
+      const limit = { value: 0.7, side };
+      const drawn = hills({ values, max: 1, box: HILLS, limit, gaps: "stop" });
+      for (const part of shapes(drawn.over)) {
+        const xs = part.map(([x]) => x);
+        const [from, to] = [Math.min(...xs), Math.max(...xs)];
+        for (let x = Math.max(0, from + 0.3); x < Math.min(HILLS.w, to - 0.3); x += step / 4) {
+          assert.ok(known(x), `solid at ${x}`);
+        }
+      }
+      // Each reading is on a line or is a dot; the dots are the readings alone.
+      const alone = values.flatMap((value, index) =>
+        value !== null &&
+        (values[index - 1] ?? null) === null &&
+        (values[index + 1] ?? null) === null
+          ? [value]
+          : [],
+      );
+      assert.equal(drawn.dots.length, alone.length);
+      drawn.dots.forEach(({ y, over }, index) => {
+        const value = alone[index] ?? 0;
+        assert.ok(near(y, HILLS.base - value * (HILLS.base - HILLS.top)));
+        assert.equal(over, side === "above" ? value > 0.7 : value < 0.7);
+      });
+      drawn.readings.forEach((reading, index) => {
+        if (!reading || (alone.length > 0 && drawn.dots.some(({ x }) => x === reading.x))) return;
+        const off = Math.min(...shapes(drawn.line).map((line) => distance(line, reading)));
+        assert.ok(off <= 1.6, `reading ${index} is on a line`);
+      });
+    }
+  });
+});
+
 test("a ring has one mark for each case, all in its box, and discs that never touch the count", () => {
   each((random) => {
     const states: RingCase[] = ["pass", "fixed", "fail"];
@@ -102,23 +144,25 @@ test("a tunnel puts each step at its offset, as long as its time, one level unde
   });
 });
 
-test("a blade is as tall as its run, one for each run", () => {
+test("a stem has the middle of its disc at the time of its run, and the discs never touch", () => {
   each((random) => {
     const runs = Array.from({ length: 1 + Math.floor(random() * 40) }, () => ({
-      durationMs: 1 + random() * 9_000,
+      durationMs: random() * 9_000,
       failed: random() > 0.6,
     }));
-    const box = { w: 431, top: 8, base: 120, left: 28, right: 28 };
-    const drawn = blades({ runs, box });
-    const longest = Math.max(...runs.map((run) => run.durationMs));
+    const box = { w: 431, top: 4, base: 116, left: 28, right: 28 };
+    const drawn = stems({ runs, box });
+    const longest = Math.max(1, ...runs.map((run) => run.durationMs));
     assert.deepEqual(
-      drawn.map(({ failed }) => failed),
+      drawn.stems.map(({ failed }) => failed),
       runs.map(({ failed }) => failed),
     );
-    drawn.forEach(({ tall, x }, index) => {
+    drawn.stems.forEach(({ x, y }, index) => {
       const share = (runs[index]?.durationMs ?? 0) / longest;
-      assert.ok(near(tall, Math.max(4, share * 112)));
-      assert.ok(x > 28 && x < 403);
+      assert.ok(near(y, 116 - share * (112 - drawn.disc)));
+      assert.ok(y - drawn.disc >= box.top - 0.1);
+      const before = drawn.stems[index - 1];
+      if (before) assert.ok(x - before.x > drawn.disc * 2);
     });
   });
 });

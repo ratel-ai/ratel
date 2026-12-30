@@ -100,17 +100,17 @@ function ChartBody({ projectId, data }: { projectId: string; data: Data<"chart">
 function AlertBody({ data }: { data: Data<"alert"> }) {
   const { chart, rule, threshold } = data;
   const [first] = chart?.form.measures ?? [];
-  const drawn = chart && first && !isEmptyResult(chart.result) ? { chart, first } : null;
+  const drawn = chart && first && !isEmptyResult(chart.result) ? { chart } : null;
   return (
-    <div className="h-full flex flex-col justify-center gap-4">
-      <p className="text-[17px] leading-6 text-pretty text-fg">{rule}</p>
+    <div className="flex h-full flex-col gap-4">
+      <p className="pt-1 text-[17px] leading-6 text-pretty text-fg">{rule}</p>
       {drawn ? (
         // The chart's labels stand on the page's ground: here, on the card's.
         <div className="min-h-0 flex-1 [&_.bg-app]:bg-raised">
           <ThresholdChart chart={drawn.chart} threshold={threshold} />
         </div>
       ) : chart ? (
-        <p className="text-ui text-fg-subtle">No data for it in the last 7 days.</p>
+        <p className="-mt-2 text-ui text-fg-subtle">No data for it in the last 7 days.</p>
       ) : null}
     </div>
   );
@@ -145,7 +145,7 @@ function RunBody({ data }: { data: Data<"run"> }) {
   const { run, steps, slowest } = data;
   const share = slowest && run.durationMs > 0 ? slowest.durationMs / run.durationMs : 0;
   return (
-    <div className="h-full flex flex-col justify-center gap-4">
+    <div className="flex h-full flex-col gap-4">
       <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
         <p className="numeral text-fg">{formatDuration(run.durationMs)}</p>
         {slowest && share > 0 && share <= 1 ? (
@@ -183,7 +183,7 @@ function RunBody({ data }: { data: Data<"run"> }) {
 
 function RunsBody({ projectId, runs }: { projectId: string; runs: readonly EvidenceRun[] }) {
   return (
-    <div className="h-full flex flex-col justify-center">
+    <div className="flex h-full flex-col">
       <ul aria-label="Runs" className="flex flex-col divide-y divide-line">
         {runs.slice(0, RUNS_SHOWN).map((run) => (
           <li key={run.traceId}>
@@ -218,8 +218,8 @@ function EvalBody({ data }: { data: Data<"eval"> }) {
   const total = pass + fail;
   const shown = data.scorers.slice(0, SCORERS_SHOWN);
   return (
-    <div className="h-full flex flex-col justify-center gap-5">
-      <div className="flex flex-wrap justify-between gap-x-4 text-ui">
+    <div className="flex h-full flex-col gap-5">
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 text-ui">
         <p className="text-fg-subtle">
           {total} {data.unit}
           {total === 1 ? "" : "s"}

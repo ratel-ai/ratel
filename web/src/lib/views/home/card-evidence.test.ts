@@ -44,6 +44,26 @@ test("the first thing of the order is the body, whatever order the card holds th
   });
 });
 
+test("an alert whose query can give a chart shows its rule first, whatever else the card holds", () => {
+  const measures = [{ measure: "scorer_pass_rate", aggregation: "avg" }];
+  const body = (query: unknown) =>
+    cardEvidence(
+      card({
+        kind: "proposal",
+        visual: [WIDGET, { type: "traces", traceIds: ["t1", "t2"] }] as never,
+        action: {
+          operationId: "change_alert",
+          params: { action: "create", alert: { name: "Polite", query } },
+        },
+      }),
+    )?.body.kind;
+  assert.equal(body({ kind: "metric", measures }), "alert");
+  assert.equal(body({ kind: "sql", text: "select 1", form: { measures } }), "alert");
+  // A text with no form gives one number, not a chart; and a change can leave the query out.
+  assert.equal(body({ kind: "sql", text: "select 1" }), "chart");
+  assert.equal(body(undefined), "chart");
+});
+
 test("a card with only text has no evidence", () => {
   assert.equal(cardEvidence(card()), null);
 });
