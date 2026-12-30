@@ -61,8 +61,11 @@ const KEYS_BY_WRITER = {
   // The filters of a search and the rows that it finds.
   "OpenLLMetry for vector stores": [
     "db.chroma.delete.where",
+    "db.chroma.delete.where_document",
     "db.chroma.get.where",
+    "db.chroma.get.where_document",
     "db.chroma.query.where",
+    "db.chroma.query.where_document",
     "db.milvus.delete.filter",
     "db.milvus.query.filter",
     "db.milvus.search.filter",
@@ -85,25 +88,32 @@ const WHOLE_KEYS: ReadonlySet<string> = new Set(["data", "request"]);
 const NESTED_KEYS = [
   "annotation.explanation",
   "audio.transcript",
+  "embedding.embeddings",
+  "embedding.text",
+  "embedding.vector",
   "evaluation.explanation",
   "message.contents",
+  "message.function_call_arguments_json",
   "message.tool_calls",
+  "reranker.input_documents",
+  "reranker.output_documents",
+  "reranker.query",
+  "retrieval.documents",
   "tool.kwargs",
   "tool.parameters",
 ] as const;
+/** Mastra 0.x writes each argument of a method under the name of its span: `agent.generate.argument.0`. */
+const CALL_ARGUMENT = /\.argument\.\d+$/;
 /** Instrumentation namespaces that `isCustomAttributeKey` takes for the project's own. */
 const MORE_NAMESPACES = [
   "adk.",
   "braintrust.",
   "crewai.",
-  "embedding.",
   "haystack.",
   "langsmith.",
   "lk.",
   "mlflow.",
   "pydantic_ai.",
-  "reranker.",
-  "retrieval.",
   "smolagents.",
 ] as const;
 /** Keys of an instrumentation that hold what the project set, as `ai.telemetry.metadata.*` does. */
@@ -154,7 +164,7 @@ export function holdsCapturedText(key: string): boolean {
 
 /** A content key, or a key under one: `gen_ai.input.messages.0.parts`. */
 function underContentKey(key: string): boolean {
-  if (WHOLE_KEYS.has(key)) return true;
+  if (WHOLE_KEYS.has(key) || CALL_ARGUMENT.test(key)) return true;
   if (NESTED_KEYS.some((nested) => `.${key}.`.includes(`.${nested}.`))) return true;
   const parts = key.split(".");
   return parts.some((_, index) => {
