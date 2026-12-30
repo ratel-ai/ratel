@@ -221,10 +221,7 @@ export function CardDeck({
     leaves(id);
     setKept((now) => now.filter((card) => card.id !== id));
     // The last card has left: the deck goes, and the focus goes to what stands in its place.
-    // A person who went on to write elsewhere keeps it.
-    const active = document.activeElement;
-    const isHere = !active || active === document.body || deck.current?.contains(active);
-    if (listed.current.length === 0 && isHere) focusAfterRemoval(null, id);
+    if (listed.current.length === 0 && isFocusFree(deck.current)) focusAfterRemoval(null, id);
   };
   const keep = (card: NeedsYouCard) => {
     setKept((now) => [...now.filter(({ id }) => id !== card.id), card]);
@@ -376,7 +373,9 @@ export function CardDeck({
                   onAct
                     ? async (cardId, input) => {
                         const result = await decide(card, input);
-                        if (result.ok) focusAfterRemoval(deck.current, cardId);
+                        const seat = `[data-seat="${CSS.escape(cardId)}"]`;
+                        const isFree = isFocusFree(deck.current?.querySelector(seat));
+                        if (result.ok && isFree) focusAfterRemoval(deck.current, cardId);
                         return result;
                       }
                     : undefined
@@ -429,6 +428,12 @@ export function CardDeck({
       </div>
     </section>
   );
+}
+
+/** The focus is nowhere, or in `place`. A person who went on to write elsewhere keeps it. */
+function isFocusFree(place: Element | null | undefined): boolean {
+  const active = document.activeElement;
+  return !active || active === document.body || place?.contains(active) === true;
 }
 
 /** One light for each paper of the deck. The one of the front card is lit, and the others go out. */

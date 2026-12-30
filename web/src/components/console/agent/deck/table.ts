@@ -162,6 +162,10 @@ export class DeckTable {
     this.order = [...order];
     // The card in the hand left the list, or another one came to the front.
     if (this.held && this.held.seat.id !== order[0]) this.endHold();
+    // A card that waits for its answer waits in the pile, once another one is in front.
+    for (const [seat, { kept }] of this.flights) {
+      if (kept && order.indexOf(seat.id) > 0) this.cancel(seat);
+    }
     if (first || (before.join() === this.order.join() && move.kind === "still")) return;
     if (this.fan) this.spreadAgain(before[this.fan.up ?? -1]);
     else if (calm()) this.fade();
@@ -812,6 +816,7 @@ export class DeckTable {
       seat.stand(this.place(depth));
       seat.lie();
       seat.clear();
+      if (seat.over) seat.draw();
       this.on.onSettled(id);
     });
     if (this.front) fadeIn(this.front.element);

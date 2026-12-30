@@ -165,6 +165,30 @@ test("the last card that is put off leaves the page, and does not come back over
   }
 });
 
+test("a card that waits for its answer goes under the pile when a person goes back", () => {
+  const deck = open("ABC");
+  deck.table.keep("A");
+  run(500);
+  deck.sync(["C", "A", "B"], { kind: "back" });
+  run(5000);
+  deck.checkRest();
+});
+
+test("with reduced motion a turned card keeps its back when the list changes", () => {
+  isCalm = true;
+  const deck = open("ABC");
+  deck.table.turn("A", true);
+  const back = () => "over" in (deck.seat("A").querySelector(".deck-card-body") as Part).dataset;
+  assert.ok(back());
+  deck.leave("C");
+  run(100);
+  assert.ok(back());
+  deck.table.turn("A", false);
+  run(100);
+  assert.ok(!back());
+  deck.checkRest();
+});
+
 test("with reduced motion each change is there at once, and a card that stood up lies flat again", () => {
   isCalm = true;
   const deck = open("ABC");
