@@ -3,104 +3,27 @@ import { test } from "node:test";
 import { updatePrompt } from "@/lib/catalog/agent-config/queries";
 import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
-import { scoreArms } from "../arms";
-import { loadHarnessCases, prepareCases } from "../cases";
-import type { HarnessEvaluator } from "../evaluator";
+import { loadHarnessCases } from "../cases";
 import { candidatesOf, getHarnessRun } from "../queries";
-import { advanceHarnessRun, type HarnessDeps } from "../run";
+import { advanceHarnessRun } from "../run";
 import { type HarnessRunRow, harnessHardCases, harnessReadPoints } from "../schema";
 import { shipHarnessCandidate, withdrawPlaybook } from "../ship";
 import { MAX_SAVED_CASES } from "../split";
 import { startHarnessRun } from "../start";
 import { MAX_ERRORS } from "../train";
-import type { HarnessTrainer, Proposal } from "../trainer";
-import type { CandidateKind, HarnessCase, HarnessVariant, StoredSplit } from "../types";
-import { variantScoreOf } from "../variant-score";
-import {
-  BASE_TEXT,
-  dummyTrainer,
-  harnessTraces,
-  methodsWith,
-  type SeedTurn,
-  seedPrompt,
-  seedTurns,
-  unseen,
-} from "./test-support";
+import type { CandidateKind, StoredSplit } from "../types";
+import { roundDeps } from "./round-world";
+import { BASE_TEXT, freeFunds, type SeedTurn, seedPrompt, seedTurns, unseen } from "./test-support";
 
 /** Rounds of a part, one after another, on real cases. Only the agent and the method are fakes. */
 
 async function setup() {
   const { db } = await createEvalsDb();
   const prompt = await seedPrompt(db);
-  const datasets = createDrizzleDatasetStore(db);
   const saw = unseen();
   /** What the next round does. */
   const next = { breaks: false, hasModel: true, text: `${BASE_TEXT} Look up the order.` };
-  const lesson = { id: "a", text: "Look up the order.", helpful: 0, harmful: 0 };
-  const trainer = (kind: CandidateKind): HarnessTrainer => ({
-    method: kind === "prompt" ? "gepa" : "ace",
-    kind,
-    setup: () => null,
-    async propose(state, context) {
-      if (next.breaks) throw new Error("the method broke");
-      if (!next.hasModel) return { next: "end", state, reason: "No model." };
-      const proposal: Proposal =
-        kind === "prompt"
-          ? { kind, text: next.text }
-          : { kind, playbook: { items: [{ ...lesson, text: next.text }] } };
-      return dummyTrainer("gepa", proposal, saw).propose(null, context);
-    },
-  });
-  /** The agent as it is fails each case, and a candidate passes each one. */
-  const scoreOf = (cases: readonly HarnessCase[], { prompt: text, playbook }: HarnessVariant) =>
-    variantScoreOf(
-      cases.map(({ id }) => ({
-        caseId: id,
-        result: text || playbook ? "pass" : "fail",
-        reasons: [],
-        output: null,
-        toolCalls: null,
-      })),
-      [],
-    );
-  const evaluator: HarnessEvaluator = {
-    kind: "sandbox",
-    sandboxRuns: () => 0,
-    scoreKey: async () => "key",
-    evaluate: async ({ cases, variant }) => ({
-      status: "completed",
-      score: scoreOf(cases, variant),
-    }),
-  };
-  const deps: HarnessDeps = {
-    db,
-    now: () => new Date(),
-    methods: methodsWith({ gepa: trainer("prompt"), ace: trainer("playbook") }),
-    async prepare(run) {
-      const cases = await prepareCases(run, { db, datasets, traces: harnessTraces() });
-      if (!cases.ok) return cases;
-      const { datasetId, split, notes } = cases;
-      return { ok: true, change: { evaluator: "sandbox", datasetId, split, notes } };
-    },
-    loadCases: (run) => loadHarnessCases(run, { datasets }),
-    scoreRecorded: async (_run, cases) => ({
-      status: "scored",
-      score: scoreOf(cases, { prompt: null, playbook: null }),
-    }),
-    evaluate: async (_run, cases, variant) => ({
-      status: "scored",
-      score: scoreOf(cases, variant),
-    }),
-    complete: async () => assert.fail("the method calls no model"),
-    scoreVersions: async () => assert.fail("no measurement"),
-    scoreArms: (run, candidate, cases) =>
-      scoreArms(run, candidate, cases, {
-        db,
-        evaluator,
-        limits: { check: async () => assert.fail("no sandbox runs") },
-        runsToday: async () => 0,
-      }),
-  };
+  const deps = roundDeps(db, next, saw);
   const live = { db, enabled: async () => true, now: () => new Date() };
   const round = async (part: CandidateKind = "prompt"): Promise<HarnessRunRow> => {
     const started = await startHarnessRun(
@@ -110,7 +33,7 @@ async function setup() {
         promptId: prompt.id,
         startedBy: "user_1",
       },
-      { ...live, queue: async () => {} },
+      { ...live, funds: freeFunds, queue: async () => {} },
     );
     assert.ok(started.ok, JSON.stringify(started));
     const { id } = started.run;

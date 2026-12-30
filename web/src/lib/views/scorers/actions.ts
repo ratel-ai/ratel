@@ -1,5 +1,5 @@
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
-import { MAX_SCORERS, MAX_TASKS, parseScorerDraft, parseTaskId } from "./config";
+import { MAX_SCORERS, MAX_TASKS, parseScorerDraft, parseTaskId, readingToolCalls } from "./config";
 import { limitText } from "./format";
 import type { PreviewResult } from "./preview";
 import type { Scorer, ScorerDraft, ScorerKind } from "./types";
@@ -116,7 +116,10 @@ export async function testScorer(
   if (!parsed.ok) return parsed;
   const access = await authorizeScorers(rawProjectId, deps);
   if (!access.ok) return access;
-  return { ok: true, results: await deps.preview(access.projectId, parsed.draft) };
+  return {
+    ok: true,
+    results: await deps.preview(access.projectId, readingToolCalls(parsed.draft)),
+  };
 }
 
 /** Require a session and project membership, outside a support session. */

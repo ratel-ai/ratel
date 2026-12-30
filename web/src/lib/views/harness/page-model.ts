@@ -3,7 +3,6 @@ import { wilsonInterval } from "@/lib/readings/stats";
 import { formatPercent } from "@/lib/synthesis/traces/v2/format";
 import { experimentHref, turnHref } from "@/lib/views/evals/paths";
 import { type DiffRow, diffLines } from "@/lib/views/prompt-edits/domain/edit";
-import type { PartAdvice, RunAdvice } from "./advice";
 import type { ArmAnswers } from "./arm-answers";
 import { changedCases } from "./changed-cases";
 import { costWarning } from "./cost-change";
@@ -13,7 +12,7 @@ import { playbookSection } from "./playbook";
 import { proofOf, type RunProof, rulesOf } from "./proof";
 import type { AgentAnswers } from "./queries";
 import { partOfRun } from "./run-part";
-import type { HarnessArmResultRow, HarnessCandidateRow, HarnessRunRow } from "./schema";
+import type { HarnessArmResultRow, HarnessCandidateRow, HarnessRunRow, LiveHow } from "./schema";
 import { neededToProve, type Separation, separation } from "./separation";
 import type { ShipState } from "./ship";
 import type { LiveTrack, Tally } from "./track";
@@ -27,6 +26,7 @@ import type {
   PlaybookItem,
   StandInFacts,
 } from "./types";
+import { isUntested, nextTest, type OwnAgent, UNTESTED, untestedTitle } from "./untested";
 import { lessonChanges, promptChanges, type TextChanges } from "./what-changed";
 
 /** What the Harness pages show, in plain data and words. Pure. */
@@ -111,6 +111,8 @@ export type RunPageModel = {
   cases: { train: number; validation: number; test: number } | null;
   /** Why the run ended as it did, and what a reader must know. */
   outcome: { tone: "info" | "warning" | "danger"; title: string; text: string } | null;
+  /** What a person can do when Ratel could not test the text. Null: it could, or the run goes on. */
+  nextTest: { ready: boolean; text: string } | null;
   notes: string[];
   /** Null: the run did not choose its method yet. */
   progress: { method: string; phase: string; steps: number; message: string | null } | null;
@@ -162,8 +164,9 @@ export type LiveRow = {
 export type LiveRate = { rate: number | null; runs: number | null };
 export type LiveView = {
   /** Null: the scores could not be read. */
-  shippedAt: string | null;
+  liveAt: string | null;
   what: string | null;
+  verdict: LiveTrack["verdict"] | null;
   tone: StateTone;
   message: string;
   /** The prediction and, when there is enough data, the measure and each scorer in it. */
@@ -175,6 +178,7 @@ export type ShipView = {
   kind: CandidateKind;
   state: ShipState["state"];
   canShip: boolean;
+  canMark: boolean;
   reason: string | null;
   /** The part that changed after the run started, so the scores are about an older agent. */
   changed: CandidateKind | null;
@@ -183,6 +187,14 @@ export type ShipView = {
   shippedAt: string | null;
   /** When a playbook stopped being live. */
   endedAt: string | null;
+  /** The newest time that it was live, shipped or copied. Null: Ratel saw none. */
+  live: {
+    how: LiveHow;
+    /** "close": the traces have it with small edits. */
+    match: "exact" | "close" | null;
+    since: string;
+    until: string | null;
+  } | null;
 };
 
 export type StandInView = {
@@ -197,36 +209,12 @@ export type StandInView = {
   warnings: string[];
 };
 
-export type PartAdviceView = {
-  reason: string;
-  tone: "neutral" | "success";
-  label: string;
-};
-/** The advice about the next run of each part, as the page shows it. */
-export type AdviceView = Omit<RunAdvice, "parts"> & {
-  parts: Record<CandidateKind, PartAdviceView>;
-};
-
-const ADVICE: Record<PartAdvice["state"], Pick<PartAdviceView, "tone" | "label">> = {
-  no_run: { tone: "neutral", label: "No run yet" },
-  worth_it: { tone: "success", label: "A new run is worth it" },
-  wait: { tone: "neutral", label: "Nothing new, wait" },
-};
-
-export function adviceView({ parts, ...costs }: RunAdvice): AdviceView {
-  const view = (part: CandidateKind): PartAdviceView => ({
-    reason: parts[part].reason,
-    ...ADVICE[parts[part].state],
-  });
-  return { parts: { prompt: view("prompt"), playbook: view("playbook") }, ...costs };
-}
-
 const METHOD_NAMES: Record<HarnessMethodId, string> = { gepa: "GEPA", ace: "ACE" };
 
 const ARMS: Record<ArmName, { title: string; what: string }> = {
   baseline: { title: "Agent as it is", what: "The agent as it is" },
-  prompt: { title: "New prompt", what: "The new prompt from GEPA" },
-  playbook: { title: "With the playbook", what: "The lessons from ACE" },
+  prompt: { title: "New prompt", what: "The new prompt" },
+  playbook: { title: "With the playbook", what: "The new playbook" },
 };
 
 const PHASES: Record<MethodProgress["phase"] | "waiting", string> = {
@@ -310,8 +298,10 @@ export function runPageModel(input: {
   /** Where each candidate is on its way to the agent, by its id. */
   ships: ReadonlyMap<string, ShipState>;
   track: LiveTrack | "unavailable" | null;
+  /** Whether the project's own agent can test it. Null: nothing asks for it. */
+  ownAgent?: OwnAgent | null;
 }): RunPageModel {
-  const { run, candidates, texts, arms, agentAnswers, result, ships, track } = input;
+  const { run, candidates, texts, arms, agentAnswers, result, ships, track, ownAgent } = input;
   const gepa = candidates.find(({ kind }) => kind === "prompt");
   const text = gepa && texts.get(gepa.id);
   const ace = candidates.find(({ kind }) => kind === "playbook");
@@ -332,7 +322,8 @@ export function runPageModel(input: {
       validation: run.split.validation.length,
       test: run.split.test.length,
     },
-    outcome: outcomeOf(run),
+    outcome: outcomeOf(run, newLessonsOf(run, ace)),
+    nextTest: isUntested(run) && ownAgent ? nextTest(ownAgent) : null,
     // The result says it already.
     notes: run.notes.filter((note) => !warnings.includes(note)),
     progress: method
@@ -386,6 +377,7 @@ function playbookView(
 
 const VERDICT_TONES: Record<LiveTrack["verdict"], StateTone> = {
   better: "success",
+  no_change: "neutral",
   worse: "danger",
   not_enough_data: "neutral",
 };
@@ -393,8 +385,9 @@ const VERDICT_TONES: Record<LiveTrack["verdict"], StateTone> = {
 function liveView(track: LiveTrack | "unavailable"): LiveView {
   if (track === "unavailable") {
     return {
-      shippedAt: null,
+      liveAt: null,
       what: null,
+      verdict: null,
       tone: "warning",
       message: "The live scores could not be read. Load the page again.",
       rows: [],
@@ -405,7 +398,8 @@ function liveView(track: LiveTrack | "unavailable"): LiveView {
   const live = ({ passRate, runs }: Tally): LiveRate => ({ rate: passRate, runs });
   return {
     tone: VERDICT_TONES[verdict],
-    shippedAt: track.shippedAt.toISOString(),
+    verdict,
+    liveAt: track.liveAt.toISOString(),
     what: ARMS[track.arm].what,
     message: track.message,
     rows: [
@@ -441,16 +435,26 @@ function shipView(
   ships: ReadonlyMap<string, ShipState>,
 ): ShipView {
   const ship = ships.get(id);
+  const newest = ship?.history[0];
   return {
     candidateId: id,
     kind,
     state: ship?.state ?? "closed",
     canShip: ship?.canShip ?? false,
+    canMark: ship?.canMark ?? false,
     reason: ship?.reason ?? null,
     changed: ship?.changed ?? null,
     version: ship?.shipment?.version ?? null,
     shippedAt: ship?.shipment?.shippedAt.toISOString() ?? null,
     endedAt: ship?.shipment?.endedAt?.toISOString() ?? null,
+    live: newest
+      ? {
+          how: newest.how,
+          match: newest.match,
+          since: newest.liveAt.toISOString(),
+          until: newest.endedAt?.toISOString() ?? null,
+        }
+      : null,
   };
 }
 
@@ -474,16 +478,28 @@ export function runState({ status, outcomeCode }: HarnessRunRow): RunState {
   if (status === "failed") return ended("Failed", "danger");
   if (outcomeCode === "no_candidate") return ended("Nothing better found", "neutral");
   if (outcomeCode === "unreliable") return ended("Not reliable", "warning");
+  if (outcomeCode === UNTESTED) return ended("Not tested", "warning");
   return ended("Done", "success");
 }
 
-function outcomeOf({ status, outcomeCode, outcomeMessage }: HarnessRunRow) {
+/** The lessons that the live playbook of the start did not have. */
+function newLessonsOf(run: HarnessRunRow, ace: HarnessCandidateRow | undefined): number {
+  const old = new Set(run.basePlaybook?.items.map(({ text }) => text));
+  return ace?.playbook?.items.filter(({ text }) => !old.has(text)).length ?? 0;
+}
+
+function outcomeOf(run: HarnessRunRow, newLessons: number) {
+  const { status, outcomeCode, outcomeMessage } = run;
   if (!outcomeMessage) return null;
   if (status === "failed") {
     return { tone: "danger" as const, title: "The run failed", text: outcomeMessage };
   }
   if (status === "refused") {
     return { tone: "warning" as const, title: "The run stopped", text: outcomeMessage };
+  }
+  if (isUntested(run)) {
+    const title = untestedTitle(partOfRun(run), newLessons);
+    return { tone: "warning" as const, title, text: outcomeMessage };
   }
   return outcomeCode === "unreliable"
     ? { tone: "warning" as const, title: "The scores are not reliable", text: outcomeMessage }

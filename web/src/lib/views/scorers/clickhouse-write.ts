@@ -41,6 +41,7 @@ export function buildScoreRow(score: NewTraceScore, version: number, scoredAt: D
     value: score.value,
     passed: score.passed ?? null,
     confidence: score.confidence ?? null,
+    judge_reads: score.judgeReads ?? "",
     scored_at: chTimeOf(score.scoredAt ?? scoredAt),
     version,
     is_deleted: 0,

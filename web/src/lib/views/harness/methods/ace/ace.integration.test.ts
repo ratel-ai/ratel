@@ -8,7 +8,7 @@ import { completeWithinBudget } from "../../model";
 import { candidatesOf, getHarnessRun } from "../../queries";
 import { advanceHarnessRun, type HarnessDeps } from "../../run";
 import { startHarnessRun } from "../../start";
-import { harnessTraces, seedTurns } from "../../tests/test-support";
+import { freeFunds, harnessTraces, seedTurns } from "../../tests/test-support";
 import { BASELINE } from "../../trainer";
 import { HARNESS_METHODS } from "../index";
 
@@ -79,7 +79,7 @@ test("a run with ACE stores one playbook candidate, on frozen cases and the real
       part: "playbook",
       startedBy: "user_1",
     },
-    { db, enabled: async () => true, queue: async () => {} },
+    { db, enabled: async () => true, funds: freeFunds, queue: async () => {} },
   );
   assert.ok(started.ok, JSON.stringify(started));
   assert.deepEqual(await advanceHarnessRun(PROJECT_ID, started.run.id, deps), {

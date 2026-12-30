@@ -14,6 +14,7 @@ import {
 } from "./schema";
 import { MAX_SAVED_CASES } from "./split";
 import type { CandidateKind, SplitCase, StoredSplit } from "./types";
+import { countedArms } from "./untested";
 
 /**
  * What a part keeps from one round to the next (ADR-0039, decision 17): the point up to which its
@@ -126,7 +127,7 @@ export async function savedCasesOf(
     .where(inScope(harnessHardCases, scopeOf(run, part)))
     .orderBy(harnessHardCases.endedAt, harnessHardCases.caseId);
   if (rows.length === 0) return none(null);
-  if (rows.some(({ version }) => version !== baseVersionOf(run, part))) {
+  if (rows.some(({ version }) => version !== (baseVersionOf(run, part) ?? 0))) {
     return none(
       `The ${rows.length} saved hard cases of the ${part} are not checked: the version that repaired them is not live any more.`,
     );
@@ -165,6 +166,15 @@ export async function savedCasesOf(
   };
 }
 
+/** Forgets the hard cases of a part: the text that repaired them is gone. */
+export async function dropHardCases(
+  { projectId, kind, promptId }: Omit<Scope, "part"> & { kind: CandidateKind },
+  db: HarnessDb,
+): Promise<void> {
+  const scope = { projectId, part: kind, promptId };
+  await db.delete(harnessHardCases).where(inScope(harnessHardCases, scope));
+}
+
 /**
  * Keeps the hard cases of a version that a person accepted: the saved ones that its run checked, and
  * the test cases that failed before and pass with it. The newest `MAX_SAVED_CASES` stay, so the
@@ -173,16 +183,20 @@ export async function savedCasesOf(
 export async function saveHardCases(
   run: HarnessRunRow,
   { kind }: Pick<HarnessCandidateRow, "kind">,
+  /** 0: a prompt that the Catalog does not have, or no playbook. */
   version: number,
   db: HarnessDb,
+  /** `taken_back`: the version before is live again, and the cases that this one broke guard it. */
+  why: "live" | "taken_back" = "live",
 ): Promise<void> {
   const scope = scopeOf(run, kind);
   await db.delete(harnessHardCases).where(inScope(harnessHardCases, scope));
   const { split, datasetId } = run;
   if (!split || !datasetId) return;
   // An evaluator that does not act as the agent says nothing about what was repaired.
-  const arms = run.outcomeCode === "unreliable" ? [] : await armResultsOf(run.id, db);
-  const repaired = new Set(changedCases(arms, kind)?.better);
+  const arms =
+    run.outcomeCode === "unreliable" ? [] : countedArms(run, await armResultsOf(run.id, db));
+  const repaired = new Set(changedCases(arms, kind)?.[why === "live" ? "better" : "worse"]);
   const rows = hardCasesOf(split, repaired, partOfRun(run) === kind).flatMap(
     ({ id, sessionId, failed, endedAt, evalCaseId }) =>
       evalCaseId

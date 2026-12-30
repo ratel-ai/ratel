@@ -23,6 +23,7 @@ export function HarnessRunView({
   canShip,
   configUrl,
   newRun,
+  quality,
   shares,
 }: {
   model: RunPageModel;
@@ -33,6 +34,8 @@ export function HarnessRunView({
   configUrl: string;
   /** The button that starts a run of the same part. */
   newRun?: ReactNode;
+  /** Live quality and what Ratel did: below the result, which a person can act on. */
+  quality?: ReactNode;
   /** What each part adds to the overall score. */
   shares?: ReactNode;
 }) {
@@ -47,9 +50,14 @@ export function HarnessRunView({
           tone={outcome.tone}
           title={outcome.title}
           // A run with a text has its next step at the text.
-          action={trained ? undefined : newRun}
+          action={trained && !model.nextTest?.ready ? undefined : newRun}
         >
-          {outcome.text}
+          <p>{outcome.text}</p>
+          {model.nextTest ? (
+            <p className="mt-2" data-next-test={model.nextTest.ready ? "ready" : "missing"}>
+              {model.nextTest.text}
+            </p>
+          ) : null}
         </Callout>
       ) : null}
       {now ? <Now now={now} message={model.progress?.message ?? null} /> : null}
@@ -62,10 +70,11 @@ export function HarnessRunView({
           {message}
         </Callout>
       ))}
+      {quality}
       {live ? (
         <Section
           title="On live traffic"
-          description="Your own scorers, on the runs from the 7 days before and the 7 days after the ship."
+          description="Your own scorers, on the runs from the 7 days before and the 7 days after it went live."
         >
           <LiveResult live={live} />
         </Section>

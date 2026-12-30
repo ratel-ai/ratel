@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, notInArray, or } from "drizzle-orm";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import { isFaithful } from "@/lib/views/eval-gate/score";
 import { whyUnreliable } from "./arms";
 import { type BatchDeps, scoreBatch } from "./batches";
 import { checkSandboxBudget } from "./budget";
 import { loadImproved } from "./improved";
+import { checkFunds } from "./month-budget";
 import { playbookSection } from "./playbook";
 import {
   candidateTexts,
@@ -34,6 +35,7 @@ import type {
   StandInFacts,
   StoredVersion,
 } from "./types";
+import { UNTESTED } from "./untested";
 
 /**
  * What each part adds to the overall score (ADR-0039, decision 12). A person starts it when both parts
@@ -54,7 +56,11 @@ export const MAX_MEASURE_ANSWERS = VERSIONS.length * MAX_TEST_CASES;
 
 export type StartMeasurementResult =
   | { ok: true; run: HarnessRunRow }
-  | { ok: false; code: "off" | "not_ready" | "already_running"; message: string };
+  | {
+      ok: false;
+      code: "off" | "not_ready" | "already_running" | "not_allowed" | "over_month";
+      message: string;
+    };
 
 export async function startMeasurement(
   { subject, startedBy }: { subject: UsageSubject; startedBy: string },
@@ -79,6 +85,9 @@ export async function startMeasurement(
   const { promptId, baseText } = prompt.run;
   const base = promptId ? await publishedPrompt(projectId, promptId, db) : { baseText };
   if (!base) return refuse("not_ready", "The prompt is not live any more.");
+  const plan = { answers: MAX_MEASURE_ANSWERS, trains: false };
+  const funds = await checkFunds(subject, null, db, deps.funds, plan);
+  if (!funds.ok) return funds;
   const live = await livePlaybookOf(projectId, db);
   // The scorers of the newest result, so that its scores can be used again.
   const { run: newest } = prompt.run.createdAt > playbook.run.createdAt ? prompt : playbook;
@@ -257,7 +266,10 @@ async function earlierScores(
   const reliable = and(
     eq(harnessRuns.projectId, projectId),
     eq(harnessRuns.status, "completed"),
-    or(isNull(harnessRuns.outcomeCode), ne(harnessRuns.outcomeCode, "unreliable")),
+    or(
+      isNull(harnessRuns.outcomeCode),
+      notInArray(harnessRuns.outcomeCode, ["unreliable", UNTESTED]),
+    ),
   );
   const [arms, measured] = await Promise.all([
     db

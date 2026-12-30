@@ -24,6 +24,7 @@ import {
   variantOf,
 } from "./trainer";
 import type { HarnessCase, HarnessMethodId, MethodProgress, VariantScore } from "./types";
+import { MISSING_FACT, whyUntested } from "./untested";
 
 /**
  * The training of a run, the same for each method (ADR-0039, decision 7):
@@ -37,6 +38,9 @@ import type { HarnessCase, HarnessMethodId, MethodProgress, VariantScore } from 
  *    second try, because an agent does not answer the same each time. It is broken when both fail.
  * 6. It must beat the recorded answers on the validation cases. The split chose those with no look at a
  *    result, so a candidate that was only lucky on the hard cases does not win.
+ *
+ * When steps 4 to 6 find no gain and a model made up many tool answers, the test could not tell: the
+ * best candidate stays, as not tested (`untested.ts`).
  *
  * What is saved is the candidates. Every score is kept by its cases and its text (`batches.ts`), so
  * a job that starts again reads each one and pays for none of them a second time.
@@ -62,7 +66,10 @@ type Plan = {
 
 type Step =
   | { next: "continue" | "wait"; plan: Plan }
-  | { next: "done"; plan: Plan; draft: CandidateDraft | null; message: string; unread?: true };
+  | ({ next: "done"; plan: Plan; draft: CandidateDraft | null; message: string } & Pick<
+      MethodProgress,
+      "unread" | "untested"
+    >);
 
 const logger = getLogger("harness/train");
 
@@ -93,10 +100,15 @@ export async function trainMethod(
       const done = await step(plan);
       plan = done.plan;
       if (done.next === "done") {
-        const { draft, message, unread } = done;
+        const { draft, message, unread, untested } = done;
         const kept = draft && (await storeCandidate(run, id, draft, deps.db));
         const { steps } = progress;
-        await save({ phase: "done", steps, state: plan, ...(kept ? {} : { message, unread }) });
+        await save({
+          phase: "done",
+          steps,
+          state: plan,
+          ...(!kept ? { message, unread } : untested ? { message, untested } : {}),
+        });
         return;
       }
       // A step that waits runs again: it is not one more step.
@@ -190,9 +202,11 @@ function stepper(
     const best = bestAttempt(attempts);
     const hardBefore = hard.filter(({ score }) => score.result === "pass").length;
     if (!best || best.score.passed <= hardBefore) {
-      return noCandidate(
+      return noGain(
         plan,
-        `The best try passed ${best?.score.passed ?? 0} of ${hard.length} hard cases. The recorded answers passed ${hardBefore}.`,
+        best,
+        best?.score ?? {},
+        `The best try passed ${best?.score.passed ?? 0} of ${hard.length} hard cases. The recorded answers passed ${hardBefore}. ${MISSING_FACT}`,
       );
     }
     const check = await checkSaved(best.proposal);
@@ -200,8 +214,10 @@ function stepper(
       return check.status === "pending" ? { next: "wait", plan } : notLearned(plan, check.message);
     }
     if (check.broken > 0) {
-      return noCandidate(
+      return noGain(
         plan,
+        best,
+        check.score,
         `The candidate broke ${check.broken} of ${saved.length} saved hard cases, which the live version repaired before.`,
       );
     }
@@ -215,8 +231,9 @@ function stepper(
     const verdict = compare(answer.score, before);
     const counts = `passed ${verdict.passed} of ${verdict.of} validation cases. The recorded answers passed ${verdict.before}.`;
     if (verdict.passed <= verdict.before) {
-      const message = `The run found nothing better than the agent as it is. The best candidate ${counts}`;
-      return { next: "done", plan, draft: null, message };
+      const message = `The run found nothing better than the agent as it is. The best candidate ${counts} ${MISSING_FACT}`;
+      const done = noGain(plan, best, answer.score, "");
+      return done.untested ? done : { ...done, message };
     }
     const draft = { ...best.proposal, summary: `It ${counts}` };
     const message = "The candidate changes nothing.";
@@ -226,21 +243,25 @@ function stepper(
   /** How many saved hard cases the candidate breaks, and the agent answers that it took to know it. */
   async function checkSaved(
     proposal: Proposal,
-  ): Promise<{ broken: number; answers: number } | Exclude<TrainerEvaluation, { score: unknown }>> {
-    if (saved.length === 0) return { broken: 0, answers: 0 };
+  ): Promise<
+    | { broken: number; answers: number; score: Pick<VariantScore, "standIn"> }
+    | Exclude<TrainerEvaluation, { score: unknown }>
+  > {
+    if (saved.length === 0) return { broken: 0, answers: 0, score: {} };
     const first = await deps.evaluate(run, saved, variantOf(proposal));
     if (first.status !== "scored") return first;
     const failed = failedIn(saved, first.score);
     // The second try must leave room for the validation. More failures than that are not chance.
     const room = MAX_CHECK_CASES - saved.length - MIN_CASES.validation;
     if (failed.length === 0 || failed.length > room) {
-      return { broken: failed.length, answers: saved.length };
+      return { broken: failed.length, answers: saved.length, score: first.score };
     }
     const second = await deps.evaluate(run, failed, variantOf(proposal), { again: true });
     if (second.status !== "scored") return second;
     return {
       broken: failedIn(failed, second.score).length,
       answers: saved.length + failed.length,
+      score: first.score,
     };
   }
 
@@ -295,6 +316,19 @@ function stepper(
 function failedIn(cases: readonly HarnessCase[], score: VariantScore): HarnessCase[] {
   const failed = new Set(score.cases.flatMap((one) => (one.result === "fail" ? one.caseId : [])));
   return cases.filter(({ id }) => failed.has(id));
+}
+
+/** The best candidate has no gain. When the score says nothing, it stays, as not tested. */
+function noGain(
+  plan: Plan,
+  best: Attempt | undefined,
+  score: Pick<VariantScore, "standIn">,
+  why: string,
+): Extract<Step, { next: "done" }> {
+  const message = whyUntested(score);
+  if (!best || !message) return noCandidate(plan, why);
+  const draft = { ...best.proposal, summary: "Not tested." };
+  return { next: "done", plan, draft, message, untested: true };
 }
 
 function noCandidate(plan: Plan, why: string): Extract<Step, { next: "done" }> {

@@ -211,7 +211,7 @@ export async function syncTaskPreset(
  * Save a change made to a scorer of the one model (the Panel, MCP `update_scorer`), and, when the
  * system made it for one task, write its setting back to that task's scorer (`task_scorers`), which
  * the eval gate grades with. A preset writes back its switch too; a judge does not (its switch is
- * about live model calls, not about the gate). False when there is no scorer.
+ * about live model calls, not about the gate). A judge reads the tool calls from this save on. False when there is no scorer.
  */
 export async function updateScorerWithTask(
   projectId: string,
@@ -220,7 +220,8 @@ export async function updateScorerWithTask(
   actor: string,
   db: ScorerDb & EvalDb = getDb(),
 ): Promise<boolean> {
-  if (!(await updateScorer(projectId, scorerId, draft, actor, db))) return false;
+  const reading = { readsToolCalls: true };
+  if (!(await updateScorer(projectId, scorerId, draft, actor, db, reading))) return false;
   const saved = await getScorer(projectId, scorerId, db);
   const [taskId] = saved?.tasks ?? [];
   if (!saved || saved.tasks?.length !== 1 || taskId === undefined) return true;

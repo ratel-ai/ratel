@@ -16,7 +16,6 @@ import { getDb } from "@/lib/platform/db/client";
 import type { FeatureFlagDeps } from "@/lib/platform/experimental-features";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { wilsonInterval } from "@/lib/readings/stats";
-import { type AdviceDeps, liveAdviceDeps, loadRunAdvice } from "@/lib/views/harness/advice";
 import { changedCases } from "@/lib/views/harness/changed-cases";
 import { harnessEnabledForProject } from "@/lib/views/harness/gate";
 import {
@@ -26,6 +25,7 @@ import {
 } from "@/lib/views/harness/measure";
 import { loadRunResult } from "@/lib/views/harness/page-load";
 import type { RunResult } from "@/lib/views/harness/page-model";
+import { PARTS } from "@/lib/views/harness/parts";
 import { playbookSection } from "@/lib/views/harness/playbook";
 import type { AnswerProof, CaseProof } from "@/lib/views/harness/proof";
 import {
@@ -37,12 +37,20 @@ import {
   type HarnessDb,
   listHarnessRuns,
 } from "@/lib/views/harness/queries";
+import { type CostDeps, liveCostDeps, loadRoundCost } from "@/lib/views/harness/round-cost";
 import { partOfRun } from "@/lib/views/harness/run-part";
 import type {
   HarnessArmResultRow,
   HarnessCandidateRow,
   HarnessRunRow,
 } from "@/lib/views/harness/schema";
+import { loadHistory } from "@/lib/views/harness/self-healing";
+import {
+  changeSettings,
+  loadSettings,
+  type SettingsDeps,
+  type SettingsView,
+} from "@/lib/views/harness/settings";
 import { type Change, isProven } from "@/lib/views/harness/shapley";
 import { type HarnessShares, loadShares } from "@/lib/views/harness/shares";
 import { sharesView } from "@/lib/views/harness/shares-view";
@@ -59,14 +67,23 @@ import {
   type StartHarnessResult,
   startHarnessRun,
 } from "@/lib/views/harness/start";
+import { LIVE_TASKS_A_DAY, MAX_MONTHLY_LIMIT_USD } from "@/lib/views/harness/thresholds";
 import {
   type LiveTrack,
   liveTrackDeps,
-  loadLiveTrack,
+  loadShownTrack,
   type Sides,
   type TrackDeps,
 } from "@/lib/views/harness/track";
-import { liveShipDeps, liveStartDeps } from "@/lib/views/harness/wiring";
+import { countedArms, isUntested, nextTest, type OwnAgent } from "@/lib/views/harness/untested";
+import { listDecisions } from "@/lib/views/harness/watch";
+import { markLive, takeBack } from "@/lib/views/harness/way-back";
+import {
+  liveOwnAgent,
+  liveSettingsDeps,
+  liveShipDeps,
+  liveStartDeps,
+} from "@/lib/views/harness/wiring";
 
 /**
  * The Harness optimizer as tools (ADR-0039, `harness`): start a run, list the runs, read one
@@ -79,8 +96,10 @@ export type HarnessOperationDeps = {
   enabled: (projectId: string) => Promise<boolean>;
   start: () => StartHarnessDeps;
   ship: () => ShipDeps;
+  settings: () => SettingsDeps;
   track: () => TrackDeps;
-  advice: () => AdviceDeps;
+  costs: () => CostDeps;
+  ownAgent: (run: HarnessRunRow) => Promise<OwnAgent>;
   organizationIdOf: (projectId: string) => Promise<string | null>;
   contentOptIn: (projectId: string) => Promise<boolean>;
 };
@@ -90,8 +109,10 @@ const liveDeps: HarnessOperationDeps = {
   enabled: (projectId) => harnessEnabledForProject(projectId),
   start: liveStartDeps,
   ship: liveShipDeps,
+  settings: liveSettingsDeps,
   track: () => liveTrackDeps(),
-  advice: () => liveAdviceDeps(),
+  costs: () => liveCostDeps(),
+  ownAgent: (run) => liveOwnAgent()(run),
   organizationIdOf: async (projectId) => (await getOrganizationByProjectId(projectId))?.id ?? null,
   ...defaultContentAccessDeps,
 };
@@ -192,6 +213,101 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       },
     }),
     defineOperation({
+      id: "get_harness_settings",
+      domain: "improvement",
+      title: "Get the harness settings",
+      description:
+        "What Ratel may improve by itself: each part (prompt, playbook) on or off, why one cannot be on, the approved eval rules, a warning with each rule that passes less than 80% of the live tasks, and the monthly limit in USD with what live scoring and training spent of it. Both parts are off until a person turns one on. While one is on, Ratel scores at most 200 live tasks a day.",
+      keywords: ["self-healing", "auto improve", "monthly limit", "harness budget"],
+      scope: "project",
+      mutates: false,
+      apiKeyScope: "evals:read",
+      params: z.object({ ...projectScoped }),
+      async execute(ctx) {
+        await requireEnabled(deps, ctx);
+        return {
+          data: settingsData(await loadSettings(ctx.projectId, deps.settings())),
+          hint: "change_harness_settings turns a part on or off and sets the limit.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "list_harness_decisions",
+      domain: "improvement",
+      title: "List what Ratel decided for Harness",
+      description:
+        "What Ratel saw in the live quality of the project each day while a part is on, newest first: normal, started (a round, with its run id), waited or blocked, the part that the cause points at, the reason in words, and the numbers (the pass rate of each eval rule now and in the 4 weeks before, the place of the failures, tool errors, corrections). history tells the same story in sentences, with what went live and how live quality changed after it.",
+      keywords: ["self-healing", "why did harness", "quality drop", "harness history"],
+      scope: "project",
+      mutates: false,
+      apiKeyScope: "evals:read",
+      params: z.object({ ...projectScoped, limit: z.number().int().min(1).max(100).default(30) }),
+      async execute(ctx, { limit }) {
+        await requireEnabled(deps, ctx);
+        const [rows, history] = await Promise.all([
+          listDecisions(ctx.projectId, limit, deps.db()),
+          loadHistory(ctx.projectId, deps.db()),
+        ]);
+        return {
+          data: {
+            count: rows.length,
+            decisions: rows.map(({ day, outcome, code, part, runId, reason, numbers }) => ({
+              day,
+              outcome,
+              code,
+              part,
+              runId,
+              reason,
+              numbers,
+            })),
+            history: history.map(({ at, text }) => ({ at: at.toISOString(), text })),
+          },
+        };
+      },
+    }),
+    defineOperation({
+      id: "change_harness_settings",
+      domain: "writes",
+      title: "Change the harness settings",
+      description:
+        "Turn a part (prompt, playbook) on or off, or set the monthly limit in USD. A part that is on lets Ratel score live tasks and start training by itself, which spends money: call it only after a person said yes. It publishes nothing. A part needs 3 approved eval rules, and the prompt needs a prompt that Ratel can read. The answer warns about each rule that passes less than 80% of the live tasks: tell the person. The project agent cannot change them.",
+      keywords: ["turn on harness", "self-healing", "monthly limit", "harness budget"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        prompt: z.boolean().optional().describe("Whether Ratel may train the prompt by itself."),
+        playbook: z
+          .boolean()
+          .optional()
+          .describe("Whether Ratel may train the playbook by itself."),
+        monthlyLimitUsd: z
+          .number()
+          .min(0)
+          .max(MAX_MONTHLY_LIMIT_USD)
+          .optional()
+          .describe("What scoring and training may cost in a calendar month."),
+      }),
+      async execute(ctx, { prompt, playbook, monthlyLimitUsd }) {
+        await requireEnabled(deps, ctx);
+        requirePerson(ctx, "change what Harness does by itself");
+        const settings = deps.settings();
+        const changed = await changeSettings(
+          {
+            projectId: ctx.projectId,
+            actor: requester(ctx.auth),
+            change: { prompt, playbook, monthlyLimitUsd },
+          },
+          settings,
+        );
+        if (!changed.ok) {
+          const kind = changed.code === "off" ? "forbidden" : "invalid_params";
+          throw new McpOperationError(kind, changed.message, { reason: changed.code });
+        }
+        return { data: settingsData(await loadSettings(ctx.projectId, settings)) };
+      },
+    }),
+    defineOperation({
       id: "approve_harness_candidate",
       domain: "writes",
       title: "Approve and ship a harness candidate",
@@ -262,6 +378,68 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       },
     }),
     defineOperation({
+      id: "mark_harness_live",
+      domain: "writes",
+      title: "Say that a copied harness text is live",
+      description:
+        "Keep that a person copied a candidate into the agent's own code and that it is live from now. Ratel sees a copied text by itself when the traces hold the system prompt: use this when they do not. Ratel then compares live quality before and after, and the next run starts from this text. It changes nothing in the agent. Call it only after a person said that the text is live.",
+      keywords: ["copied prompt", "copied playbook", "i put it live", "went live"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        candidateId: uuidParam().describe("The candidate id, from get_harness_run."),
+      }),
+      async execute(ctx, { candidateId }) {
+        await requireEnabled(deps, ctx);
+        requirePerson(ctx, "say that a text is live");
+        const marked = await markLive(
+          { projectId: ctx.projectId, candidateId, actor: requester(ctx.auth) },
+          deps.ship(),
+        );
+        if (!marked.ok) throw shipRefusal(marked);
+        const { live, already } = marked;
+        return {
+          data: { candidateId, kind: live.kind, liveAt: live.liveAt.toISOString(), already },
+          hint: "get_harness_run has the comparison of live quality.",
+        };
+      },
+    }),
+    defineOperation({
+      id: "take_back_harness_text",
+      domain: "writes",
+      title: "Put the version before a harness text back",
+      description:
+        "Take back a candidate that is live. Shipped: the text from before goes live again as a new version, a prompt in the Catalog and a playbook in GET /v1/agent-config. Copied: Ratel cannot change the agent's code, so this keeps that the person put the old text back; baseText or basePlaybook of get_harness_run has it. The cases that got worse guard the next run. It changes what the live agent reads: call it only after a person said yes.",
+      keywords: ["roll back", "restore prompt", "worse on live traffic", "undo harness"],
+      scope: "project",
+      mutates: true,
+      params: z.object({
+        ...projectScoped,
+        candidateId: uuidParam().describe("The candidate that is live, from get_harness_run."),
+      }),
+      async execute(ctx, { candidateId }) {
+        await requireEnabled(deps, ctx);
+        requirePerson(ctx, "put a version back");
+        const back = await takeBack(
+          { projectId: ctx.projectId, candidateId, actor: requester(ctx.auth) },
+          deps.ship(),
+        );
+        if (!back.ok) throw shipRefusal(back);
+        const { live, version } = back;
+        return {
+          data: {
+            candidateId,
+            kind: live.kind,
+            how: live.how,
+            // The new version that has the text from before. Null: nothing is in its place.
+            version,
+            endedAt: live.endedAt?.toISOString() ?? null,
+          },
+        };
+      },
+    }),
+    defineOperation({
       id: "get_harness_shares",
       domain: "improvement",
       title: "Get what each harness part adds",
@@ -290,7 +468,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "List harness runs",
       description:
-        "The project's harness runs, newest first: the part each one improves (prompt or playbook), its status, why it ended, its number of cases and what its models cost. newRun says for each part if a new run is worth it (no_run, worth_it or wait), why, and what its agent answers cost at most (measureCost: those of a measurement). get_harness_run reads one with its results.",
+        "The project's harness runs, newest first: the part each one improves (prompt or playbook), its status, why it ended, its number of cases and what its models cost. newRun says what the agent answers of a new run cost at most (measureCost: those of a measurement). get_harness_run reads one with its results.",
       keywords: ["harness", "optimizer", "gepa", "ace"],
       scope: "project",
       mutates: false,
@@ -301,7 +479,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         const tracker = new TruncationTracker();
         const [rows, newRun] = await Promise.all([
           listHarnessRuns(ctx.projectId, limit + 1, deps.db()),
-          loadRunAdvice(ctx.projectId, deps.advice()),
+          loadRoundCost(ctx.projectId, deps.costs()),
         ]);
         const runs = tracker.take(capRows(rows, limit)).map(runView);
         return {
@@ -316,7 +494,7 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       domain: "improvement",
       title: "Get a harness run",
       description:
-        "One harness run: its candidate with the full new prompt or playbook; result, the pass rate before and after, if the test proves the gain, how it was trained, and the changed cases with question, both answers and verdicts; the arms (baseline, and prompt or playbook). After a ship, live compares the prediction with the live scorers: better, worse or not_enough_data.",
+        "One harness run: its candidate with the full new prompt or playbook; result, the pass rate before and after, if the test proves the gain, how it was trained, and the changed cases with question, both answers and verdicts; the arms (baseline, and prompt or playbook). Once a candidate is live (shipped, seen in new traces, or marked by a person), live compares the prediction with the live scorers: better, no_change, worse or not_enough_data. notTested: a model made up too many tool answers, so the test says nothing about the candidate.",
       keywords: ["harness results", "before and after", "proof", "live result", "prompt candidate"],
       scope: "project",
       mutates: false,
@@ -331,12 +509,14 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
         const run = await getHarnessRun(ctx.projectId, runId, db);
         if (run?.kind !== "training") throw notFound("harness run");
         const candidates = await candidatesOf(run.id, db);
-        const [ships, rows, readable, agentAnswers] = await Promise.all([
+        const [ships, allRows, readable, agentAnswers] = await Promise.all([
           shipStatesOf(run, candidates, db),
           armResultsOf(run.id, db),
           mayReadContent(ctx, deps),
           agentAnswersOf(run.id, db),
         ]);
+        // A run that could not test has no score to show.
+        const rows = countedArms(run, allRows);
         // The answers and questions of the test cases also need the project's own consent.
         const mayReadCases = await mayCopyContent(ctx, deps);
         const [texts, result] = await Promise.all([
@@ -347,8 +527,8 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
           (a, b) => Number(b.arm === "baseline") - Number(a.arm === "baseline"),
         );
         const [method] = run.methods;
-        const shipments = [...ships.values()].flatMap(({ history }) => history);
-        const live = await loadLiveTrack(run, shipments, rows, deps.track());
+        const times = [...ships.values()].flatMap(({ history }) => history);
+        const live = await loadShownTrack(run, times, rows, deps.track());
         return {
           data: {
             run: {
@@ -363,11 +543,23 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
                   }
                 : null,
             },
-            ...(readable ? { baseText: run.baseText || null } : { contentWithheld: true }),
+            ...(readable
+              ? {
+                  baseText: run.baseText || null,
+                  basePlaybook: playbookSection(run.basePlaybook),
+                }
+              : { contentWithheld: true }),
             candidates: candidates.map((one) =>
               candidateView(one, texts, readable, ships.get(one.id)),
             ),
             result: resultView(result, readable),
+            // The text is there to read and to copy, but nothing says that it helps.
+            notTested: isUntested(run)
+              ? {
+                  why: run.outcomeMessage,
+                  nextStep: nextTest(await deps.ownAgent(run)),
+                }
+              : null,
             arms: arms.map((row) => armView(row, arms)),
             live: live === "unavailable" ? { unavailable: true } : live && liveTrackView(live),
           },
@@ -376,6 +568,45 @@ export function harnessOperations(deps: HarnessOperationDeps = liveDeps): McpOpe
       },
     }),
   ];
+}
+
+function settingsData({
+  parts,
+  budget,
+  rules,
+  replyOnly,
+  ruleWarning: { low, unknown },
+  minRules,
+  blocked,
+  onSince,
+}: SettingsView) {
+  return {
+    parts: PARTS.map((part) => ({ part, on: parts[part], blocked: blocked[part] })),
+    onSince: onSince?.toISOString() ?? null,
+    rules,
+    /** Their judge reads the tool calls too from the moment a part is turned on. */
+    rulesThatReadOnlyTheReply: replyOnly,
+    /** Rules that a person should look at before Ratel starts rounds for them. */
+    warning: low && {
+      message: `${low.title}. ${low.why} change_scorer changes a rule.`,
+      rules: low.rules.map(({ id, name, href, scored, passRate }) => ({
+        scorerId: id,
+        name,
+        passRate: passRate === null ? null : round(passRate),
+        scoredTasks: scored,
+        href,
+      })),
+    },
+    ratesNotKnown: unknown,
+    minRules,
+    liveTasksADay: LIVE_TASKS_A_DAY,
+    month: {
+      limitUsd: budget.limitUsd,
+      scoringUsd: round(budget.scoringUsd),
+      trainingUsd: round(budget.trainingUsd),
+      leftUsd: round(budget.leftUsd),
+    },
+  };
 }
 
 function sharesData(projectId: string, shares: HarnessShares) {
@@ -437,9 +668,9 @@ function refusal({
 }: Extract<StartHarnessResult | StartMeasurementResult, { ok: false }>): McpOperationError {
   if (code === "not_found") return notFound("prompt");
   const kind =
-    code === "off"
+    code === "off" || code === "not_allowed"
       ? "forbidden"
-      : code === "already_running" || code === "not_ready"
+      : code === "already_running" || code === "not_ready" || code === "over_month"
         ? "conflict"
         : "invalid_params";
   return new McpOperationError(kind, message, { reason: code });
@@ -499,6 +730,15 @@ function candidateView(
       version: ship.shipment?.version ?? null,
       shippedAt: ship.shipment?.shippedAt.toISOString() ?? null,
       endedAt: ship.shipment?.endedAt?.toISOString() ?? null,
+      // The newest time that it was live: shipped by Ratel, seen in the traces, or marked by a person.
+      live: ship.history[0]
+        ? {
+            how: ship.history[0].how,
+            match: ship.history[0].match,
+            liveAt: ship.history[0].liveAt.toISOString(),
+            endedAt: ship.history[0].endedAt?.toISOString() ?? null,
+          }
+        : null,
       canShip: ship.canShip,
       // The part that changed since, so the scores are about an older agent.
       changed: ship.changed,
@@ -605,10 +845,10 @@ function liveTrackView(track: LiveTrack) {
   });
   return {
     arm: track.arm,
-    shippedAt: track.shippedAt.toISOString(),
+    liveAt: track.liveAt.toISOString(),
     verdict: track.verdict,
     message: track.message,
-    runsAfterShip: track.runs,
+    runsAfter: track.runs,
     predicted: { before: round(track.predicted.before), after: round(track.predicted.after) },
     measured: track.measured && sides(track.measured),
     scorers: track.scorers.map((one) => ({ id: one.id, name: one.name, ...sides(one) })),
@@ -620,6 +860,9 @@ function hintOf(run: HarnessRunRow, readable: boolean): string {
   if (!run.finishedAt) return `The run goes on. Read it again later.${withheld}`;
   if (run.outcomeCode === "unreliable") {
     return `The scores of this run are not reliable: name no winner from them.${withheld}`;
+  }
+  if (isUntested(run)) {
+    return `Ratel could not test this candidate: say so, give no score and do not advise it. nextStep of notTested says how to test it.${withheld}`;
   }
   return `A few changed cases prove nothing. get_turn reads a case that got worse.${withheld}`;
 }

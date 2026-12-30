@@ -13,12 +13,13 @@ import { prompts } from "@/lib/catalog/agent-config/schema";
 import { createDrizzleDatasetStore } from "@/lib/views/evals/adapters/drizzle-dataset-store";
 import { createEvalsDb, ORGANIZATION_ID, PROJECT_ID } from "@/lib/views/evals/tests/support";
 import { render, visibleText } from "@/lib/views/tasks/test-support";
+import { liveAnswersDeps } from "../arm-answers";
 import { harnessEnabledForProject, harnessOrganizationIds } from "../gate";
 import { runsOfPart } from "../home-model";
 import { MAX_MEASURE_ANSWERS } from "../measure";
 import { loadHarnessHome, loadHarnessRunPage } from "../page-load";
 import { getHarnessRun, storeCandidate, updateHarnessRun } from "../queries";
-import { type HarnessRunRow, harnessArmResults, harnessRuns } from "../schema";
+import { type HarnessRunRow, harnessArmResults, harnessLiveTexts, harnessRuns } from "../schema";
 import {
   type ShipAsMemberDeps,
   shipCandidateAsMember,
@@ -27,7 +28,8 @@ import {
 import { type StartAsMemberDeps, startHarnessRunAsMember } from "../start-as-member";
 import type { LiveScores } from "../track";
 import type { ArmName, CaseResult, StandInFacts } from "../types";
-import { BASE_TEXT, seedPrompt } from "./test-support";
+import type { OwnAgent } from "../untested";
+import { BASE_TEXT, freeFunds, seedPrompt } from "./test-support";
 
 const CONFIG_URL = "https://ratel.example.com/v1/agent-config";
 const LESSON = { id: "ace-1", text: "Say the delivery date.", helpful: 16, harmful: 3 };
@@ -62,6 +64,7 @@ async function setup(over: Partial<StartAsMemberDeps> = {}, enabled = true) {
     start: () => ({
       db,
       enabled: async () => enabled,
+      funds: freeFunds,
       queue: async () => undefined,
     }),
     ...over,
@@ -76,12 +79,21 @@ async function setup(over: Partial<StartAsMemberDeps> = {}, enabled = true) {
     assert.ok(answer.ok, JSON.stringify(answer));
     return answer.runId;
   };
-  const view = async (runId: string, scores: LiveScores = liveScores([0, 0], [0, 0])) => {
-    const model = await loadHarnessRunPage(PROJECT_ID, runId, db, {
+  const view = async (
+    runId: string,
+    scores: LiveScores = liveScores([0, 0], [0, 0]),
+    ownAgent: OwnAgent = { ok: false, missing: "sandbox", why: "sandboxes are not on" },
+  ) => {
+    const track = { db, now: () => new Date(), scores: async () => scores };
+    const proof = liveAnswersDeps(db);
+    const model = await loadHarnessRunPage(
+      PROJECT_ID,
+      runId,
       db,
-      now: () => new Date(),
-      scores: async () => scores,
-    });
+      track,
+      proof,
+      async () => ownAgent,
+    );
     assert.ok(model);
     const html = render(
       createElement(HarnessRunView, {
@@ -89,6 +101,7 @@ async function setup(over: Partial<StartAsMemberDeps> = {}, enabled = true) {
         projectId: PROJECT_ID,
         canShip: true,
         configUrl: CONFIG_URL,
+        newRun: createElement("button", { type: "button" }, "Start a new run"),
       }),
     );
     return { model, html, text: visibleText(html) };
@@ -446,8 +459,16 @@ test("a candidate has Approve and ship until it is live, and a support session h
   assert.match(text, /Not enough data\. 0 of 20 scored runs/);
   assert.match(text, /Predicted by the eval 33% 42%/);
   assert.doesNotMatch(text, /Measured on live traffic/);
-  const measured = await t.view(runId, liveScores([20, 50], [6, 40]));
-  assert.match(measured.text, /Worse on live traffic than before the ship/);
+  // The look did not keep a result yet, so the page tells none before the history does.
+  const counted = liveScores([20, 50], [6, 40]);
+  const early = await t.view(runId, counted);
+  assert.match(early.text, /40 scored runs since it went live\. Ratel compares them/);
+  assert.doesNotMatch(early.text, /Measured on live traffic/);
+  await t.db
+    .update(harnessLiveTexts)
+    .set({ verdict: "worse", sides: { ...counted.total, scorers: counted.scorers } });
+  const measured = await t.view(runId);
+  assert.match(measured.text, /Worse on live traffic than before it went live/);
   assert.match(measured.text, /Measured on live traffic 40% of 50 runs 15% of 40 runs/);
 
   assert.doesNotMatch(before.text, /Withdraw/);
@@ -547,6 +568,32 @@ test("a run with no candidate says so, with what it tried, and has nothing to sh
   assert.match(text, /Versions tried 3 prompts/);
   assert.equal(model.gain, null);
   assert.doesNotMatch(html, /data-result|data-gain|Approve and ship|Copy prompt/);
+});
+
+test("a lesson that Ratel could not test is there to copy, with no score, no advice and no approval", async () => {
+  const t = await setup();
+  const runId = await t.started({ part: "playbook" });
+  const why = "A model made up 63% of the tool answers in the test.";
+  const outcome = { outcomeCode: "untested", outcomeMessage: why };
+  await finish(t, runId, PLAYBOOK, { standIn: STAND_IN, outcome });
+  const { model, html, text } = await t.view(runId);
+  assert.match(text, /Ratel could not test this lesson A model made up 63%/);
+  assert.match(text, /not possible yet: sandboxes are not on\./);
+  assert.match(text, /Not tested/);
+  assert.match(text, /so you cannot approve it here/);
+  assert.match(text, /Say the delivery date\./);
+  assert.deepEqual([model.gain, model.proof, model.arms], [null, null, null]);
+  assert.match(html, /Copy playbook/);
+  assert.doesNotMatch(html, /data-gain|data-rate|Approve and ship|Nothing better found/);
+  assert.doesNotMatch(text, /The score shows only|Start a new run/);
+
+  const ready = await t.view(runId, undefined, { ok: true, evalId: "e" });
+  assert.match(ready.text, /Your own agent can run in a sandbox.*Start a new run/);
+  assert.match(ready.html, /<button type="button">Start a new run<\/button>/);
+
+  const { choices, waiting } = await homeOf(t);
+  const choice = choices.find(({ part }) => part === "playbook");
+  assert.deepEqual([choice?.state.label, choice?.score, waiting.size], ["Not tested", null, 0]);
 });
 
 const homeOf = (t: T) =>
@@ -671,16 +718,13 @@ test("a run in progress says what it does now", async () => {
     /The run tests the new prompt .*the same test cases .* at most 4\. 0 of at most 8 test answers are done/,
   );
   assert.match(html, /role="progressbar"/);
-  const { runs, prompts: catalog, advice, choices } = await homeOf(t);
+  const { runs, prompts: catalog, choices } = await homeOf(t);
   assert.deepEqual(
     catalog.map(({ name }) => name),
     ["support"],
   );
   assert.equal(choices[0]?.state.label, "Testing");
   assert.match(visibleText(render(createElement(HarnessRuns, { runs }))), /Prompt support Testing/);
-  for (const part of ["prompt", "playbook"] as const) {
-    assert.match(advice.parts[part].reason, /A run goes on now/);
-  }
   assert.equal(await loadHarnessRunPage(ORGANIZATION_ID, runId, t.db), null);
 });
 

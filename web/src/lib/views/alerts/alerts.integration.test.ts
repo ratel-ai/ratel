@@ -43,6 +43,7 @@ import {
 } from "./destinations";
 import { evaluationWindow } from "./domain";
 import { evaluateAlerts } from "./evaluate";
+import { judgeChangeWait } from "./judge-change";
 import { type AlertNotifier, memoryNotifier } from "./notifier";
 import { alertFormQuery } from "./parse-rule";
 import { alertsRegistration, alertsStep } from "./register";
@@ -486,6 +487,52 @@ test("a scorer metric fires on that scorer's results", async () => {
   assert.deepEqual(
     result.changes.map(({ ruleId, notice }) => [ruleId, notice]),
     [[id, "fire"]],
+  );
+});
+
+test("a scorer rule waits until its window has no score from before its judge read the tool calls", async () => {
+  const scorer = "55555555-5555-4555-8555-555555555555";
+  const since = new Date(now.getTime() - 2 * 60_000);
+  const config = { prompt: "?", output: "boolean", reads: "tool_calls", readsSince: since };
+  await client.query(
+    `insert into trace_scorers (id, project_id, name, kind, config, created_by, updated_by)
+     values ($1, $2, 'Ticket opened', 'judge', $3, 'u', 'u')`,
+    [scorer, PROJECT, JSON.stringify(config)],
+  );
+  const failed = (traceId: string, at: Date) =>
+    seedScores([
+      {
+        scorerId: scorer,
+        traceId,
+        projectId: PROJECT,
+        value: 0,
+        passed: false,
+        traceStartedAt: at,
+        scoredAt: at,
+      },
+    ]);
+  await failed("before", new Date(now.getTime() - 4 * 60_000));
+  const query = metric("scorer_pass_rate", "rate", { filters: { scorer: { id: scorer } } });
+  const id = await rule({ query, operator: "below" });
+  const evaluate = async () => (await evaluateAlerts({ now: () => now }, db)).changes;
+  const waits = async () =>
+    judgeChangeWait(
+      PROJECT,
+      { ...(await store.getAlertRule(PROJECT, id, db)), windowMinutes: 5 } as never,
+      now,
+      db,
+    );
+  assert.deepEqual(await evaluate(), []);
+  assert.equal(
+    await waits(),
+    "The judge of “Ticket opened” also reads the tool calls since 2026-11-24 09:58 UTC, and its scores from before are not comparable. This alert starts again at 2026-11-24 10:03 UTC.",
+  );
+  now = new Date(now.getTime() + 4 * 60_000);
+  await failed("after", new Date(now.getTime() - 1000));
+  assert.equal(await waits(), null);
+  assert.deepEqual(
+    (await evaluate()).map(({ notice }) => notice),
+    ["fire"],
   );
 });
 

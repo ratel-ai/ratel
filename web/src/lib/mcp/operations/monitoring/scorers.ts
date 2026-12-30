@@ -16,7 +16,7 @@ import { capRows, limitParam, round, TruncationTracker } from "@/lib/mcp/seriali
 import { formatPercent } from "@/lib/synthesis/traces/v2/format";
 import { dashboardsHref } from "@/lib/views/dashboards/links";
 import { changeScorer } from "@/lib/views/scorers/actions";
-import { CRITERIA_PRESET, parseScorerDraft } from "@/lib/views/scorers/config";
+import { CRITERIA_PRESET, parseScorerDraft, readingToolCalls } from "@/lib/views/scorers/config";
 import {
   definitionSummary,
   formatAverage,
@@ -248,8 +248,9 @@ export function scorerWriteOperations(
             : withDefaults(required(params.scorer, "scorerId or scorer", "test a scorer")),
         );
         if (!parsed.ok) throw refusal(parsed.error);
+        const draft = stored && !params.scorer ? parsed.draft : readingToolCalls(parsed.draft);
         const [results, matching] = await Promise.all([
-          deps.previewScorer(projectId, parsed.draft),
+          deps.previewScorer(projectId, draft),
           deps.countLastWeek(projectId, parsed.draft),
         ]);
         return {

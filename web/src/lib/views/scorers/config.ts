@@ -6,6 +6,7 @@ import {
   type CheckValue,
   JUDGE_OUTPUTS,
   type JudgeConfig,
+  type JudgeReads,
   PRESET_KINDS,
   type PresetConfig,
   type ScorerDefinition,
@@ -195,9 +196,23 @@ function parseJudge(raw: Record<string, unknown>): JudgeConfig | DraftProblem {
   const prompt = text(raw.prompt, MAX_PROMPT_CHARS);
   if (!prompt) return fail(`Write a question of up to ${MAX_PROMPT_CHARS} characters.`, "prompt");
   const output = JUDGE_OUTPUTS.find((candidate) => candidate === raw.output);
-  return output
-    ? { prompt, output }
-    : fail("Choose the answer: pass or fail, or 1 to 5.", "output");
+  if (!output) return fail("Choose the answer: pass or fail, or 1 to 5.", "output");
+  if (raw.reads !== "tool_calls") return { prompt, output };
+  const { readsSince: since } = raw;
+  const isTime = typeof since === "string" && !Number.isNaN(Date.parse(since));
+  return { prompt, output, reads: raw.reads, ...(isTime ? { readsSince: since } : {}) };
+}
+
+/** A draft as a save by a person stores it: its judge reads the tool calls. */
+export function readingToolCalls(draft: ScorerDraft): ScorerDraft {
+  if (draft.kind !== "judge") return draft;
+  const { prompt, output } = draft.config;
+  return { ...draft, config: { prompt, output, reads: "tool_calls" } };
+}
+
+/** What the scorer reads of a run. '' for a scorer that is no judge. */
+export function readsOf({ kind, config }: ScorerDefinition): JudgeReads | "" {
+  return kind === "judge" ? (config.reads ?? "reply") : "";
 }
 
 function checkValue(raw: unknown): CheckValue | null {

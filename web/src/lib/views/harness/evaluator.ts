@@ -17,6 +17,7 @@ import type { HarnessDb } from "./queries";
 import type { HarnessRefusal } from "./run";
 import { createSandboxEvaluator } from "./sandbox-evaluator";
 import type { HarnessRunRow } from "./schema";
+import { MIN_RULES } from "./thresholds";
 import type {
   EvaluationRef,
   EvaluatorKind,
@@ -25,6 +26,7 @@ import type {
   StoredSplit,
   VariantScore,
 } from "./types";
+import type { OwnAgent } from "./untested";
 
 /**
  * What scores a variant on cases. The arms and the training use the same one, so a score of the
@@ -74,6 +76,8 @@ export type EvaluatorDeps = {
   experiments: ExperimentDeps;
   configReads: FixTestDeps["configReads"];
   standIn: StandInPorts;
+  /** The approved eval rules of the project (`rules.ts`), as an eval trial runs them. */
+  rules(projectId: string): Promise<EvalScorer[]>;
   now: () => Date;
 };
 
@@ -93,7 +97,7 @@ export async function judgeOf(
   return found && `${found.provider}:${found.model}`;
 }
 
-/** Scores the stand-in agent when no eval names the scorers: the traces have no expected answer. */
+/** Scores the stand-in agent with no eval and too few approved rules: the traces have no expected answer. */
 export const DEFAULT_SCORERS: readonly EvalScorer[] = [
   {
     id: "follows_instructions",
@@ -111,19 +115,24 @@ export async function chooseEvaluator(
   run: Pick<HarnessRunRow, "projectId" | "organizationId" | "promptName" | "askedEval">,
   deps: Omit<EvaluatorDeps, "db" | "now">,
 ): Promise<
-  { ok: true; evaluator: EvaluatorKind; evalId: string | null; notes: string[] } | HarnessRefusal
+  | {
+      ok: true;
+      evaluator: EvaluatorKind;
+      evalId: string | null;
+      /** The rules that score in place of an eval. The run keeps them: a later change does not mix two sets. */
+      rules: EvalScorer[] | null;
+      notes: string[];
+    }
+  | HarnessRefusal
 > {
-  const { projectId, promptName, askedEval } = run;
-  const { evals, sandboxes, traces } = deps.experiments;
+  const { projectId, askedEval } = run;
+  const { traces } = deps.experiments;
   if (!(await traces.readContent(projectId))) {
     const message =
       "The cases are captured text. Turn on content reading in the settings of the project.";
     return { ok: false, code: "no_content_access", message };
   }
-  // The agent of a sandbox reads the prompt: an eval of an MCP server runs no agent.
-  const definitions = (await evals.list(projectId)).filter(
-    (one) => !isMcpTarget(currentVersion(one).target),
-  );
+  const definitions = await agentEvals(projectId, deps);
   const asked = askedEval
     ? definitions.find(({ id, name }) => name === askedEval || id === askedEval)
     : null;
@@ -131,18 +140,16 @@ export async function chooseEvaluator(
     const message = `There is no sandbox eval named "${askedEval}".`;
     return { ok: false, code: "no_eval", message };
   }
-  const sandboxesOn = await sandboxes.enabled(projectId);
-  // A sandbox gets the text of a variant as a version of the prompt, so it needs one.
-  if (sandboxesOn && promptName !== null) {
-    const chosen = asked ?? (await coveringEval(projectId, promptName, definitions, deps));
-    if (chosen) return { ok: true, evaluator: "sandbox", evalId: chosen.id, notes: [] };
-  }
+  const own = await ownAgentOf(run, asked ?? null, definitions, deps);
+  if (own.ok) return { ok: true, evaluator: "sandbox", evalId: own.evalId, rules: null, notes: [] };
   if (!(await deps.standIn.models(projectId)).agent) {
     const message =
       "The project has no agent that Ratel can run, and no model is configured for a stand-in agent.";
     return { ok: false, code: "no_model", message };
   }
-  const scorers = await scorersOf(projectId, asked, deps);
+  const approved = asked ? [] : await deps.rules(projectId);
+  const rules = approved.length >= MIN_RULES ? approved : null;
+  const scorers = await scorersOf(projectId, asked, rules, deps);
   if (!scorers.ok) return scorers;
   const judged = scorers.scorers.some((one) => one.gating && one.definition.kind === "judge");
   if (judged && !(await deps.experiments.judge.judge.judgeFor(run))) {
@@ -150,13 +157,47 @@ export async function chooseEvaluator(
       "No judge is configured, so nothing can score the answers of the stand-in agent. Configure a decision engine, or name an eval that has only checks.";
     return { ok: false, code: "no_judge", message };
   }
-  const why = !sandboxesOn
-    ? "sandboxes are not on for this project"
-    : promptName === null
-      ? "the run has no Catalog prompt, and your own agent can read a new text only through one"
-      : `no sandbox eval is known to use the prompt ${promptName}. To score with your own agent, run an eval whose agent reads it with the Ratel SDK, or name the eval`;
-  const note = `A stand-in agent of Ratel ran the cases, because ${why}.`;
-  return { ok: true, evaluator: "stand-in", evalId: asked?.id ?? null, notes: [note] };
+  const note = `A stand-in agent of Ratel ran the cases, because ${own.why}.`;
+  return { ok: true, evaluator: "stand-in", evalId: asked?.id ?? null, rules, notes: [note] };
+}
+
+type OwnAgentDeps = Pick<EvaluatorDeps, "experiments" | "configReads">;
+
+/** The agent of a sandbox reads the prompt: an eval of an MCP server runs no agent. */
+async function agentEvals(projectId: string, { experiments }: OwnAgentDeps) {
+  return (await experiments.evals.list(projectId)).filter(
+    (one) => !isMcpTarget(currentVersion(one).target),
+  );
+}
+
+/** The eval that runs the project's own agent in a sandbox with the prompt of the run. */
+async function ownAgentOf(
+  { projectId, promptName }: Pick<HarnessRunRow, "projectId" | "promptName">,
+  asked: EvalDefinition | null,
+  definitions: readonly EvalDefinition[],
+  deps: OwnAgentDeps,
+): Promise<OwnAgent> {
+  if (!(await deps.experiments.sandboxes.enabled(projectId))) {
+    return { ok: false, missing: "sandbox", why: "sandboxes are not on for this project" };
+  }
+  // A sandbox gets the text of a variant as a version of the prompt, so it needs one.
+  if (promptName === null) {
+    const why =
+      "the run has no Catalog prompt, and your own agent can read a new text only through one";
+    return { ok: false, missing: "prompt", why };
+  }
+  const chosen = asked ?? (await coveringEval(projectId, promptName, definitions, deps));
+  if (chosen) return { ok: true, evalId: chosen.id };
+  const why = `no sandbox eval is known to use the prompt ${promptName}. To score with your own agent, run an eval whose agent reads it with the Ratel SDK, or name the eval`;
+  return { ok: false, missing: "eval", why };
+}
+
+/** Whether a new run like this one would use the project's own agent. */
+export async function ownAgentNow(
+  run: Pick<HarnessRunRow, "projectId" | "promptName">,
+  deps: OwnAgentDeps,
+): Promise<OwnAgent> {
+  return ownAgentOf(run, null, await agentEvals(run.projectId, deps), deps);
 }
 
 /** The evaluator that the run chose at its start. */
@@ -174,16 +215,16 @@ export async function evaluatorOf(
   if (run.evaluator === "sandbox" && definition) {
     return { ok: true, evaluator: createSandboxEvaluator(run, definition, deps) };
   }
-  const scorers = await scorersOf(run.projectId, definition, deps);
+  const scorers = await scorersOf(run.projectId, definition, run.rules, deps);
   if (!scorers.ok) return scorers;
   const { db, now, standIn, experiments } = deps;
   const ports = { ...standIn, db, now, judge: experiments.judge };
   return { ok: true, evaluator: createStandInEvaluator(run, scorers.scorers, ports) };
 }
 
-/** The scorers of the run: of its eval, else the default judge. */
+/** The scorers of the run: of its eval, else the approved rules that it kept, else the default judge. */
 export async function runScorers(
-  run: Pick<HarnessRunRow, "projectId" | "evalId">,
+  run: Pick<HarnessRunRow, "projectId" | "evalId" | "rules">,
   deps: Pick<EvaluatorDeps, "experiments">,
 ): ReturnType<typeof scorersOf> {
   const definition = run.evalId
@@ -192,15 +233,16 @@ export async function runScorers(
   if (definition === undefined) {
     return { ok: false, code: "no_eval", message: "The eval of the run is gone." };
   }
-  return scorersOf(run.projectId, definition, deps);
+  return scorersOf(run.projectId, definition, run.rules, deps);
 }
 
 async function scorersOf(
   projectId: string,
   definition: EvalDefinition | null,
+  rules: readonly EvalScorer[] | null,
   { experiments }: Pick<EvaluatorDeps, "experiments">,
 ): Promise<{ ok: true; scorers: readonly EvalScorer[] } | HarnessRefusal> {
-  if (!definition) return { ok: true, scorers: DEFAULT_SCORERS };
+  if (!definition) return { ok: true, scorers: rules ?? DEFAULT_SCORERS };
   const version = currentVersion(definition);
   const problem = runProblem(version);
   if (problem) return { ok: false, code: "no_scorer", message: problem };

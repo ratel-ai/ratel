@@ -5,11 +5,13 @@ import {
   ch,
   chRows,
   fromChDateTime,
+  or,
   param,
   raw,
 } from "@/lib/platform/clickhouse/read-sql";
 import { traceFilterCondition } from "@/lib/synthesis/traces/clickhouse/trace-filter-sql";
-import type { ScorerTarget, ScorerTrace } from "./types";
+import { readsOf } from "./config";
+import type { Scorer, ScorerDefinition, ScorerTarget, ScorerTrace } from "./types";
 
 /**
  * The scorer reads of trace data on ClickHouse (ADR-0025), for `traces.ts`, `store.ts` and
@@ -21,6 +23,22 @@ import type { ScorerTarget, ScorerTrace } from "./types";
 /** A time of Postgres as ClickHouse text (`chTime`), as a `DateTime64(6)` parameter. */
 function at(text: string): ChSql {
   return ch`${param(text, "DateTime64(6, 'UTC')")}`;
+}
+
+/**
+ * The scores that these scorers gave as they are now: a scorer that changed asks another question, and
+ * a judge that reads the tool calls gives other answers. Undefined without a scorer.
+ */
+export function sameScorerCh(
+  scorers: readonly (ScorerDefinition & Pick<Scorer, "id" | "updatedAt">)[],
+): ChSql | undefined {
+  return or(
+    ...scorers.map((scorer) => {
+      const reads = raw(readsOf(scorer) === "tool_calls" ? "=" : "!=");
+      return ch`(scorer_id = ${scorer.id} AND trace_started_at >= ${scorer.updatedAt}
+        AND judge_reads ${reads} 'tool_calls')`;
+    }),
+  );
 }
 
 /** Whether a scorer takes a trace: the scorer's filter, and its tasks by `trace_tasks`. */

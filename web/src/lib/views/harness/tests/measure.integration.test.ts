@@ -24,7 +24,7 @@ import { shipHarnessCandidate, withdrawPlaybook } from "../ship";
 import { startHarnessRun } from "../start";
 import type { CandidateKind, CaseResult, SplitCase } from "../types";
 import { variantScoreOf } from "../variant-score";
-import { BASE_TEXT, harnessTraces, seedPrompt, seedTurns } from "./test-support";
+import { BASE_TEXT, freeFunds, harnessTraces, seedPrompt, seedTurns } from "./test-support";
 
 const SUBJECT = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
 const REWRITE = "You are a support agent. Look up the order first.";
@@ -71,7 +71,7 @@ async function setup({ newer = 0, tested = CASES }: World = {}) {
     },
   });
   const limits = { max: 1_000 };
-  const start = { db, enabled: async () => true, queue: async () => {} };
+  const start = { db, enabled: async () => true, funds: freeFunds, queue: async () => {} };
   const ship = { db, enabled: async () => true, now: () => new Date() };
 
   const kept = (some: readonly string[]): SplitCase[] =>
@@ -400,7 +400,7 @@ test("a measurement and a run of a part never go on at the same time", async () 
   assert.ok(!again.ok && again.code === "already_running");
   const run = await startHarnessRun(
     { subject: SUBJECT, part: "prompt", promptId: t.prompt.id, startedBy: "user_1" },
-    { db: t.db, enabled: async () => true, queue: async () => {} },
+    { db: t.db, enabled: async () => true, funds: freeFunds, queue: async () => {} },
   );
   assert.ok(!run.ok && /A measurement of both parts goes on/.test(run.message));
 });

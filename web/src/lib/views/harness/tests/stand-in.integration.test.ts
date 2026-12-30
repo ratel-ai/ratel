@@ -40,6 +40,7 @@ import type { ArmName, CandidateKind } from "../types";
 import {
   BASE_TEXT,
   dummyTrainer,
+  freeFunds,
   harnessTraces,
   methodsWith,
   seedPrompt,
@@ -203,7 +204,12 @@ async function setup(over: Setup = {}) {
   const prompts: string[] = [];
   /** The size of the conversation at each call of the agent. */
   const asked: number[] = [];
-  const knobs = { dailyBudgetUsd: over.dailyBudgetUsd ?? 10, now: () => new Date() };
+  const knobs = {
+    dailyBudgetUsd: over.dailyBudgetUsd ?? 10,
+    now: () => new Date(),
+    /** The approved eval rules of the project. */
+    rules: [] as EvalScorer[],
+  };
   const models: EvalModels = {
     ...standInModels(),
     agent:
@@ -288,6 +294,7 @@ async function setup(over: Setup = {}) {
         maxSteps: 8,
       },
       limits: { check: async () => assert.fail("a stand-in run needs no sandbox runs") },
+      rules: async () => knobs.rules,
       runsToday: async () => 0,
       complete: async () => ({ ok: false, reason: "no_model", message: "No model.", costUsd: 0 }),
     });
@@ -300,7 +307,7 @@ async function setup(over: Setup = {}) {
         ...(evalName ? { evalName } : {}),
         startedBy: "user_1",
       },
-      { db, enabled: async () => true, queue: async () => {} },
+      { db, enabled: async () => true, funds: freeFunds, queue: async () => {} },
     );
   const run = async (evalName?: string | null, part?: CandidateKind) => {
     const started = await start(evalName, part);
@@ -320,7 +327,7 @@ async function setup(over: Setup = {}) {
         subject: { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID },
         startedBy: "user_1",
       },
-      { db, enabled: async () => true, queue: async () => {} },
+      { db, enabled: async () => true, funds: freeFunds, queue: async () => {} },
     );
     assert.ok(started.ok, JSON.stringify(started));
     await advanceHarnessRun(PROJECT_ID, started.run.id, deps());
@@ -644,6 +651,22 @@ test("without an eval, a judge scores the answers, also when no sandbox eval cov
     Object.fromEntries((await armResultsOf(id, t.db)).map(({ arm, passed }) => [arm, passed])),
     { baseline: 0, prompt: TEST_CASES },
   );
+});
+
+test("without an eval, the approved rules of the project score a run, and the run keeps them", async () => {
+  const t = await setup();
+  const rules = ["a", "b", "c"].map((id) => ({ ...SAYS_DATE, id, name: `Rule ${id}` }));
+  t.knobs.rules = rules;
+  const { id, advance } = await t.run(null);
+  await advance();
+  const run = await getHarnessRun(PROJECT_ID, id, t.db);
+  assert.equal(run?.status, "completed", run?.outcomeMessage ?? "");
+  assert.deepEqual(
+    run?.rules?.map(({ name }) => name),
+    ["Rule a", "Rule b", "Rule c"],
+  );
+  const facts = (await loadHarnessRunPage(PROJECT_ID, id, t.db))?.training ?? [];
+  assert.equal(facts.find((fact) => fact.id === "rules")?.text, "Rule a, Rule b and Rule c");
 });
 
 test("a long run costs one agent call for each variant, at the same step, and the result says so", async () => {

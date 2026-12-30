@@ -17,6 +17,7 @@ import {
   setScorerEnabled,
   updateScorer,
 } from "./store";
+import { updateScorerWithTask } from "./task-presets";
 import { checkDraft, judgeDraft } from "./test-support";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -155,3 +156,32 @@ async function setup() {
   `);
   return { client, db: drizzle(client, { schema }) as unknown as ReturnType<typeof getDb> };
 }
+
+test("a new judge reads the tool calls; an old one starts to when a person saves it, and its scores say what it read", async () => {
+  const { client, db } = await setup();
+  try {
+    const configOf = async (id: string) => (await getScorer(PROJECT, id, db))?.config;
+    const fresh = await createScorer(PROJECT, judgeDraft({ name: "New" }), "u1", db);
+    assert.deepEqual(await configOf(fresh), { ...judgeDraft().config, reads: "tool_calls" });
+
+    const old = await createScorer(PROJECT, judgeDraft({ name: "Old" }), "u1", db);
+    await client.query("update trace_scorers set config = config - 'reads' where id = $1", [old]);
+    await setScorerEnabled(PROJECT, old, false, "u1", db);
+    await setScorerEnabled(PROJECT, old, true, "u1", db);
+    const forged = { ...judgeDraft().config, reads: "tool_calls" as const };
+    await updateScorer(PROJECT, old, judgeDraft({ name: "Old", config: forged }), "u1", db);
+    assert.deepEqual(await configOf(old), judgeDraft().config, "a switch or the system keeps it");
+
+    const before = Date.now();
+    await updateScorerWithTask(PROJECT, old, judgeDraft({ name: "Old" }), "u1", db);
+    const saved = (await configOf(old)) as { reads?: string; readsSince?: string };
+    assert.equal(saved.reads, "tool_calls");
+    assert.ok(Date.parse(saved.readsSince ?? "") >= before);
+    await updateScorerWithTask(PROJECT, old, judgeDraft({ name: "Old 2" }), "u1", db);
+    assert.deepEqual(await configOf(old), saved, "a second save keeps the time");
+    await updateScorerWithTask(PROJECT, fresh, judgeDraft({ name: "New 2" }), "u1", db);
+    assert.deepEqual(await configOf(fresh), { ...judgeDraft().config, reads: "tool_calls" });
+  } finally {
+    await client.close();
+  }
+});

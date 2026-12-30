@@ -2,11 +2,13 @@ import { sql } from "drizzle-orm";
 import {
   boolean,
   check,
+  date,
   doublePrecision,
   index,
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -15,6 +17,9 @@ import {
 } from "drizzle-orm/pg-core";
 import { prompts, promptVersions } from "@/lib/catalog/agent-config/schema";
 import { projects } from "@/lib/platform/projects/schema";
+import type { EvalScorer } from "@/lib/views/evals/domain/eval";
+import type { DecisionCode, DecisionNumbers, DecisionOutcome } from "./decide";
+import type { KeptSides } from "./track";
 import type {
   ArmName,
   CandidateKind,
@@ -103,6 +108,13 @@ export const harnessRuns = pgTable(
     spendUsd: doublePrecision("spend_usd").notNull().default(0),
     lastSpendAt: timestamp("last_spend_at", { withTimezone: true }),
     startedBy: text("started_by").notNull(),
+    /**
+     * The approved eval rules of the project when the run started, which score it when no eval does.
+     * Null: the project had too few of them, so the default judge scores.
+     */
+    rules: jsonb("rules").$type<EvalScorer[]>(),
+    /** When the edition got the cost of the ended run (`HarnessTrainingPort`). Null: not yet. */
+    costReportedAt: timestamp("cost_reported_at", { withTimezone: true }),
     /** Set while one job works on the run. */
     claimedAt: timestamp("claimed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -153,6 +165,9 @@ export const harnessCandidates = pgTable(
     promptText: text("prompt_text"),
     playbook: jsonb("playbook").$type<Playbook>(),
     summary: text("summary").notNull().default(""),
+    /** When Ratel last looked for a copy of the text in new traces, and the end of the last task that it read. */
+    lookedAt: timestamp("looked_at", { withTimezone: true }),
+    lookedUntil: timestamp("looked_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -397,6 +412,158 @@ export const harnessShipments = pgTable(
   ],
 );
 
+/**
+ * What a person lets Ratel improve by itself, and what it may cost in a calendar month. No row: both
+ * parts are off, with the default limit.
+ */
+export const harnessSettings = pgTable(
+  "harness_settings",
+  {
+    projectId: uuid("project_id")
+      .primaryKey()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    prompt: boolean("prompt").notNull().default(false),
+    playbook: boolean("playbook").notNull().default(false),
+    monthlyLimitUsd: doublePrecision("monthly_limit_usd").notNull(),
+    /** Since when at least one part is on. Null: both are off. */
+    onSince: timestamp("on_since", { withTimezone: true }),
+    updatedBy: text("updated_by").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("harness_settings_limit_check", sql`${t.monthlyLimitUsd} >= 0`)],
+);
+
+/**
+ * The live tasks that Harness chose to score, each one with every approved eval rule. The scores are
+ * in ClickHouse's `scores`, as those of any scorer.
+ */
+export const harnessLiveTasks = pgTable(
+  "harness_live_tasks",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    traceId: text("trace_id").notNull(),
+    /** The UTC day that it counts in. */
+    day: date("day").notNull(),
+    chosenAt: timestamp("chosen_at", { withTimezone: true }).notNull(),
+    /** The rounds of calls that failed. */
+    attempts: integer("attempts").notNull().default(0),
+    /** Set while one tick scores it. */
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    /** Each rule has its score, or cannot give one. */
+    doneAt: timestamp("done_at", { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.traceId] }),
+    index("harness_live_tasks_day_idx").on(t.projectId, t.day),
+    index("harness_live_tasks_open_idx")
+      .on(t.projectId, t.chosenAt)
+      .where(sql`${t.doneAt} is null`),
+  ],
+);
+
+/** What the live scoring of Harness cost on a UTC day, with what is held for a call in progress. */
+export const harnessLiveSpend = pgTable(
+  "harness_live_spend",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    usd: doublePrecision("usd").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.day] })],
+);
+
+/**
+ * What Ratel decided on a UTC day for a project with a part that is on: one row for each day, with
+ * its numbers and its reason in words (`watch.ts`).
+ */
+export const harnessDecisions = pgTable(
+  "harness_decisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    outcome: text("outcome").$type<DecisionOutcome>().notNull(),
+    code: text("code").$type<DecisionCode>().notNull(),
+    /** The part that the cause points at. Null: there is no cause to name. */
+    part: text("part").$type<CandidateKind>(),
+    /** The round that it started. */
+    runId: uuid("run_id").references(() => harnessRuns.id, { onDelete: "set null" }),
+    reason: text("reason").notNull(),
+    numbers: jsonb("numbers").$type<DecisionNumbers>().notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    uniqueIndex("harness_decisions_day_idx").on(t.projectId, t.day),
+    check(
+      "harness_decisions_outcome_check",
+      sql`${t.outcome} in ('normal', 'started', 'blocked', 'waited')`,
+    ),
+    check("harness_decisions_part_check", sql`${t.part} in ('prompt', 'playbook')`),
+  ],
+);
+
+/**
+ * Each time that a text of Harness was live in the agent: `shipped` by Ratel, `seen` in new traces after
+ * a person copied it, or `marked` as live by a person. A part has one open row (no `ended_at`). It keeps
+ * the comparison of live quality before and after, because the scores are deleted with their traces.
+ */
+export const harnessLiveTexts = pgTable(
+  "harness_live_texts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    candidateId: uuid("candidate_id")
+      .notNull()
+      .references(() => harnessCandidates.id, { onDelete: "cascade" }),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => harnessRuns.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<CandidateKind>().notNull(),
+    promptId: uuid("prompt_id").references(() => prompts.id, { onDelete: "cascade" }),
+    how: text("how").$type<LiveHow>().notNull(),
+    /** Whether the traces have the text as it is, or with small edits. Null: nobody compared it. */
+    match: text("match").$type<"exact" | "close">(),
+    /** The live version of the prompt, or the number of the playbook. Null: a prompt that Ratel does not publish. */
+    version: integer("version"),
+    /** The text that is really live, when a person edited the copy of a prompt. */
+    editedText: text("edited_text"),
+    liveAt: timestamp("live_at", { withTimezone: true }).notNull(),
+    liveBy: text("live_by"),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    endedHow: text("ended_how").$type<"replaced" | "gone" | "taken_back">(),
+    /** The live quality after it, against the days before. Null: not known yet. */
+    verdict: text("verdict").$type<"better" | "no_change" | "worse" | "not_enough_data">(),
+    sides: jsonb("sides").$type<KeptSides>(),
+    /** When the comparison ended. Null: it goes on. */
+    comparedAt: timestamp("compared_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("harness_live_texts_project_idx").on(t.projectId, t.liveAt),
+    index("harness_live_texts_candidate_idx").on(t.candidateId, t.liveAt),
+    uniqueIndex("harness_live_texts_open_idx")
+      .on(t.projectId, t.kind, sql`coalesce(${t.promptId}, '00000000-0000-0000-0000-000000000000')`)
+      .where(sql`${t.endedAt} is null`),
+    check("harness_live_texts_kind_check", sql`${t.kind} in ('prompt', 'playbook')`),
+    check("harness_live_texts_how_check", sql`${t.how} in ('shipped', 'seen', 'marked')`),
+    check("harness_live_texts_ended_check", sql`(${t.endedAt} is null) = (${t.endedHow} is null)`),
+    check(
+      "harness_live_texts_verdict_check",
+      sql`${t.verdict} in ('better', 'no_change', 'worse', 'not_enough_data')`,
+    ),
+  ],
+);
+
+export type LiveHow = "shipped" | "seen" | "marked";
+export type HarnessLiveTextRow = typeof harnessLiveTexts.$inferSelect;
+export type HarnessDecisionRow = typeof harnessDecisions.$inferSelect;
 export type HarnessShipmentRow = typeof harnessShipments.$inferSelect;
 export type HarnessRunRow = typeof harnessRuns.$inferSelect;
 export type NewHarnessRunRow = typeof harnessRuns.$inferInsert;

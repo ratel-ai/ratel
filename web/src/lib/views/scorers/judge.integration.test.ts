@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { judgeReading } from "@/lib/contracts/eval-judge-evidence";
 import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
@@ -15,6 +16,7 @@ import {
   type JudgeQuestion,
   judgeQuestion,
   judgeTraces,
+  maxJudgeCallUsd,
   resolveJudgeEngine,
 } from "./judge";
 import { createScorer, latestScores } from "./store";
@@ -29,7 +31,7 @@ let setups = 0;
 const NOW = new Date("2026-11-20T12:00:00Z");
 const boolean: JudgeConfig = { prompt: "Is it polite?", output: "boolean" };
 const numeric: JudgeConfig = { prompt: "How good is it?", output: "numeric" };
-const loadConversation = async () => ({ input: "Hi", output: "Hello" });
+const loadConversation = async () => ({ input: "Hi", output: "Hello", toolCalls: [] });
 
 test("a boolean maps to pass or fail, a number to 1 to 5, with the confidence", async () => {
   const { client, db } = await setup();
@@ -64,7 +66,7 @@ test("a boolean maps to pass or fail, a number to 1 to 5, with the confidence", 
 });
 
 test("the judge calls the vendor that serves the organization, and logs that one", async () => {
-  const question = judgeQuestion(boolean, { input: "Hi", output: "Hello" });
+  const question = judgeQuestion(boolean, { input: "Hi", output: "Hello", toolCalls: [] });
   await assertCallsServingVendor(
     "scorer_judge",
     question.options[0],
@@ -76,18 +78,60 @@ test("the judge calls the vendor that serves the organization, and logs that one
   );
 });
 
-test("long input and output are cut to the limit, and the question carries both", () => {
+test("a judge from before the tool calls keeps its text: the start of the input and of the output", () => {
   const question = judgeQuestion(boolean, {
     input: "i".repeat(JUDGE_TEXT_CHARS + 5000),
     output: "o".repeat(JUDGE_TEXT_CHARS + 5000),
+    toolCalls: [{ name: "open_ticket", arguments: {}, result: "T-1" }],
   });
-  assert.equal(question.input.match(/i{100,}/)?.[0].length, JUDGE_TEXT_CHARS);
-  assert.equal(question.input.match(/o{100,}/)?.[0].length, JUDGE_TEXT_CHARS);
+  assert.equal(
+    question.input,
+    `Input of the run:\n${"i".repeat(JUDGE_TEXT_CHARS)}\n\nOutput of the run:\n${"o".repeat(JUDGE_TEXT_CHARS)}`,
+  );
   assert.match(question.instructions, /Is it polite\?/);
   assert.deepEqual(
-    judgeQuestion(numeric, { input: "", output: "x" }).options.map((option) => option.id),
+    judgeQuestion(numeric, { input: "", output: "x", toolCalls: [] }).options.map(({ id }) => id),
     ["1", "2", "3", "4", "5"],
   );
+});
+
+test("a judge that reads the tool calls gets the text of the judge of an eval, with each name and failure", () => {
+  const run = {
+    input: "Open a ticket",
+    output: "Done.",
+    toolCalls: [
+      { name: "read_policy", arguments: { page: 1 }, result: "p".repeat(50_000) },
+      { name: "open_ticket", arguments: { about: "refund" }, error: "timeout" },
+    ],
+  };
+  const { input } = judgeQuestion({ ...boolean, reads: "tool_calls" }, run);
+  assert.match(input, /read_policy\(\{"page":1\}\) -> p+ \[\d+ characters are missing here\] p+/);
+  assert.ok(input.includes('open_ticket({"about":"refund"}) -> [failed] timeout'));
+  const short = { ...run, toolCalls: run.toolCalls.slice(1) };
+  assert.equal(
+    judgeQuestion({ ...boolean, reads: "tool_calls" }, short).input,
+    judgeReading({ ...short, earlierTurns: [], expectedOutput: null }).text,
+  );
+});
+
+test("the most that a call can cost covers the longest text of each reading", () => {
+  const long = "x".repeat(200_000);
+  const run = {
+    input: long,
+    output: long,
+    toolCalls: Array.from({ length: 900 }, (_, n) => ({
+      name: `tool_${n}_${"n".repeat(200)}`,
+      arguments: { long },
+      error: long,
+    })),
+  };
+  for (const reads of [undefined, "tool_calls"] as const) {
+    const config = { ...boolean, ...(reads ? { reads } : {}) };
+    const { instructions, input } = judgeQuestion(config, run);
+    const most = maxJudgeCallUsd(config, { ...fakeEngine("pass").engine, usdPerInputToken: 1 });
+    assert.ok(most * 2 >= instructions.length + input.length, `${reads}: ${input.length}`);
+    assert.ok(input.length < (reads ? 24_500 : 16_100), String(input.length));
+  }
 });
 
 test("without an engine, without content, or with the budget spent, no call is made", async () => {

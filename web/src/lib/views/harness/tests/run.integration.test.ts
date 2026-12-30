@@ -16,7 +16,14 @@ import { MAX_ERRORS, MAX_MODEL_FAILURES } from "../train";
 import type { HarnessTrainer, Proposal, TrainerEvaluation } from "../trainer";
 import type { HarnessCase, HarnessMethodId, VariantScore } from "../types";
 import { variantScoreOf } from "../variant-score";
-import { BASE_TEXT, dummyTrainer, methodsWith, seedPrompt, unseen } from "./test-support";
+import {
+  BASE_TEXT,
+  dummyTrainer,
+  freeFunds,
+  methodsWith,
+  seedPrompt,
+  unseen,
+} from "./test-support";
 
 const SUBJECT = { organizationId: ORGANIZATION_ID, projectId: PROJECT_ID };
 const REWRITE_TEXT = `${BASE_TEXT} Look up the order first.`;
@@ -86,7 +93,7 @@ async function setup(method: HarnessMethodId, trainer: HarnessTrainer) {
         promptId: prompt.id,
         startedBy: "user_1",
       },
-      { db, enabled: async () => enabled, queue: async () => {} },
+      { db, enabled: async () => enabled, funds: freeFunds, queue: async () => {} },
     );
   const begun = async () => {
     const started = await start();
@@ -248,6 +255,23 @@ test("with the switch off, the job and the drain step do nothing", async () => {
         calls.push(`advance ${runId}`);
         return { status: "training" };
       },
+      listToLookAt: async () => [PROJECT_ID],
+      lookAt: async (projectId) => {
+        calls.push(`look ${projectId}`);
+        return { seen: 0, gone: 0, compared: 0 };
+      },
+      listOn: async () => [PROJECT_ID],
+      scoreLive: async (projectId) => {
+        calls.push(`score ${projectId}`);
+        return { chosen: 1, scores: 3 };
+      },
+      watch: async (projectId) => {
+        calls.push(`watch ${projectId}`);
+        return null;
+      },
+      listUnreported: async () => [],
+      report: async () => {},
+      markReported: async () => {},
     });
     const job = registration.jobs?.[ADVANCE_HARNESS_RUN_JOB];
     assert.ok(job);
@@ -257,9 +281,20 @@ test("with the switch off, the job and the drain step do nothing", async () => {
       kind: ADVANCE_HARNESS_RUN_JOB,
       payload: { runId: "run-1" },
     });
-    await registration.drainSteps?.[0]?.run();
+    for (const step of registration.drainSteps ?? []) await step.run();
     assert.deepEqual(result, { status: on ? "training" : "off" });
-    assert.deepEqual(calls, on ? ["advance run-1", "queue run-1"] : []);
+    assert.deepEqual(
+      calls,
+      on
+        ? [
+            "advance run-1",
+            "queue run-1",
+            `score ${PROJECT_ID}`,
+            `look ${PROJECT_ID}`,
+            `watch ${PROJECT_ID}`,
+          ]
+        : [],
+    );
   }
 });
 

@@ -10,6 +10,7 @@ import {
 } from "./schema";
 import { type ShipState, shipStatesOf } from "./ship";
 import type { CandidateKind } from "./types";
+import { countedArms } from "./untested";
 
 /** The improved version of each part, and the prompt from before Harness (ADR-0039, decision 12). */
 
@@ -72,7 +73,17 @@ export async function loadResults(
       return learned.flatMap((candidate) => {
         const ship = ships.get(candidate.id);
         return ship
-          ? [{ run, candidate, ship, arms: arms.filter(({ runId }) => runId === run.id) }]
+          ? [
+              {
+                run,
+                candidate,
+                ship,
+                arms: countedArms(
+                  run,
+                  arms.filter(({ runId }) => runId === run.id),
+                ),
+              },
+            ]
           : [];
       });
     }),
@@ -90,7 +101,7 @@ function improvedOf(
 
 /** It passed more cases than the agent as it was, nothing changed since, and it did not go live yet. */
 function isWaiting({ run, ship, arms }: LearnedResult): boolean {
-  if (ship.changed || ship.shipment || run.outcomeCode === "unreliable") return false;
+  if (ship.changed || ship.history.length > 0 || run.outcomeCode === "unreliable") return false;
   const before = arms.find(({ arm }) => arm === "baseline")?.passRate ?? null;
   const after = arms.find(({ arm }) => arm !== "baseline")?.passRate ?? null;
   return before !== null && after !== null && after > before;
@@ -110,9 +121,10 @@ function originalOf(improved: LearnedResult, results: readonly LearnedResult[]):
         (one) =>
           one.candidate.kind === "prompt" &&
           one.run.promptId === promptId &&
+          one.run.createdAt < run.createdAt &&
           one.ship.history.some(({ version }) => version === baseVersion),
       );
-    if (!earlier || earlier.run.id === run.id) return run.baseText;
+    if (!earlier) return run.baseText;
     run = earlier.run;
   }
 }

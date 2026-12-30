@@ -5,6 +5,7 @@ import { storedQuery } from "@/lib/views/alerts/parse-rule";
 import {
   alertDestinations,
   alertEvents,
+  alertNotices,
   alertRuleDashboards,
   alertRuleDestinations,
   alertRules,
@@ -317,7 +318,18 @@ export async function pruneAlertEvents(
     )
     returning id
   `);
-  return result.rows.length;
+  const notices = await db.execute(sql`
+    delete from ${alertNotices}
+    where id in (
+      select id from ${alertNotices}
+      where ${alertNotices.at} < ${before.toISOString()}::timestamptz
+        and ${alertNotices.delivery} <> 'pending'
+      order by ${alertNotices.at}
+      limit ${limit}
+    )
+    returning id
+  `);
+  return result.rows.length + notices.rows.length;
 }
 
 /** The project's own destinations only; an unknown one is left out. */

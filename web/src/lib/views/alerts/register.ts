@@ -2,6 +2,7 @@ import type { DrainStep, Registration } from "@/lib/contracts/registry";
 import { createBackgroundObservability } from "@/lib/jobs/observability";
 import { deliverAlerts } from "@/lib/views/alerts/deliver";
 import { evaluateAlerts } from "@/lib/views/alerts/evaluate";
+import { deliverNotices } from "@/lib/views/alerts/notices";
 import { slackNotifier } from "@/lib/views/alerts/slack";
 import { pruneAlertEvents } from "@/lib/views/alerts/store";
 
@@ -10,12 +11,15 @@ type TrackProjectEvent = ReturnType<typeof createBackgroundObservability>["track
 export interface AlertsStepDeps {
   evaluate: () => ReturnType<typeof evaluateAlerts>;
   deliver: () => ReturnType<typeof deliverAlerts>;
+  /** The messages of the other parts of Ratel. */
+  notices?: () => Promise<number>;
   track: TrackProjectEvent;
 }
 
 const defaultDeps: AlertsStepDeps = {
   evaluate: () => evaluateAlerts(),
   deliver: () => deliverAlerts(slackNotifier()),
+  notices: () => deliverNotices(),
   track: createBackgroundObservability().trackProjectEvent,
 };
 
@@ -65,7 +69,9 @@ export function alertsStep(deps: AlertsStepDeps = defaultDeps): DrainStep {
           attempts,
         });
       }
+      const notices = (await deps.notices?.()) ?? 0;
       return {
+        projectNoticesSent: notices,
         alertsEvaluated: evaluated,
         alertsFailed: failed,
         alertsSkipped: skipped.length,

@@ -51,6 +51,7 @@ export type AlertIncidentItem = Pick<
 export function AlertDetail({
   projectId,
   alert,
+  waits,
   events,
   incidents,
   now,
@@ -59,6 +60,8 @@ export function AlertDetail({
 }: {
   projectId: string;
   alert: AlertItem;
+  /** Why it has no data yet. */
+  waits: string | null;
   events: readonly AlertEventItem[];
   /** The open one first, then the newest. */
   incidents: readonly AlertIncidentItem[];
@@ -142,6 +145,8 @@ export function AlertDetail({
         <Callout tone="danger" title="This alert is failing">
           {`${alert.lastError} It does not fire until its query reads again.`}
         </Callout>
+      ) : waits ? (
+        <Callout title="This alert waits for new scores">{waits}</Callout>
       ) : null}
       <OpenIncident projectId={projectId} incidents={incidents} now={now} />
       <MatchingTraces projectId={projectId} alert={alert} now={now} />

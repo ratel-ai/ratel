@@ -44,7 +44,7 @@ export type PromptBase =
 
 /**
  * The prompt that a run works on, or why a prompt run has none to rewrite. A playbook run is never
- * refused here: it needs no prompt. `systems` has the recorded system prompt of each usable case,
+ * refused here: it needs no prompt. `promptName` null: no text of the prompt is known. `systems` has the recorded system prompt of each usable case,
  * null for a case with none. A null list: the evaluator does not read recordings, because the
  * project's own agent runs the cases.
  */

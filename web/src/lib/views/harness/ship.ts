@@ -4,17 +4,33 @@ import { publishPromptVersion } from "@/lib/catalog/agent-config/queries";
 import { prompts } from "@/lib/catalog/agent-config/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { harnessOffForAll } from "./gate";
+import {
+  endLiveText,
+  liveScope,
+  liveTextsOf,
+  nextPlaybook,
+  openLiveText,
+  wentLive,
+} from "./live-texts";
 import { playbookSection } from "./playbook";
-import { getHarnessRun, type HarnessDb, livePlaybookOf, promptOf } from "./queries";
+import {
+  getHarnessRun,
+  type HarnessDb,
+  livePlaybookOf,
+  promptOf,
+  servedPlaybookOf,
+} from "./queries";
 import { saveHardCases } from "./rounds";
 import {
   type HarnessCandidateRow,
+  type HarnessLiveTextRow,
   type HarnessRunRow,
   type HarnessShipmentRow,
   harnessCandidates,
   harnessShipments,
 } from "./schema";
 import type { CandidateKind } from "./types";
+import { isUntested, NOT_TESTED } from "./untested";
 
 /**
  * "Approve and ship" of a candidate (ADR-0039): one act of a person, the same from the page and over
@@ -29,6 +45,7 @@ export type ShipRefusal =
   | "not_found"
   | "not_in_catalog"
   | "not_finished"
+  | "not_tested"
   | "stale"
   | "conflict"
   | "not_live";
@@ -79,6 +96,7 @@ export async function shipHarnessCandidate(
     if (run.status !== "completed") {
       return refuse("not_finished", "The run did not finish, so the candidate has no full score.");
     }
+    if (isUntested(run)) return refuse("not_tested", NOT_TESTED);
     const [last] = await shipmentsOf([candidate.id], tx);
     const isLive = last && (candidate.kind === "prompt" || !last.endedAt);
     if (isLive) return { ok: true, shipment: last, already: true };
@@ -98,7 +116,7 @@ export async function shipHarnessCandidate(
       candidate.kind === "playbook"
         ? await shipPlaybook(values, tx)
         : await shipPrompt(run, candidate, values, tx);
-    if (shipped.ok) await saveHardCases(run, candidate, shipped.shipment.version, tx);
+    if (shipped.ok) await shippedLive(run, candidate, shipped.shipment, tx);
     return shipped;
   });
 }
@@ -129,20 +147,45 @@ export async function withdrawPlaybook(
         ),
       )
       .returning();
-    return shipment
-      ? { ok: true, shipment }
-      : refuse("not_live", "This is not the live playbook. Nothing was withdrawn.");
+    if (!shipment) {
+      return refuse("not_live", "This is not the live playbook. Nothing was withdrawn.");
+    }
+    await takenBack(shipment, tx);
+    return { ok: true, shipment };
   });
 }
 
+/** Keeps that a shipped candidate is live from now. */
+export async function shippedLive(
+  run: HarnessRunRow,
+  candidate: Pick<HarnessCandidateRow, "id" | "kind">,
+  { shippedAt, shippedBy, version }: HarnessShipmentRow,
+  tx: HarnessDb,
+): Promise<void> {
+  const live = { how: "shipped" as const, liveAt: shippedAt, liveBy: shippedBy, version };
+  await wentLive(run, candidate, live, tx);
+}
+
+/** The withdrawn playbook is not live any more, and nothing is in its place. */
+async function takenBack(
+  { projectId, candidateId, endedAt }: HarnessShipmentRow,
+  tx: HarnessDb,
+): Promise<void> {
+  const live = await openLiveText({ projectId, kind: "playbook", promptId: null }, tx);
+  const run = live && (await getHarnessRun(projectId, live.runId, tx));
+  if (!run || live.candidateId !== candidateId || !endedAt) return;
+  await endLiveText(live, endedAt, "taken_back", tx);
+  await saveHardCases(run, live, 0, tx, "taken_back");
+}
+
 /** One change of what is live in the project at a time: a second one sees what the first one did. */
-async function lockShipments(projectId: string, tx: HarnessDb): Promise<void> {
+export async function lockShipments(projectId: string, tx: HarnessDb): Promise<void> {
   await tx.execute(
     sql`select pg_advisory_xact_lock(hashtextextended(${`harness-ship:${projectId}`}, 0))`,
   );
 }
 
-type NewShipment = Omit<HarnessShipmentRow, "id" | "version" | "endedAt">;
+export type NewShipment = Omit<HarnessShipmentRow, "id" | "version" | "endedAt">;
 
 async function shipPrompt(
   run: HarnessRunRow,
@@ -170,22 +213,17 @@ async function shipPrompt(
   return keep({ ...values, version: published.row.version }, tx);
 }
 
-async function shipPlaybook(values: NewShipment, tx: HarnessDb): Promise<ShipResult> {
+export async function shipPlaybook(values: NewShipment, tx: HarnessDb): Promise<ShipResult> {
   const ofProject = and(
     eq(harnessShipments.projectId, values.projectId),
     eq(harnessShipments.kind, "playbook"),
   );
-  const [newest] = await tx
-    .select({ version: harnessShipments.version })
-    .from(harnessShipments)
-    .where(ofProject)
-    .orderBy(desc(harnessShipments.version))
-    .limit(1);
+  const version = await nextPlaybook(values.projectId, tx);
   await tx
     .update(harnessShipments)
     .set({ endedAt: values.shippedAt })
     .where(and(ofProject, isNull(harnessShipments.endedAt)));
-  return keep({ ...values, version: (newest?.version ?? 0) + 1 }, tx);
+  return keep({ ...values, version }, tx);
 }
 
 async function keep(values: NewShipment & { version: number }, tx: HarnessDb): Promise<ShipResult> {
@@ -213,9 +251,11 @@ export type ShipState = {
   state: "ready" | "live" | "ended" | "closed";
   /** The newest shipment. A playbook that ended can be approved again; a prompt cannot. */
   shipment: HarnessShipmentRow | null;
-  /** Every shipment, the newest first. */
-  history: HarnessShipmentRow[];
+  /** Every time that it was live, shipped or copied, the newest first. */
+  history: HarnessLiveTextRow[];
   canShip: boolean;
+  /** Whether a person can say that they put a copy of it live. */
+  canMark: boolean;
   reason: string | null;
   /** The part that changed after the run started, so the scores are about an older agent. */
   changed: CandidateKind | null;
@@ -227,23 +267,27 @@ export async function shipStatesOf(
   candidates: readonly HarnessCandidateRow[],
   db: HarnessDb = getDb(),
 ): Promise<Map<string, ShipState>> {
-  const [shipments, live] = await Promise.all([
-    shipmentsOf(
-      candidates.map(({ id }) => id),
-      db,
-    ),
+  const ids = candidates.map(({ id }) => id);
+  const [shipments, lives, live] = await Promise.all([
+    shipmentsOf(ids, db),
+    liveTextsOf(ids, db),
     liveVersionsOf(run, db),
   ]);
   return new Map(
     candidates.map(({ id, kind }): [string, ShipState] => {
-      const history = shipments.filter(({ candidateId }) => candidateId === id);
-      const shipment = history[0] ?? null;
+      const history = lives.filter(({ candidateId }) => candidateId === id);
+      const shipment = shipments.find(({ candidateId }) => candidateId === id) ?? null;
+      const isCopied = history.some(({ how, endedAt }) => how !== "shipped" && !endedAt);
       const changed = changedSince(run, kind, live);
       const state = (
         name: ShipState["state"],
         { canShip = false, reason = null as string | null } = {},
-      ): [string, ShipState] => [id, { state: name, shipment, history, canShip, reason, changed }];
+      ): [string, ShipState] => {
+        const canMark = run.status === "completed" && name !== "live" && !shipment && !changed;
+        return [id, { state: name, shipment, history, canShip, canMark, reason, changed }];
+      };
       const outdated = changed && { canShip: false, reason: CHANGED[changed] };
+      if (isCopied) return state("live");
       if (shipment) {
         if (kind === "playbook") {
           return shipment.endedAt ? state("ended", outdated ?? { canShip: true }) : state("live");
@@ -254,17 +298,23 @@ export async function shipStatesOf(
         return state("closed", { reason: "You can approve it when the run is done." });
       }
       if (outdated) return state("closed", outdated);
+      if (isUntested(run)) return state("closed", { reason: NOT_TESTED });
       if (kind === "prompt" && !run.promptId) return state("closed", { reason: NOT_IN_CATALOG });
       return state("ready", { canShip: true });
     }),
   );
 }
 
-export type LiveVersions = { prompt: number | null; playbook: number | null };
+export type LiveVersions = {
+  prompt: number | null;
+  playbook: number | null;
+  /** The prompt that a person copied into the agent. It changes no version of the Catalog. */
+  copied: Pick<HarnessLiveTextRow, "runId" | "liveAt"> | null;
+};
 
 /** The live version of the run's Catalog prompt, and of the playbook. */
 export async function liveVersionsOf(run: HarnessRunRow, db: HarnessDb): Promise<LiveVersions> {
-  const [prompt, playbook] = await Promise.all([
+  const [prompt, playbook, copy] = await Promise.all([
     run.promptId
       ? db
           .select({ version: prompts.version })
@@ -272,8 +322,13 @@ export async function liveVersionsOf(run: HarnessRunRow, db: HarnessDb): Promise
           .where(and(eq(prompts.projectId, run.projectId), eq(prompts.id, run.promptId)))
       : [],
     livePlaybookOf(run.projectId, db),
+    openLiveText(liveScope(run, "prompt"), db),
   ]);
-  return { prompt: prompt[0]?.version ?? null, playbook: playbook?.version ?? null };
+  return {
+    prompt: prompt[0]?.version ?? null,
+    playbook: playbook?.version ?? null,
+    copied: copy && copy.how !== "shipped" ? copy : null,
+  };
 }
 
 /**
@@ -286,7 +341,9 @@ function changedSince(
   kind: CandidateKind,
   live: LiveVersions,
 ): CandidateKind | null {
-  if (live.prompt !== run.baseVersion) return "prompt";
+  const { copied } = live;
+  const isNewCopy = copied && copied.runId !== run.id && copied.liveAt > run.createdAt;
+  if (live.prompt !== run.baseVersion || isNewCopy) return "prompt";
   return kind === "prompt" && live.playbook !== run.basePlaybookVersion ? "playbook" : null;
 }
 
@@ -301,11 +358,11 @@ export async function livePlaybook(
   offForAll: () => boolean = harnessOffForAll,
 ): Promise<LivePlaybook | null> {
   if (offForAll()) return null;
-  const live = await livePlaybookOf(projectId, db);
+  const live = await servedPlaybookOf(projectId, db);
   const text = live && playbookSection(live.playbook);
   return text ? { id: live.id, playbook: { version: live.version, text } } : null;
 }
 
-function refuse(code: ShipRefusal, message: string): Extract<ShipResult, { ok: false }> {
+export function refuse(code: ShipRefusal, message: string): Extract<ShipResult, { ok: false }> {
   return { ok: false, code, message };
 }

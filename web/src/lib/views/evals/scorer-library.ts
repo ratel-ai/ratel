@@ -149,8 +149,8 @@ function definitionOfRef(
   return evalDefinitionOf(scorer);
 }
 
-/** The definition of a project scorer that an eval trial can run, or why there is none. */
-function evalDefinitionOf(
+/** A project scorer as an eval trial runs it, or why it cannot. */
+export function evalDefinitionOf(
   scorer: Scorer,
 ): { ok: true; definition: Definition } | { ok: false; why: string } {
   if (scorer.kind === "preset") {

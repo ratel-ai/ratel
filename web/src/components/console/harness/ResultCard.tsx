@@ -26,7 +26,7 @@ export function ResultCard({
   canShip: boolean;
   newRun: ReactNode;
 }) {
-  const { gain, prompt, playbook, proof, live } = model;
+  const { gain, prompt, playbook, proof, live, nextTest } = model;
   const learned = prompt ?? playbook;
   if (!gain && !learned) return null;
   const isProven = gain?.kind === "better";
@@ -40,6 +40,11 @@ export function ResultCard({
       <h2 id="harness-result" className="max-w-3xl text-lg font-semibold text-balance text-fg">
         {gain?.title ?? (prompt ? "The new system prompt" : "The new playbook")}
       </h2>
+      {nextTest ? (
+        <p className="text-ui">
+          <StatusDot tone="warning" label="Not tested" />
+        </p>
+      ) : null}
       {gain ? <Gain gain={gain} /> : null}
       {learned ? (
         <div className="flex flex-col gap-3 border-t border-line pt-4">
@@ -47,7 +52,7 @@ export function ResultCard({
             <CopyText
               text={prompt ? prompt.text : (playbook?.markdown ?? "")}
               label={prompt ? "Copy prompt" : "Copy playbook"}
-              variant={isProven ? "primary" : "secondary"}
+              variant={isProven && live?.verdict !== "worse" ? "primary" : "secondary"}
             />
             <ShipCandidate
               projectId={projectId}
@@ -55,6 +60,8 @@ export function ResultCard({
               allowed={canShip}
               proven={isProven}
               newRun={newRun}
+              before={prompt ? prompt.old : (playbook?.old?.markdown ?? "")}
+              isWorse={live?.verdict === "worse"}
             />
             {prompt && !prompt.inCatalog ? (
               <Link
@@ -85,8 +92,10 @@ export function ResultCard({
                   </a>
                 </>
               ) : null}
-              . The score shows only what your eval checks: a prompt once learned to hide the
-              agent's earlier mistakes from the customer, and the score did not show it.
+              .{" "}
+              {gain
+                ? "The score shows only what your eval checks: a prompt once learned to hide the agent's earlier mistakes from the customer, and the score did not show it."
+                : null}
             </p>
           )}
         </div>

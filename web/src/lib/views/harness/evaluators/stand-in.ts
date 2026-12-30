@@ -16,6 +16,7 @@ import type { TrialRecord } from "@/lib/views/evals/domain/score";
 import type { JudgeDeps } from "@/lib/views/evals/judge";
 import { scoreRecord } from "@/lib/views/evals/score-record";
 import { type HarnessEvaluator, hashOf, judgeOf } from "../evaluator";
+import { metered } from "../metered-judge";
 import { addModelSpend, holdModelSpend, type ModelSpendDeps } from "../model";
 import {
   playbookOf,
@@ -173,15 +174,23 @@ export function createStandInEvaluator(
             return;
           }
           const meter = new SpendMeter(CASE_CAP_USD);
+          const judged = { usd: 0 };
           try {
-            const result = await runCase(next, variant, prompt, { models, meter, halt, prices });
+            const judge = metered(deps.judge, judged);
+            const result = await runCase(next, variant, prompt, {
+              models,
+              meter,
+              halt,
+              prices,
+              judge,
+            });
             // The key is refused: the case says nothing.
             if (!halt.reason) {
               done.set(next.id, result);
               await keep();
             }
           } finally {
-            await addModelSpend(run.id, meter.usd - CASE_CAP_USD, deps);
+            await addModelSpend(run.id, meter.usd + judged.usd - CASE_CAP_USD, deps);
           }
         }
       };
@@ -206,6 +215,7 @@ export function createStandInEvaluator(
       meter: SpendMeter;
       halt: { reason: string | null; notEnabled: Set<string> };
       prices: PriceBook | undefined;
+      judge: JudgeDeps;
     },
   ): Promise<StandInCase> {
     const recorded = (await deps.recordings(run.projectId, [one.id])).get(one.id);
@@ -252,7 +262,7 @@ export function createStandInEvaluator(
       if (!next.ok) return invalid(one, next.reason);
       const { model, replacedModel, tookRecordedPath, costUsd, latencyMs } = next;
       return {
-        score: await scoreStep(run, one.id, one.content, step, next, scorers, deps.judge),
+        score: await scoreStep(run, one.id, one.content, step, next, scorers, call.judge),
         costUsd,
         latencyMs,
         tokens,
@@ -288,7 +298,7 @@ export function createStandInEvaluator(
           invalidReason: `The agent did not answer in ${deps.maxSteps} steps.`,
           scorers: [],
         }
-      : await scoreRecord(run, record, one.content, scorers, deps.judge);
+      : await scoreRecord(run, record, one.content, scorers, call.judge);
     return {
       score: caseScoreOf({
         caseId: one.id,

@@ -15,9 +15,17 @@ import { getDb } from "@/lib/platform/db/client";
 import { buildScoreRow, scorersReader, scoresReader } from "@/lib/views/scorers/clickhouse-write";
 import { scorerSummariesCh, scorerTrendCh, scoresCh } from "./clickhouse-reads";
 import { scoreKey } from "./clickhouse-write";
-import { parseDefinition, parseFilter, TASK_SCORERS_ACTOR } from "./config";
+import { parseDefinition, parseFilter, readsOf, TASK_SCORERS_ACTOR } from "./config";
 import { type ScorerRow, traceScorers, traceScorerTasks } from "./schema";
-import type { Scorer, ScorerDraft, ScorerScope, TraceScore } from "./types";
+import type {
+  JudgeConfig,
+  JudgeReads,
+  Scorer,
+  ScorerDefinition,
+  ScorerDraft,
+  ScorerScope,
+  TraceScore,
+} from "./types";
 
 type Db = ReturnType<typeof getDb>;
 /** The database, or the transaction a caller already holds. */
@@ -27,6 +35,7 @@ export type ScorerDb = Pick<
 >;
 
 export interface NewTraceScore extends TraceScore {
+  judgeReads?: JudgeReads | "";
   scorerId: string;
   projectId: string;
   traceId: string;
@@ -126,6 +135,7 @@ export async function createScorer(
   db: ScorerDb = getDb(),
 ): Promise<string> {
   const { tasks, ...settings } = draft;
+  const config = configWith(draft, { reads: "tool_calls" });
   return withClickHouseWrites(db, () =>
     db.transaction(async (tx) => {
       const [row] = await tx
@@ -133,6 +143,7 @@ export async function createScorer(
         .values({
           projectId,
           ...settings,
+          config,
           scope: scopeOf(tasks),
           createdBy: actor,
           updatedBy: actor,
@@ -146,21 +157,33 @@ export async function createScorer(
   );
 }
 
-/** Replace a scorer's settings, except its kind. Stored results stay. False when there is none. */
+/**
+ * Replace a scorer's settings, except its kind. Stored results stay. False when there is none.
+ * `readsToolCalls`: a judge from before the tool calls reads them from now on.
+ */
 export async function updateScorer(
   projectId: string,
   scorerId: string,
   draft: ScorerDraft,
   actor: string,
   db: ScorerDb = getDb(),
+  { readsToolCalls = false }: { readsToolCalls?: boolean } = {},
 ): Promise<boolean> {
   const { kind, enabled, tasks, ...settings } = draft;
   return withClickHouseWrites(db, () =>
     db.transaction(async (tx) => {
+      const [stored] = await tx
+        .select({ config: traceScorers.config })
+        .from(traceScorers)
+        .where(and(eq(traceScorers.projectId, projectId), eq(traceScorers.id, scorerId)))
+        .for("update");
+      const reads = readingOf(stored?.config);
+      const config = configWith(draft, readsToolCalls && !reads.reads ? readsFromNow() : reads);
       const rows = await tx
         .update(traceScorers)
         .set({
           ...settings,
+          config,
           ...enabledChange(enabled),
           scope: scopeOf(tasks),
           updatedBy: actor,
@@ -180,6 +203,18 @@ export async function updateScorer(
       return true;
     }),
   );
+}
+
+/** Let these judges read the tool calls from now on. One that does already stays as it is. */
+export async function readToolCalls(
+  scorers: readonly Scorer[],
+  actor: string,
+  db: ScorerDb = getDb(),
+): Promise<void> {
+  for (const { id, projectId, createdAt: _, updatedAt: __, ...draft } of scorers) {
+    if (readsOf(draft) !== "reply") continue;
+    await updateScorer(projectId, id, draft, actor, db, { readsToolCalls: true });
+  }
 }
 
 /**
@@ -468,6 +503,27 @@ function scorerOf(row: ScorerRow, tasks: string[] | null): Scorer | null {
     updatedAt: row.updatedAt,
     ...definition,
   };
+}
+
+type Reading = Pick<JudgeConfig, "reads" | "readsSince">;
+
+function readsFromNow(): Reading {
+  return { reads: "tool_calls", readsSince: new Date().toISOString() };
+}
+
+/** What a stored judge reads. */
+function readingOf(config: unknown): Reading {
+  const parsed = parseDefinition("judge", config);
+  if ("ok" in parsed || parsed.kind !== "judge") return {};
+  const { reads, readsSince } = parsed.config;
+  return { ...(reads ? { reads } : {}), ...(readsSince ? { readsSince } : {}) };
+}
+
+/** The config as it is stored: what a draft says of the reading does not count. */
+function configWith(definition: ScorerDefinition, reading: Reading): ScorerDefinition["config"] {
+  if (definition.kind !== "judge") return definition.config;
+  const { prompt, output } = definition.config;
+  return { prompt, output, ...reading };
 }
 
 function scopeOf(tasks: ScorerDraft["tasks"]): ScorerScope {

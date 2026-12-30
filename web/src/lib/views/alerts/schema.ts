@@ -162,6 +162,37 @@ export const alertEvents = pgTable(
   ],
 );
 
+/**
+ * What another part of Ratel tells the people of a project (`notices.ts`): one message to each
+ * destination of the project. It is its own outbox, as `alert_events` is for the rules.
+ */
+export const alertNotices = pgTable(
+  "alert_notices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    /** The sender's own name of the message: a second one with it is not sent. */
+    key: text("key").notNull(),
+    title: text("title").notNull(),
+    text: text("text").notNull(),
+    /** Where it leads, on this deployment. */
+    path: text("path").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    delivery: text("delivery").$type<"pending" | "sent" | "failed">().notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    sentTo: jsonb("sent_to").$type<string[]>().notNull().default([]),
+    error: text("error"),
+  },
+  (t) => [
+    uniqueIndex("alert_notices_key_idx").on(t.projectId, t.key),
+    index("alert_notices_pending_idx").on(t.at).where(sql`${t.delivery} = 'pending'`),
+    check("alert_notices_delivery_check", sql`${t.delivery} in ('pending', 'sent', 'failed')`),
+  ],
+);
+
 export type AlertRuleRow = typeof alertRules.$inferSelect;
 export type AlertDestinationRow = typeof alertDestinations.$inferSelect;
 export type AlertEventRow = typeof alertEvents.$inferSelect;

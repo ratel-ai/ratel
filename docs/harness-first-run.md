@@ -316,3 +316,77 @@ The proxy counted all model calls. Embeddings ran locally and cost nothing.
 - **The order can matter.** The prompt came first, and the playbook learned on top of it. The other order was not tested.
 - **The same judge asks the same three questions** in training and in the test, as in the second test.
 - SHAP values are about these test cases, not about live traffic.
+
+## Fourth test: the self-healing loop
+
+30 December 2026. Can Ratel see by itself that an agent got worse, choose the right part, and repair it?
+
+**Yes for the prompt. Not yet for the playbook.** A shorter prompt lowered quality across topics. Ratel saw it on day 2, trained a new prompt, and live quality went from 46% to 98%. A change in one topic was also seen, and the playbook was the right part. But the round refused a lesson that does help the real agent. In 15 healthy days Ratel saw no drop, once the eval rules were good.
+
+### What ran
+
+- The same shop, Harbor & Pine, and the same agent model, `claude-haiku-5-5`. All messages are made up. A real model wrote every agent answer, and Ratel's decision model scored it.
+- Three eval rules: the agent opens a ticket at once, the reply says how long the next step takes, and the reply names a number of working days or hours.
+- Healthy: 168 answers. Each broken week: 50 to 80 answers.
+- **The time is simulated.** The script put the real answers on earlier days, and ran each daily look by hand. The looks on earlier days could not start a round: they show only what Ratel would do. The script also gave each answer its topic. In a real project a clustering model does that.
+
+### The four situations
+
+| Situation | Did a round start? | Part | Quality before → broken | Result of the round | Agent answers | Cost of the round |
+|---|---|---|---|---|---|---|
+| Healthy agent, 15 daily looks | No | | 85% (142 of 168) | | 0 | 0 |
+| Returns changed. The new time is in an article that no run opened | Yes, from day 4 | Playbook: right | 85% → 65% (51 of 79) | Nothing better found | 10 | 0.11 USD |
+| Returns changed. 3 of 25 return runs found the new time | Yes, from day 4 | Playbook: right | 85% → 66% (52 of 79) | Nothing better found | 20 | 0.12 USD |
+| A person published a much shorter prompt | Yes, from day 2 | Prompt: right | 85% → 46% (37 of 80) | 50% → 90% on 20 test cases: 8 better, 0 worse | 66 | 0.16 USD |
+| The order tool fails in 3 of 5 calls | No: right | | 85% → 90% (45 of 50) | | 0 | 0 |
+
+Quality is the share of answers that pass all three rules. The day is the first look that saw the drop. The rounds themselves ran on the last day, with the whole broken week.
+
+**After the new prompt.** I approved it as a person does, and the real agent answered 42 new messages with it. 41 passed (98%). Ratel compared them with the week before and said "better". Each answer costs about 28% more, because the prompt is longer. The page shows this.
+
+**Tool errors.** 64% of the tasks had a failed call, but the agent tried again and its replies stayed good. So no rule fell and Ratel had nothing to do. With an earlier rule that was too low, Ratel said: "Look at the tools first. A new text cannot repair them", and started nothing.
+
+### What a round really costs
+
+| | This test | Large agent |
+|---|---|---|
+| A prompt round | 0.16 USD | Estimate: 3 to 6 USD |
+| A playbook round that found nothing | 0.11 and 0.12 USD | |
+
+The real cost is about 20 to 40 times lower than the estimate, for two reasons:
+
+- **An answer of this agent costs 0.001 USD.** It is a small model with short chats. When an answer costs 3 to 5 cents, the same 66 answers cost 2 to 3.3 USD. That is a calculation, not a measurement.
+- **The test stopped early.** The difference was clear after 20 cases, so the round used 66 answers and not the most, 180.
+
+The model that writes the new text costs about 0.08 USD a round, and that does not depend on the size of the agent.
+
+Scoring live tasks is cheap: 0.0002 USD for a task with three rules. 200 tasks a day are about 1.30 USD a month.
+
+### What went wrong
+
+1. **The playbook round refused a good lesson.** ACE wrote: "if the time is missing, search again with narrower queries". Ratel's stand-in agent did search again. But a model makes up the results of a search that the traces do not have (63% of the tool answers here), and it did not know the new time. So the lesson looked useless. With the same lesson, the real agent named a time in 22 of 25 return replies. Without it: 7 of 25. **A lesson that sends the agent to new facts needs the real agent in a sandbox.** **Repaired after this test (RTL-2700).** I ran the same returns change again, one round of each kind on the same cases:
+   - **With the stand-in agent**, a model made up 61% of the tool answers. The round now ends as "Ratel could not test these lessons". The page shows the lessons as "Not tested", without a score or an approval, and offers the sandbox.
+   - **With the shop's own agent in a sandbox**, the round wrote the lesson "if the first search lacks one, search again" and two more. 13 of 20 test cases passed without the playbook, and 20 of 20 with it. 7 cases improved and none got worse, so the test proves it. An answer costs 4.8% more.
+   - The sandbox round took 3.5 minutes and cost 0.17 USD. All real calls of this repair cost 0.46 USD.
+   - It is one round of each kind. The sandbox round wrote its own lessons: it did not test the lessons of the first round.
+2. **Ratel cannot learn what no run found.** In the first returns change, no trace had the new time. "Nothing better found" is then the right answer, but the page does not say that a fact is missing. **Repaired after this test (RTL-2700).** The page now adds that the agent can miss a fact that no text can give. Only tests with fake models check this one.
+3. **A strict rule starts rounds for a healthy agent.** An earlier third rule was "The reply does not talk about its own limits". The healthy agent passed it only 55% of the time. Ratel acts on each rule under 80%, so 3 of 15 healthy looks wanted a round. I needed three more tries to get a rule that a healthy agent passes. A user will meet the same problem. **Repaired after this test (RTL-2701).** The dialog that turns a part on now names each rule under 80%, with its rate and a link to change it.
+4. **The live judge does not see tool calls, and the judge of a round does.** So a rule about an action, such as "did the agent call create_ticket", has one meaning live and another in the test. The live judge failed replies that did open a ticket. I changed the rule to one that the reply alone can answer. **Repaired after this test (RTL-2699).** The live judge now reads the tool calls, with the text of the judge of a test. I scored 80 recorded answers with 3 rules in both ways. With the reply only, 238 of 240 answers agreed with the judge of a test. With the tool calls, all 240 agreed. One scored task costs 0.00012 USD and not 0.00008 USD: about 0.73 USD a month for 200 tasks a day, and not 0.48 USD.
+5. **The first returns change did not break the agent.** The article named the other article, and the agent followed it. I took that pointer out.
+
+### Repaired in this task
+
+- **A round of a small project learned from the wrong days.** The newest 60 tasks go to the test, so the training got tasks from before the drop. A round that Ratel starts now uses only the days of the drop, when they have at least 40 tasks.
+- **The text said "fell" when nothing fell.** A rule that is only too low now says "passes only 50%, and Ratel wants 80%".
+
+### Real model calls of this test
+
+The proxy counted 0.99 USD: agent 0.49, writer of the texts 0.25, judge 0.12, stand-in agent 0.10, messages 0.03. The parts are rounded. The limit was 2 USD.
+
+### What these numbers cannot show
+
+- One made-up shop, one small agent, one change of each kind, and one round for each.
+- I chose the rules after I saw the healthy and the broken answers. So the speed of the detection is a good case, not a typical one.
+- The healthy answers were scored one time and used in all five projects. So "no false start" is one healthy history, not five.
+- The 15 healthy looks share most of their tasks. They are not 15 separate tests.
+- The new prompt was tested on other messages than the broken week.

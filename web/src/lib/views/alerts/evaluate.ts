@@ -8,6 +8,7 @@ import {
   type Measurement,
   nextState,
 } from "@/lib/views/alerts/domain";
+import { judgeChangeWait } from "@/lib/views/alerts/judge-change";
 import { storedQuery } from "@/lib/views/alerts/parse-rule";
 import { alertEvents, alertRules } from "@/lib/views/alerts/schema";
 import { measureSqlValue } from "@/lib/views/alerts/sql-value";
@@ -164,6 +165,9 @@ async function readSqlFirst(db: Db, ruleId: string, now: Date): Promise<SqlRead 
     .where(and(eq(alertRules.id, ruleId), dueAt(now)));
   const query = rule && storedQuery(rule.query).query;
   if (!query) return null;
+  // Without a value the state is "No data": a mix of two readings of a judge is no measure.
+  if (await judgeChangeWait(rule.projectId, { ...rule, query }, now, db))
+    return { query: JSON.stringify(query), measured: { value: null } };
   return {
     query: JSON.stringify(query),
     measured: await measureSqlValue(

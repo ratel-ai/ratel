@@ -48,12 +48,12 @@ function playbookTooLarge({ items }: Playbook, live: Playbook | null): string | 
     : null;
 }
 
-function wordsOf(text: string): string[] {
+export function wordsOf(text: string): string[] {
   return text.split(/\s+/).filter(Boolean);
 }
 
 /** The words that two texts share, in the same order (the longest common subsequence). */
-function inCommon(a: readonly string[], b: readonly string[]): number {
+export function inCommon(a: readonly string[], b: readonly string[]): number {
   const most = Math.min(a.length, b.length);
   let start = 0;
   while (start < most && a[start] === b[start]) start += 1;

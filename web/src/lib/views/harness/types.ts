@@ -1,5 +1,8 @@
 import type { CaseContent } from "@/lib/views/evals/domain/case";
 
+/** Who starts a round when no person does. */
+export const HARNESS_ACTOR = "system:harness";
+
 /** The words of the Harness optimizer that its tables, its pipeline and its methods share. */
 
 /** `gepa` edits the prompt. `ace` builds a playbook of lessons. */
@@ -190,4 +193,6 @@ export type MethodProgress = {
   message?: string;
   /** It ended before it could learn from its cases, so the next round reads them again. */
   unread?: true;
+  /** Its candidate is there to read, but the test could not tell if it helps: `message` says why. */
+  untested?: true;
 };

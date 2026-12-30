@@ -24,7 +24,7 @@ function result(
       { arm: "baseline", passRate: 0.2, caseResults: cases("ffffffffpp") },
       { arm: over.kind ?? "prompt", passRate: 1, caseResults: after },
     ],
-    ship: { state: "ready", shipment: null, changed: null, ...over.ship },
+    ship: { state: "ready", shipment: null, history: [], changed: null, ...over.ship },
   } as unknown as Result;
 }
 const waiting = (...results: Result[]) => [...waitingRuns(results)];
@@ -58,6 +58,9 @@ test("a proven prompt that is not in the Catalog waits, because a person can cop
   assert.deepEqual(waiting(result("new", traces), result("old", traces)), [["prompt", "new"]]);
   const stale = { ...traces, ship: { state: "closed", changed: "playbook" } };
   assert.deepEqual(waiting(result("stale", stale)), []);
+  // One that a person copied and that went live waits no more.
+  const copied = { ...traces, ship: { state: "live", history: [{ how: "seen" }] } };
+  assert.deepEqual(waiting(result("copied", copied), result("old", traces)), []);
 });
 
 test("the prompt is blocked only while the newest run that looked for it found none", () => {

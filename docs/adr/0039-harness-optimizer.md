@@ -138,9 +138,11 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
    calls count in the organization's one daily model budget (`evalGateSeams.spendSince`). Sandbox runs
    count in `sandbox_runs_per_day`: a run whose arms do not fit is refused before any sandbox run
    starts, and a scoring of the training is refused when it would take the runs of the arms.
-9. **New tables only** (migrations 0170 to 0179): `harness_runs`, `harness_candidates`,
+9. **New tables only** (migrations 0170 to 0182): `harness_runs`, `harness_candidates`,
    `harness_evaluations` (the scorings that a training or a measurement asked for),
-   `harness_arm_results`, `harness_measurements`, `harness_read_points` and `harness_hard_cases`.
+   `harness_arm_results`, `harness_measurements`, `harness_shipments`, `harness_read_points`,
+   `harness_hard_cases`, `harness_settings`, `harness_live_spend`, `harness_decisions` and
+   `harness_live_texts`.
 10. **A stand-in agent for a project that sends only traces.** Ratel's own agent runs the cases on
     the replay loop of the eval gate (`eval-gate/replay.ts`), with the conversation, the system
     prompt, the tools and the model of the trace. A candidate replaces the base text of
@@ -198,14 +200,15 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
     - The values are marked out of date when a part changes later. With one improved part, the page
       shows the gain of its run and no SHAP values.
     - The values are about the test cases. They say nothing about live traffic: decision 15 does.
-13. **MCP operations** `start_harness_run`, `list_harness_runs` and `get_harness_run`, listed only with
-    the switch on, and `measure_harness_parts` and `get_harness_shares` for decision 12. The text of a candidate is learned from captured text, so a caller that may not
-    read captured text gets the numbers without it.
-    - `list_harness_runs` and the page say for each part if a new run is worth its cost (`advice.ts`),
-      from the last run of that part. It is worth it when the prompt changed, when the other part
-      changed, or when 20 failed turns ended after that run. The number is a first guess. A text that the run itself wrote is not a change. They also give what
-      the 180 agent answers cost at most, from the mean cost of a recorded turn, or say that it is not
-      known. Only a person starts a run.
+13. **Every action of the page is an MCP operation**, listed only with the switch on: start, list and
+    read a run, measure the parts and read their shares, approve, withdraw, say that a copied text is
+    live, take it back, read and change the settings, and read the decisions with the history. The text
+    of a candidate is learned from captured text, so a caller that may not read captured text gets the
+    numbers without it.
+    - `list_harness_runs` and the page say what the 180 agent answers cost at most, from the mean cost
+      of a recorded turn, or say that it is not known.
+    - The first version also gave advice: whether a new run is worth its cost. Decision 19 took its
+      place, because Ratel now decides that itself and the history says why.
 14. **Approve and ship is one act of a person**, on the page and as `approve_harness_candidate`. The
     project agent cannot do it. `harness_shipments` (migration 0174) keeps each one.
     - A prompt candidate is published with `publishPromptVersion`, as a proposed prompt edit is
@@ -228,18 +231,18 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
     before and the 7 days after the ship. A run passes when each scorer that scored it passed.
     - A prompt counts only the runs that name its version: by the SDK, or by the text that ingest
       matched (ADR-0030). A playbook counts all runs from the ship time. Sandbox runs never count.
-    - The result comes after 20 scored runs or 7 days. It is `better` or `worse` only when the 95%
-      interval of the difference (Newcombe) does not hold 0. Else it is `not_enough_data`.
-16. **The page is a map of the agent** (`map-model.ts`): system prompt, playbook, skills, LLM, tool
-    catalog and tool calls, each with one fact from the traces and a count of its suggestions.
-    - A suggestion is a candidate that is proven better and waits for a person, or an open fix. The
-      map ships nothing for a fix: it links to the Fixes page. `get_harness_map` gives the same map.
-    - The prompt and the playbook open with the run that waits, else the newest one, in the order of
-      a decision: the gain, then the text with the cases that got worse and Approve and ship, then
-      closed, how the test ran. After a ship, the live result takes the place of the text.
+    - The result comes after 20 scored runs or 7 days. It is `better` or `worse` only when the interval
+      of the difference (Newcombe) does not hold 0. Else it is `no_change`, or `not_enough_data` with
+      fewer than 20 scored runs. Decision 20 says when Ratel looks and what it does then.
+16. **The page shows a result, not a method.** An earlier version was a map of the whole agent. People
+    could not see what to do on it. Now the page has two choices, the prompt and the playbook, and opens
+    with the one whose result waits for a person.
+    - The order is: what was trained, before and after, Approve or Copy, live quality, what changed, the
+      proof with both answers of each test case, the full text. The method and the statistics are closed.
+    - The switch and the monthly limit are one line above the result, so Copy stays on the first screen.
     - A gain that the test does not prove is never green, and an unreliable result says so first.
-    - The light that runs through the map stops with reduced motion, and says nothing that the text
-      does not.
+    - The history has no line for a normal day, and none for a day that only waits for something that it
+      says already. A chart point needs 5 scored tasks, and a gap of more than 4 days breaks the line.
 17. **A round reads only what is new, and remembers what was hard** (`rounds.ts`, migration 0178).
     - `harness_read_points` keeps, for each part, the end of the newest task that a finished round read.
       The next round reads only later tasks. The prompt part is one Catalog prompt: two prompts of a
@@ -253,6 +256,82 @@ With the new prompt in place, the playbook added nothing, and the run paid for t
       them. The table has no text: it points at the frozen row in the eval dataset.
     - The saved cases count only while the version that repaired them is live. After a change by hand
       or a withdrawal, the round does not check them, and its notes say so.
+18. **A person turns a part on, with a monthly limit** (`settings.ts`, `month-budget.ts`,
+    `live-scoring.ts`; migration 0180). Both parts are off by default.
+    - A part needs 3 approved eval rules: a person made or changed them, they are on, and they answer pass
+      or fail for every task. With one rule, a text can learn to please that rule only. A project with no
+      prompt can turn on only the playbook.
+    - The limit is 25 USD until a person changes it. It counts live scoring and training of the UTC
+      month together, also the rounds that a person starts. A round starts only when its worst case fits
+      in what is left. The daily limits stay.
+    - **The size of the tracking is fixed: 200 live tasks a day**, spread over the day, the same tasks
+      for each rule. A percentage would cost a busy project much more and tell a small one nothing. A score
+      that the project's own scorer made already is used again. With both parts off, Ratel scores none.
+    - An edition can refuse a round through a port (`contracts/harness-training.ts`). The open-source
+      default allows it.
+19. **Ratel starts a round only after a real drop, and only when a text can repair it** (`decide.ts`,
+    `watch.ts`; migration 0181). It looks one time a day and writes one decision, also when it does nothing.
+    - It compares the last 7 days with the 28 days before. A rule fell when it is at least 5 points lower
+      or under 80%, on at least 40 tasks, and chance does not explain it (99%). 20 similar failures since
+      the last round start one too, when that place also fails more than the rest.
+    - Tool errors that rose, another model or other tools block the round. Training would learn from a
+      fault that a text cannot repair.
+    - Failures in one topic or tool (60% of them) point at the playbook. Failures across them point at the
+      prompt.
+    - One round in 7 days for each part, and one open at a time. After two rounds with no gain Ratel stops,
+      until something changes. No round starts while a result waits or a new text is compared.
+    - A round that Ratel starts learns and tests on the days of the drop, when they have at least 40
+      tasks. With all unread tasks, a small project would train on the healthy days before it. A round of a
+      person still reads all of them.
+    - With a cost that is not known, only a person starts a round.
+    - These numbers are first guesses in one file (`thresholds.ts`). No real project chose them.
+20. **Ratel sees a new text go live, compares, and offers the way back** (`sight.ts`, `live-texts.ts`,
+    `way-back.ts`; migration 0182).
+    - Many teams copy the text into their own code. So Ratel looks for it in new traces: 3 tasks with at
+      least 90% of its words make it live. A person can also say so.
+    - A look before the 7 days are over needs 99% to say better or worse. The last look needs 95%.
+    - The look keeps its result with the live text. The history, the status line, "On live traffic" and the
+      MCP answers all read that one, so two texts of a page never give two results.
+    - When live quality is worse, Ratel warns, and starts no round while that text is live. **It never
+      puts a text live and never takes one back by itself**: a person does both. For a copied text, the page
+      gives the text from before to copy.
+21. **A rule reads the same thing on a live task and in a test** (`contracts/eval-judge-evidence.ts`,
+    `scorers/judge.ts`; ClickHouse migration 0015). The live judge read only the input and the output, so
+    it failed replies that did open a ticket.
+    - One builder makes the text for both judges. The live judge gets 8,000 characters for all tool calls
+      together, and an eval 100,000. Each name stays visible, and a failed call has a mark.
+    - A new judge reads the tool calls. One from before keeps its reading until a person saves it or turns
+      a part on. The page and the MCP answer say so at that moment.
+    - Each score keeps what its judge read. Harness compares only scores of the present reading. An alert
+      on a scorer waits until its window has scores of one reading. Both say why they wait.
+    - Limit: an old judge that a person turns on again while a part is on keeps its reading until a save.
+      The page names it.
+22. **A rule that fails often is named before Ratel acts on it** (`rule-rates.ts`). Ratel starts a round
+    for a rule under 80%, also on a healthy agent when the rule is too strict. Ratel cannot know which one
+    it is, so a person must look.
+    - The dialog that turns a part on names each rule under 80%, with its rate, its scored tasks and a link
+      to change it. The person can still turn the part on. The page keeps the warning while the part is on,
+      and the MCP answer has it too.
+    - A rate counts only the scores of the present reading of the judge (decision 21) in the last 35 days.
+      It needs 40 scored tasks, the least that Ratel acts on. With fewer, Ratel says that it is not known.
+
+23. **A result that the test could not judge is shown as "Not tested", and is not "no gain"**
+    (`untested.ts`). The stand-in agent of Ratel cannot know a new fact: a model makes up each tool answer
+    that the traces do not have. So a lesson that sends the agent to a new fact looks useless.
+    - When a round of the stand-in agent finds nothing better, and a model made up 30% or more of the tool
+      answers, the run ends as `untested`. 30% is a first guess in `thresholds.ts`.
+    - **A person sees the best version of that round, marked "Not tested".** To hide it loses a text that can
+      help. To advise it breaks the rule that each advised text passed a test. So there is no score and no
+      advice, and a person cannot approve it. They can copy it. The MCP answer says the same.
+    - The page offers the test that can judge it: the project's own agent in a sandbox. When that agent
+      cannot run yet, the page says what is missing.
+    - Its cases are not read, so a later round can learn from them. It does not count as a round without a
+      gain. Ratel starts no new round for the same failures until a person starts one, the prompt, the
+      playbook or the rules change, or the own agent can run.
+    - When the tool answers were real and nothing was better, the result stays "Nothing better found". It
+      then also says that the agent can miss a fact that no text can give.
+    - Limit: a stand-in round that does find a better version is offered as before, also with many made-up
+      answers. The page shows how many.
 
 ## Consequences
 

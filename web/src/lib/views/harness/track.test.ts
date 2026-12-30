@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { HarnessShipmentRow } from "./schema";
-import { type LiveScores, loadLiveTrack, trackOf, trackPlan } from "./track";
+import { type LiveScores, type LiveTime, loadLiveTrack, trackOf, trackPlan } from "./track";
 
 const DAY = 86_400_000;
 const SHIPPED = new Date("2026-12-10T00:00:00Z");
@@ -12,19 +11,12 @@ const ARMS = [
   { arm: "prompt" as const, passRate: 0.7 },
 ];
 
-function shipment(
-  kind: "prompt" | "playbook",
-  days = 0,
-  over: Partial<HarnessShipmentRow> = {},
-): HarnessShipmentRow {
+function shipment(kind: "prompt" | "playbook", days = 0, over: Partial<LiveTime> = {}): LiveTime {
   return {
-    id: kind,
-    projectId: "p",
-    candidateId: kind,
     kind,
+    how: "shipped",
     version: kind === "prompt" ? 4 : 1,
-    shippedBy: "user-1",
-    shippedAt: later(days),
+    liveAt: later(days),
     endedAt: null,
     ...over,
   };
@@ -68,9 +60,14 @@ test("before 20 runs and 7 days there is not enough data and no measured rate", 
   assert.equal(due.measured?.after.runs, 19);
 });
 
-test("a difference that chance can make is not enough data, with the measure", () => {
+test("a difference that chance can make is no clear change, with the measure", () => {
   const close = track(scores([40, 100], [10, 20]));
-  assert.equal(close.verdict, "not_enough_data");
+  assert.equal(close.verdict, "no_change");
+  // The same numbers: a look before the 7 days are over needs a clearer difference than the last one.
+  const small = scores([80, 100], [55, 100]);
+  const nearly = scores([80, 100], [67, 100]);
+  assert.deepEqual([track(small).verdict, track(nearly).verdict], ["worse", "no_change"]);
+  assert.equal(track(nearly, 8).verdict, "worse");
   assert.equal(close.measured?.after.passRate, 0.5);
   assert.match(close.message, /Chance alone/);
 });
@@ -92,13 +89,15 @@ test("the plan compares 7 days on each side, by prompt version only for a prompt
     after: { from: SHIPPED, to: later(7) },
     prompt: { name: "support", before: 3, after: 4 },
   });
+  const copied = trackPlan(RUN, [shipment("prompt", 0, { how: "seen" })], later(30));
+  assert.equal(copied?.prompt, null, "no trace names the version of a copied prompt");
   const playbook = trackPlan(RUN, [shipment("playbook", 0, { endedAt: later(2) })], later(30));
   assert.deepEqual([playbook?.prompt, playbook?.after.to], [null, later(2)]);
 });
 
 test("a playbook that is approved again compares with the time that it was away", () => {
   const first = shipment("playbook", 0, { endedAt: later(3) });
-  const again = shipment("playbook", 5, { id: "again", version: 2, endedAt: later(6) });
+  const again = shipment("playbook", 5, { version: 2, endedAt: later(6) });
   const plan = trackPlan(RUN, [again, first], later(30));
   assert.deepEqual(plan?.before, { from: later(3), to: later(5) });
   assert.deepEqual(plan?.after, { from: later(5), to: later(6) });

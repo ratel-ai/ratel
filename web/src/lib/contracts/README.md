@@ -84,9 +84,10 @@ keeps their snapshots. Evals depend on sandboxes, so the composition root
 (`lib/composition/registry.ts`) wires the evals answer into the sandboxes registration.
 
 `eval-judge.ts` is the judge of evals: one yes or no question about a trial, with a reason from a
-fixed list. `eval-judge-evidence.ts` makes the text that the judge reads: each tool call has its
-share of the space, and a cut text says what is missing, also in the reason. The port supplies the
-model and says who pays. `eval-judge.contract.ts` is the test every adapter passes. The composition
+fixed list. `eval-judge-evidence.ts` makes the text that the judge reads, and also the text of the
+judge of live scorers, with a smaller space for the tool calls: each tool call has its share of the
+space, a failed one has a mark, and a cut text says what is missing, also in the reason. The port
+supplies the model and says who pays. `eval-judge.contract.ts` is the test every adapter passes. The composition
 port is optional.
 
 `sandbox-builder.ts` is `SandboxBuilderPort`, the builder of a code agent's simulated sandbox, a

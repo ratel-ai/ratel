@@ -42,8 +42,24 @@ in this order: what was trained, before and after, what changed, the proof, the 
 and the statistics are only in the closed part, "How it was trained". A result that the test does not
 prove has no green and no main button.
 
-Settings of the page (an on/off switch, a monthly limit) go in the body before `HarnessChoices`, and a
-history of what Ratel did goes beside `HarnessRuns`.
+Under the two choices, one line (`HealingSwitch`) has the switch of the open part, how it goes, and the
+monthly limit with what was used. The result to act on comes next, and below it live quality
+(`LiveQuality`): one chart with a mark for each version that went live, and what Ratel saw, did and why.
+The page of an older run has neither.
+
+## Self-healing
+
+A person turns a part on. From then on, without a person:
+
+1. `live-scoring.ts` scores up to 200 live tasks a day with the approved eval rules.
+2. `watch.ts` looks one time a day. `decide.ts` says if quality really fell, what stops a round, and which
+   part the cause points at. It writes one decision, and starts at most one round.
+3. The round trains and tests. A person approves the result, or copies it. When a model made up too many
+   tool answers to judge a text, the round ends as "Not tested" (`untested.ts`), and only a copy is possible.
+4. `sight.ts` sees when the new text is live and compares the live quality. When it is worse, it warns,
+   and `way-back.ts` puts the version before back when a person asks.
+
+Every limit of this is in `thresholds.ts`. All of them are first guesses.
 
 ## Files
 
@@ -59,16 +75,32 @@ history of what Ratel did goes beside `HarnessRuns`.
 | `cost-change.ts` | Pure: how much more an answer of the candidate costs, and the warning above 10% |
 | `methods/gepa/` | GEPA. `trainer.ts` picks the best prompt until now and what the model reads, `reflect.ts` is the model call, which answers with a few edits |
 | `methods/ace/` | ACE. `trainer.ts` reads the recorded runs batch by batch (reflect, curate), and the playbook after a batch is a candidate. `edits.ts` adds lessons inside the size limit, `prompts.ts` has the two model calls |
-| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results`, `harness_measurements`, `harness_shipments`, `harness_read_points`, `harness_hard_cases` (migrations 0170 to 0179) |
+| `schema.ts` | `harness_runs`, `harness_candidates`, `harness_evaluations`, `harness_arm_results`, `harness_measurements`, `harness_shipments`, `harness_read_points`, `harness_hard_cases` (0170 to 0179), `harness_settings`, `harness_live_spend`, `harness_decisions`, `harness_live_texts` (0180 to 0182) |
 | `queries.ts` | The reads and writes of a run and its candidates, the claim of one job, the spend that counts in the shared daily budget |
 | `split.ts` | `splitCases` (pure): train, validation and test sets of the unread cases. A session is in one set, the test set (20 to 60 cases) is the newest sessions that no round learned from, and the round learns from at most 40 others, the failed ones first |
-| `cases.ts` | The closed turns after the last finished round as cases, without the runs of a sandbox: frozen in an eval dataset when the project allows it, else without text. A run can use the split of an earlier run |
+| `cases.ts` | The closed turns after the last finished round as cases, without the runs of a sandbox: frozen in an eval dataset when the project allows it, else without text. A round that Ratel starts takes only the recent days, when they have enough tasks. A run can use the split of an earlier run |
 | `rounds.ts` | What a part keeps between its rounds: the point up to which its tasks are read (it moves only when a round finished), and the at most 20 hard cases that the live version repaired (saved when it ships) |
 | `playbook.ts` | What a playbook may hold, and `variantText`: the prompt with the playbook as one fixed section. A part that a variant does not change is the live one. `withoutPlaybook` takes the section out of a recorded prompt, so it is never there two times |
 | `evaluator.ts` | `HarnessEvaluator`: what scores a variant on cases. `chooseEvaluator` is the one place that decides it for a project |
 | `sandbox-evaluator.ts` | The project's own agent as the evaluator: one eval run on the frozen cases for each look of the test, with the variant's text pinned |
 | `evaluators/stand-in.ts` | Ratel's own agent as the evaluator, for a project with traces only: it runs each case on the replay loop of the eval gate, some in each job, and says how far the score can be trusted |
-| `advice.ts` | Says for each part, from the last run of that part, if a new run is worth its cost and why, and what its agent answers and those of a measurement cost at most, for the page and `list_harness_runs`. It starts nothing |
+| `round-cost.ts` | What the agent answers of a run and of a measurement cost at most, for the page, the monthly limit and `list_harness_runs` |
+| `thresholds.ts` | Every number that decides when Harness acts by itself |
+| `rules.ts` | `approvedRules`: the eval rules of a project that a person made or approved |
+| `settings.ts`, `settings-as-member.ts` | The switch of each part and the monthly limit: read and change |
+| `rule-rates.ts` | How often each approved rule passes on live tasks, and the warning for a rule under the floor |
+| `month-budget.ts` | What scoring and training used this month, the worst-case cost of a round, and `checkFunds` before one starts |
+| `live-scoring.ts`, `metered-judge.ts` | The live tasks that Harness scores each day, and the cost of each judge call |
+| `decide.ts` | Pure: a real drop, what blocks a round, and the part that the cause points at |
+| `watch-facts.ts` | The scores behind that decision, and the pass rate of each day for the chart |
+| `watch.ts` | `watchProject`: the look of the day, its decision, its round and its alert |
+| `copied.ts` | Pure: whether the text in a trace is a copied prompt or playbook |
+| `live-texts.ts` | The texts that are or were live: when, how Ratel knows, and what the comparison said |
+| `sight.ts` | `lookAtLiveTexts`: sees a copied text in new traces, and compares the live quality |
+| `way-back.ts` | `markLive` ("I put it live") and `takeBack` (the version before is live again) |
+| `history.ts` | Pure: what Ratel saw, did and why in sentences, and the status line of a part |
+| `self-healing.ts` | `loadSelfHealing`: the settings, the status, the chart and the history of the page. `loadHistory` is also in `list_harness_decisions` |
+| `percent.ts` | `fmtPercent` |
 | `evaluators/one-step.ts` | The score of one step of a long run, and which scorers can judge one. `eval-gate/one-step.ts` chooses the step and runs it |
 | `evaluators/recordings.ts` | The recorded runs and their model calls, which the stand-in agent runs again |
 | `recorded-prompt.ts` | `systemOf` (pure): the live prompt or a candidate in the system prompt that a trace recorded, also when the trace has an older version |
@@ -76,6 +108,7 @@ history of what Ratel did goes beside `HarnessRuns`.
 | `variant-score.ts` | The score of a variant from its cases, the same for each evaluator |
 | `batches.ts` | The scorings of the candidates while a run trains: each one is kept, and leaves enough sandbox runs for the arms |
 | `arms.ts` | The two arms, `baseline` and the candidate: their budget, their start, their looks at 20, 40 and 60 cases, their results and the change in cost |
+| `untested.ts` | A round that found nothing while a model made up many tool answers: when that is so, its words, and the next test to offer |
 | `improved.ts` | The improved version of each part (the live one, else the one that waits), and the prompt from before Harness |
 | `measure.ts` | What each part adds: `startMeasurement`, and `scoreVersions` for the four versions, which uses the scores of earlier runs again when the cases, texts, scorers and agent are the same |
 | `shapley.ts` | Pure: the exact Shapley value of each part with its interval, for any number of parts |
@@ -89,7 +122,7 @@ history of what Ratel did goes beside `HarnessRuns`.
 | `proof.ts` | Pure: each test case with the question, both answers and both verdicts, the changed ones first (better, then worse) |
 | `separation.ts` | Pure: whether two arms can be told apart (the exact sign test over the changed cases, with the stricter limit of a test with three looks) |
 | `ship.ts` | "Approve and ship", one act: a prompt candidate is published with `publishPromptVersion` (one that is not in the Catalog cannot ship, and no candidate ships after the other part changed), a playbook becomes the one live playbook of the project. `withdrawPlaybook` takes it back. `livePlaybook` is what `GET /v1/agent-config` serves |
-| `track.ts` | A shipped candidate on live traffic: the pass rate of the project's scorers in the 7 days before and after the ship, beside the prediction of its arm. Better, worse or not enough data, after 20 runs or 7 days. It keeps nothing: each read computes it from ClickHouse's `scores` |
+| `track.ts` | A live text on live traffic: the pass rate of the scorers in the 7 days before and after it went live, beside the prediction of its arm. Better, worse, no change or not enough data. `loadShownTrack` gives the page and MCP the result that `sight.ts` kept |
 | `ship-as-member.ts` | "Approve and ship" and "Withdraw" of the page, for a signed-in member |
 | `start-as-member.ts` | "Start a run" of the page, for a signed-in member |
 | `paths.ts` | The addresses of the pages |
@@ -98,6 +131,6 @@ history of what Ratel did goes beside `HarnessRuns`.
 | `start.ts` | `startHarnessRun`: the refusals, the row and its job |
 | `run.ts` | `advanceHarnessRun`: the pipeline, as far as it can go in one job |
 | `model.ts` | One model call of a method, inside the cap of its feature and the daily budget |
-| `queue.ts`, `register.ts` | The job `advance_harness_run`, and the drain step `harness_runs` that queues it again for each open run |
+| `queue.ts`, `register.ts` | The job `advance_harness_run`, and the drain step `harness_runs` that queues it again for each open run. `harness_live_scores`, `harness_watch` and `harness_live_texts` are the steps of self-healing |
 | `gate.ts` | The `harness` switch |
 | `wiring.ts` | The pipeline on the real database, models and evals |

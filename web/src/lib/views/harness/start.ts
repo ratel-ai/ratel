@@ -3,6 +3,8 @@ import { and, eq } from "drizzle-orm";
 import { getPrompt, listPrompts } from "@/lib/catalog/agent-config/queries";
 import { promptVersions } from "@/lib/catalog/agent-config/schema";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
+import { copiedPromptOf } from "./live-texts";
+import { checkFunds, type RoundFunds } from "./month-budget";
 import {
   getHarnessRun,
   type HarnessDb,
@@ -34,6 +36,8 @@ export type StartHarnessRun = {
   seed?: string;
   /** An earlier run of the project: this run uses its split, so their results compare. */
   splitFrom?: string;
+  /** Refuses when the cost of an answer is not known: no person looks at a round that Ratel starts. */
+  needsKnownCost?: boolean;
   startedBy: string;
 };
 
@@ -41,13 +45,22 @@ export type StartHarnessDeps = {
   db: HarnessDb;
   enabled: (projectId: string) => Promise<boolean>;
   queue: (projectId: string, runId: string) => Promise<unknown>;
+  /** The edition's word and the monthly limit. */
+  funds: RoundFunds;
 };
 
 export type StartHarnessResult =
   | { ok: true; run: HarnessRunRow }
   | {
       ok: false;
-      code: "off" | "not_found" | "no_split" | "already_running";
+      code:
+        | "off"
+        | "not_found"
+        | "no_split"
+        | "already_running"
+        | "not_allowed"
+        | "over_month"
+        | "unknown_cost";
       message: string;
     };
 
@@ -81,12 +94,26 @@ export async function startHarnessRun(
       `${openRunText(open)} Wait for its end: two runs at the same time would hide which one helped.`,
     );
   }
+  const funds = await checkFunds(input.subject, part, deps.db, deps.funds);
+  if (!funds.ok) return funds;
+  if (input.needsKnownCost && !funds.known) {
+    return refused(
+      "unknown_cost",
+      "The newest traces have no cost, so Ratel cannot say what a round costs at most. Start it by hand, or send the cost of the model calls.",
+    );
+  }
   const playbook = await livePlaybookOf(projectId, deps.db);
+  const copied = await copiedPromptOf(
+    projectId,
+    base && { id: base.promptId, version: base.baseVersion },
+    deps.db,
+  );
   const run = await insertHarnessRun(
     {
       projectId,
       organizationId,
       ...(base ?? { baseText: "" }),
+      ...(copied ? { baseText: copied.text } : {}),
       part,
       methods: [methodOf(part)],
       basePlaybook: playbook?.playbook ?? null,

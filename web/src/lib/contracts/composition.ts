@@ -9,6 +9,7 @@ import type { EmbeddingProviderPort } from "@/lib/contracts/embedding-provider";
 import type { EntitlementsPort } from "@/lib/contracts/entitlements";
 import type { EvalJudgePort } from "@/lib/contracts/eval-judge";
 import type { CoreFlag, FeatureFlagsPort } from "@/lib/contracts/feature-flags";
+import type { HarnessTrainingPort } from "@/lib/contracts/harness-training";
 import type {
   ImportedRunsPort,
   ImportSummary,
@@ -452,6 +453,12 @@ export type CompositionPorts = {
    * Read through `usageLimits` (`lib/platform/usage-limits.ts`).
    */
   usageLimits?: UsageLimitsPort;
+  /**
+   * Whether an organization may train with Harness, and the receiver of what a round cost. Absent,
+   * the core's adapter (`lib/adapters/oss/harness-training.ts`) allows it and charges nothing. Read
+   * through `harnessTraining` (`lib/platform/harness-training.ts`).
+   */
+  harnessTraining?: HarnessTrainingPort;
   /**
    * Where pushed sandbox bundles are. Absent, the core keeps them in a folder of the machine
    * (`sandboxes.bundleDir`), which the web and the worker process must share.
