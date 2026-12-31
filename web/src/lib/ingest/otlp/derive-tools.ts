@@ -20,6 +20,7 @@ import {
 } from "./dimensions";
 import { promptOf } from "./prompt-text";
 import { plausibleOccurredAt } from "./reconstruct";
+import { isRecordOfAThing } from "./result-record";
 import {
   mcpServerOf,
   skillNameOf,
@@ -172,7 +173,8 @@ const MAX_CODE = 64;
  * Why a call that ran without an error status failed anyway, from its
  * captured result: many tools report failure as data (`{"ok": false, "error":
  * …}`, `{"success": false}`, an MCP `{"isError": true}` result, a top-level
- * `error`). Null when the result does not say so, or was not captured. The
+ * `error` or failed `status`). Null when the result does not say so, was not
+ * captured, or is the record of another thing that failed (`result-record.ts`). The
  * type reads `result`, then the HTTP status and the innermost error code the
  * text names when it has them, e.g. `result:http_403:tool_not_declared`.
  */
@@ -197,12 +199,14 @@ export function resultFailureOf(value: unknown): string | null {
     const r = parsed as Record<string, unknown>;
     const fine = r.ok === true || r.success === true;
     const error = r.error;
+    const saysFailed =
+      (typeof r.status === "string" && /^(?:error|failed|failure)$/i.test(r.status)) ||
+      (error !== undefined && error !== null && error !== false && error !== "");
     failed =
       r.ok === false ||
       r.success === false ||
       r.isError === true ||
-      (typeof r.status === "string" && /^(?:error|failed|failure)$/i.test(r.status)) ||
-      (!fine && error !== undefined && error !== null && error !== false && error !== "");
+      (saysFailed && !fine && !isRecordOfAThing(r));
     for (const key of ["status", "statusCode", "status_code"]) {
       const n = r[key];
       if (typeof n === "number" && n >= 400 && n < 600) status = n;
