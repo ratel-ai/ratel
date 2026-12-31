@@ -1426,6 +1426,8 @@ test("the drain gives each project a turn, and a project has a limit of running 
     t.deps,
   );
   assert.ok(!more.ok && more.reason === "too_many_running");
+  // `listRunning` mixes with `random()`. The seed makes each run of this test read the same pages.
+  await t.client.query("select setseed(0.5)");
   const seen = new Set<string>();
   for (let n = 0; n < 60; n += 1) {
     const page = await t.deps.experiments.listRunning(2);

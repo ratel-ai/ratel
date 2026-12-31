@@ -22,6 +22,7 @@ import {
 } from "@/lib/readings/trace-signals/signals/run-outcome";
 import type { PayloadContent } from "@/lib/synthesis/traces/payload-content";
 import { isUnpricedCall } from "./cost-label";
+import { type ErrorDetailSpan, spanErrorDetail } from "./error-detail";
 import type { RunStatus } from "./runs";
 import { STEP_KIND_LABEL, type StepKind, stepKind, stepTitle, stringAttribute } from "./span-kind";
 
@@ -44,6 +45,8 @@ export interface RunSpan {
   searchTarget: string | null;
   searchHitCount: number | null;
   attributes: Readonly<Record<string, unknown>>;
+  /** An `exception` event names a failure that has no `error.type`. */
+  events?: ErrorDetailSpan["events"];
 }
 
 export interface RunStep {
@@ -59,7 +62,7 @@ export interface RunStep {
   offsetMs: number;
   durationMs: number;
   failed: boolean;
-  /** The span's `error.type`, when it reported one. */
+  /** The span's `error.type`, else its exception's type, when it reported one. */
   errorType: string | null;
 }
 
@@ -144,7 +147,7 @@ export function buildRunSummary(
         offsetMs: Math.max(0, time(span.startedAt) - startMs),
         durationMs: finite(span.durationMs),
         failed,
-        errorType: failed ? stringAttribute(span.attributes, "error.type") : null,
+        errorType: spanErrorDetail(span)?.type ?? null,
       },
     ];
   });
@@ -177,10 +180,7 @@ export function buildRunSummary(
     contentCaptured: content.contentCaptured || ask !== null,
     steps: allSteps.slice(0, maxSteps),
     hiddenStepCount: Math.max(0, allSteps.length - maxSteps),
-    runError:
-      rootFailed && !stepFailed
-        ? (stringAttribute(root.attributes, "error.type") ?? "Failed")
-        : null,
+    runError: rootFailed && !stepFailed ? (spanErrorDetail(root)?.type ?? "Failed") : null,
     totals: {
       durationMs:
         Number.isFinite(startMs) && Number.isFinite(endMs) ? Math.max(0, endMs - startMs) : 0,

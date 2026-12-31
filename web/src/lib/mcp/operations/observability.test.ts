@@ -236,6 +236,7 @@ test("get_trace rows carry the step facts the inspector shows, and no payloads",
     searchHitCount: null,
     operationName: null,
     attributes: { "error.type": "timeout", "gen_ai.tool.call.result": "secret-ish payload" },
+    statusMessage: "a long status message",
   };
   const result = (await dispatchWith(
     "get_trace",
@@ -252,6 +253,7 @@ test("get_trace rows carry the step facts the inspector shows, and no payloads",
   assert.equal(row.errorType, "timeout");
   assert.equal(row.costUsd, 0.0005);
   assert.ok(!JSON.stringify(row).includes("secret-ish payload"));
+  assert.ok(!JSON.stringify(row).includes("a long status message"), "get_span has the message");
   assert.match(result.hint ?? "", /get_span/);
 });
 

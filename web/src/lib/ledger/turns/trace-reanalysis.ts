@@ -204,6 +204,7 @@ interface StoredSpanRow {
   name: string;
   kind: number;
   status_code: number;
+  status_message: string | null;
   service_name: string | null;
   scope_name: string | null;
   started_ms: number;
@@ -244,7 +245,8 @@ async function storedSpans(
 ): Promise<StoredSpanRow[]> {
   const rows = await chRows<ChSpanRow>(
     client,
-    ch`SELECT trace_id, span_id, parent_span_id, name, kind, status_code, service_name, scope_name,
+    ch`SELECT trace_id, span_id, parent_span_id, name, kind, status_code, status_message,
+        service_name, scope_name,
         toFloat64(toUnixTimestamp64Micro(started_at)) / 1000 AS started_ms, duration_ms,
         toFloat64(toUnixTimestamp64Micro(received_at)) / 1000 AS received_ms,
         session_id, session_key_rank, end_user_id, attributes_json, events,
@@ -334,6 +336,7 @@ function toDecodedSpan(row: StoredSpanRow): DecodedSpan {
       attributes: { ...(event.attributes as AttrMap) },
     })),
     statusCode: row.status_code,
+    statusMessage: row.status_message,
     resourceAttributes: row.service_name ? { "service.name": row.service_name } : {},
     scopeName: row.scope_name,
   };

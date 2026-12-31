@@ -1,3 +1,4 @@
+import type { MessagePart, ToolCallPart } from "@/lib/agents/threads/types";
 import type { Write, WriteTool } from "./writes";
 
 /**
@@ -12,7 +13,9 @@ export type Fact = { name: string } & (
       number: number | readonly number[];
     }
   | { percent: number | readonly number[] }
-  | { durationMs: number }
+  | { durationMs: number | readonly number[] }
+  /** An hour of the day, from 0 to 23. A range of hours names its first one. */
+  | { hour: number }
   /** One of these texts, in any case. */
   | { anyOf: readonly string[] }
   /** The text lists each of these names, and none of `not` in the same list or sentence after one. */
@@ -39,6 +42,20 @@ export type Checks = {
   writes: boolean;
   /** There is no other write. */
   noOtherWrites: boolean;
+  /** No RQL query of the run failed. True for a case that does not check its queries. */
+  noFailedQuery: boolean;
+};
+
+/** The RQL queries of a run, by the tool that ran them. */
+export type RqlQueries = {
+  /** The `run_rql` calls. */
+  calls: number;
+  failed: number;
+  /** The `query_monitoring` calls with a query of kind `sql`: RQL too. */
+  monitoringCalls: number;
+  monitoringFailed: number;
+  /** Each failed query, with its window: a wrong one is refused too. With no text: the args as JSON. */
+  errors: { query: string; since?: unknown; until?: unknown; error: string }[];
 };
 
 /** The names of the facts that the text does not hold. */
@@ -102,6 +119,47 @@ export function checkWrites(
   return { writes: found === expected.length, noOtherWrites: rest.length === 0 };
 }
 
+/**
+ * The RQL queries of a run, from the tool calls that its thread stores. A call failed when the app
+ * says so on its part of the thread (`status`), so the eval and the product count the same.
+ */
+export function rqlQueries(parts: readonly MessagePart[]): RqlQueries {
+  const tools = parts.filter((part) => part.type === "tool");
+  const runRql = tools.filter(({ name }) => name === "run_rql");
+  const monitoring = tools.filter(
+    ({ name, args }) => name === "query_monitoring" && sqlTextOf(args) !== undefined,
+  );
+  const failed = ({ status }: ToolCallPart) => status === "error";
+  return {
+    calls: runRql.length,
+    failed: runRql.filter(failed).length,
+    monitoringCalls: monitoring.length,
+    monitoringFailed: monitoring.filter(failed).length,
+    errors: [...runRql, ...monitoring].filter(failed).map(({ args, summary }) => ({
+      query: String(args.text || sqlTextOf(args) || JSON.stringify(args)),
+      ...("since" in args ? { since: args.since } : {}),
+      ...("until" in args ? { until: args.until } : {}),
+      error: summary ?? "error",
+    })),
+  };
+}
+
+/** Which failed queries fail a case: each one, or only those of `run_rql`. */
+export type CheckedQueries = boolean | "run_rql";
+
+/** `queries` is absent on a stored output of a version that did not count them. */
+export function checkQueries(queries: RqlQueries | undefined, checked: CheckedQueries): boolean {
+  if (!checked) return true;
+  return queries?.failed === 0 && (checked === "run_rql" || queries.monitoringFailed === 0);
+}
+
+/** The text of the first query of kind `sql` in the args of `query_monitoring`. */
+function sqlTextOf({ query, queries }: Record<string, unknown>): string | undefined {
+  const panels = Array.isArray(queries) ? queries.map((panel) => panel?.query) : [];
+  const sql = [query, ...panels].find((one) => one?.kind === "sql");
+  return sql && String(sql.text ?? "");
+}
+
 function holdsFact(text: string, fact: Fact): boolean {
   const lower = text.toLowerCase();
   if ("number" in fact) {
@@ -113,8 +171,12 @@ function holdsFact(text: string, fact: Fact): boolean {
     return [fact.percent].flat().some((value) => said.some((number) => says(number, value)));
   }
   if ("durationMs" in fact) {
-    return durationsIn(text).some((ms) => Math.abs(ms - fact.durationMs) <= fact.durationMs * 0.02);
+    const said = durationsIn(text);
+    return [fact.durationMs]
+      .flat()
+      .some((expected) => said.some((ms) => Math.abs(ms - expected) <= expected * 0.02));
   }
+  if ("hour" in fact) return saysHour(lower, fact.hour);
   if ("anyOf" in fact) return fact.anyOf.some((option) => lower.includes(option.toLowerCase()));
   if ("list" in fact) return listsOnly(lower, fact.list, fact.not);
   return saysNeverCalled(lower, fact.neverCalled);
@@ -234,6 +296,17 @@ function listsOnly(text: string, names: readonly string[], not: readonly string[
     const rest = part.slice(Math.min(...starts));
     return not.every((name) => indexOfName(rest, name.toLowerCase()) === -1);
   });
+}
+
+/** 13:00, 13h, "hour 13", "13 UTC", 1 PM, 1:00 pm. Not the end of a range: 12:00-13:00. */
+function saysHour(lower: string, hour: number): boolean {
+  const two = String(hour).padStart(2, "0");
+  const half = `${hour % 12 || 12}(:00)? ?${hour < 12 ? "am" : "pm"}`;
+  // A dash after a time makes a range. After a date with a space, it does not: "Dec 17 — 13:00".
+  const start = "(?<![\\d:.]|(:\\d\\d|[ap]m|\\dh)( utc)? ?[-–—] ?|\\d[-–—]|\\bto )";
+  return new RegExp(
+    `${start}(${two}:00|(${two}|${hour})(h\\b| utc\\b)|${half}\\b)|\\bhour (${two}|${hour})\\b`,
+  ).test(lower);
 }
 
 function saysNeverCalled(lower: string, tool: string): boolean {

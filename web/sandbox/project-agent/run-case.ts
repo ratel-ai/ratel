@@ -3,6 +3,8 @@ import { fake, withRatel } from "@ratel-ai/vercel-ai-sdk";
 import { eq } from "drizzle-orm";
 import { AGENT_MODEL_DEFAULTS } from "@/lib/agents/config";
 import { createDrizzleRoutineStore } from "@/lib/agents/routines/store";
+import { proposalsNeedVisual, SYSTEM_ROUTINES } from "@/lib/agents/routines/system/definitions";
+import type { Routine } from "@/lib/agents/routines/types";
 import { agentRunJob } from "@/lib/agents/runtime/job";
 import type { AgentModel } from "@/lib/agents/runtime/model";
 import type { RunDeps } from "@/lib/agents/runtime/run";
@@ -13,9 +15,19 @@ import { jobs } from "@/lib/jobs/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
 import { CASES, type EvalCase } from "./cases";
-import { type Checks, checkWrites, type Fact, missingFacts, wrongFigures } from "./checks";
+import {
+  type Checks,
+  checkQueries,
+  checkWrites,
+  type Fact,
+  missingFacts,
+  type RqlQueries,
+  rqlQueries,
+  wrongFigures,
+} from "./checks";
 import { type EvalData, evalData } from "./data";
 import { referenceFacts, toolFigures } from "./figures";
+import { addIncident, removeIncident, renderIncident } from "./incidents";
 import { assertPriced, RunFailure, type RunParams } from "./models";
 import { simulateWrites, textOf, WRITE_TOOLS, type Write } from "./writes";
 
@@ -47,6 +59,8 @@ export type CaseOutput = {
   /** The other accepted calls of tools that write. */
   otherWrites: Write[];
   steps: number;
+  /** The RQL queries of the run. Absent on a replay of an output that does not have them. */
+  rql?: RqlQueries;
   stopReason: StopReason;
   /** What the thread says about a run that did not finish. */
   stopMessage?: string;
@@ -65,7 +79,7 @@ export type CaseOutput = {
 /** What a run said and wrote, before its checks. */
 type Said = Pick<
   CaseOutput,
-  "answer" | "cards" | "otherWrites" | "steps" | "stopReason" | "stopMessage"
+  "answer" | "cards" | "otherWrites" | "steps" | "rql" | "stopReason" | "stopMessage"
 > &
   RunParams;
 
@@ -89,6 +103,24 @@ export async function runCase(input: unknown, deps: RunCaseDeps): Promise<CaseOu
   const data = await evalData();
   const owner = await ownerOf();
   await theCase.setup?.(owner);
+  if (!theCase.incident) return await runOn(theCase, input, data, owner, deps);
+  const incident = renderIncident(theCase.incident, data.now);
+  try {
+    await addIncident(incident, owner.projectId);
+    return await runOn(theCase, input, data, owner, deps);
+  } finally {
+    // The next case of the container gets the data of the seed again.
+    await removeIncident(incident, owner.projectId);
+  }
+}
+
+async function runOn(
+  theCase: EvalCase,
+  input: unknown,
+  data: EvalData,
+  owner: Owner,
+  deps: RunCaseDeps,
+): Promise<CaseOutput> {
   if (theCase.premise && !(await theCase.premise(data))) {
     throw new Error(`The seeded data does not fit the case ${theCase.id}: use another seed.`);
   }
@@ -110,18 +142,21 @@ async function checked(
   data: EvalData,
   facts: readonly Fact[],
 ): Promise<CaseOutput> {
-  const { answer, cards, otherWrites, steps, stopReason, stopMessage, model, effort } = said;
+  const { answer, cards, otherWrites, steps, rql, stopReason, stopMessage, model, effort } = said;
   const writes = [...cards, ...otherWrites];
   // A routine reports with its card. A member reads the answer.
   const cardTexts = writes.map(({ input }) => textOf(input));
-  const missing = missingFacts([answer, ...(theCase.routine ? cardTexts : [])].join("\n"), facts);
+  const reports = theCase.routine || theCase.systemRoutine;
+  const missing = missingFacts([answer, ...(reports ? cardTexts : [])].join("\n"), facts);
   const all = [answer, ...cardTexts].join("\n");
   const tools = await toolFigures(data);
-  const wrong = wrongFigures(all, tools, theCase.message);
+  // A sweep is about the last 24 hours, and the figures of the tools have no such window.
+  const wrong = theCase.systemRoutine ? [] : wrongFigures(all, tools, theCase.message);
   const checks: Checks = {
     finished: stopReason === "finished" || stopReason === "triaged",
     facts: missing.length === 0 && wrong.length === 0,
     ...checkWrites(writes, theCase.writes ?? []),
+    noFailedQuery: checkQueries(rql, theCase.checksQueries ?? false),
   };
   return {
     case: theCase.id,
@@ -130,6 +165,7 @@ async function checked(
     cards,
     otherWrites,
     steps,
+    ...(rql ? { rql } : {}),
     stopReason,
     ...(stopMessage ? { stopMessage } : {}),
     checks,
@@ -171,7 +207,11 @@ async function runAgent(
     },
     toolset: async (thread) => {
       const toolset = await production.toolset(thread);
-      const simulated = simulateWrites(toolset, thread, writes);
+      const simulated = simulateWrites(toolset, thread, writes, {
+        requireVisual: proposalsNeedVisual(
+          theCase.systemRoutine ? { origin: "system", systemKey: theCase.systemRoutine } : null,
+        ),
+      });
       // The execute of a write tool is its simulation already, so no mode can reach the real one.
       useRunFakes(
         WRITE_TOOLS.map((name) =>
@@ -206,6 +246,7 @@ async function runAgent(
     cards: writes.filter(isCard),
     otherWrites: writes.filter((write) => !isCard(write)),
     steps: summary.steps,
+    rql: rqlQueries(messages.flatMap(({ parts }) => parts)),
     stopReason: stopReasonOf(summary.status, triaged, stopMessage),
     ...(stopMessage ? { stopMessage } : {}),
     ...params,
@@ -237,9 +278,12 @@ async function ownerOf(): Promise<Owner> {
 /** What a member or a routine writes to start the run, as the app stores it. */
 async function startJob(theCase: EvalCase, owner: Owner): Promise<JobRecord> {
   const db = getDb();
+  const routines = createDrizzleRoutineStore(db);
   let jobId: string | null | undefined;
-  if (theCase.routine) {
-    const routines = createDrizzleRoutineStore(db);
+  if (theCase.systemRoutine) {
+    const routine = await systemRoutineOf(theCase.systemRoutine, owner);
+    jobId = (await routines.startRun(routine, { trigger: "schedule" }, new Date()))?.jobId;
+  } else if (theCase.routine) {
     const routine = await routines.create(
       {
         ...owner,
@@ -275,6 +319,17 @@ async function startJob(theCase: EvalCase, owner: Owner): Promise<JobRecord> {
   const [job] = await db.select().from(jobs).where(eq(jobs.id, jobId));
   if (!job?.projectId) throw new Error("The case started no job.");
   return { id: job.id, projectId: job.projectId, kind: job.kind, payload: job.payload };
+}
+
+/** A system routine of the project, installed as the app installs it, with its real instructions. */
+async function systemRoutineOf(key: string, { projectId }: Owner): Promise<Routine> {
+  const routines = createDrizzleRoutineStore(getDb());
+  await routines.installSystem(SYSTEM_ROUTINES, new Date());
+  const routine = (await routines.list(projectId, MEMBER.id)).find(
+    ({ systemKey }) => systemKey === key,
+  );
+  if (!routine) throw new Error(`The project has no system routine ${key}.`);
+  return routine;
 }
 
 function stopReasonOf(status: string, triaged: boolean, message = ""): StopReason {

@@ -45,11 +45,52 @@ test("trace views serialize dates without formatting or coercing raw values", ()
     ...clientSpan,
     startedAt: "2026-07-30T10:00:00.125Z",
     endedAt: "2026-07-30T10:00:00.375Z",
+    errorDetail: null,
   });
   assert.equal(toTraceSpanView(span).costUsd, "0.000125");
   assert.deepEqual(toTraceSpanView(span).attributes, {
     "gen_ai.operation.name": "chat",
   });
+});
+
+test("a failed span's view carries its derived error detail, without its event list", () => {
+  const failed = otelSpan({
+    statusCode: 2,
+    statusMessage: "Provider returned 503",
+    attributes: {
+      "gen_ai.operation.name": "chat",
+      "exception.message": "Service unavailable",
+      "exception.stacktrace": "Error: 503",
+    },
+    events: [
+      {
+        name: "exception",
+        timeUnixMs: Date.parse("2026-07-30T10:00:00.200Z"),
+        attributes: {
+          "exception.type": "AI_APICallError",
+          "exception.message": "Service unavailable",
+          "exception.stacktrace": "Error: 503",
+        },
+      },
+    ],
+  });
+  const view = toTraceSpanView(failed, { readContent: true });
+  assert.deepEqual(view.errorDetail, {
+    type: "AI_APICallError",
+    message: "Provider returned 503",
+    stacktrace: "Error: 503",
+  });
+  assert.equal("events" in view, false);
+
+  const withheld = toTraceSpanView(failed);
+  assert.equal(withheld.errorDetail?.type, "AI_APICallError");
+  assert.equal(withheld.errorDetail?.withheld, true);
+  assert.deepEqual(withheld.attributes, { "gen_ai.operation.name": "chat" });
+  assert.doesNotMatch(
+    JSON.stringify(withheld),
+    /Provider returned 503|Service unavailable|Error: 503/,
+    "without content reading no error text reaches the browser, under any field",
+  );
 });
 
 test("resolveTraceListView defaults to a seven-day UTC window and maps filters to query options", () => {
