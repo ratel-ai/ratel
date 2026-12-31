@@ -16,15 +16,19 @@ export interface CodeAgentStore {
   markMissing(ids: readonly string[], at: { sha: string; now: Date }): Promise<void>;
 }
 
+/** What the model reads of one candidate. */
+export type FactsInput = { candidate: Candidate; files: readonly ContextFile[] };
+
 /**
  * The model that reads one candidate's files and says its facts. It gets only the files of
  * `packContext`: never a secret file.
  */
 export interface FactsModel {
   readonly model: string;
-  extract(input: {
-    projectId: string;
-    candidate: Candidate;
-    files: readonly ContextFile[];
-  }): Promise<AgentFacts>;
+  /**
+   * A digest of all that decides the answer of `extract`: the model, its instructions and settings,
+   * the candidate and the files. Equal digests need no second call.
+   */
+  fingerprint(input: FactsInput): string;
+  extract(input: FactsInput & { projectId: string }): Promise<AgentFacts>;
 }

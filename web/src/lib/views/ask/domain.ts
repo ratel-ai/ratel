@@ -5,6 +5,7 @@ import {
   describeRqlSchema,
   RQL_LIMITS,
   RQL_VERSION,
+  type RqlContentAccess,
 } from "@/lib/synthesis/rql/compile";
 import { chartChoices } from "@/lib/views/dashboards/sql-chart";
 import {
@@ -51,6 +52,8 @@ export interface EarlierAsk {
   outcome: AskOutcome | null;
   /** The titles of the widgets the draft gave. */
   widgets: string[];
+  /** The Project Agent may have written the words. */
+  agentText?: boolean;
 }
 
 /** The context of one project that a request may hold. Names and RQL texts only. */
@@ -111,6 +114,8 @@ export type CheckedWidget =
 
 /** What the compile of a widget is checked with: the project's indexed properties and the page's range. */
 export interface CheckOptions {
+  /** What the person or the key that asks may read of captured text. */
+  content: RqlContentAccess;
   now: Date;
   properties: readonly string[];
   range: { from: string; to: string };
@@ -265,6 +270,7 @@ export async function checkCandidate(
   const compiled = await compileRql(candidate.rql, {
     ...(options.project ? { project: options.project } : {}),
     now: options.now,
+    content: options.content,
     window: { from: new Date(options.range.from), to: new Date(options.range.to) },
     console: true,
     properties: { indexed: options.properties },

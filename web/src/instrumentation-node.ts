@@ -58,7 +58,13 @@ export async function registerNodeInstrumentation(
     { SelfTimeSpanProcessor },
     { createTelemetryShutdown, registerTelemetryShutdownHandlers },
     { appRole, consumesKafkaIngest },
-    { FilteredSpanProcessor, isModelCallSpan, resolveRatelExportConfig, sameOrigin },
+    {
+      FilteredSpanProcessor,
+      isModelCallSpan,
+      resolveRatelExportConfig,
+      sameOrigin,
+      selfTelemetryProcessors,
+    },
     { isMcpToolSpan, mcpExportProcessors, resolveMcpExportConfig },
     { editionAnalyticsShutdown },
     { serverTracesProcessor },
@@ -123,16 +129,7 @@ export async function registerNodeInstrumentation(
             }),
           ]
         : []),
-      ...(ratelExport
-        ? [
-            new FilteredSpanProcessor(
-              new BatchSpanProcessor(new OTLPTraceExporter(ratelExport), {
-                exportTimeoutMillis: EXPORT_TIMEOUT_MS,
-              }),
-              isModelCallSpan,
-            ),
-          ]
-        : []),
+      ...selfTelemetryProcessors(ratelExport, isModelCallSpan),
       ...mcpExportProcessors(mcpExport),
     ],
   });

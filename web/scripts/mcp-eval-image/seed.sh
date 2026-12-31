@@ -1,8 +1,9 @@
 #!/bin/bash
 # The build step of the image `evals`: makes both databases, migrates them and seeds the synthetic
 # project Site Copilot, so that each container of an eval starts with the same data.
-# The times of the data count back from the build, or from EVAL_NOW when the build sets it. SEED_TURNS is the
-# number of turns of the seed. `/data/now` keeps the time at the end of the seed.
+# The times of the data count back from EVAL_NOW, which `web/Dockerfile` sets, or from the build when it is
+# empty. SEED_TURNS is the number of turns of the seed. `/data/now` keeps the time at the end of the seed:
+# each container starts at that time.
 set -euo pipefail
 . "$(dirname "$0")/databases.sh"
 "$PG_BIN/initdb" -D /data/postgres -U ratel --auth=trust --encoding=UTF8 --locale=C.UTF-8 --no-sync >/dev/null

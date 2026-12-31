@@ -20,7 +20,8 @@ import type { LibraryEntry } from "./scorer-library";
 /** A sandbox of the project and its ready versions, the newest first. */
 export type SandboxOption = {
   name: string;
-  versions: Array<{ id: string; label: string; params: ParamSpec[] }>;
+  /** `onlyById`: not what "Newest ready version" runs, a person pins it. */
+  versions: Array<{ id: string; label: string; params: ParamSpec[]; onlyById?: true }>;
 };
 
 export type RuntimeDraft =
@@ -116,7 +117,7 @@ export function runtimeParams(ctx: FormContext, runtime: RuntimeDraft): ParamSpe
   const sandbox = ctx.sandboxes.find(({ name }) => name === runtime.sandboxName);
   const version =
     runtime.version === "latest"
-      ? sandbox?.versions[0]
+      ? sandbox?.versions.find(({ onlyById }) => !onlyById)
       : sandbox?.versions.find(({ id }) => id === runtime.version);
   return version?.params ?? [];
 }

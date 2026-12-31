@@ -6,6 +6,9 @@ import { trace } from "@opentelemetry/api";
 import { logs } from "@opentelemetry/api-logs";
 import { resolveConfig } from "@/config";
 import { registerNodeInstrumentation as register } from "@/instrumentation-node";
+import { composition } from "@/lib/composition/ports";
+import { MODEL_CALL_TRACER, setSpanSubject } from "@/lib/contracts/self-telemetry";
+import { MCP_TOOL_TRACER } from "@/lib/mcp/telemetry/export";
 import type { StaticTelemetryEnvironment } from "@/lib/platform/otel/config";
 
 const registerNodeInstrumentation = (
@@ -102,13 +105,16 @@ test("the emergency stop wins over both endpoints", async () => {
   assert.equal(recordingSpan(), false);
 });
 
-test("with both endpoints set the process exports its traces and logs, and the flush sends them", async () => {
+test("with both endpoints set the process exports its traces and logs, and the flush sends them", async (t) => {
   const listeners = signalListeners();
   const environment = {
     OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: `${origin}/v1/traces`,
     OTEL_EXPORTER_OTLP_TRACES_HEADERS: "authorization=Bearer t",
     OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: `${origin}/v1/logs`,
     OTEL_EXPORTER_OTLP_LOGS_HEADERS: "authorization=Bearer l",
+    RATEL_SELF_TELEMETRY_API_KEY: "rtl_test",
+    RATEL_SELF_TELEMETRY_MCP_API_KEY: "rtl_test",
+    RATEL_SELF_TELEMETRY_ENDPOINT: `${origin}/ratel/v1/traces`,
   };
   const flush = await registerNodeInstrumentation(environment, {
     deploymentEnvironment: "staging",
@@ -133,6 +139,20 @@ test("with both endpoints set the process exports its traces and logs, and the f
     })
     .end();
   logs.getLogger("self-telemetry-boot").emit({ body: "boot-test-log" });
+  // An edition's rule, as Cloud has one: both self-telemetry exports ask it.
+  composition.telemetry.organizationsWithExportableText = async () => new Set(["org-text"]);
+  t.after(() => {
+    delete composition.telemetry.organizationsWithExportableText;
+  });
+  for (const tracer of [MODEL_CALL_TRACER, MCP_TOOL_TRACER]) {
+    for (const organizationId of ["org-text", "org-no-text"]) {
+      const span = trace.getTracer(tracer).startSpan(`${tracer} ${organizationId}`, {
+        attributes: { "gen_ai.input.messages": `text of ${organizationId}` },
+      });
+      setSpanSubject(span, { organizationId });
+      span.end();
+    }
+  }
   assert.equal(received.length, 0, "batched, not sent yet");
 
   await flush();
@@ -145,6 +165,13 @@ test("with both endpoints set the process exports its traces and logs, and the f
   );
   assert.doesNotMatch(received.map(({ body }) => body).join(), /one-time-code|sealed-state/);
   assert.ok(logRecords?.body.includes("boot-test-log"));
+  const own = received.filter((request) => request.path === "/ratel/v1/traces");
+  assert.equal(own.length, 2, "one request per export");
+  for (const { body } of own) {
+    assert.match(body, /text of org-text/);
+    assert.match(body, /(model-calls|mcp) org-no-text/, "the span itself is sent");
+    assert.doesNotMatch(body, /text of org-no-text/);
+  }
   for (const request of [traces, logRecords]) {
     assert.ok(request?.body.includes("ratel-platform"), "the resource names this service");
     assert.ok(request?.body.includes("staging"), "and the deployment environment");

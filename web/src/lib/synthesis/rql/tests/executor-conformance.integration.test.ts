@@ -58,7 +58,7 @@ describe("RqlExecutor on ClickHouse", () => {
     text: string,
     options: { timeoutMs?: number; executor?: RqlExecutor } = {},
   ): Promise<RqlRunResult> {
-    const compiled = await compileRql(text, { now: NOW });
+    const compiled = await compileRql(text, { now: NOW, content: "allowed" });
     assert.ok(compiled.ok, JSON.stringify(compiled));
     return runRql(
       compiled,

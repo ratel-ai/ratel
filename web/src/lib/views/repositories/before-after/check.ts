@@ -22,11 +22,14 @@ import { type AgentChange, type AgentFacts, changedAgents } from "./agents";
  * 2. the agents it changes (`agents.ts`, RAT-2216) and the evals it touches (`selectForCommit`);
  *    `none` ends the check as `skipped`. Only a check whose change changes an agent gets a PR
  *    comment (`post.ts`);
+ *    With a version, only the evals of its sandbox and the evals with no sandbox count;
  * 3. the after version: the version of the head commit. Without a ready one the check waits
- *    (`waiting_image`) until `wait_until` (decision image-wait); a push of that commit queues the
- *    job again and the drain step times it out;
- * 4. the before version: the version of the base commit, else the newest ready version of the
- *    default branch;
+ *    (`waiting_image`) until `wait_until` (decision image-wait); a push of that commit renews the
+ *    wait and queues the job again, also when the check is `timed_out` and still the newest one of
+ *    its pull request; the drain step times it out;
+ *    With `Build on Ratel`, the check waits for the build of each agent that the change touches;
+ * 4. the before version, of the same sandbox: the version of the base commit, else the newest
+ *    ready version of the default branch;
  * 5. the runs: the same evals, with their own rows and params, on each version. A finished run
  *    of an eval on the before version is reused.
  * A newer head commit of the same pull request supersedes the check (`skipped`).
@@ -78,6 +81,10 @@ export type CheckSelection = Selection & {
   from: "diff" | "github" | "unknown";
   /** It knew the tools of the head commit's ready version: one made before is made again. */
   withVersion?: boolean;
+  /** The sandbox whose evals it holds; absent when the head commit had no version yet. */
+  sandbox?: string;
+  /** A source build of the same commit that failed: the evals of its agent did not run. */
+  failedBuildId?: string;
   /** The agents the change changes; absent when the change is not known. */
   agents?: AgentChange[];
 };
@@ -135,8 +142,16 @@ export type CheckStore = {
    * when a newer check of the pull request exists: then this one is the one to skip.
    */
   supersede(check: Check): Promise<"current" | "stale">;
-  /** The checks that wait for the image of this commit. */
-  waitingFor(projectId: string, repositoryId: number, sha: string): Promise<Check[]>;
+  /**
+   * Gives the checks of this commit until `waitUntil`: the ones that wait for its image, and the
+   * `timed_out` ones, which wait again, when no newer check of their pull request exists.
+   */
+  renewWait(
+    commit: { projectId: string; repositoryId: number; sha: string },
+    waitUntil: Date,
+  ): Promise<Check[]>;
+  /** Ends a check whose wait is over at `now`. False when it no longer waits, or waits longer. */
+  timeOut(id: string, now: Date, reason: string): Promise<boolean>;
   /** The checks that wait or run, oldest first. */
   active(limit: number): Promise<Check[]>;
   /** The newest check of a pull request: the one its comment shows. */
@@ -152,7 +167,13 @@ export type CommitFacts = {
   diffTruncated: boolean;
 };
 
-export type VersionFacts = { id: string; status: string; tools: string[] };
+export type VersionFacts = {
+  id: string;
+  /** The name of its sandbox. */
+  sandbox: string;
+  status: string;
+  tools: string[];
+};
 
 /** One eval's run as it started, or why it did not. */
 export type StartedRun = { evalId: string; experimentId: string | null; error: string | null };
@@ -180,7 +201,8 @@ export type CheckLink = {
 
 /**
  * How the image of a repository's commit comes: `ci` (`ratel push --ci`), or `ratel_build` with the
- * source build of that commit (null: no build, the change does not touch the agent's folder).
+ * source build of that commit that decides (null: no build, the change touches no agent's folder). A
+ * change can touch more than one agent: a build that still runs comes first, then a failed one.
  */
 export type SourceBuildFacts =
   | { mode: "ci" }
@@ -195,11 +217,21 @@ export type BeforeAfterDeps = {
   checks: CheckStore;
   commits: {
     find(projectId: string, repositoryId: number, sha: string): Promise<CommitFacts | null>;
-    /** The newest ready version of a commit of the branch. */
+    /** Each version of a commit, of any sandbox and status, the newest first. */
+    versionsAt(projectId: string, repositoryId: number, sha: string): Promise<string[]>;
+    /** The ready version that the sandbox has of a commit. */
+    readyVersionAt(
+      projectId: string,
+      repositoryId: number,
+      sha: string,
+      sandbox: string,
+    ): Promise<string | null>;
+    /** The ready version that the sandbox has of the newest commit of the branch with one. */
     newestReadyOnBranch(
       projectId: string,
       repositoryId: number,
       branch: string,
+      sandbox: string,
     ): Promise<string | null>;
   };
   versions: { get(projectId: string, versionId: string): Promise<VersionFacts | null> };
@@ -260,43 +292,50 @@ async function advance(
   }
 
   const head = await deps.commits.find(projectId, key.repositoryId, key.headSha);
-  const known = head !== null && (head.diff !== null || head.diffTruncated);
-  const after = head?.sandboxVersionId
-    ? await deps.versions.get(projectId, head.sandboxVersionId)
-    : null;
-  // The tools the head version declares count too, so a changed tool no eval uses is named.
-  const versionTools = after?.status === "ready" ? after.tools : null;
-  const selection =
-    check.selection &&
-    (check.selection.from !== "unknown" || !known) &&
-    (versionTools === null || check.selection.withVersion)
-      ? check.selection
-      : await select(key, link, head, versionTools, deps);
-  if (selection.mode === "none") return end(deps, check, "skipped", selection.reason, selection);
-
+  const targets = await deps.evals.targets(projectId);
+  const chosen = await chooseVersion(check, link, head, targets, deps);
+  const { after } = chosen;
   const source = deps.sourceBuild
     ? await deps.sourceBuild(projectId, key.repositoryId, key.headSha)
     : ({ mode: "ci" } as const);
+  // One that still runs, of any agent that the change touches: `sourceBuildFacts` gives it first.
+  const building =
+    source.mode === "ratel_build" && source.build && isOpen(source.build) ? source.build : null;
+  const failed =
+    source.mode === "ratel_build" && source.build?.state === "failed" ? source.build : null;
+  const { failedBuildId: _, ...read } = chosen.selection;
+  const selection = failed ? { ...read, failedBuildId: failed.id } : read;
+  if (selection.mode === "none") {
+    // Until each image is ready, an image for another sandbox with evals can still come.
+    const otherCanCome =
+      after !== null &&
+      (building !== null || COMING.includes(after.status)) &&
+      targets.some((one) => !runsOn(one, after.sandbox));
+    if (!otherCanCome) {
+      // The evals that the change touches can be the ones of the agent whose build failed.
+      const other = after !== null && targets.some((one) => !runsOn(one, after.sandbox));
+      if (failed && other) return failedBuild(deps, check, failed, selection);
+      return end(deps, check, "skipped", selection.reason, selection);
+    }
+  }
+
+  if (building) {
+    const reason = `Ratel builds the image of ${short(key.headSha)}`;
+    await deps.checks.update(check.id, {
+      reason,
+      selection,
+      sourceBuildId: building.id,
+      waitUntil: new Date(now.getTime() + SOURCE_BUILD_WAIT_MS),
+    });
+    return { checkId: check.id, state: "waiting_image", reason };
+  }
   if (source.mode === "ratel_build" && after?.status !== "ready") {
     const build = source.build;
     if (!build) {
       const reason = `Ratel has no build of ${short(key.headSha)}`;
       return end(deps, check, "skipped", reason, selection);
     }
-    if (build.state === "failed") {
-      const reason = REASON_TEXT[build.reason ?? "error"];
-      return end(deps, check, "failed", reason, selection, { sourceBuildId: build.id });
-    }
-    if (build.state !== "ready") {
-      const reason = `Ratel builds the image of ${short(key.headSha)}`;
-      await deps.checks.update(check.id, {
-        reason,
-        selection,
-        sourceBuildId: build.id,
-        waitUntil: new Date(now.getTime() + SOURCE_BUILD_WAIT_MS),
-      });
-      return { checkId: check.id, state: "waiting_image", reason };
-    }
+    if (failed) return failedBuild(deps, check, failed, selection);
   }
 
   if (after?.status === "failed") {
@@ -304,14 +343,14 @@ async function advance(
     return end(deps, check, "failed", reason, selection);
   }
   if (after?.status !== "ready") {
-    const reason = `waiting for the image of ${short(key.headSha)}`;
+    const reason = waitingReason(key.headSha);
     await deps.checks.update(check.id, { reason, selection });
     return { checkId: check.id, state: "waiting_image", reason };
   }
 
-  const before = await beforeVersion(key, link, after.id, deps);
+  const before = await beforeVersion(key, link, after, deps);
   if (!before) {
-    const reason = `no ready version of ${short(key.baseSha)} or of ${link.defaultBranch}`;
+    const reason = `no ready version of the sandbox ${after.sandbox} at ${short(key.baseSha)} or on ${link.defaultBranch}`;
     return end(deps, check, "failed", reason, selection);
   }
 
@@ -360,18 +399,88 @@ async function end(
   return { checkId: check.id, state, reason };
 }
 
+/** Ends the check with the reason of a source build that failed. */
+function failedBuild(
+  deps: BeforeAfterDeps,
+  check: Check,
+  build: { id: string; reason: BuildReason | null },
+  selection: CheckSelection,
+) {
+  const reason = REASON_TEXT[build.reason ?? "error"];
+  return end(deps, check, "failed", reason, selection, { sourceBuildId: build.id });
+}
+
+/**
+ * The version after, with the evals that run on it. A commit can have images for more than one
+ * sandbox: the newest one with evals that the change touches, so no other image hides it.
+ */
+async function chooseVersion(
+  check: Check,
+  link: CheckLink,
+  head: CommitFacts | null,
+  targets: readonly EvalTarget[],
+  deps: BeforeAfterDeps,
+): Promise<{ after: VersionFacts | null; selection: CheckSelection }> {
+  const known = head !== null && (head.diff !== null || head.diffTruncated);
+  const versions = head ? await versionsOfHead(check, deps) : [];
+  const newestOfEach = versions.filter(
+    (one, index) => versions.findIndex(({ sandbox }) => sandbox === one.sandbox) === index,
+  );
+  const withEvals = newestOfEach.filter(({ sandbox }) =>
+    targets.some((one) => runsOn(one, sandbox)),
+  );
+  const candidates = withEvals.length > 0 ? withEvals : [versions[0] ?? null];
+  const read = async (after: VersionFacts | null) => {
+    // The tools the head version declares count too, so a changed tool no eval uses is named.
+    const tools = after?.status === "ready" ? after.tools : null;
+    const sandbox = after?.sandbox ?? null;
+    const selection =
+      check.selection &&
+      (check.selection.from !== "unknown" || !known) &&
+      (tools === null || check.selection.withVersion) &&
+      (sandbox === null || check.selection.sandbox === sandbox)
+        ? check.selection
+        : await select(targets, check, link, head, { tools, sandbox }, deps);
+    return { after, selection };
+  };
+  const first = await read(candidates[0]);
+  if (first.selection.mode !== "none") return first;
+  for (const other of candidates.slice(1)) {
+    const next = await read(other);
+    if (next.selection.mode !== "none") return next;
+  }
+  return first;
+}
+
 /**
  * The evals the change touches, from the pushed diff or GitHub's comparison, and the agents it
  * changes. For the agents, a diff too large to push is read from GitHub's comparison.
  */
 async function select(
+  targets: readonly EvalTarget[],
+  key: CheckKey,
+  link: CheckLink,
+  head: CommitFacts | null,
+  version: { tools: readonly string[] | null; sandbox: string | null },
+  deps: BeforeAfterDeps,
+): Promise<CheckSelection> {
+  const { sandbox } = version;
+  const evals = targets.filter((one) => sandbox === null || runsOn(one, sandbox));
+  const selection = await selectAmong(evals, key, link, head, version.tools, deps);
+  if (sandbox === null) return selection;
+  if (evals.length > 0) return { ...selection, sandbox };
+  const reason = `No eval runs: no eval uses the sandbox ${sandbox}.`;
+  return { ...selection, sandbox, mode: "none", reason };
+}
+
+async function selectAmong(
+  evals: EvalTarget[],
   key: CheckKey,
   link: CheckLink,
   head: CommitFacts | null,
   versionTools: readonly string[] | null,
   deps: BeforeAfterDeps,
 ): Promise<CheckSelection> {
-  const evals = await deps.evals.targets(key.projectId);
   const tools = [...new Set([...(versionTools ?? []), ...evals.flatMap((one) => one.tools)])];
   const rest = { tools, evals, traces: [], root: folderOf(link.configPath) };
   const withVersion = versionTools !== null;
@@ -450,24 +559,67 @@ function patchLines(patch: string | undefined, sign: "+" | "-"): string[] {
     .map((line) => line.slice(1));
 }
 
-/** The base commit's ready version, else the newest ready version of the default branch. */
+/** Whether a source build still runs. */
+const isOpen = ({ state }: { state: string }) => state !== "ready" && state !== "failed";
+
+/** The states of a version whose image is not ready yet. */
+const COMING = ["uploading", "uploaded", "preparing"];
+/** An eval with no sandbox runs on each one. */
+const runsOn = (target: EvalTarget, sandbox: string) =>
+  !target.sandbox || target.sandbox === sandbox;
+
+/** The versions of the head commit, the newest first. */
+async function versionsOfHead(
+  key: Pick<CheckKey, "projectId" | "repositoryId" | "headSha">,
+  deps: Pick<BeforeAfterDeps, "commits" | "versions">,
+): Promise<VersionFacts[]> {
+  const ids = await deps.commits.versionsAt(key.projectId, key.repositoryId, key.headSha);
+  const versions = await Promise.all(ids.map((id) => deps.versions.get(key.projectId, id)));
+  return versions.filter((one) => one !== null);
+}
+
+/**
+ * The version of the head commit that a waiting check needs, for the drain step: the newest one of
+ * the sandbox that the check chose, else the newest one. While a source build still runs, its image
+ * counts as `preparing`: the end of the build queues the check.
+ */
+export async function versionToWaitFor(
+  check: Pick<Check, "projectId" | "repositoryId" | "headSha" | "selection">,
+  deps: Pick<BeforeAfterDeps, "commits" | "versions" | "sourceBuild">,
+): Promise<(Pick<VersionFacts, "status"> & { id?: string }) | null> {
+  const source = await deps.sourceBuild?.(check.projectId, check.repositoryId, check.headSha);
+  if (source?.mode === "ratel_build" && source.build && isOpen(source.build)) {
+    return { status: "preparing" };
+  }
+  const versions = await versionsOfHead(check, deps);
+  const chosen = versions.find(({ sandbox }) => sandbox === check.selection?.sandbox);
+  return chosen ?? versions[0] ?? null;
+}
+
+/**
+ * The base commit's ready version, else the newest ready version of the default branch. Both of the
+ * sandbox of the after version.
+ */
 async function beforeVersion(
   key: CheckKey,
   link: CheckLink,
-  afterId: string,
+  after: VersionFacts,
   deps: BeforeAfterDeps,
 ): Promise<string | null> {
-  const base = await deps.commits.find(key.projectId, key.repositoryId, key.baseSha);
-  if (base?.sandboxVersionId && base.sandboxVersionId !== afterId) {
-    const version = await deps.versions.get(key.projectId, base.sandboxVersionId);
-    if (version?.status === "ready") return version.id;
-  }
+  const base = await deps.commits.readyVersionAt(
+    key.projectId,
+    key.repositoryId,
+    key.baseSha,
+    after.sandbox,
+  );
+  if (base && base !== after.id) return base;
   const newest = await deps.commits.newestReadyOnBranch(
     key.projectId,
     key.repositoryId,
     link.defaultBranch,
+    after.sandbox,
   );
-  return newest && newest !== afterId ? newest : null;
+  return newest && newest !== after.id ? newest : null;
 }
 
 async function startRuns(
@@ -511,3 +663,20 @@ async function startRuns(
 const folderOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 
 export const short = (sha: string) => sha.slice(0, 7);
+
+export const waitingReason = (sha: string) => `waiting for the image of ${short(sha)}`;
+
+/**
+ * Why a check with no image timed out, in the words of the console, of MCP and of the PR comment.
+ * A CI that sends images only for some files sends none for the other changes.
+ */
+export const noImageReason = (commit: string) =>
+  `no image of ${commit} arrived in ${IMAGE_WAIT_MS / 60_000} minutes. This is normal when your CI sends images only for some files. The evals start if one arrives while this is the newest commit`;
+
+/** Why a check whose image arrived timed out. */
+export const notPreparedReason = (commit: string) =>
+  `Ratel did not prepare the image of ${commit} in time. Push it again to start the evals`;
+
+/** Why a check of a `Build on Ratel` agent timed out. */
+export const noBuildReason = (commit: string) =>
+  `the build on Ratel of ${commit} did not get ready in time, so Ratel ran nothing`;

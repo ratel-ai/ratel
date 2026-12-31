@@ -1,9 +1,12 @@
 import { getConfig } from "@/config";
+import { withAgentText } from "@/lib/contracts/self-telemetry";
 import { getDb } from "@/lib/platform/db/client";
 import { deploymentEnvironment } from "@/lib/platform/environment";
 import { getLogger } from "@/lib/platform/logger";
+import { withProjectLogContext } from "@/lib/platform/project-log-context";
 import { providersForProject } from "@/lib/platform/provider-routing";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
+import type { RqlContentAccess } from "@/lib/synthesis/rql/compile";
 import type { DashboardsDb } from "@/lib/views/dashboards/store";
 import { loadAskContext } from "./context";
 import {
@@ -42,6 +45,8 @@ export interface DraftAsk {
   /** The person, or `project:<id>` for an API key. */
   actor: string;
   surface: "console" | "mcp";
+  /** What the actor may read of captured text: a widget on it is drafted only with the access. */
+  content: RqlContentAccess;
   target: AskTarget;
   /** The dashboard of a widget ask; null for a new dashboard. */
   dashboardId: string | null;
@@ -137,6 +142,7 @@ export async function draftWidgets(ask: DraftAsk, deps: DraftDeps = {}): Promise
 
   const check: CheckOptions = {
     now,
+    content: ask.content,
     properties: context.properties,
     range,
     project: ask.projectId,
@@ -146,7 +152,11 @@ export async function draftWidgets(ask: DraftAsk, deps: DraftDeps = {}): Promise
   let failed = false;
   const call = async (sent: typeof request) => {
     try {
-      const answer = await model.complete(sent);
+      const complete = () => withProjectLogContext(ask.projectId, () => model.complete(sent));
+      // An earlier ask of the project's agent is in the request.
+      const answer = await (context.earlierAsks.some((earlier) => earlier.agentText)
+        ? withAgentText(complete)
+        : complete());
       usd += askCallUsd(model.model, answer.usage);
       tokens.inputTokens += answer.usage.inputTokens;
       tokens.outputTokens += answer.usage.outputTokens;
