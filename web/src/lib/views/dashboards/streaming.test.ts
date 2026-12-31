@@ -19,7 +19,11 @@ const TIME = dashboardTimeWindow({ range: "7d" }, null, new Date("2026-11-24T12:
 /** A dashboard streams: its frame and widget slots first, then each widget as its read ends. */
 
 const AT = "2026-11-24T12:00:00.000Z";
-const SCOPE = { since: new Date("2026-11-17T12:00:00.000Z"), until: new Date(AT) };
+const SCOPE = {
+  content: "allowed" as const,
+  since: new Date("2026-11-17T12:00:00.000Z"),
+  until: new Date(AT),
+};
 const widget = (id: string, title: string, x: number): DashboardWidget => ({
   id,
   ...formWidget(formOf(metricQuery("cost", "sum")), "number"),

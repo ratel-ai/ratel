@@ -41,7 +41,7 @@ export const getOverviewSetup = cache((projectId: string) => setupFor(projectId)
 /** Where the page reads: one object per request, which keys the shared reads below. */
 const atFor = cache(async (projectId: string, window: OverviewWindow): Promise<OverviewAt> => {
   const { project, organization } = await requireProjectScope(projectId);
-  return overviewAt({ project, organization, window, now: requestNow() });
+  return overviewAt({ project, organization, content: "allowed", window, now: requestNow() });
 });
 
 const tracesFor = cache((at: OverviewAt) => readSharedTraces(at));

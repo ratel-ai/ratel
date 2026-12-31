@@ -26,7 +26,11 @@ import "@/lib/views/scorers/metrics";
  * o1 the other project: plan secret, user u9, session s9, task checkout of its own, US
  */
 
-const SCOPE = { since: new Date("2026-11-02T00:00:00Z"), until: new Date("2026-11-03T00:00:00Z") };
+const SCOPE = {
+  content: "allowed" as const,
+  since: new Date("2026-11-02T00:00:00Z"),
+  until: new Date("2026-11-03T00:00:00Z"),
+};
 const SEARCHED = { name: "Searched", condition: { type: "tool", name: "search" } } as const;
 const NO_ERROR = { name: "No error", condition: { type: "no_error" } } as const;
 

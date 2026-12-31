@@ -65,6 +65,9 @@ reply. A benchmark on the local demo databases showed:
    `reply_contradicts_result` and `unknown_reference` show as not checked. The answer group is not
    checked without content or replies. The page calls an agent trustworthy only when every kind was
    checked and at least half of the newest 100 turns with a tool call carry a reply in words.
+   Whether a project sends it is read from the window's newest 500 captured model calls
+   (`COVERAGE_EVENTS`): each check opens a call's whole message text, and a whole window took up
+   to 16 s.
 10. **A benchmark test guards recall and precision.** `benchmark.test.ts` runs the Site Copilot
     plan through the reading in memory. It requires at least 45 of the 56 planted hallucinations
     found by a kind that says what is wrong, a floor per planted kind, at least 16 corrected answers, and at most 5 findings on

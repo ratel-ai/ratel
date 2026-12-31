@@ -1,0 +1,1 @@
+ALTER TABLE "code_agents" ADD COLUMN "model_facts" jsonb;

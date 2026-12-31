@@ -65,7 +65,11 @@ test("each example of the description and of its functions compiles", async () =
     ...schema.examples.map((example) => example.rql),
     ...schema.functions.map((fn) => fn.example),
   ]) {
-    const result = await compileRql(query, { now: NOW, properties: { indexed: ["organization"] } });
+    const result = await compileRql(query, {
+      now: NOW,
+      content: "allowed",
+      properties: { indexed: ["organization"] },
+    });
     assert.ok(result.ok, `${query}: ${result.ok ? "" : result.error.message}`);
   }
 });

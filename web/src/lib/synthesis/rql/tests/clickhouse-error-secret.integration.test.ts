@@ -95,7 +95,10 @@ function textsOf(error: unknown, depth = 0): string[] {
 
 /** One run of `runRql` on the executor. */
 async function run(executor: RqlExecutor): Promise<RqlRunResult> {
-  const compiled = await compileRql("select trace_id from traces", { now: new Date() });
+  const compiled = await compileRql("select trace_id from traces", {
+    now: new Date(),
+    content: "allowed",
+  });
   assert.ok(compiled.ok);
   return runRql(
     compiled,
@@ -147,7 +150,10 @@ for (const [name, change] of Object.entries(FAILURES)) {
 }
 
 async function execution() {
-  const compiled = await compileRql("select trace_id from traces", { now: new Date() });
+  const compiled = await compileRql("select trace_id from traces", {
+    now: new Date(),
+    content: "allowed",
+  });
   assert.ok(compiled.ok);
   return {
     query: compiled.query,

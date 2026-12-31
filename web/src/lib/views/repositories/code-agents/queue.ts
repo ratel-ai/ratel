@@ -9,8 +9,8 @@ type Db = Pick<ReturnType<typeof getDb>, "select" | "insert" | "update">;
 
 /**
  * Queues the detection of a repository's code agents, once: a detection of the same repository
- * that still waits takes the new commit instead of a second job. Each detection is model calls
- * the customer pays for, and a burst of pushes must not pay for each. The project's running cap
+ * that still waits takes the new commit instead of a second job. A detection can be model calls
+ * Ratel pays for, and a burst of pushes must not pay for each. The project's running cap
  * runs its jobs one at a time, so the latest commit is the last one written.
  */
 export async function queueDetection(

@@ -83,7 +83,8 @@ export async function loadIncidentChart(
   const result = await runQuery(
     incident.projectId,
     formQuery(series, "line", bucket),
-    { since, until },
+    // The page is a signed-in member's.
+    { since, until, content: "allowed" },
     RQL_ONLY,
   );
   return { result: formAsMetric(result, series, "line", { since, until }), since, until };
@@ -101,5 +102,10 @@ export async function loadIncidentMatches(
   if (!text) return null;
   const since = new Date(page.window.from);
   const until = new Date(page.window.to);
-  return runQuery(page.incident.projectId, sqlWidgetQuery(text), { since, until }, RQL_ONLY);
+  return runQuery(
+    page.incident.projectId,
+    sqlWidgetQuery(text),
+    { since, until, content: "allowed" },
+    RQL_ONLY,
+  );
 }

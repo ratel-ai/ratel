@@ -5,7 +5,9 @@ import {
   MEASURE_IDS,
   MEASURES,
   type MeasureId,
+  type Query,
 } from "@/lib/contracts/query";
+import type { RqlContentAccess } from "@/lib/synthesis/rql/domain/content-access";
 import type { TraceFilter } from "@/lib/synthesis/traces/trace-filters";
 
 /**
@@ -58,6 +60,19 @@ export interface QueryScope extends QueryWindow {
    */
   purpose?: "alert" | "agent";
 }
+
+/**
+ * The scope of a query that can be RQL text (kind sql): it also says what the reader may read of
+ * captured text. Required, so that a new path cannot forget it.
+ */
+export interface SqlScope extends QueryScope {
+  content: RqlContentAccess;
+}
+
+/** The scope a query of this kind runs under. */
+export type ScopeOf<Q extends Query> = [Extract<Q, { kind: "sql" }>] extends [never]
+  ? QueryScope
+  : SqlScope;
 
 /** The groups kept in a grouped result. */
 export const METRIC_GROUP_LIMIT = 10;
