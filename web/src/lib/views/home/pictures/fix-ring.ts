@@ -1,5 +1,5 @@
 import type { NeedsYouCard } from "../needs-you";
-import type { RingCase } from "./ring";
+import { type RingCase, TICKS } from "./ring";
 
 /** The ring of a test, from its counts. Apart from the other pictures: an MCP App view has only it. */
 
@@ -30,4 +30,26 @@ export function ringOf({
     (_, index): RingCase => (index < helped ? "fixed" : index < passed ? "pass" : "fail"),
   );
   return { kind: "ring", cases, passed, fixed: helped };
+}
+
+type Test = NonNullable<NonNullable<NeedsYouCard["fix"]>["eval"]>;
+
+/**
+ * The place in the ring of a case that the card names, from its place in `cells`. The two orders are not
+ * the same: the cells start with the cases that regressed, which do not pass, and they are only the
+ * first ones. Null for a case that is not in the cells, or when a mark stands for more than one case.
+ */
+export function moonOfCase(
+  { cells, after, total, fixed }: Pick<Test, "cells" | "after" | "total" | "fixed">,
+  index: number,
+): number | null {
+  const cell = cells[index];
+  const ring = ringOf({ passed: after, total, fixed: fixed ?? 0 });
+  if (!cell || !ring || total > TICKS) return null;
+  const moonOf = (state: Test["cells"][number]["state"]): RingCase =>
+    state === "fixed" || state === "pass" ? state : "fail";
+  const moon = moonOf(cell.state);
+  const order = cells.slice(0, index).filter(({ state }) => moonOf(state) === moon).length;
+  const place = ring.cases.indexOf(moon) + order;
+  return ring.cases[place] === moon ? place : null;
 }
