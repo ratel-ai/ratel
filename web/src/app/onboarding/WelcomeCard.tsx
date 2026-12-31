@@ -20,6 +20,7 @@ import {
   useActionState,
   useEffect,
   useId,
+  useRef,
   useState,
   useTransition,
 } from "react";
@@ -35,6 +36,7 @@ import { projectRoot } from "@/lib/console/navigation";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
 import type { SetupCount } from "@/lib/console/onboarding/plan/setup";
 import { foldInto } from "./fold";
+import { submitProject } from "./submit-project";
 
 /* Only the look `deck` loads these, with their styles. */
 const SetupPage = dynamic(() => import("./SetupPage").then((module) => module.SetupPage));
@@ -90,28 +92,40 @@ export function WelcomeCard({
   // Held here, not by the form: a form action resets its fields, and an error must keep them.
   const [workspace, setWorkspace] = useState(workspaceName ?? "");
   const [name, setName] = useState("");
-  const [state, action] = useActionState<CreateProjectState, FormData>(createProjectAction, null);
-  const [pending, startCreate] = useTransition();
-
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   // The project exists: its Overview takes over. The key goes with the person in this tab's
   // memory, for the traces card to show where a way needs it.
-  const created = state?.ok ? state : null;
-  useEffect(() => {
-    if (!created) return;
-    freshKeys.keep(created.id, { apiKey: created.apiKey, keyRevealable: created.keyRevealable });
-    const go = () => router.replace(projectRoot(created.id));
+  const open = (projectId: string) => {
+    const go = () => router.replace(projectRoot(projectId));
     if (deck) foldInto(go);
     else go();
-  }, [created, router, deck]);
+  };
+  const [state, create] = useActionState<CreateProjectState, FormData>(
+    (before, data) =>
+      submitProject(data, {
+        create: (values) => createProjectAction(before, values),
+        keep: freshKeys.keep,
+        isHere: () => here.current,
+        open,
+      }),
+    null,
+  );
+  const [pending, startCreate] = useTransition();
   // Until the Overview is there the card stays as it is, its button busy.
-  const busy = pending || created !== null;
+  const busy = pending || state?.ok === true;
   const first = organization?.isFirstProject ?? true;
   // Not `action`: React would reset the fields of the edition, which are its own.
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
     const data = new FormData(event.currentTarget);
-    startCreate(() => action(data));
+    startCreate(() => create(data));
   };
   const organizationId = organization ? (
     <input type="hidden" name="organizationId" value={organization.id} />
@@ -175,7 +189,7 @@ export function WelcomeCard({
         {state.error}
       </p>
     ) : null;
-  const create = (
+  const submit = (
     <Button type="submit" variant="primary" className="rounded-full" loading={busy}>
       Create project
     </Button>
@@ -205,7 +219,7 @@ export function WelcomeCard({
                 {fields}
                 {problem}
                 <div className="setup-form-actions">
-                  {create}
+                  {submit}
                   {seeHow}
                 </div>
               </form>
@@ -237,7 +251,7 @@ export function WelcomeCard({
         actions={
           <div className="flex w-full items-center justify-between gap-2 py-2">
             <span className="-ml-2.5">{seeHow}</span>
-            {create}
+            {submit}
           </div>
         }
       >

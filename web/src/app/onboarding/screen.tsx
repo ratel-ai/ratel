@@ -8,6 +8,7 @@ import { setupCardId } from "@/lib/agents/cards/setup";
 import { composition } from "@/lib/composition";
 import type { SetupCount, SetupStep } from "@/lib/console/onboarding/plan/setup";
 import type { CardLook } from "@/lib/contracts/card-look";
+import { FreshVisit } from "./FreshVisit";
 import { WelcomeCard } from "./WelcomeCard";
 
 /** Only the look `deck` loads it, with its styles. */
@@ -47,7 +48,7 @@ export async function onboardingScreen({
     total: progress.total,
     mood: "night",
   } as const;
-  const editionCard = (
+  const stepCard = step.edition ? (
     <EditionCard
       parts={ui?.OnboardingCards?.[step.id]}
       props={{
@@ -59,8 +60,7 @@ export async function onboardingScreen({
       }}
       card={card}
     />
-  );
-  const welcomeCard = (
+  ) : (
     <WelcomeCard
       {...form}
       card={card}
@@ -76,7 +76,9 @@ export async function onboardingScreen({
   const page =
     look === "deck" ? (
       <CardLookProvider look={look}>
-        {step.edition ? <SetupPage progress={progress}>{editionCard}</SetupPage> : welcomeCard}
+        <FreshVisit>
+          {step.edition ? <SetupPage progress={progress}>{stepCard}</SetupPage> : stepCard}
+        </FreshVisit>
       </CardLookProvider>
     ) : (
       <main className="relative flex min-h-dvh flex-col bg-app text-fg">
@@ -87,11 +89,13 @@ export async function onboardingScreen({
         </p>
         <div className="relative flex w-full flex-1 flex-col justify-center px-4 py-8 sm:px-8">
           <CardLookProvider look={look}>
-            {step.edition ? (
-              <div className="mx-auto w-full max-w-[1120px]">{editionCard}</div>
-            ) : (
-              welcomeCard
-            )}
+            <FreshVisit>
+              {step.edition ? (
+                <div className="mx-auto w-full max-w-[1120px]">{stepCard}</div>
+              ) : (
+                stepCard
+              )}
+            </FreshVisit>
           </CardLookProvider>
         </div>
       </main>
