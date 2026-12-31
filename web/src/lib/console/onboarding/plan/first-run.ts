@@ -26,7 +26,7 @@ export function firstRunWords({ run, steps, moreSteps }: FirstRun): OnboardingCa
       ...words,
       pose: "tangled",
       title: `Your first run failed after ${took}`,
-      text: `${cause ? `${cause.name} returned an error. ` : ""}I can add a dashboard that shows failures as more runs arrive.`,
+      text: `${cause ? `${nameOf(cause)} returned an error. ` : ""}I can add a dashboard that shows failures as more runs arrive.`,
     };
   }
   // Without the run itself, which is the first row.
@@ -43,3 +43,11 @@ export function firstRunWords({ run, steps, moreSteps }: FirstRun): OnboardingCa
     text: `${came} I can add a dashboard that follows your next runs.`,
   };
 }
+
+/**
+ * The name of a search is what an end user searched. These words also go to an API key and to the
+ * project agent over MCP, with no check of the content permission (`mcp/operations/content-access.ts`),
+ * so they say only what the step was. A member reads the search in the steps beside the card.
+ */
+const nameOf = ({ kind, name }: FirstRun["steps"][number]) =>
+  kind === "search" ? "A search" : name;

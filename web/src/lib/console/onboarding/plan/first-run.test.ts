@@ -5,10 +5,10 @@ import { firstRunWords } from "./first-run";
 
 type Run = Extract<CardEvidenceData, { kind: "run" }>;
 
-const step = (name: string, failed = false): EvidenceStep => ({
+const step = (name: string, failed = false, kind: EvidenceStep["kind"] = "tool"): EvidenceStep => ({
   id: name,
   name,
-  kind: "tool",
+  kind,
   failed,
   depth: 1,
   durationMs: 100,
@@ -50,4 +50,12 @@ test("the first run's card says what the run was, and never more", () => {
   );
   assert.match(said({ failed: true }, [step("agent", true)]), /after 1\.2 s\. I can add/);
   assert.doesNotMatch(said({ incomplete: true }), /1\.2/, "no time before the run ends");
+});
+
+test("the card never repeats what an end user searched: an API key with no content permission reads it too", () => {
+  const search = step("“where is my order 4417”", true, "search");
+  assert.match(
+    said({ failed: true }, [step("agent", true), step("answer", true), search]),
+    /^Your first run failed after 1\.2 s\. A search returned an error\. I can add/,
+  );
 });
