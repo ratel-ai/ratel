@@ -16,8 +16,9 @@ export const PANEL_WAIT_MS = 1_000;
 
 /**
  * The agent's panel for the widgets that come with it. One that is not read in time does not hold
- * them: it then comes on its own. In the look `deck` each of its states has the same height, so its
- * room stays free and the widgets do not move; in the look `plain` it moves them.
+ * them: it then comes on its own. In the look `deck` the cards, the setup and the quiet state
+ * have the same height, so their room stays free and the widgets do not move. In the look `plain` it
+ * moves them.
  */
 export function panelInTime(panel: Promise<Panel>, look: Promise<CardLook>): Promise<Panel> {
   let timer: NodeJS.Timeout | undefined;
