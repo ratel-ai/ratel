@@ -43,9 +43,8 @@ export function evalRunsLane(deps: EvalRunsLaneDeps): WorkerLane {
   const restsUntil = new Map<string, number>();
 
   const hasLoop = (ofProject: ReadonlySet<string>) => {
-    if (ofProject.size !== 1) return ofProject.size === 0;
-    const second = [...busy.values()].filter(({ size }) => size > 1).length;
-    return second < SECOND_RUN_LOOPS;
+    if (ofProject.size === 0) return true;
+    return [...busy.values()].filter(({ size }) => size > 1).length < SECOND_RUN_LOOPS;
   };
 
   const step = async (run: OpenRun, deadline: Date) => {
