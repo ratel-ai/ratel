@@ -17,7 +17,7 @@ import type { McpAuthContext } from "@/lib/mcp/auth";
 import { isStatementTimeout, McpOperationError } from "@/lib/mcp/errors";
 import { getLogger } from "@/lib/platform/logger";
 import { MCP_TOOL_TRACER } from "./export";
-import { mcpClientName, mcpCredentialId, mcpSessionId } from "./session";
+import { mcpCallerName, mcpCredentialId, mcpSessionId } from "./session";
 
 /**
  * One MCP tool call as one `execute_tool` span, the span the Ratel SDK makes
@@ -104,7 +104,7 @@ async function startToolSpan(call: McpToolCall, deps: McpToolTelemetryDeps): Pro
   if (isSelfTelemetryProject(call.projectId)) return null;
   try {
     const headers = await readHeaders(deps);
-    const client = mcpClientName(headers);
+    const client = mcpCallerName(call.auth, headers);
     const session = mcpSessionId(headers, mcpCredentialId(call.auth), client, deps.now());
 
     const span = deps.tracer().startSpan(`${EXECUTE_TOOL} ${call.toolName}`, {

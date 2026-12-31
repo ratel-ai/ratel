@@ -115,6 +115,12 @@ export interface McpOperation<Schema extends AnyParamsSchema = AnyParamsSchema> 
   title: string;
   /** One or two sentences. Keyword-rich: `search_operations` matches on it. */
   description: string;
+  /**
+   * What Ratel's own agents need before their first call, such as the tables of a query language.
+   * Their search gives it with the operation, one time in each run (`agents/tools/toolset.ts`). It
+   * is not in the description: every MCP client would pay for it, and the search would rank by it.
+   */
+  guide?: () => string;
   /** Extra discovery terms that do not belong in the prose description. */
   keywords?: readonly string[];
   scope: OperationScope;
