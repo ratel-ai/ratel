@@ -9,7 +9,7 @@ import {
 import type { ThreadStore } from "@/lib/agents/threads/store";
 import { type AgentThread, messagePage } from "@/lib/agents/threads/types";
 import { getLogger } from "@/lib/platform/logger";
-import { projectAgentSystemPrompt } from "./prompt";
+import { projectAgentSystemPrompt } from "./prompts/system";
 import type { RunDeps } from "./run";
 
 /**

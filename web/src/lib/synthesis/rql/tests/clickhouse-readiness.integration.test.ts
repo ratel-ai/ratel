@@ -156,7 +156,10 @@ test("RQL without CLICKHOUSE_RQL_PASSWORD fails with rql_unavailable, which name
   delete process.env.CLICKHOUSE_RQL_PASSWORD;
   resetConfigForTests();
   try {
-    const compiled = await compileRql("select count(*) from traces", { now: new Date() });
+    const compiled = await compileRql("select count(*) from traces", {
+      now: new Date(),
+      content: "allowed",
+    });
     assert.ok(compiled.ok, JSON.stringify(compiled));
     const result = await runRql(
       compiled,

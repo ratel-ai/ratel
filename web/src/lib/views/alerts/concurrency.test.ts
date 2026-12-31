@@ -118,6 +118,7 @@ test("creates of destinations at the same time never pass their limit", {
 
 function destinationDeps(db: store.AlertsDb): DestinationActionDeps {
   return {
+    content: "allowed",
     getSession: async () => ({ user: { id: "u", externalId: "ext" } }),
     findProjectScope: async (id: string) => ({ project: { id }, organization: { id } }),
     isRestricted: async () => false,
@@ -141,6 +142,7 @@ function destinationDeps(db: store.AlertsDb): DestinationActionDeps {
 
 function deps(db: store.AlertsDb): AlertActionDeps {
   return {
+    content: "allowed",
     getSession: async () => ({ user: { id: "u", externalId: "ext" } }),
     findProjectScope: async (id) => ({ project: { id }, organization: { id: PROJECT } }),
     isRestricted: async () => false,

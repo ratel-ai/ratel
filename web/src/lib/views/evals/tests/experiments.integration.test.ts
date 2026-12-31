@@ -978,6 +978,33 @@ test("two processes start each trial one time", async () => {
   assert.equal(t.started.length, 3);
 });
 
+test("the newest ready version of a start is never one of a pull request", async () => {
+  const t = await setup();
+  await t.addCase("one");
+  const pullRequest = {
+    ...VERSION,
+    id: OTHER_PROJECT_ID,
+    origin: { branch: "fix/refund", pullRequest: 12, pullRequestTitle: null },
+    onlyById: true,
+  };
+  t.setVersions([pullRequest, VERSION]);
+  assert.equal((await t.start()).sandboxVersionId, VERSION.id);
+  t.setVersions([pullRequest]);
+  const refused = await startExperiment(
+    SUBJECT,
+    {
+      mayCopyContent: true,
+      sandboxVersion: "latest",
+      trialsPerCase: 1,
+      params: {},
+      startedBy: "u",
+    },
+    t.deps,
+  );
+  assert.ok(!refused.ok);
+  assert.match(refused.message, /No sandbox has a ready version of the default branch/);
+});
+
 test("refusals of a start", async () => {
   const t = await setup();
   const start = (sandboxVersion = "latest", trialsPerCase = 3) =>

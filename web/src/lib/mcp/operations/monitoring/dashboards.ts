@@ -23,6 +23,7 @@ import {
   queryRefusal,
   refusal,
   required,
+  rqlContent,
 } from "@/lib/mcp/operations/monitoring/deps";
 import {
   cappedResult,
@@ -245,7 +246,7 @@ export function dashboardReadOperations(
         const { projectId } = caller;
         if (params.as === "sql") return editAsSql(deps, params);
         const sql = loneSql(params);
-        if (sql) return sqlAnswer(deps, caller, sql, params);
+        if (sql) return sqlAnswer(deps, ctx, sql, params);
         const panels = askedPanels(params);
         const filter = parsedFilters(params.filters);
         const tooLong = filtersProblem(
@@ -254,8 +255,11 @@ export function dashboardReadOperations(
         );
         if (tooLong) throw invalidParams(tooLong, [{ path: "filters", message: tooLong }]);
         const window = resolveWindow(params, QUERY_WINDOW, deps.now());
+        const content = await rqlContent(ctx, deps);
         const results = await Promise.all(
-          panels.map(({ query }) => deps.runQuery(projectId, query, { ...window, filter })),
+          panels.map(({ query }) =>
+            deps.runQuery(projectId, query, { ...window, filter, content }),
+          ),
         ).catch((error: unknown) => {
           throw queryRefusal(error);
         });
@@ -379,7 +383,7 @@ export function dashboardReadOperations(
             ? loadWidgets(
                 projectId,
                 dashboard.widgets,
-                { ...window, filter: dashboard.filters },
+                { ...window, filter: dashboard.filters, content: await rqlContent(ctx, deps) },
                 deps.loadWidget,
               )
             : dashboard.widgets.map(() => null),
@@ -703,14 +707,20 @@ function loneSql(params: QueryParams): SqlQuery | undefined {
 /** A query of kind sql: its table, with the errors of RQL. */
 async function sqlAnswer(
   deps: MonitoringDeps,
-  { projectId }: MonitoringCaller,
+  ctx: OperationContext,
   query: SqlQuery,
   params: QueryParams,
 ) {
+  const { projectId } = ctx;
   const window = resolveWindow(params, SQL_WINDOW, deps.now());
   const filter = parsedFilters(params.filters);
   const result = await deps
-    .runQuery(projectId, query, { since: window.since, until: window.until, filter })
+    .runQuery(projectId, query, {
+      since: window.since,
+      until: window.until,
+      filter,
+      content: await rqlContent(ctx, deps),
+    })
     .catch((error: unknown) => {
       throw queryRefusal(error);
     });

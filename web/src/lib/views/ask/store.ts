@@ -265,6 +265,7 @@ export async function listEarlierAsks(
 ): Promise<EarlierAsk[]> {
   const rows = await db
     .select({
+      actor: askRequests.actor,
       target: askRequests.target,
       words: askRequests.words,
       outcome: askRequests.outcome,
@@ -283,11 +284,13 @@ export async function listEarlierAsks(
     )
     .orderBy(desc(askRequests.createdAt), desc(askRequests.id))
     .limit(limit);
-  return rows.map(({ target, words, outcome, draft }) => ({
+  return rows.map(({ actor: by, target, words, outcome, draft }) => ({
     target: target as AskTarget,
     words,
     outcome,
     widgets: (draft?.widgets ?? []).map(({ title }) => title),
+    // The project's identity is an API key's and the Project Agent's.
+    ...(by.startsWith("project:") ? { agentText: true } : {}),
   }));
 }
 

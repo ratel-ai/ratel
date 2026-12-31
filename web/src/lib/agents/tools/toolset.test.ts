@@ -84,6 +84,16 @@ async function invoke(
   return invokeTool.execute({ toolId, args }, { toolCallId: "c1", messages: [], context: {} });
 }
 
+async function searchHits(toolset: Awaited<ReturnType<typeof buildAgentToolset>>, query: string) {
+  const search = toolset.tools[SEARCH_CAPABILITIES_ID];
+  assert.ok(search?.execute);
+  const result = (await search.execute(
+    { query },
+    { toolCallId: "c0", messages: [], context: {} },
+  )) as { tools: { groups: Array<{ hits: Array<{ toolId: string; guide?: string }> }> } };
+  return result.tools.groups.flatMap((group) => group.hits);
+}
+
 test("the toolset holds only what the identity may use: no app-only, organization-wide or person-only tool", async () => {
   const toolset = await buildAgentToolset({ auth }, fakeDeps());
   assert.deepEqual([...toolset.registry.keys()].sort(), [
@@ -205,6 +215,39 @@ test("the toolset is a Ratel SDK catalog: a search query finds the named operati
   )) as { tools: { groups: Array<{ hits: Array<{ toolId: string }> }> } };
   const ids = result.tools.groups.flatMap((group) => group.hits.map((hit) => hit.toolId));
   assert.equal(ids[0], "list_failed_traces");
+});
+
+test("the first search that finds an operation with a guide gives the guide, and later ones do not", async () => {
+  const guided: McpOperation = { ...listFailures, guide: () => "The columns are a and b." };
+  const deps = { ...fakeDeps(), operations: () => [guided, createAlert] };
+  const guidesOf = async (toolset: Awaited<ReturnType<typeof buildAgentToolset>>, query: string) =>
+    (await searchHits(toolset, query)).flatMap((hit) =>
+      hit.guide ? [[hit.toolId, hit.guide]] : [],
+    );
+
+  const toolset = await buildAgentToolset({ auth }, deps);
+  assert.deepEqual(await guidesOf(toolset, "webhook alert rule"), []);
+  assert.deepEqual(await guidesOf(toolset, "failed traces"), [
+    ["list_failed_traces", "The columns are a and b."],
+  ]);
+  assert.deepEqual(await guidesOf(toolset, "failed traces"), []);
+  // Each run has its own toolset, and starts with no guide.
+  assert.equal(
+    (await guidesOf(await buildAgentToolset({ auth }, deps), "failed traces")).length,
+    1,
+  );
+});
+
+test("over the real operations, the agent has the RQL guide when it finds run_rql", async () => {
+  const toolset = await buildAgentToolset({ auth }, { evalsEnabled: async () => false });
+  const hits = await searchHits(toolset, "run an RQL query over traces");
+  const guide = hits.find((hit) => hit.toolId === "run_rql")?.guide ?? "";
+  assert.match(guide, /^- events\(trace_id, /m);
+  assert.match(guide, /The time now is \d{4}-/);
+  assert.deepEqual(
+    hits.filter((hit) => hit.guide).map((hit) => hit.toolId),
+    ["run_rql"],
+  );
 });
 
 test("over the real operations, a search for failed traces finds a trace read operation", async () => {

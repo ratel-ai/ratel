@@ -10,6 +10,7 @@ import { ConsoleHeader } from "@/components/console/shell/ConsoleHeader";
 import { loadPanelTurn } from "@/components/console/turn-panel/load";
 import { insightsCrumbs } from "@/lib/console/crumbs";
 import { getProjectScope } from "@/lib/console/scope/project-scope";
+import { timed } from "@/lib/contracts/timing-spans";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -120,7 +121,10 @@ async function HallucinationsBody({ projectId, searchParams }: At) {
       operation: "hallucinations_page",
       distinctId: `project:${project.id}`,
       fallback: unavailableHallucinationsPage(project.id, windowDays, query),
-      load: () => loadHallucinationsPage({ projectId: project.id, windowDays, query, now }),
+      load: () =>
+        timed("hallucinations.page", () =>
+          loadHallucinationsPage({ projectId: project.id, windowDays, query, now }),
+        ),
     }),
     loadPanelTurn({
       projectId: project.id,

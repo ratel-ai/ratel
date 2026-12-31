@@ -14,7 +14,7 @@ import {
   stepFlowQuery,
 } from "@/lib/contracts/query";
 import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
-import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
+import type { SqlScope } from "@/lib/synthesis/metrics/catalog";
 import {
   type MetricsDb,
   metricSeams,
@@ -39,7 +39,11 @@ import { createProcessRqlClickHouse, type RqlTestClickHouse } from "./clickhouse
 const NOW = new Date();
 const HOUR = 3_600_000;
 /** Three days: the trace of two days ago is in it, and outside the default RQL window of 24 hours. */
-const SCOPE: QueryScope = { since: new Date(NOW.getTime() - 72 * HOUR), until: NOW };
+const SCOPE: SqlScope = {
+  content: "allowed",
+  since: new Date(NOW.getTime() - 72 * HOUR),
+  until: NOW,
+};
 
 /** Each kind but `sql`, with a query, the part of its result that reads the seed, and its value. */
 const OTHER_KINDS: [QueryKind, Query, (result: QueryResult) => unknown, unknown][] = [

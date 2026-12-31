@@ -155,7 +155,7 @@ test("a value with a method comes back as its data", async () => {
 
 test("a statement of another kind is refused by its kind", async () => {
   const result = await fromThread(
-    compileRql("set local search_path to pg_catalog, public", { now: NOW }),
+    compileRql("set local search_path to pg_catalog, public", { now: NOW, content: "allowed" }),
   );
   assert.ok(!result.ok);
   assert.equal(result.error.code, "not_a_select");
@@ -297,7 +297,7 @@ test("the compile of a project over its budget is rql_busy with when to try agai
       retryAfterMs: 12_300,
       message: "this project used its parse time for this minute",
     }),
-    { now: NOW },
+    { now: NOW, content: "allowed" },
   );
   assert.ok(!result.ok);
   assert.equal(result.error.code, "rql_busy");
@@ -401,7 +401,7 @@ test("the compiler refuses a text that it does not read within parseTimeoutMs", 
   const result = await compileQuery(
     "select count(*) from traces",
     async () => ({ ok: false, timedOut: true, message: "it takes more than 250 ms to read" }),
-    { now: NOW },
+    { now: NOW, content: "allowed" },
   );
   assert.ok(!result.ok);
   assert.equal(result.error.code, "syntax_error");
@@ -411,8 +411,8 @@ test("the compiler refuses a text that it does not read within parseTimeoutMs", 
 
 test("the compiler parses in the worker: a query compiles, and twice the same", async () => {
   const text = "select service_name, count(*) from traces group by service_name";
-  const first = await fromThread(compileRql(text, { now: NOW }));
-  const second = await fromThread(compileRql(text, { now: NOW }));
+  const first = await fromThread(compileRql(text, { now: NOW, content: "allowed" }));
+  const second = await fromThread(compileRql(text, { now: NOW, content: "allowed" }));
   assert.ok(first.ok && second.ok);
   assert.deepEqual(printed(first), printed(second));
 });
@@ -425,7 +425,9 @@ test("a text at the length cap compiles or is refused, and its parse has the dea
     `${"(".repeat(150)}${")".repeat(150)}`.padEnd(RQL_LIMITS.maxTextChars, " "),
   ];
   const [compiled, refused] = await fromThread(
-    Promise.all(texts.map((text) => compileRql(text, { now: NOW, project: "cap" }))),
+    Promise.all(
+      texts.map((text) => compileRql(text, { now: NOW, content: "allowed", project: "cap" })),
+    ),
   );
   assert.ok(compiled.ok, JSON.stringify(compiled));
   assert.ok(!refused.ok && /does not parse/.test(refused.error.message), JSON.stringify(refused));
@@ -438,7 +440,7 @@ test("a text at the length cap compiles or is refused, and its parse has the dea
   );
   for (const text of texts) {
     await fromThread(stuck.warm());
-    const compile = compileRql(text, { now: NOW, project: "cap-stuck" });
+    const compile = compileRql(text, { now: NOW, content: "allowed", project: "cap-stuck" });
     const result = await endsAfter(RQL_LIMITS.parseTimeoutMs, compile);
     assert.ok(!result.ok);
     assert.equal(result.error.code, "syntax_error");

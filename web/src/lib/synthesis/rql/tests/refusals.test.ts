@@ -6,7 +6,7 @@ import { editDistance, nearestName } from "../domain/errors";
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 
 async function refused(text: string) {
-  const result = await compileRql(text, { now: NOW });
+  const result = await compileRql(text, { now: NOW, content: "allowed" });
   if (result.ok) assert.fail(`compiled: ${text}`);
   assert.ok(result.error.message.length > 0, text);
   assert.ok(result.error.fix.length > 0, text);
@@ -77,9 +77,17 @@ const REFUSALS: [string, RqlErrorCode, RegExp][] = [
   ["select pg_catalog.lower(trace_id) from traces", "postgres_syntax", /RQL functions/],
   ["select trace_id from traces where trace_id = $1", "postgres_syntax", /literal/],
   ["select interval '1 hour' from traces", "postgres_syntax", /literal of its type/],
-  ["select case when has_error then 1 else 0 end from traces", "unsupported_clause", /WHERE/],
+  [
+    "select case when has_error then 1 else 0 end from traces",
+    "unsupported_clause",
+    /count_if\(condition\).*rate\(condition\).*WHERE/,
+  ],
   ["select count(*) over () from traces", "unsupported_clause", /GROUP BY/],
-  ["select count(*) filter (where has_error) from traces", "unsupported_clause", /WHERE/],
+  [
+    "select count(*) filter (where has_error) from traces",
+    "unsupported_clause",
+    /count_if\(condition\).*rate\(condition\).*WHERE/,
+  ],
   ["select distinct on (model) model from events", "unsupported_clause", /SELECT DISTINCT/],
   ["select trace_id from traces for update", "unsupported_clause", /only reads/],
   ["select trace_id from traces offset 10", "unsupported_clause", /LIMIT/],

@@ -40,7 +40,7 @@ export function PullRequestChecks({
           title={
             repositories.length > 1 ? `Pull requests · ${repository.fullName}` : "Pull requests"
           }
-          description="Ratel runs the evals that a change touches, before and after it."
+          description="Ratel runs the evals of a sandbox that a change touches, before and after it."
         >
           <DataTable
             caption={`Pull request checks of ${repository.fullName}`}
