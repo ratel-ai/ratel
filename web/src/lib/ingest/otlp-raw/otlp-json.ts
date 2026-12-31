@@ -4,7 +4,7 @@ import type {
   RawResourceSpans,
   RawSpan,
 } from "@/lib/ingest/otlp/types";
-import { type RawViewPolicy, redactKeyValues, redactText } from "./redact";
+import { type RawViewPolicy, redactErrorText, redactKeyValues, redactText } from "./redact";
 
 /** An OTLP/JSON `ExportTraceServiceRequest`, as the "Download as OTLP JSON" button saves it. */
 export interface OtlpJsonRequest {
@@ -16,7 +16,8 @@ export interface OtlpJsonRequest {
  * Each request keeps every field its exporter sent, so the file does too:
  * resource and scope as sent, then only this trace's spans, each span id once
  * (the first export wins, as the raw view reads it). Attributes go through
- * `redact.ts`: credentials redacted, content left out with `read_content` off.
+ * `redact.ts`: credentials redacted, content (the words of an error too) left out with
+ * `read_content` off.
  */
 export function traceOtlpJson(
   requests: readonly IExportTraceServiceRequest[],
@@ -72,9 +73,7 @@ function redactSpan(span: RawSpan, policy: RawViewPolicy): RawSpan {
   return {
     ...span,
     ...(name !== undefined ? { name: redactText(name) } : {}),
-    ...(status?.message !== undefined
-      ? { status: { ...status, message: redactText(status.message) } }
-      : {}),
+    ...(status ? { status: redactStatus(status, policy) } : {}),
     ...redactedAttributes(span.attributes, policy),
     ...(events
       ? {
@@ -91,6 +90,15 @@ function redactSpan(span: RawSpan, policy: RawViewPolicy): RawSpan {
         }
       : {}),
   };
+}
+
+/** The code always; the message is the words of an error, so it goes with the content. */
+function redactStatus(
+  { message, ...status }: NonNullable<RawSpan["status"]>,
+  policy: RawViewPolicy,
+): RawSpan["status"] {
+  if (message === undefined || !policy.readContent) return status;
+  return { ...status, message: redactErrorText(message) };
 }
 
 function redactedAttributes(

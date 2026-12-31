@@ -7,6 +7,9 @@ import type {
   RawKeyValue,
 } from "@/lib/ingest/otlp/types";
 import { CREDENTIAL_NAME, normalizedName } from "@/lib/ingest/otlp-raw/credential-keys";
+import { PII_TYPES } from "@/lib/ingest/pii/catalogue";
+import { redactText as maskText } from "@/lib/ingest/pii/redact";
+import type { PiiPolicy } from "@/lib/ingest/pii/types";
 
 /**
  * What the raw view and the OTLP download show of the attributes a customer
@@ -27,6 +30,21 @@ export interface RawViewPolicy {
 
 export const REDACTED = "[REDACTED]";
 
+/** Keys whose text says what went wrong: content, and often with the key that was refused in it. */
+const ERROR_TEXT_KEYS: ReadonlySet<string> = new Set([
+  "error.message",
+  "exception.type",
+  "exception.message",
+  "exception.stacktrace",
+]);
+/** Credentials only, whatever the project chose for its personal data. */
+const CREDENTIALS: PiiPolicy = {
+  types: new Set(PII_TYPES.filter((type) => type.group === "secret").map((type) => type.id)),
+  strict: false,
+  style: "label",
+  salt: null,
+};
+
 /** OTel namespaces that describe the process, the host or the transport, never a message. */
 const CONTENT_FREE_PREFIXES = [
   "service.",
@@ -44,7 +62,6 @@ const CONTENT_FREE_PREFIXES = [
   "client.",
   "network.",
   "rpc.",
-  "error.",
   "otel.",
 ] as const;
 const CREDENTIAL_KEYS: ReadonlySet<string> = new Set([
@@ -105,9 +122,18 @@ export function redactKeyValues(
   });
 }
 
-/** Free text (a span name, a status message): URL credentials only. */
+/** Free text (a span name): URL credentials only. */
 export function redactText(text: string): string {
   return redactUrlText("", text);
+}
+
+/**
+ * The words of an error (a status message, an exception's message or stack trace): the keys,
+ * tokens and passwords that the PII rules know (`[API_KEY]`), then the URL credentials. Call it
+ * before a cut: half of a key no longer reads as one. A text that is masked already stays as it is.
+ */
+export function redactErrorText(text: string): string {
+  return redactText(maskText(text, CREDENTIALS));
 }
 
 function isContentFreeKey(key: string): boolean {
@@ -126,7 +152,7 @@ export function isCredentialKey(key: string): boolean {
 }
 
 function redactValue(key: string, value: AttrValue, policy: RawViewPolicy): AttrValue {
-  if (typeof value === "string") return redactUrlText(key, value);
+  if (typeof value === "string") return redactKeyText(key, value);
   if (Array.isArray(value)) return value.map((item) => redactValue(key, item, policy));
   if (value && typeof value === "object") return redactAttributes(value, policy, true);
   return value;
@@ -139,7 +165,7 @@ function redactAnyValue(
 ): RawAnyValue | undefined {
   if (!value) return value;
   if (typeof value.stringValue === "string")
-    return { ...value, stringValue: redactUrlText(key, value.stringValue) };
+    return { ...value, stringValue: redactKeyText(key, value.stringValue) };
   if (value.arrayValue) {
     return {
       arrayValue: {
@@ -150,6 +176,10 @@ function redactAnyValue(
   if (value.kvlistValue)
     return { kvlistValue: { values: redactKeyValues(value.kvlistValue.values, policy, true) } };
   return value;
+}
+
+function redactKeyText(key: string, text: string): string {
+  return ERROR_TEXT_KEYS.has(key) ? redactErrorText(text) : redactUrlText(key, text);
 }
 
 /** Credential query params and URL passwords in a URL, a path with a query, or a bare query (`url.query`). */

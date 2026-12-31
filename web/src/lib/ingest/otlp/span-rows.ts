@@ -1,5 +1,5 @@
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
-import { redactText } from "@/lib/ingest/otlp-raw/redact";
+import { redactErrorText } from "@/lib/ingest/otlp-raw/redact";
 import { type BatchPrices, costFor, PRICES_UNKNOWN } from "@/lib/ingest/pricing";
 import { customAttributes, isContentNamedKey } from "@/lib/ingest/properties/keys";
 import { deterministicEventId, MAX_QUERY } from "@/lib/ingest/trace-events/parse";
@@ -250,7 +250,7 @@ export function toOtelSpanRows(
       endedAt: new Date(span.endUnixMs),
       durationMs: Math.max(0, span.endUnixMs - span.startUnixMs),
       statusCode: intColumn(span.statusCode) ?? 0,
-      statusMessage: text(span.statusMessage && redactText(span.statusMessage)),
+      statusMessage: text(span.statusMessage && redactErrorText(span.statusMessage)),
       serviceName,
       scopeName,
       spanClass,

@@ -1,4 +1,4 @@
-import { redactText } from "@/lib/ingest/otlp-raw/redact";
+import { redactErrorText } from "@/lib/ingest/otlp-raw/redact";
 import { cutText } from "@/lib/platform/storable";
 import { isContentFreeAttributeKey } from "./content-keys";
 import type { AttrMap, DecodedSpan } from "./types";
@@ -11,7 +11,7 @@ import type { AttrMap, DecodedSpan } from "./types";
  * Only content-free attributes are kept, by the rule of the row's own
  * attributes (`isContentFreeAttributeKey`): an event that carried only content
  * (the inference details event, a `gen_ai` message event) is not stored. An `exception` event also
- * keeps its type, message and stack trace, cut short and without the credentials of their URLs.
+ * keeps its type, message and stack trace, cut short and without the keys and passwords in them.
  * Both lists are bounded in count and in bytes.
  */
 
@@ -108,8 +108,8 @@ export function storedSpanLinks(span: DecodedSpan): Stored<StoredSpanLink> {
 }
 
 /**
- * What an `exception` event says of the error. URL credentials go before the cut: a URL cut in two
- * no longer reads as one that holds a password.
+ * What an `exception` event says of the error. Credentials go before the cut: a key or a URL cut in
+ * two no longer reads as one.
  */
 function exceptionText(
   source: AttrMap,
@@ -120,7 +120,7 @@ function exceptionText(
   const keep = (key: string, max: number): number => {
     const value = source[key];
     if (typeof value !== "string" || value.trim() === "") return 0;
-    const text = redactText(value);
+    const text = redactErrorText(value);
     const kept = cutText(text, max);
     cut ||= kept.length < text.length;
     if (kept) attributes[key] = kept;
