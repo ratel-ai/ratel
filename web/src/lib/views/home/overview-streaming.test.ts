@@ -133,12 +133,28 @@ test("a slow panel in the look of the deck keeps the room of the deck: nothing m
     return render(createElement("div", null, await inTime));
   };
   const never = new Promise<never>(() => {});
-  const room = "data-deck-kept";
+  const room = "data-late";
   assert.ok((await late(Promise.resolve("deck"), never)).includes(room));
   assert.ok(!(await late(Promise.resolve("plain"), never)).includes(room));
   // A look that is as late as the panel holds nothing.
   assert.ok(!(await late(never, never)).includes(room));
   assert.ok(!(await late(Promise.reject(new Error("no flag")), never)).includes(room));
+});
+
+test("a refresh that is in time keeps the deck of a page whose first read was late", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const deck = Promise.resolve<CardLook>("deck");
+  const inTime = await panelInTime(Promise.resolve(PANEL), deck);
+  const waiting = panelInTime(new Promise<never>(() => {}), deck);
+  await Promise.resolve();
+  t.mock.timers.tick(PANEL_WAIT_MS);
+  const late = await waiting;
+  // React keeps the state of the panel only when the same component is around it.
+  assert.ok(inTime && inTime.type === late?.type);
+  const html = render(createElement("div", null, inTime));
+  assert.match(html, /PANEL/);
+  assert.ok(!html.includes("data-late"), "it keeps no room: the panel is there");
+  assert.equal(await panelInTime(Promise.resolve(null), deck), null, "no agent for this person");
 });
 
 test("a panel that fails does not hold the widgets: it says so in its place", async (t) => {
