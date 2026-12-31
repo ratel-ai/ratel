@@ -334,7 +334,7 @@ async function expectSame(list: readonly Cell[]): Promise<void> {
 
 /** Runs an RQL text in the fixture's project. */
 const runRql = (text: string, scope: QueryScope): Promise<SqlResult> =>
-  runQuery(PROJECT, sqlQuery(text), scope, database.db);
+  runQuery(PROJECT, sqlQuery(text), { ...scope, content: "allowed" }, database.db);
 
 /** The form's numbers by group: each bucket for a series, the total for a number or a table. */
 function formValues(result: MetricResult, shape: Shape): Record<string, unknown> {

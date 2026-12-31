@@ -79,6 +79,8 @@ export type EditionMcpOperation<Params extends z.ZodObject = z.ZodObject> = {
   scope: "project" | "organization";
   /** Published on the tool as `_meta["sh.ratel/stage"]` when not null. */
   stage: McpToolStage;
+  /** Its answer can hold the words of Ratel's agents (a card): its call then exports no text. */
+  agentText?: boolean;
   /** The core tool this one is listed after; absent lists it last. */
   after?: string;
   /** The tool's own params, without `projectId`. */

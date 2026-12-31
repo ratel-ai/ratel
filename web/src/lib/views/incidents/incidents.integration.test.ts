@@ -271,6 +271,7 @@ test("a person who deletes a firing rule resolves its incident, with one event",
   const result = await changeAlert(
     { projectId: PROJECT, action: "delete", ruleId: id },
     {
+      content: "allowed",
       getSession: async () => ({ user: { id: "u", externalId: "ext" } }),
       findProjectScope: async (projectId) => ({
         project: { id: projectId },

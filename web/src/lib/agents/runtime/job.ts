@@ -59,7 +59,7 @@ import { SETUP_CATALOG } from "@/lib/views/overview-layout/domain/layout";
 import { approvalWaitDeps, interactiveRunDeps, latestPage, uiWaitDeps } from "./interactive";
 import { aiSdkAgentModel } from "./model";
 import { agentCallPricer } from "./price";
-import { projectAgentSystemPrompt } from "./prompt";
+import { projectAgentSystemPrompt } from "./prompts/system";
 import { type RunDeps, type RunSummary, runAgentTurn } from "./run";
 
 /**

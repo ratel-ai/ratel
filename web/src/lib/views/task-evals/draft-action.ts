@@ -1,4 +1,5 @@
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
+import { withProjectLogContext } from "@/lib/platform/project-log-context";
 import type { TaskEvalActionDeps } from "./actions";
 import type { TestProposal } from "./test-proposal";
 
@@ -25,5 +26,8 @@ export async function draftTaskTest(
   const scope = await deps.findProjectScope(projectId, session.user.id);
   if (!scope) return { ok: false, error: "You cannot edit this project's evals." };
   const actor = session.user.externalId;
-  return { ok: true, proposal: await deps.draft(scope.project.id, taskId, turnId, actor) };
+  const proposal = await withProjectLogContext(scope.project.id, () =>
+    deps.draft(scope.project.id, taskId, turnId, actor),
+  );
+  return { ok: true, proposal };
 }

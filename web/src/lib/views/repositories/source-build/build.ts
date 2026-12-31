@@ -24,6 +24,11 @@ export type SourceBuildDeps = {
   builds: Pick<BuildStore, "create" | "get" | "move" | "patch" | "claim">;
   /** The source build of this code agent at this commit that is not failed, or null. */
   reusable(codeAgentId: string, commitSha: string): Promise<SandboxBuild | null>;
+  /**
+   * Makes the build of a pull request the build of a push to this branch: the branch has the same
+   * commit now, so its code is merged. The versions that Ratel built from the commit change too.
+   */
+  adopt(buildId: string, branch: string): Promise<SandboxBuild | null>;
   /** The source builds of the organization's projects that started on this UTC day. */
   startedToday(organizationId: string, now: Date): Promise<number>;
   agent(
@@ -85,9 +90,9 @@ const logger = getLogger("repositories/source-build");
  */
 export async function startSourceBuild(
   input: StartSourceBuildInput,
-  deps: Pick<SourceBuildDeps, "builds" | "reusable" | "queue">,
+  deps: Pick<SourceBuildDeps, "builds" | "reusable" | "adopt" | "queue">,
 ): Promise<{ build: SandboxBuild; reused: boolean }> {
-  const existing = await deps.reusable(input.codeAgentId, input.commitSha);
+  const existing = await reuse(input, deps);
   if (existing) return { build: existing, reused: true };
   let build: SandboxBuild;
   try {
@@ -105,12 +110,23 @@ export async function startSourceBuild(
     });
   } catch (error) {
     // A start at the same time made the build first (`sandbox_builds_source_commit_idx`).
-    const made = await deps.reusable(input.codeAgentId, input.commitSha);
+    const made = await reuse(input, deps);
     if (made) return { build: made, reused: true };
     throw error;
   }
   await deps.queue(input.projectId, build.id);
   return { build, reused: false };
+}
+
+/** The build of the commit. A push that moves its branch to a pull request's commit takes it over. */
+async function reuse(
+  input: StartSourceBuildInput,
+  deps: Pick<SourceBuildDeps, "reusable" | "adopt">,
+): Promise<SandboxBuild | null> {
+  const found = await deps.reusable(input.codeAgentId, input.commitSha);
+  const merged = input.trigger === "push" && !input.pullRequest && input.branch;
+  if (!found || !merged || found.pullRequest === null) return found;
+  return (await deps.adopt(found.id, input.branch as string)) ?? found;
 }
 
 /**
@@ -228,6 +244,8 @@ async function buildVersion(
     await fail(build, "build_failed", deps, `> ${size.message}\n`);
     return { status: "failed" };
   }
+  // Read again: a push can have taken the build over since it started (`adopt`).
+  const from = (await deps.builds.get(build.id)) ?? build;
   const created = await deps.versions.create(
     {
       projectId,
@@ -237,9 +255,9 @@ async function buildVersion(
       git: { commit: commitSha, dirty: false },
       // What the event that started the build named, read with the rules of a push.
       origin: buildOriginOf({
-        branch: build.branch ?? null,
-        pullRequest: build.pullRequest,
-        pullRequestTitle: build.pullRequestTitle ?? null,
+        branch: from.branch ?? null,
+        pullRequest: from.pullRequest,
+        pullRequestTitle: from.pullRequestTitle ?? null,
       }),
       bundle,
       source: "ratel_build",
@@ -256,16 +274,20 @@ async function buildVersion(
   if (!stored.ok) throw new Error(`the source tarball was not stored (${stored.reason})`);
   await deps.versions.markUploaded(projectId, version.id);
   await deps.builds.patch(build.id, { sandboxVersionId: version.id });
+  // A push can take the build over between the read above and the new version. The patch waits for
+  // `adopt`, so this read sees it, and a later `adopt` sees the version.
+  const now = (await deps.builds.get(build.id)) ?? from;
+  if (from.pullRequest !== null && now.pullRequest === null && now.branch) {
+    await deps.adopt(build.id, now.branch);
+  }
   await deps
     .recordCommit({
       projectId,
       repositoryId: agent.repositoryId,
       sha: commitSha,
       branch:
-        build.pullRequest === null
-          ? repository.defaultBranch
-          : `refs/pull/${build.pullRequest}/head`,
-      pullRequest: build.pullRequest,
+        now.pullRequest === null ? repository.defaultBranch : `refs/pull/${now.pullRequest}/head`,
+      pullRequest: now.pullRequest,
       versionId: version.id,
     })
     .catch((error: unknown) =>

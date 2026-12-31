@@ -38,6 +38,8 @@ export interface RqlColumn {
   description: string;
   /** Names an agent can try first (often the Postgres name). The error suggests this column. */
   hints?: readonly string[];
+  /** Every value the column can hold, when the set is closed. */
+  values?: readonly string[];
   /** Totals tables only: the aggregate over the trace rows of the view that gives the column. */
   total?: string;
 }
@@ -77,6 +79,9 @@ export interface RqlFunction {
   example: string;
 }
 
+/** The names that other stores give to the time of a row. */
+const TIME_HINTS = ["start_time", "timestamp", "time", "ts", "created_at"] as const;
+
 const SESSION_ID: RqlColumn = {
   name: "session_id",
   type: "text",
@@ -108,6 +113,7 @@ const TOOLS: RqlColumn = {
   name: "tools",
   type: "text_list",
   description: "The distinct tools the trace called. Use contains(tools, 'name').",
+  hints: ["tool_name"],
 };
 const AGENTS: RqlColumn = {
   name: "agents",
@@ -153,6 +159,7 @@ const TRACE_TOTALS: readonly RqlColumn[] = [
     name: "first_trace_at",
     type: "timestamp",
     description: "The start of the first trace in the window.",
+    hints: [...TIME_HINTS, "started_at"],
     total: 'min("started_at")',
   },
   {
@@ -210,16 +217,23 @@ export const RQL_TABLES: readonly RqlTable[] = [
         type: "text",
         description:
           "What the span is: 'llm_call' (a model call), 'tool_call', 'search' (a Ratel search), 'agent_run' (an invoke_agent or create_agent span) or 'other'.",
+        values: ["llm_call", "tool_call", "search", "agent_run", "other"],
         hints: ["span_class", "kind", "class"],
       },
       {
         name: "status",
         type: "text",
         description: "The span outcome: 'unset', 'ok' or 'error'.",
+        values: ["unset", "ok", "error"],
         hints: ["status_code"],
       },
-      { name: "started_at", type: "timestamp", description: "The span start." },
-      { name: "ended_at", type: "timestamp", description: "The span end." },
+      {
+        name: "started_at",
+        type: "timestamp",
+        description: "The span start.",
+        hints: TIME_HINTS,
+      },
+      { name: "ended_at", type: "timestamp", description: "The span end.", hints: ["end_time"] },
       { name: "duration_ms", type: "number", description: "The span duration in milliseconds." },
       { name: "service_name", type: "text", description: "The OpenTelemetry service name." },
       {
@@ -275,6 +289,8 @@ export const RQL_TABLES: readonly RqlTable[] = [
       // RP-1811 (migration 0123, after attributes and properties): the trace's lists, and the model call's cache writes and stop reason.
       {
         ...TOOLS,
+        // The tool of a span is an attribute (`corrections.ts`), not this list of its trace.
+        hints: [],
         description:
           "The distinct tools the span's trace called. Use contains(tools, 'name'); cardinality(tools) counts them.",
       },
@@ -305,13 +321,23 @@ export const RQL_TABLES: readonly RqlTable[] = [
     hints: ["trace", "otel_trace_summaries", "runs", "turns"],
     columns: [
       { name: "trace_id", type: "text", description: "The trace." },
-      { name: "started_at", type: "timestamp", description: "The start of the root span." },
+      {
+        name: "started_at",
+        type: "timestamp",
+        description: "The start of the root span.",
+        hints: TIME_HINTS,
+      },
       {
         name: "duration_ms",
         type: "number",
         description: "The duration of the root span in milliseconds.",
       },
-      { name: "has_error", type: "boolean", description: "At least one span of the trace failed." },
+      {
+        name: "has_error",
+        type: "boolean",
+        description: "At least one span of the trace failed.",
+        hints: ["status", "status_code"],
+      },
       {
         name: "root_error",
         type: "boolean",
@@ -400,6 +426,7 @@ export const RQL_TABLES: readonly RqlTable[] = [
         name: "scorer_kind",
         type: "text",
         description: "The kind of scorer: 'check' or 'judge'.",
+        values: ["check", "judge"],
         hints: ["kind"],
       },
       { name: "trace_id", type: "text", description: "The trace the scorer read." },
@@ -428,7 +455,7 @@ export const RQL_TABLES: readonly RqlTable[] = [
         name: "trace_started_at",
         type: "timestamp",
         description: "The start of the trace. The window applies to this column.",
-        hints: ["started_at"],
+        hints: [...TIME_HINTS, "started_at"],
       },
       SESSION_ID,
       USER_ID,
@@ -516,7 +543,7 @@ export const RQL_TABLES: readonly RqlTable[] = [
         type: "timestamp",
         description:
           "When the model call happened (when Ratel received it, if the SDK gave no time).",
-        hints: ["event_time", "started_at"],
+        hints: [...TIME_HINTS, "event_time", "started_at"],
       },
       { name: "provider", type: "text", description: "The model provider." },
       { name: "model", type: "text", description: "The model." },
@@ -561,12 +588,14 @@ export const RQL_TABLES: readonly RqlTable[] = [
         name: "tool",
         type: "text",
         description: "The id of the tool.",
-        hints: ["tool_id", "name"],
+        hints: ["tool_id", "tool_name", "name"],
       },
       {
         name: "status",
         type: "text",
         description: "ok, or error when the call failed (an invoke_error).",
+        values: ["ok", "error"],
+        hints: ["status_code"],
       },
       {
         name: "duration_ms",
@@ -578,7 +607,7 @@ export const RQL_TABLES: readonly RqlTable[] = [
         name: "occurred_at",
         type: "timestamp",
         description: "When the call ended (when Ratel received it, if the event gave no time).",
-        hints: ["started_at", "event_time"],
+        hints: [...TIME_HINTS, "started_at", "event_time"],
       },
       {
         name: "known_at",
@@ -590,6 +619,7 @@ export const RQL_TABLES: readonly RqlTable[] = [
         name: "source",
         type: "text",
         description: "sdk (a runtime event of the SDK) or otlp (an OTel tool span).",
+        values: ["sdk", "otlp"],
       },
       {
         name: "trace_id",
@@ -810,7 +840,7 @@ export const RQL_FUNCTIONS: readonly RqlFunction[] = [
     signature: "attributes['key']",
     returns: "text",
     description:
-      "The value of one span attribute, as text (null when the span has no such key). A select reads any key. WHERE, GROUP BY and HAVING on a key of the project's own are refused: index it, then use properties['key'].",
+      "The value of one span attribute, as text (null when the span has no such key). A select reads any key, or only the safe and the indexed keys with no content access. WHERE, GROUP BY and HAVING on a key of the project's own are refused: index it, then use properties['key'].",
     aggregate: false,
     example:
       "select attributes['gen_ai.tool.name'] as tool, count(*) from events where type = 'tool_call' group by tool",

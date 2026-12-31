@@ -16,9 +16,18 @@ test("a profile goes through its form and stays the same", () => {
     secretNames: ["TOKEN_A"],
     tokenSecret: "TOKEN_A",
     disposableData: true,
+    agentDate: "2026-12-29",
   });
   const read = profileOfDraft(profileDraftOf({ ...rest, hosts, secretNames }));
   assert.deepEqual(read, { ok: true, value: rest });
+});
+
+test("an empty date on the form is no date", () => {
+  const draft = profileDraftOf(profileSchema.parse({ transport: "http" }));
+  assert.equal(draft.agentDate, "");
+  const read = profileOfDraft(draft);
+  assert.ok(read.ok);
+  assert.equal(read.value.agentDate, null);
 });
 
 test("a wrong line or wrong arguments say which one is wrong", () => {

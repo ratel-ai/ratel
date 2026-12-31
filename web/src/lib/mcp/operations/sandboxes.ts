@@ -21,7 +21,9 @@ import {
   getRun,
   getSandboxVersionDetail,
   listSandboxVersionDetails,
+  newestByName,
   newestReadySandboxVersion,
+  onlyByIdRefusal,
   type RunConfigReads,
   repeatedVersionIds,
   type SandboxRun,
@@ -48,8 +50,12 @@ import {
  */
 export interface SandboxOperationDeps {
   enabled(projectId: string): Promise<boolean>;
-  /** The newest first. */
-  listVersions(projectId: string, limit: number): Promise<SandboxVersionDetail[]>;
+  /** The newest first. `sandboxName`: only the versions of that sandbox. */
+  listVersions(
+    projectId: string,
+    limit: number,
+    sandboxName?: string,
+  ): Promise<SandboxVersionDetail[]>;
   getVersion(projectId: string, versionId: string): Promise<SandboxVersionDetail | null>;
   newestReady(projectId: string, name: string): Promise<SandboxVersionDetail | null>;
   startRun(versionId: string, input: unknown, options: StartRunOptions): Promise<StartRunResult>;
@@ -126,7 +132,7 @@ export function sandboxOperations(deps: SandboxOperationDeps = defaultDeps): Mcp
         await requireSandboxes(deps, ctx.projectId);
         const versions = await deps.listVersions(ctx.projectId, VERSIONS_READ + 1);
         const read = capRows(versions, VERSIONS_READ);
-        const sandboxes = groupByName(read.rows);
+        const sandboxes = await groupByName(deps, ctx.projectId, read);
         return {
           data: { sandboxes },
           ...(read.truncated ? { truncated: true } : {}),
@@ -192,7 +198,7 @@ export function sandboxOperations(deps: SandboxOperationDeps = defaultDeps): Mcp
           .max(63)
           .optional()
           .describe(
-            "The name of a sandbox. The tool runs its newest ready version. Give this or versionId.",
+            "The name of a sandbox. The tool runs its newest ready version of the default branch. For a version of a pull request, give versionId.",
           ),
         input: z
           .unknown()
@@ -265,20 +271,34 @@ async function requireSandboxes(deps: SandboxOperationDeps, projectId: string): 
   });
 }
 
-function groupByName(versions: readonly SandboxVersionDetail[]) {
+async function groupByName(
+  deps: Pick<SandboxOperationDeps, "newestReady">,
+  projectId: string,
+  read: { rows: readonly SandboxVersionDetail[]; truncated: boolean },
+) {
   const byName = new Map<string, SandboxVersionDetail[]>();
-  for (const version of versions) {
+  for (const version of read.rows) {
     byName.set(version.name, [...(byName.get(version.name) ?? []), version]);
   }
-  return [...byName.entries()].map(([name, rows]) => ({
-    name,
-    newestReadyVersionId: rows.find((row) => row.status === "ready")?.id ?? null,
-    // The version to read with sandbox_get_version: the newest ready one, else the newest. A
-    // sandbox whose versions all failed still opens, on the version that says why.
-    versionId: (rows.find((row) => row.status === "ready") ?? rows[0])?.id ?? null,
-    versionCount: rows.length,
-    versions: listedVersions(rows.slice(0, VERSIONS_PER_SANDBOX)),
-  }));
+  return Promise.all(
+    [...byName.entries()].map(async ([name, rows]) => {
+      // Many versions of pull requests can hide the one that a run by name takes.
+      const newest =
+        newestByName(rows, name) ??
+        (read.truncated ? await deps.newestReady(projectId, name) : null);
+      const toRead = newest ?? rows.find((row) => row.status === "ready") ?? rows[0];
+      return {
+        name,
+        newestReadyVersionId: newest?.id ?? null,
+        // The version to read with sandbox_get_version: the one that a run by name takes, else the
+        // newest ready one, else the newest. A sandbox whose versions all failed still opens, on
+        // the version that says why.
+        versionId: toRead?.id ?? null,
+        versionCount: rows.length,
+        versions: listedVersions(rows.slice(0, VERSIONS_PER_SANDBOX)),
+      };
+    }),
+  );
 }
 
 /** The versions of one sandbox; a name that repeats there gets the short version id. */
@@ -290,6 +310,7 @@ function listedVersions(rows: readonly SandboxVersionDetail[]) {
     commit: row.git?.commit.slice(0, 12) ?? null,
     label: labelOf(row, repeated.has(row.id)),
     origin: row.origin ?? null,
+    onlyById: row.onlyById ?? false,
     createdAt: row.createdAt.toISOString(),
   }));
 }
@@ -322,6 +343,7 @@ function versionView(version: SandboxVersionDetail) {
     git: version.git,
     label: labelOf(version),
     origin: version.origin ?? null,
+    onlyById: version.onlyById ?? false,
     createdAt: version.createdAt.toISOString(),
   };
 }
@@ -358,6 +380,11 @@ async function findVersion(
   const version = await deps.newestReady(projectId, params.name);
   if (!version) {
     const name = params.name.slice(0, 63);
+    const unmerged = onlyByIdRefusal(
+      await deps.listVersions(projectId, VERSIONS_READ, params.name),
+      params.name,
+    );
+    if (unmerged) throw new McpOperationError("conflict", unmerged, { reason: "only_by_id" });
     throw needsPerson("not_found", `No ready version of the sandbox "${name}" found.`, {
       reason: "no_ready_version",
       personStep: PUSH_STEP,

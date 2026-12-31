@@ -13,17 +13,19 @@ export interface RqlWindow {
   by?: "started" | "known";
 }
 
-const HOUR_MS = 3_600_000;
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 
 /**
  * The window of a query: the one the caller gives, or the last `defaultWindowHours` before
- * `now`. A window that is empty, reversed or longer than `maxDays` is refused.
+ * `now`. A window that is empty, reversed or longer than `maxDays` and the tolerance is refused.
  */
 export function resolveWindow(
   now: Date,
   window: RqlWindow | undefined,
   maxDays: number = RQL_LIMITS.maxWindowDays,
+  toleranceMinutes = 0,
 ): RqlWindow {
   const resolved = window ?? {
     from: new Date(now.getTime() - RQL_LIMITS.defaultWindowHours * HOUR_MS),
@@ -40,7 +42,7 @@ export function resolveWindow(
       "Give a window whose start is before its end.",
     );
   }
-  if (to.getTime() - from.getTime() > maxDays * DAY_MS) {
+  if (to.getTime() - from.getTime() > maxDays * DAY_MS + toleranceMinutes * MINUTE_MS) {
     fail(
       "invalid_window",
       `The window is longer than ${maxDays} days.`,

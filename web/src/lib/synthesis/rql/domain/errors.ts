@@ -35,6 +35,7 @@ export type RqlErrorCode =
   | "property_not_indexed"
   | "property_is_column"
   | "attribute_is_property"
+  | "no_content_access"
   | "parser_unavailable"
   | "rql_busy";
 

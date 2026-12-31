@@ -43,7 +43,7 @@ test("every keyword the editor offers compiles", async () => {
   for (const keyword of RQL_KEYWORDS)
     for (const word of keyword.split(" ")) assert.ok(words.has(word), keyword);
   for (const text of [query, second]) {
-    const result = await compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW, content: "allowed" });
     assert.ok(result.ok, result.ok ? "" : result.error.message);
   }
 });
@@ -169,7 +169,7 @@ test("in a select list the editor also offers *, and no operator", async () => {
   // A comma between the arguments of a function is not a select item.
   assert.deepEqual(labels("select coalesce(cost_usd, |) from traces"), [...TRACES, ...FUNCTIONS]);
   assert.deepEqual(types("select | from traces"), ["keyword", "property", "function"]);
-  assert.ok((await compileRql("select * from traces", { now: NOW })).ok);
+  assert.ok((await compileRql("select * from traces", { now: NOW, content: "allowed" })).ok);
 });
 
 test("before there is a table in FROM the editor offers the columns of every table, each once, with its tables", () => {

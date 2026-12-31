@@ -2,6 +2,7 @@ import type { SealedSecretsKey } from "@/lib/platform/sealed-secrets";
 import type { ProviderKind } from "./adapters/provider-from-env";
 import { type RatelYaml, secretNamesOf } from "./domain/config";
 import type { SmokeResult, ToolMode } from "./domain/contract";
+import { declaredSecrets } from "./domain/declared-secrets";
 import type { VersionOrigin } from "./domain/origin";
 import type { SandboxRun } from "./domain/run";
 import { runView } from "./domain/run";
@@ -65,9 +66,9 @@ export type SandboxDetailModel = ServerState & {
   versions: VersionRow[];
   /** The runs that a person or a key started, the newest first. */
   runs: RunRow[];
-  /** Each name that the newest version declares, with the level that gives its value. */
+  /** Each name that `declaredSecrets` gives, with the level that gives its value. */
   secrets: SandboxSecretRow[];
-  /** Sandbox values of names that the newest version does not declare. */
+  /** Sandbox values of names that those versions do not declare. */
   undeclared: Array<{ name: string; updatedAt: string }>;
 };
 
@@ -83,6 +84,8 @@ export type VersionRow = {
   dirty: boolean;
   /** The branch and pull request its push or build recorded. Null when none did. */
   origin: VersionOrigin | null;
+  /** A run by name never takes it: a version of a pull request or of another branch. */
+  onlyById: boolean;
   createdAt: string;
   buildLog: string | null;
   smoke: SmokeResult | null;
@@ -141,7 +144,10 @@ export async function loadSandboxList(
       lastRunAt: sandbox.lastRunAt?.toISOString() ?? null,
     })),
     projectSecrets: projectSecretRows(
-      sandboxes.map(({ name, newest }) => ({ name, secrets: secretNamesOf(newest.config) })),
+      sandboxes.map(({ name, newest, newestMerged }) => ({
+        name,
+        secrets: declaredSecrets(newestMerged ? [newest, newestMerged] : [newest]),
+      })),
       secrets,
     ),
   };
@@ -159,7 +165,8 @@ export async function loadSandboxDetail(
   },
 ): Promise<SandboxDetailModel | null> {
   const [versions, runs, atProject, atSandbox] = await Promise.all([
-    deps.versions.list(projectId, VERSIONS, { sandboxName: name }),
+    // With the version that a run by name takes: many pull requests can push it out of the newest.
+    deps.versions.list(projectId, VERSIONS, { sandboxName: name, newestReadyOfEach: true }),
     // The runs that a person tried. The runs of eval trials are on their eval.
     deps.runs.list(projectId, RUNS, { excludeEvalTrials: true, sandboxName: name }),
     deps.secrets.list(projectId, null),
@@ -167,7 +174,7 @@ export async function loadSandboxDetail(
   ]);
   const newest = versions[0];
   if (!newest) return null;
-  const declared = secretNamesOf(newest.config);
+  const declared = declaredSecrets(versions);
   const updatedAt = (rows: typeof atProject, secret: string) =>
     rows.find((row) => row.name === secret)?.updatedAt.toISOString() ?? null;
   const sources = secretSources(declared, [
@@ -204,6 +211,7 @@ function versionRow(version: SandboxVersion): VersionRow {
     commit: version.git?.commit ?? null,
     dirty: version.git?.dirty ?? false,
     origin: version.origin ?? null,
+    onlyById: version.onlyById ?? false,
     createdAt: version.createdAt.toISOString(),
     buildLog: version.buildLog,
     smoke: version.smoke,
