@@ -24,7 +24,7 @@ import {
   type StepResult,
   type StepUsage,
 } from "./model";
-import { projectAgentSystemPrompt } from "./prompt";
+import { projectAgentSystemPrompt } from "./prompts/system";
 
 const log = getLogger("agents.run");
 

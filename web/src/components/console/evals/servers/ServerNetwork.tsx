@@ -7,6 +7,7 @@ import { Field, Input } from "@ratel/design-system/input";
 import { Section } from "@ratel/design-system/section";
 import { type FormEvent, useState } from "react";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
+import type { HostView } from "@/lib/views/mcp-evals/domain/hosts";
 import type { ServerEvalView } from "@/lib/views/mcp-evals/service";
 import { useServerChange } from "./use-server-change";
 
@@ -62,13 +63,7 @@ export function ServerNetwork({
               <code translate="no" className="font-mono text-ui text-fg">
                 {one.host}
               </code>
-              {one.state === "refused" ? (
-                <Badge tone="danger">Refused: production host</Badge>
-              ) : (
-                <Badge tone={one.permit ? "warning" : "success"}>
-                  {one.permit ? "Open: permitted production host" : "Open"}
-                </Badge>
-              )}
+              <HostBadge host={one} />
               {one.permit ? (
                 <span className="text-xs text-fg-subtle">
                   permitted {formatRelativeTime(one.permit.at, now)}
@@ -111,13 +106,21 @@ export function ServerNetwork({
                   </Button>
                 </span>
               ) : null}
+              {hostNote(one) ? (
+                <p className="basis-full text-xs text-fg-muted">{hostNote(one)}</p>
+              ) : null}
             </li>
           ))}
         </ul>
       )}
       {canEdit ? (
         <form onSubmit={add} className="flex flex-wrap items-start gap-3" aria-label="Add a host">
-          <Field label="Host" className="w-72" error={error}>
+          <Field
+            label="Host"
+            className="w-full max-w-lg"
+            error={error}
+            description="The server can send its data and its secrets to this host, and a host on a shared network (CDN) can also serve other sites. Add only a host that you trust with this data."
+          >
             {(control) => (
               <Input
                 {...control}
@@ -138,7 +141,7 @@ export function ServerNetwork({
         open={permitting !== null}
         onOpenChange={(open) => (open ? undefined : setPermitting(null))}
         title={`Permit ${permitting ?? "the host"}?`}
-        description="Production uses this host. Each eval of this server can then read and change real data there. Ratel stores your name and the time. The permission is for this host only."
+        description="Production uses this host. Each eval of this server can then read and change real data there, and the server can send its data and its secrets there. A host on a shared network (CDN) can also serve other sites, so permit only a host that you trust with this data. Ratel stores your name and the time. The permission is for this host only."
         confirmLabel="Permit host"
         pending={pending}
         onConfirm={() =>
@@ -149,4 +152,31 @@ export function ServerNetwork({
       />
     </Section>
   );
+}
+
+function HostBadge({ host: { state, permit } }: { host: HostView }) {
+  switch (state) {
+    case "refused":
+      return <Badge tone="danger">Refused: production host</Badge>;
+    case "alias":
+      return <Badge tone="danger">Refused: alias of a production host</Badge>;
+    case "unclear":
+      return <Badge tone="danger">Refused: aliases with no end</Badge>;
+    case "checking":
+      return <Badge tone="neutral">Checking its aliases</Badge>;
+    case "unchecked":
+      return <Badge tone="neutral">Aliases not checked</Badge>;
+    case "open":
+      return (
+        <Badge tone={permit ? "warning" : "success"}>
+          {permit ? "Open: permitted production host" : "Open"}
+        </Badge>
+      );
+  }
+}
+
+/** Under a host: why its aliases stop a run, or what is not known yet. */
+function hostNote({ state, message }: HostView): string | null {
+  if (state !== "unchecked") return message;
+  return "Ratel got no answer about the aliases of this host. It checks them again before each run.";
 }

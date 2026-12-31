@@ -48,6 +48,8 @@ type RunMetric = {
   toolsByName?: Record<string, { calls: number; tokens: number }>;
   inputTokens?: number | null;
   outputTokens?: number | null;
+  /** Absent: the call did not report its cache use. */
+  cachedTokens?: number;
   latencyMs?: number;
   /** null: the model had no price. */
   costUsd?: number | null;
@@ -72,8 +74,9 @@ async function storeRun(
     ...metric.splits,
   };
   await client.query(
-    `insert into events (id, project_id, received_at, occurred_at, trace_id) values ($1, $2, $3, $3, $4)`,
-    [eventId, projectId, eventTime, metric.traceId ?? null],
+    `insert into events (id, project_id, received_at, occurred_at, trace_id, cached_tokens)
+     values ($1, $2, $3, $3, $4, $5)`,
+    [eventId, projectId, eventTime, metric.traceId ?? null, metric.cachedTokens ?? null],
   );
   await client.query(
     `insert into event_metrics
@@ -147,6 +150,8 @@ test("daily aggregates sum each source and split per UTC day inside [since, unti
       day: "2026-07-01",
       spend: { skills: 11, tools: 20, history: 30, memory: 4, user_input: 6, unattributed: 0 },
       splits: { history_cached: 5, history_uncached: 2, tools_used: 7, tools_unused: 3 },
+      historyUncachedReported: 0,
+      inputTokens: 200,
       outputTokens: 150,
       latencyMs: 1000,
       costUsd: 0.75,
@@ -156,12 +161,38 @@ test("daily aggregates sum each source and split per UTC day inside [since, unti
       day: "2026-07-02",
       spend: { skills: 0, tools: 9, history: 0, memory: 0, user_input: 0, unattributed: 0 },
       splits: { history_cached: 0, history_uncached: 0, tools_used: 0, tools_unused: 0 },
+      historyUncachedReported: 0,
+      inputTokens: 100,
       outputTokens: 0,
       latencyMs: 0,
       costUsd: 0,
       runs: 1,
     },
   ]);
+});
+
+test("uncached history counts as reported only on calls that sent their cache use, 0 included", async () => {
+  const { client, db } = await setup();
+  const at = "2026-07-01T10:00:00Z";
+  await storeRun(client, PROJECT_ID, at, { splits: { history_uncached: 700 } });
+  await storeRun(client, PROJECT_ID, at, { splits: { history_uncached: 40 }, cachedTokens: 0 });
+  await storeRun(client, PROJECT_ID, at, {
+    splits: { history_cached: 50, history_uncached: 5 },
+    cachedTokens: 50,
+  });
+  for (const accurate of [false, true]) {
+    const [day] = await getDailyAggregates(
+      PROJECT_ID,
+      new Date("2026-07-01T00:00:00Z"),
+      undefined,
+      db,
+      { accurate },
+    );
+    assert.equal(day.splits.history_uncached, 745);
+    assert.equal(day.historyUncachedReported, 45);
+    // The Overview reads it. get_cost_by_day sends its days as they are, so it stays out there.
+    assert.equal("inputTokens" in day, !accurate);
+  }
 });
 
 test("with accurate figures, runs counts distinct traces and modelCalls counts every model call", async () => {

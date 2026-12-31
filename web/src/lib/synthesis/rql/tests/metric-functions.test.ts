@@ -15,7 +15,7 @@ const BOUNDS = [chTime(FROM), chTime(TO)];
 const DAY_MS = 86_400_000;
 
 async function compiled(text: string, options: Partial<Parameters<typeof compileRql>[1]> = {}) {
-  const result = await compileRql(text, { now: NOW, ...options });
+  const result = await compileRql(text, { now: NOW, content: "allowed", ...options });
   if (!result.ok) assert.fail(`${result.error.code}: ${result.error.message}`);
   return result;
 }
@@ -36,7 +36,7 @@ test("rate takes one condition, never a number or an aggregate", async () => {
     ["select rate(count(*) > 1) from traces", "aggregate_misuse"],
     ["select trace_id from traces where rate(has_error) > 0", "aggregate_misuse"],
   ] as const) {
-    const result = await compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW, content: "allowed" });
     assert.ok(!result.ok && result.error.code === code, `${text}: ${JSON.stringify(result)}`);
   }
 });
@@ -64,7 +64,7 @@ test("coalesce refuses one argument, and values of two types", async () => {
     ["select coalesce(cost_usd, 'x') from traces", "type_mismatch"],
     ["select coalesce(models, tools) from traces", "type_mismatch"],
   ] as const) {
-    const result = await compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW, content: "allowed" });
     assert.ok(!result.ok && result.error.code === code, `${text}: ${JSON.stringify(result)}`);
   }
 });
@@ -98,7 +98,7 @@ test("each needs a list column, and its value grouped or aggregated", async () =
     ["select each(models), count(*) from traces", "ungrouped_column"],
     ["select each(models) from sessions", "unknown_column"],
   ] as const) {
-    const result = await compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW, content: "allowed" });
     assert.ok(!result.ok && result.error.code === code, `${text}: ${JSON.stringify(result)}`);
   }
 });
@@ -130,16 +130,25 @@ test("a console run reads up to consoleMaxWindowDays, an agent's run up to maxWi
   const long = window(RQL_LIMITS.consoleMaxWindowDays);
   assert.equal(RQL_LIMITS.consoleMaxWindowDays, 372);
   assert.ok(
-    (await compileRql("select count(*) from traces", { now: NOW, window: long, console: true })).ok,
+    (
+      await compileRql("select count(*) from traces", {
+        now: NOW,
+        content: "allowed",
+        window: long,
+        console: true,
+      })
+    ).ok,
   );
   const tooLong = await compileRql("select count(*) from traces", {
     now: NOW,
+    content: "allowed",
     window: window(RQL_LIMITS.consoleMaxWindowDays + 1),
     console: true,
   });
   assert.ok(!tooLong.ok && tooLong.error.code === "invalid_window");
   const agent = await compileRql("select count(*) from traces", {
     now: NOW,
+    content: "allowed",
     window: window(RQL_LIMITS.maxWindowDays + 1),
   });
   assert.ok(!agent.ok && agent.error.code === "invalid_window");

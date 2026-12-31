@@ -30,15 +30,15 @@ export interface VersionStore {
   get(projectId: string, versionId: string): Promise<SandboxVersion | null>;
   /**
    * The newest first. `sandboxName`: only the versions of that sandbox. `newestReadyOfEach`: the
-   * newest `ready` version of each sandbox comes too when it is older than the limit, so a busy
-   * sandbox hides no other one.
+   * version of each sandbox that a run by name takes comes too when it is older than the limit, so
+   * a busy sandbox hides no other one. A sandbox with none gives its newest `ready` version.
    */
   list(
     projectId: string,
     limit: number,
     options?: { sandboxName?: string; newestReadyOfEach?: boolean },
   ): Promise<SandboxVersion[]>;
-  /** The newest `ready` version of the sandbox with this name. */
+  /** The version that a run by name takes: the newest `ready` one that is not `onlyById`. */
   newestReady(projectId: string, name: string): Promise<SandboxVersion | null>;
   /** `uploading` to `uploaded`. False when the version has another status. */
   markUploaded(projectId: string, versionId: string): Promise<boolean>;

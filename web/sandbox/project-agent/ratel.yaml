@@ -19,9 +19,9 @@ input:
 params:
   model:
     type: enum
-    options: [claude-sonnet-5-5, claude-sonnet-5-6, claude-opus-5-6, claude-haiku-5-5]
-    default: claude-sonnet-5-5
-    description: The strong model of the run. Production uses claude-sonnet-5-5.
+    options: [production, claude-sonnet-5-5, claude-sonnet-5-6, claude-opus-5-6, claude-haiku-5-5]
+    default: production
+    description: The strong model of the run. "production" is the strong model of the code in the image.
   effort:
     type: enum
     options: [default, low, medium, high]

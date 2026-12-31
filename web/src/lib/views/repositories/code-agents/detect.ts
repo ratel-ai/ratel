@@ -10,10 +10,10 @@ import {
   type TreeFile,
 } from "./domain/candidates";
 import { CONTEXT_LIMITS, contextPaths, packContext } from "./domain/context";
-import type { AgentFacts } from "./domain/facts";
+import type { AgentFacts, ModelFacts } from "./domain/facts";
 import { localImports } from "./domain/imports";
 import { findKeyAnchors, type KeyRelation, searchableKeys } from "./domain/key-anchors";
-import { type DetectedAgent, planDetection, type StoredAgent } from "./domain/merge";
+import { agentId, type DetectedAgent, planDetection, type StoredAgent } from "./domain/merge";
 import { basename, isFixturePath, isIgnored, isSecretPath } from "./domain/paths";
 import { STATIC_FRAMEWORKS, staticFacts, withFallback } from "./domain/static-facts";
 import type { CodeAgentStore, FactsModel } from "./ports";
@@ -25,9 +25,10 @@ import type { CodeAgentStore, FactsModel } from "./ports";
  * pipelines). An app folder whose code sets keys is its keyed agents, not one more agent. Then the
  * model (one call per candidate, when the deployment has one) fills its name, model, prompts and
  * tools from at most 40 files and 200 KiB: the entry point, the files it imports, then its
- * neighbors, never a secret file. The static rules of the Vercel AI SDK fill what the model left
- * empty. A failed model call is logged and named in the result. A field the customer fixed stays;
- * an agent no longer found becomes `missing`.
+ * neighbors, never a secret file. An agent whose model input did not change since its last call
+ * keeps the facts of that call, and no call is made. The static rules of the Vercel AI SDK fill
+ * what the model left empty. A failed model call is logged and named in the result. A field the
+ * customer fixed stays; an agent no longer found becomes `missing`.
  */
 
 export type DetectDeps = {
@@ -54,6 +55,8 @@ export type DetectResult = {
   found: string[];
   /** The agents with static facts only: no model, or its call failed. */
   staticOnly: string[];
+  /** How many agents kept the facts of an earlier model call, because their input did not change. */
+  reused: number;
   missing: number;
   /** The candidates past {@link MAX_CANDIDATES} or {@link MAX_KEY_AGENTS}, not detected. */
   skipped: number;
@@ -109,21 +112,30 @@ export async function detectCodeAgents(
   const folders = byFolder.filter((candidate) =>
     keepsFolderAgent(candidate, keyed, stored, search),
   );
-  // Each candidate is a model call the customer pays for, and the job must end well inside the
+  // Each candidate can be a model call Ratel pays for, and the job must end well inside the
   // reaper's window: past the caps, the rest wait for a correction of the repository's layout.
   const candidates = [...keyed.slice(0, MAX_KEY_AGENTS), ...folders.slice(0, MAX_CANDIDATES)];
 
+  const lastFacts = new Map(stored.map((agent) => [agentId(agent), agent.modelFacts]));
   const facts = await mapLimit(candidates, MODEL_CONCURRENCY, (candidate) =>
-    factsOf(candidate, files, read, { projectId, repositoryId }, deps.model),
+    factsOf(
+      candidate,
+      files,
+      read,
+      { projectId, repositoryId },
+      deps.model,
+      lastFacts.get(agentId(candidate)) ?? null,
+    ),
   );
   const detected: DetectedAgent[] = candidates.map((candidate, i) => {
     const { model, statics } = facts[i];
-    const agentFacts = withFallback(model ?? NO_FACTS, statics);
+    const agentFacts = withFallback(model?.facts ?? NO_FACTS, statics);
     return {
       folder: candidate.folder,
       language: candidate.language,
       agentKey: candidate.agentKey,
       status: model ? "detected" : "static",
+      modelFacts: model,
       fields: {
         name: candidate.agentKey || (agentFacts.name ?? defaultName(candidate, snapshot.fullName)),
         entryPoint: candidate.entryPoint,
@@ -153,6 +165,7 @@ export async function detectCodeAgents(
     sha: snapshot.sha,
     found: candidates.map(labelOf),
     staticOnly: candidates.filter((_, i) => !facts[i].model).map(labelOf),
+    reused: facts.filter((fact) => fact.reused).length,
     missing: missing.length,
     skipped: folders.length + keyed.length - candidates.length,
     keyed: keyed.slice(0, MAX_KEY_AGENTS).map((candidate) => candidate.agentKey ?? ""),
@@ -275,7 +288,8 @@ async function searchKeys(
 
 /**
  * The model's facts of a candidate (null with no model or when its call fails, with the error),
- * and the facts the static rules read from the same files.
+ * and the facts the static rules read from the same files. `last` are the facts of its last model
+ * call: an equal input takes them and calls no model.
  */
 async function factsOf(
   candidate: Candidate,
@@ -283,7 +297,13 @@ async function factsOf(
   read: (path: string) => Promise<string | null>,
   at: { projectId: string; repositoryId: number },
   model: FactsModel | null,
-): Promise<{ model: AgentFacts | null; statics: AgentFacts; error: string | null }> {
+  last: ModelFacts | null,
+): Promise<{
+  model: ModelFacts | null;
+  reused: boolean;
+  statics: AgentFacts;
+  error: string | null;
+}> {
   const imports = await importsOf(candidate, files, read);
   // With no model only the agent's own code is read, for the static rules.
   const paths = model
@@ -296,11 +316,15 @@ async function factsOf(
   const statics = STATIC_FRAMEWORKS.has(candidate.framework)
     ? staticFacts(context.filter((file) => own.has(file.path)))
     : NO_FACTS;
-  if (!model) return { model: null, statics, error: null };
+  if (!model) return { model: null, reused: false, statics, error: null };
   try {
-    const facts =
-      (await model.extract({ projectId: at.projectId, candidate, files: context })) ?? NO_FACTS;
-    return { model: facts, statics, error: null };
+    const input = { candidate, files: context };
+    const fingerprint = model.fingerprint(input);
+    if (last?.fingerprint === fingerprint) {
+      return { model: last, reused: true, statics, error: null };
+    }
+    const facts = (await model.extract({ projectId: at.projectId, ...input })) ?? NO_FACTS;
+    return { model: { fingerprint, facts }, reused: false, statics, error: null };
   } catch (error) {
     // The call is also recorded where it is made; the agent keeps its static facts.
     log.warn(
@@ -312,7 +336,7 @@ async function factsOf(
       },
       "code agent facts not read by the model; the agent keeps its static facts",
     );
-    return { model: null, statics, error: failure("the model call failed", error) };
+    return { model: null, reused: false, statics, error: failure("the model call failed", error) };
   }
 }
 

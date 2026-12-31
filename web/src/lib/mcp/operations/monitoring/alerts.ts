@@ -5,6 +5,7 @@ import { notFound } from "@/lib/mcp/errors";
 import {
   callerAccess,
   callerRole,
+  contentRefusal,
   defaultMonitoringDeps,
   type MonitoringCaller,
   type MonitoringDeps,
@@ -12,6 +13,7 @@ import {
   observeChange,
   refusal,
   required,
+  rqlContent,
 } from "@/lib/mcp/operations/monitoring/deps";
 import { countOf } from "@/lib/mcp/operations/monitoring/results";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
@@ -446,6 +448,7 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
           { projectId, ...(await changeOf(params, projectId, deps)) },
           {
             ...callerAccess(ctx, caller),
+            content: await rqlContent(ctx, deps),
             store: {
               createAlertRule: (project, draft, actor) =>
                 store.createAlertRule(project, draft, actor, db),
@@ -459,7 +462,10 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
             observeIncidentResolved: observeChange(deps, ctx, "feature.alerts.incident_resolved"),
           },
         );
-        if (!result.ok) throw refusal(result.error);
+        if (!result.ok)
+          throw result.code === "no_content_access"
+            ? contentRefusal(result.error)
+            : refusal(result.error);
         const saved = await store.getAlertRule(projectId, result.ruleId, db);
         return {
           data: {

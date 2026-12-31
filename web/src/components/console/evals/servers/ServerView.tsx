@@ -23,6 +23,7 @@ import type { ServerEvalView } from "@/lib/views/mcp-evals/service";
 import { useRefreshWhile } from "../use-refresh-while";
 import { ServerEvalDialog } from "./ServerEvalDialog";
 import { ServerSettings } from "./ServerSettings";
+import { useHostStates } from "./use-host-states";
 import { type ServerChange, useServerChange } from "./use-server-change";
 
 /**
@@ -33,7 +34,7 @@ import { type ServerChange, useServerChange } from "./use-server-change";
  */
 export function ServerView({
   projectId,
-  server,
+  server: loaded,
   library,
   canEdit,
   isAdmin,
@@ -46,6 +47,8 @@ export function ServerView({
   isAdmin: boolean;
   now: string;
 }) {
+  const server = { ...loaded, hosts: useHostStates(projectId, loaded) };
+  const stopped = server.hosts.flatMap(({ message }) => message ?? []);
   const { setup } = server;
   // A failure opens the settings one time, and keeps what a person already typed in them.
   const failed = setup.state === "failed";
@@ -75,6 +78,11 @@ export function ServerView({
       {server.problem ? (
         <Callout tone="warning" title={server.problem.message}>
           {server.problem.next}
+        </Callout>
+      ) : null}
+      {stopped.length > 0 ? (
+        <Callout tone="warning" title="No run starts with the present hosts">
+          {stopped.join(" ")} The hosts are in the settings, under Network.
         </Callout>
       ) : null}
       {hasEvals ? <ServerEvals projectId={projectId} server={server} /> : null}
