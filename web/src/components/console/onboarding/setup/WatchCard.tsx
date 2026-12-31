@@ -259,7 +259,7 @@ function Start({
 const completeWords = (projectName: string): OnboardingCardWords => ({
   topic: ["Setup", "Complete"],
   title: `I’m watching ${projectName}`,
-  text: "Setup is complete. I bring you a card when something needs you.",
+  text: "I bring you a card when something needs you.",
   pose: "waving",
 });
 

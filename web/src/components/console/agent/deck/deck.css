@@ -26,6 +26,30 @@
   border-radius: 8px;
 }
 
+/* The room of a deck that is not there yet: the widgets under it stand where they will stay. */
+.card-deck-kept {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.card-deck-kept > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.card-deck-space {
+  container: deck / inline-size;
+}
+.card-deck-space::before {
+  content: "";
+  display: block;
+  height: var(--deck-room);
+}
+/* In one column the evidence gives the deck its height, so no widget shows before it is there. */
+@container deck (max-width: 899px) {
+  .card-deck-space::before {
+    min-height: calc(100svh - 150px);
+  }
+}
+
 /* The place ------------------------------------------------------------------------------------ */
 .card-deck-table {
   /* The room around the card at 1440 x 900: the header, the line, and the first row of widgets. */

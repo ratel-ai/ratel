@@ -122,6 +122,13 @@ test("a slow panel holds the widgets for one second, then comes on its own", asy
   assert.doesNotMatch(text, /PANEL|Loading page/);
 });
 
+test("a slow panel keeps the room of the deck: nothing moves when it comes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const inTime = panelInTime(new Promise<never>(() => {}));
+  t.mock.timers.tick(PANEL_WAIT_MS);
+  assert.match(render(createElement("div", null, await inTime)), /data-deck-kept/);
+});
+
 test("a panel that fails does not hold the widgets: it says so in its place", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const failed = readPanel(PROJECT_ID, () => Promise.reject(new Error("no database")));

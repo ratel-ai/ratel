@@ -1,4 +1,5 @@
 import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
+import type { OnboardingPose } from "@/lib/contracts/onboarding-plan";
 import type { FixCardVisual } from "@/lib/views/fix-requests/card-visual";
 import type { PageEffect } from "./effects";
 
@@ -51,6 +52,8 @@ export type NeedsYouSetup = {
   step: string;
   /** The line over the title. */
   topic: string[];
+  /** The badger of the card, as the plan of the onboarding gives it; absent for none. */
+  pose?: OnboardingPose;
   /** The project has its first run: each surface draws the card for the day, not for the night. */
   hasRun: boolean;
   /** Its place among the setup's cards; absent on a card that is not in the count. */

@@ -248,7 +248,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
           // The words of the card it answers.
           topic: {
             ...cardTopic(asks.replyTo),
-            label: topicWords(asks.replyTo, { named: true })[0],
+            label: topicWords(asks.replyTo)[0],
           },
           paper: cardPaper(asks.replyTo),
           title: asks.replyTo.title,

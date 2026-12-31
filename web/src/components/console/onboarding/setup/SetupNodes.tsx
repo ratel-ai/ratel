@@ -73,7 +73,13 @@ async function frontNode(
   return help
     ? {
         ...drawn,
-        node: <HelpPair card={drawn.node} help={editionNode(scope, setup, help, ui, true).node} />,
+        node: (
+          <HelpPair
+            step={help.id}
+            card={drawn.node}
+            help={editionNode(scope, setup, help, ui, true).node}
+          />
+        ),
       }
     : drawn;
 }

@@ -1,5 +1,5 @@
 /** The browser holds the old page while the new one comes, but never longer than this, in ms. */
-const LONGEST_HOLD = 3_000;
+const LONGEST_HOLD = 1_000;
 
 /**
  * The landscape of the welcome folds into the first card of the Overview, with the View Transitions of
@@ -14,9 +14,10 @@ export function foldInto(go: () => void): void {
   }
   const root = document.documentElement;
   root.dataset.fold = "";
+  const from = location.pathname;
   const way = document.startViewTransition(async () => {
     go();
-    await firstCard();
+    await nextPage(from);
   });
   const end = () => {
     delete root.dataset.fold;
@@ -26,10 +27,13 @@ export function foldInto(go: () => void): void {
   way.finished.then(end, end);
 }
 
-/** The first card is on the page, or the wait is over. */
-function firstCard(): Promise<void> {
+/** The next page is there, with its first card or with none; or the wait is over. */
+function nextPage(from: string): Promise<void> {
   return new Promise((resolve) => {
-    const isHere = () => document.querySelector("[data-front] [data-setup-card]") !== null;
+    const isHere = () =>
+      document.querySelector("[data-front] [data-setup-card]") !== null ||
+      // Until the Overview knows its cards, it shows the skeleton of its body.
+      (location.pathname !== from && document.querySelector("[data-skeleton]") === null);
     if (isHere()) return resolve();
     const seen = new MutationObserver(() => isHere() && done());
     const late = window.setTimeout(done, LONGEST_HOLD);

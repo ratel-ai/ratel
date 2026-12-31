@@ -164,8 +164,8 @@ export function cardEvidence(
 }
 
 /**
- * The line under the evidence: where the result of an accept goes, or what happens next
- * (`acceptWords`, as the button's words); null when there is nothing to accept or to add.
+ * The line under the evidence: what an accept does next (`acceptWords`, as the button's words);
+ * null when there is nothing to accept or to add.
  */
 export function acceptLine({
   status,

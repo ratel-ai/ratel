@@ -5,7 +5,6 @@ import type { DeckCardRoom } from "@ratel/design-system/deck-card";
 import { Pictogram } from "@ratel/design-system/dot-matrix";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
-import { topicWords } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { type PlatePicture, platePoints } from "@/lib/views/home/plates/points";
 import type { CardParts } from "../AgentCard";
@@ -23,10 +22,10 @@ const LONG_REASON = 130;
 const BORDER = 28;
 
 export default function DeckBack({
-  parts: { card, age },
+  parts: { card, topic, age },
   onTurn,
 }: {
-  parts: Pick<CardParts, "card" | "age">;
+  parts: Pick<CardParts, "card" | "topic" | "age">;
   onTurn: () => void;
 }) {
   const reason = card.why ?? card.title;
@@ -78,7 +77,7 @@ export default function DeckBack({
       </button>
       <div ref={words} className="deck-back-words">
         <div className="deck-back-line">
-          <Topic card={card} />
+          <Topic words={topic} />
           {age}
         </div>
         <p className="deck-back-reason" data-long={reason.length > LONG_REASON ? "" : undefined}>
@@ -90,8 +89,7 @@ export default function DeckBack({
   );
 }
 
-function Topic({ card }: { card: NeedsYouCard }) {
-  const [type, subject] = topicWords(card);
+function Topic({ words: [type, subject] }: { words: CardParts["topic"] }) {
   return (
     <p className="deck-card-name">
       <b>{type}</b>

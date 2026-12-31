@@ -302,7 +302,7 @@ function WayBody({
       </section>
       <p className="text-ui text-pretty text-fg-subtle">
         {way === "agent"
-          ? "Paste it in Claude Code, Cursor or Codex. One prompt does the setup."
+          ? "Paste it in Claude Code, Cursor or Codex."
           : coded
             ? "Run it in your agent's folder, then run your agent once. It saves the key in .env."
             : "For an agent that already sends OpenTelemetry traces."}

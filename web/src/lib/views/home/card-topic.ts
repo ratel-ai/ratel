@@ -80,11 +80,10 @@ export function cardTopic(card: CardTopicInput): CardTopic {
 
 /**
  * What a card is about in one or two short words, for the line over its title: "Edit a prompt",
- * "Refunds". With `named`, an alert or a dashboard has its name: "Alert", "Slow answers".
+ * "Refunds". An alert or a dashboard has its name: "Alert", "Slow answers".
  */
 export function topicWords(
   card: CardTopicInput & Partial<Pick<NeedsYouCard, "fix">>,
-  { named = false }: { named?: boolean } = {},
 ): [string] | [string, string] {
   if (card.setup) {
     const [first = TOPICS.setup.label, second] = card.setup.topic;
@@ -96,7 +95,7 @@ export function topicWords(
   const { id, label } = cardTopic(card);
   const thing = card.action ? operationThing(card.action.operationId) : null;
   // What a person knows by its own word: the alert or the dashboard, then its name.
-  if (named && card.action && (thing === "Alert" || thing === "Dashboard")) {
+  if (card.action && (thing === "Alert" || thing === "Dashboard")) {
     const name = nameIn(card.action.params);
     return name ? [thing, name] : [thing];
   }

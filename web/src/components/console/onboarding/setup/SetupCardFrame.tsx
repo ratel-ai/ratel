@@ -19,7 +19,7 @@ import {
   useOnboardingCard,
 } from "@/lib/contracts/onboarding-card";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
-import { useHelp } from "./HelpPair";
+import { useHelp, useHelpUndone } from "./HelpPair";
 import { useSetupHold } from "./hold";
 
 /** The tall sheet of the deck, in a chunk of its own. */
@@ -121,6 +121,8 @@ export function SetupCardControls({
   const [skipping, startSkip] = useTransition();
   const [reading, startRead] = useTransition();
   const { openHelp, closeHelp } = useHelp();
+  const [undone, setUndone] = useHelpUndone(step);
+  const undoOpens = closeHelp !== null;
   const { setHold } = useSetupHold();
   const passBy = usePassBy(step);
   const controls = useMemo<OnboardingCardControls>(() => {
@@ -149,7 +151,15 @@ export function SetupCardControls({
               setHold(null);
               toast({
                 title: "Skipped for now",
-                action: { label: "Undo", onClick: () => void put(false) },
+                action: {
+                  label: "Undo",
+                  onClick: () => {
+                    // The message goes, and its button must not keep the focus from the card.
+                    const pressed = document.activeElement;
+                    if (undoOpens && pressed instanceof HTMLElement) pressed.blur();
+                    void put(false).then((isBack) => isBack && setUndone(undone + 1));
+                  },
+                },
               });
             }
             resolve();
@@ -172,6 +182,9 @@ export function SetupCardControls({
     openHelp,
     closeHelp,
     setHold,
+    undone,
+    setUndone,
+    undoOpens,
     skipping,
     reading,
   ]);

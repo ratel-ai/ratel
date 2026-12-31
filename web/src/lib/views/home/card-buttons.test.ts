@@ -307,13 +307,14 @@ test("a call with no words of its own, or with params it cannot read, keeps its 
     });
 });
 
-test("the button says what an accept does, and the line under the evidence where it goes", () => {
+test("the button says what an accept does, and the line under the evidence does not say where it goes", () => {
   const words = (operationId: string, params: Record<string, unknown> = {}) =>
     acceptWords({ operationId, params });
   assert.deepEqual(words("change_alert", { action: "create" }), {
     verb: "Create alert",
-    next: "You find it in Monitoring › Alerts.",
+    next: null,
   });
+  assert.equal(words("change_alert", { action: "update" }).next, null);
   assert.equal(words("change_dashboard", { action: "create" }).verb, "Create dashboard");
   assert.equal(words("change_scorer", { action: "create" }).verb, "Add scorer");
   assert.deepEqual(words("change_alert", { action: "delete" }), {
@@ -333,7 +334,7 @@ test("a call that can change what the agent does now says so", () => {
     acceptWords({ operationId, params });
   assert.deepEqual(words("create_prompt", { status: "draft" }), {
     verb: "Create prompt",
-    next: "You find it in Context › Prompts.",
+    next: null,
   });
   assert.deepEqual(words("create_model", { status: "published" }), {
     verb: "Publish model",
@@ -384,9 +385,9 @@ test("a call with no short verb keeps Accept, and the line says what it runs", (
 
 test("the line under the evidence never repeats the button", () => {
   const calls = [
-    ["change_alert", { action: "create" }],
-    ["change_dashboard", { action: "update" }],
-    ["create_skill", {}],
+    ["change_alert", { action: "delete" }],
+    ["publish_prompt", {}],
+    ["edit_prompt", {}],
     ["decide_fix_request", { outcome: "approved", publish: true }],
     ["decide_fix_request", { outcome: "approved" }],
   ] as const;

@@ -124,9 +124,10 @@ test("a call that makes a scorer or a dashboard comes before the facts; any othe
 });
 
 test("the line under the evidence says what Accept does, only while the card is open", () => {
-  const open = { status: "open", action: alert } as const;
-  assert.equal(acceptLine(open), "You find it in Monitoring › Alerts.");
-  assert.equal(acceptLine({ ...open, status: "resolved" }), null);
+  assert.equal(acceptLine({ status: "open", action: alert }), null);
+  const prompt = { status: "open", action: { operationId: "publish_prompt", params: {} } } as const;
+  assert.equal(acceptLine(prompt), "Your agent gets it on its next check.");
+  assert.equal(acceptLine({ ...prompt, status: "resolved" }), null);
   assert.equal(acceptLine({ status: "open", action: null }), null);
   assert.equal(
     acceptLine({ status: "open", action: { operationId: "set_catalog_override", params: {} } }),

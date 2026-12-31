@@ -120,6 +120,8 @@ const DEFER_PRESETS: Array<{ preset: Exclude<DeferChoice["preset"], "custom">; l
 /** What a card is made of, for a frame of its own (`frame`). */
 export type CardParts = {
   card: NeedsYouCard;
+  /** What the card is about, in one or two words (`topicWords`). */
+  topic: ReturnType<typeof topicWords>;
   /** For the element of the card: what the page looks for, and its name. */
   article: Pick<ComponentProps<"article">, "tabIndex" | "aria-labelledby"> &
     Record<`data-${string}`, string | boolean | undefined>;
@@ -337,6 +339,7 @@ export function AgentCard({
 
   const parts: CardParts = {
     card,
+    topic: topicWords(card),
     article,
     title: { id: `${summaryId}-title`, ref: title },
     summary: { id: summaryId, ref: summary },
@@ -690,7 +693,7 @@ function CardMenu({
 export function CardTopicLine({ card }: { card: NeedsYouCard }) {
   return (
     <span className="flex min-w-0" data-card-topic={cardTopic(card).id}>
-      <SplitCardTopic words={topicWords(card, { named: true })} pictogram={cardPictogram(card)} />
+      <SplitCardTopic words={topicWords(card)} pictogram={cardPictogram(card)} />
     </span>
   );
 }
