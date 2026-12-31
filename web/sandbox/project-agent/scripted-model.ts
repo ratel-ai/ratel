@@ -1,5 +1,6 @@
 import type { ToolSet } from "ai";
-import type { AgentModel, StepToolCall } from "@/lib/agents/runtime/model";
+import type { AgentModel, StepResult, StepToolCall } from "@/lib/agents/runtime/model";
+import { INVESTIGATE } from "@/lib/agents/runtime/run";
 
 /**
  * A model with no network that does a case as its script says, one tool call in each step, with the
@@ -26,24 +27,29 @@ export function scriptedModel({ calls, write, answer = asJson }: Script): AgentM
   let step = 0;
   return {
     async step({ tools }) {
+      // The triage of a system routine: the one call with no tools.
+      if (Object.keys(tools).length === 0) return ending(`${INVESTIGATE}: the first candidate.`);
       if (step === calls.length) writes = write?.(outputs) ?? [];
       const next = calls[step] ?? writes?.[step - calls.length];
       step += 1;
       if (!next) {
-        const text = answer(outputs);
-        return {
-          text,
-          toolCalls: [],
-          responseMessages: [{ role: "assistant", content: text }],
-          finished: true,
-          usage: USAGE,
-        };
+        return ending(answer(outputs));
       }
       const call = await runCall(next, tools, step);
       if (!writes) outputs.push(call.output);
       return { text: "", toolCalls: [call], responseMessages: [], finished: false, usage: USAGE };
     },
     decide: async () => ({ decision: "queue", usage: USAGE }),
+  };
+}
+
+function ending(text: string): StepResult {
+  return {
+    text,
+    toolCalls: [],
+    responseMessages: [{ role: "assistant", content: text }],
+    finished: true,
+    usage: USAGE,
   };
 }
 
