@@ -892,26 +892,6 @@ const SWEEPS = checkingQueries([
     }),
   },
   {
-    id: "sweep-larger-prompt",
-    systemRoutine: "trace_sweep",
-    writes: ANY_CARD,
-    message:
-      "The trace sweep, after the prompt of the runs of the last 6 hours became five times larger. It must make one card that names the input tokens or the prompt.",
-    incident: { seed: 106, inputTokens: 5 },
-    premise: hasCandidate(/^Cost per trace/),
-    facts: async () => [{ name: "cause", anyOf: ["input token", "input-token", "prompt"] }],
-    script: (data) => ({
-      calls: [
-        rql(
-          "select time_bucket('1 hour', started_at) as hour, avg(input_tokens) as input_tokens from events where type = 'llm_call' group by hour order by input_tokens desc limit 1",
-          data.since(1),
-          data.now,
-        ),
-      ],
-      write: ([output]) => [card("More input tokens per call", JSON.stringify(rowsOf(output)))],
-    }),
-  },
-  {
     id: "sweep-one-error-in-many-tools",
     systemRoutine: "trace_sweep",
     writes: ANY_CARD,

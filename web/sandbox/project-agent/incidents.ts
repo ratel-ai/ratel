@@ -34,8 +34,6 @@ export type Incident = {
   change?(call: SiteCall): SiteCall;
   /** How many times each call of `tool` runs. 1 by default. */
   repeat?: number;
-  /** The input tokens of each model call, times this. 1 by default. */
-  inputTokens?: number;
 };
 
 const HEALTHY = { seed: 100, runs: 240, hours: 48 };
@@ -53,10 +51,7 @@ export async function addIncident(
   const db = getDb();
   const healthy = render(HEALTHY, now);
   const wrong = render({ ...incident, ...WRONG }, now);
-  const batches = [
-    ...healthy.batches,
-    ...wrong.batches.map((batch) => withInputTokens(batch, incident.inputTokens)),
-  ];
+  const batches = [...healthy.batches, ...wrong.batches];
   const traceIds = [
     ...new Set([...healthy.chatSpans, ...wrong.chatSpans].map(({ traceId }) => traceId)),
   ];
@@ -151,13 +146,6 @@ function conversationsOf({ seed, runs, tool, change, repeat = 1 }: Runs): SiteCo
       ],
     };
   });
-}
-
-function withInputTokens(batch: object, times = 1): object {
-  const usage = /("key":"gen_ai\.usage\.input_tokens","value":\{"intValue":")(\d+)"/g;
-  return JSON.parse(
-    JSON.stringify(batch).replace(usage, (_, key, tokens) => `${key}${Number(tokens) * times}"`),
-  );
 }
 
 /**

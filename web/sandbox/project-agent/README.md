@@ -25,7 +25,7 @@ Postgres from libfaketime. TLS and ClickHouse keep the real time.
 
 ## The cases
 
-`cases.ts` has 40 cases, all synthetic:
+`cases.ts` has 39 cases, all synthetic:
 
 | Group | Cases | Correct result |
 |---|---|---|
@@ -34,7 +34,7 @@ Postgres from libfaketime. TLS and ClickHouse keep the real time.
 | `quiet` | 6 | No card |
 | `write` | 5 | The one write that the member asks for |
 | `query` | 5 | The answer holds each fact, and no RQL query failed |
-| `sweep` | 3 | One card, with the facts, and no RQL query failed |
+| `sweep` | 2 | One card, with the facts, and no RQL query failed |
 
 No figure is typed in a case. The image reads each expected fact from its database with SQL when the
 case runs. The agent never gets the facts. A window such as "the last 7 days" has more than one
