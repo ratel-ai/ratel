@@ -5,6 +5,12 @@ import type { CoreFlag } from "@/lib/contracts/feature-flags";
 import { getJobForProject, listInFlightJobs } from "@/lib/jobs/queries";
 import { MCP_APPS_FLAG, mcpAppsFlagSubject } from "@/lib/mcp/apps/flag";
 import { notFound } from "@/lib/mcp/errors";
+import {
+  type ContentAccessDeps,
+  defaultContentAccessDeps,
+  withheldFromKey,
+  withheldMarker,
+} from "@/lib/mcp/operations/content-access";
 import { editionToolListed } from "@/lib/mcp/operations/edition";
 import { mcpActor } from "@/lib/mcp/operations/health";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
@@ -89,7 +95,7 @@ const DEPLOYMENT_SWITCHES: readonly { key: CoreFlag; note: string }[] = [
   },
 ];
 
-export interface AccountOperationDeps {
+export interface AccountOperationDeps extends ContentAccessDeps {
   getOrganizationByProjectId: typeof getOrganizationByProjectId;
   countSkills: typeof countSkills;
   countMemberships: (organizationId: string) => Promise<number>;
@@ -106,6 +112,7 @@ export interface AccountOperationDeps {
 }
 
 export const defaultAccountDeps: AccountOperationDeps = {
+  ...defaultContentAccessDeps,
   getOrganizationByProjectId,
   countSkills,
   countMemberships: (organizationId) => composition.session.countMembers(organizationId),
@@ -189,6 +196,7 @@ export function accountOperations(deps: AccountOperationDeps = defaultAccountDep
       keywords: ["flags", "enabled", "disabled", "feature access"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const subject = {
@@ -232,6 +240,7 @@ export function accountOperations(deps: AccountOperationDeps = defaultAccountDep
       ],
       scope: "organization",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const organization = await deps.getOrganizationByProjectId(ctx.projectId);
@@ -293,6 +302,7 @@ export function accountOperations(deps: AccountOperationDeps = defaultAccountDep
       keywords: ["job", "queue", "async", "poll", "in flight"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         jobId: uuidParam()
@@ -303,17 +313,20 @@ export function accountOperations(deps: AccountOperationDeps = defaultAccountDep
         if (params.jobId) {
           const job = await deps.getJobForProject(ctx.projectId, params.jobId);
           if (!job) throw notFound("job");
+          // A handler's error can quote the text that it worked on.
+          const withheld = job.error !== null && (await withheldFromKey(ctx, deps));
           return {
             data: {
               job: {
                 id: job.id,
                 kind: job.kind,
                 status: job.status,
-                error: job.error,
+                error: withheld ? null : job.error,
                 createdAt: job.createdAt?.toISOString() ?? null,
                 startedAt: job.startedAt?.toISOString() ?? null,
                 finishedAt: job.finishedAt?.toISOString() ?? null,
               },
+              ...withheldMarker(!withheld),
             },
           };
         }

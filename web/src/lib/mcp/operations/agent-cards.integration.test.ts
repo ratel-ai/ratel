@@ -74,6 +74,7 @@ const agentRegistry = buildRegistry(
       description: id,
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       ...(apiKeyScope ? { apiKeyScope } : {}),
       params: z.object({ projectId: z.string().optional(), name: z.string() }),
       execute: async () => ({ data: {} }),

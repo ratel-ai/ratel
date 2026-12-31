@@ -337,6 +337,7 @@ function call(
   overrides: Partial<EvalsOperationDeps> = {},
 ) {
   return dispatchOperation(id, params, {
+    contentOptIn: async () => true,
     registry: buildRegistry(evalsOperations(fakeDeps(overrides))),
     auth,
   });
@@ -433,6 +434,16 @@ test("evals_list_cases: each case with the version that counts", async () => {
     createdAt: T0.toISOString(),
   });
   assert.match(result.hint ?? "", /evals_start_run/);
+});
+
+test("evals_list_cases: withholds the case names from a key without content access", async () => {
+  const result = ok<{ cases: Array<Record<string, unknown>>; contentWithheld?: boolean }>(
+    await call("evals_list_cases", {}, { mayReadContent: async () => false }),
+  );
+  assert.equal(result.data.cases[0]?.name, null);
+  assert.equal(result.data.cases[0]?.caseId, CASE);
+  assert.equal(result.data.contentWithheld, true);
+  assert.match(result.hint ?? "", /Settings/);
 });
 
 test("evals_create_case: copies the input and the answer of a sandbox run", async () => {
@@ -571,9 +582,12 @@ test("evals_create_case: a check that reads a path a trial does not have is refu
 });
 
 test("evals_get_case: withholds captured text from a key without content access", async () => {
-  const result = ok<{ version: { input: unknown }; contentWithheld?: boolean }>(
-    await call("evals_get_case", { caseId: CASE }, { mayReadContent: async () => false }),
-  );
+  const result = ok<{
+    name: string | null;
+    version: { input: unknown };
+    contentWithheld?: boolean;
+  }>(await call("evals_get_case", { caseId: CASE }, { mayReadContent: async () => false }));
+  assert.equal(result.data.name, null);
   assert.equal(result.data.version.input, null);
   assert.equal(result.data.contentWithheld, true);
 });
@@ -906,7 +920,11 @@ test("evals_start_run: a key with mcp:write but without evals:write is refused",
     await dispatchOperation(
       "evals_start_run",
       {},
-      { registry: buildRegistry(evalsOperations(fakeDeps())), auth: key },
+      {
+        contentOptIn: async () => true,
+        registry: buildRegistry(evalsOperations(fakeDeps())),
+        auth: key,
+      },
     ),
   );
   assert.equal(result.error, "forbidden");
@@ -937,14 +955,17 @@ test("evals_start_run: tells the run start if the key may copy captured text, an
       "evals_start_run",
       { eval: "Refunds" },
       {
+        contentOptIn: async () => true,
         registry: buildRegistry(evalsOperations(fakeDeps({ startRuns }))),
         auth: { ...auth, scopes } as McpAuthContext,
       },
     );
   const refused = failure(await as(["mcp:write", "evals:write"]));
   assert.deepEqual([refused.error, refused.reason], ["forbidden", "no_content_access"]);
+  // Dispatch refuses the key without the scope: no start is asked for it.
+  assert.deepEqual(seen, []);
   ok(await as(["mcp:write", "evals:write", "content:read"]));
-  assert.deepEqual(seen, [false, true]);
+  assert.deepEqual(seen, [true]);
 });
 
 test("evals_get_run: withholds inputs and outputs without content access, and still says to call again", async () => {

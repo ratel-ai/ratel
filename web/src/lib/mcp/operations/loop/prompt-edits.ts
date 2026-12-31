@@ -54,6 +54,7 @@ export function promptEditOperations(
       keywords: ["propose prompt edit", "improve prompt", "prompt fix", "redraft prompt"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         promptId: uuidParam().optional().describe("Only this Catalog prompt."),
@@ -87,6 +88,7 @@ export function promptEditOperations(
       keywords: ["prompt pull request", "apply prompt edit", "open pr"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, fixId: fixIdParam }),
       async execute(ctx, params) {
         const proposalId = proposalIdOf(params.fixId);
@@ -112,6 +114,7 @@ export function promptEditOperations(
       keywords: ["test fix", "test prompt edit", "baseline candidate", "sandbox test"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,

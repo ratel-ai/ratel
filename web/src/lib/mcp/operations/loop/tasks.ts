@@ -394,6 +394,7 @@ export function loopTaskReadOperations(deps: TaskOperationDeps = defaultTaskDeps
       keywords: ["task simulations", "simulation stale", "fix tests"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         taskId: taskIdParam,
@@ -457,6 +458,7 @@ export function loopTaskWriteOperations(deps: TaskOperationDeps = defaultTaskDep
       keywords: ["task scorer", "judge criteria", "expected tool scorer"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         taskId: taskIdParam,
@@ -558,6 +560,7 @@ export function loopTaskWriteOperations(deps: TaskOperationDeps = defaultTaskDep
       ],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         taskId: taskIdParam,
@@ -605,6 +608,7 @@ export function loopTaskWriteOperations(deps: TaskOperationDeps = defaultTaskDep
       keywords: ["draft a test", "test from a run"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         taskId: taskIdParam,
@@ -650,6 +654,7 @@ export function loopTaskWriteOperations(deps: TaskOperationDeps = defaultTaskDep
       keywords: ["edit fix draft", "fix test"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         taskId: taskIdParam,

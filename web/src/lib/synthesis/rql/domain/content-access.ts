@@ -12,11 +12,13 @@ import { SAFE_ATTRIBUTE_KEYS } from "./safe-keys";
  * - `allowed`: the reader may read captured text. Every key reads.
  * - `withheld`: the reader may not, or an alert rule runs in a project with content reading off.
  *   Only the safe keys (`safe-keys.ts`) and the trace properties that the project indexed read.
+ * - `withheld_in_rql`: RQL text as `withheld`; the other kinds of query run (`metrics/content-access.ts`).
+ *   The project's agent, in a project with content reading off.
  *
  * Trace properties need no check here: `checkQuery` refuses `properties['name']` of a name that is
  * not indexed, and `runQuery` refuses a page filter on one, for every access.
  */
-export type RqlContentAccess = "allowed" | "withheld";
+export type RqlContentAccess = "allowed" | "withheld" | "withheld_in_rql";
 
 const SAFE: ReadonlySet<string> = new Set(SAFE_ATTRIBUTE_KEYS);
 
@@ -29,8 +31,13 @@ export function refuseWithheldContent(
   if (access === "allowed") return;
   // With no project (`"any"`), no name is known to be indexed.
   const indexed = properties === "any" ? [] : (properties?.indexed ?? []);
-  const found = withheldRead(select, (key) => SAFE.has(key) || indexed.includes(key));
-  if (found) throw new RqlCompileError(refusal(found));
+  const found = withheldRead(select, (key) => readsWithoutContent(key, indexed));
+  if (found) throw new RqlCompileError(contentRefusal(found));
+}
+
+/** Whether an attribute key reads with no content access: a safe key, or one the project indexed. */
+export function readsWithoutContent(key: string, indexed: readonly string[]): boolean {
+  return SAFE.has(key) || indexed.includes(key);
 }
 
 /** What a query reads that needs content access: one key, or the whole object. */
@@ -56,7 +63,8 @@ function withheldRead(node: unknown, reads: (key: string) => boolean): WithheldR
   return null;
 }
 
-function refusal(read: WithheldRead): RqlError {
+/** The refusal of a read that needs content access, for RQL text and a step of a funnel. */
+export function contentRefusal(read: WithheldRead): RqlError {
   const key = read === "attributes" ? null : read.key;
   const index =
     key !== null && isCustomAttributeKey(key)

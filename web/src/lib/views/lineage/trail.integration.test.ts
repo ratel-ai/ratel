@@ -134,7 +134,7 @@ async function markShipped(db: Db, fix: Fix, version: string) {
   const result = await dispatchOperation(
     "mark_fix_shipped",
     { fixId: fix.id, version },
-    { registry: buildRegistry(loopWriteOperations(deps)), auth },
+    { contentOptIn: async () => true, registry: buildRegistry(loopWriteOperations(deps)), auth },
   );
   assert.equal(result.ok, true, JSON.stringify(result));
 }

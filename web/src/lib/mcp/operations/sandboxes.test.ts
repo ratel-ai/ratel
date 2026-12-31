@@ -128,6 +128,7 @@ function call(
   caller: McpAuthContext = auth,
 ) {
   return dispatchOperation(id, params, {
+    contentOptIn: async () => true,
     registry: buildRegistry(sandboxOperations(fakeDeps(overrides))),
     auth: caller,
   });
@@ -217,6 +218,7 @@ test("sandboxes: an OAuth caller with no membership in the project gets not_foun
     "sandbox_get_version",
     { projectId: OTHER_PROJECT, versionId: VERSION },
     {
+      contentOptIn: async () => true,
       registry: buildRegistry(sandboxOperations(fakeDeps())),
       auth: oauth,
       projectOwner: async () => ({ organizationId: "org-2" }),

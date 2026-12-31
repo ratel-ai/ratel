@@ -73,7 +73,11 @@ function run(
     now: () => new Date("2026-12-10T00:00:00Z"),
     ...over,
   };
-  return dispatchOperation(id, params, { registry: buildRegistry(archiveOperations(deps)), auth });
+  return dispatchOperation(id, params, {
+    contentOptIn: async () => true,
+    registry: buildRegistry(archiveOperations(deps)),
+    auth,
+  });
 }
 
 const fresh = (): Calls => ({ issues: [], fixes: [], events: [] });
@@ -248,7 +252,7 @@ async function readIssues(
   return dispatchOperation(
     "get_session_issues",
     { projectId: PROJECT, windowDays: 30, ...params },
-    { registry: buildRegistry(healthOperations(deps)), auth },
+    { contentOptIn: async () => true, registry: buildRegistry(healthOperations(deps)), auth },
   );
 }
 
@@ -376,7 +380,7 @@ function readFixes(params: Record<string, unknown>, on: boolean) {
   return dispatchOperation(
     "list_fixes",
     { projectId: PROJECT, ...params },
-    { registry: buildRegistry(loopReadOperations(deps)), auth },
+    { contentOptIn: async () => true, registry: buildRegistry(loopReadOperations(deps)), auth },
   );
 }
 

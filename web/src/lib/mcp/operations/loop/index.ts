@@ -613,6 +613,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
       keywords: ["list tasks", "workflows", "task scores"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, limit: limitParam, ...sourceParams }),
       async execute(ctx, params) {
         const tracker = new TruncationTracker();
@@ -637,6 +638,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
       keywords: ["get task", "task scorers", "task eval set"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         taskId: z.string().min(1).max(200).describe("A task id from list_tasks."),
@@ -690,6 +692,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
       keywords: ["list insights", "agent health", "findings", "what went wrong", "issues"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         kind: z
@@ -724,6 +727,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
       keywords: ["list fixes", "proposed changes", "fixes"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         insightId: insightIdParam.optional(),
@@ -847,6 +851,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
       keywords: ["get fix", "fix for an insight", "how do i fix"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         fixId: fixIdParam.optional(),
@@ -915,6 +920,7 @@ export function loopReadOperations(deps: LoopOperationDeps = defaultLoopDeps): M
       keywords: ["get eval", "eval result", "simulation status", "fix", "eval gate"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, fixId: fixIdParam }),
       async execute(ctx, params) {
         const fix = await requireFix(deps, ctx, params.fixId);
@@ -957,6 +963,7 @@ export function loopWriteOperations(deps: LoopOperationDeps = defaultLoopDeps): 
       keywords: ["run eval", "simulate a fix", "before and after", "fix", "eval gate"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, fixId: fixIdParam }),
       async execute(ctx, params) {
         const fix = await requireFix(deps, ctx, params.fixId);
@@ -1043,6 +1050,7 @@ export function loopWriteOperations(deps: LoopOperationDeps = defaultLoopDeps): 
       keywords: ["start experiment", "a/b test", "experiment"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         fixId: fixIdParam,
@@ -1128,6 +1136,7 @@ export function loopWriteOperations(deps: LoopOperationDeps = defaultLoopDeps): 
       keywords: ["mark shipped", "released", "ship a fix"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         fixId: fixIdParam,

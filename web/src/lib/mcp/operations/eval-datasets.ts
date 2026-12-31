@@ -137,6 +137,7 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       keywords: ["evals", "datasets", "rows", "dataset"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
@@ -163,6 +164,7 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       keywords: ["evals", "dataset", "rows"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped, dataset: datasetParam }),
       async execute(ctx, params) {
@@ -211,6 +213,7 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       keywords: ["evals", "new dataset", "rql dataset", "dataset"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
@@ -285,6 +288,7 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       keywords: ["evals", "dataset row", "trace to eval", "playground run", "dataset"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
@@ -333,6 +337,7 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       keywords: ["evals", "dataset row", "remove row", "dataset"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
@@ -366,6 +371,7 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       keywords: ["evals", "dataset preview", "rql dataset", "last traces", "dataset"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       apiKeyScope: "evals:read",
       params: z.object({
         ...projectScoped,
@@ -431,6 +437,7 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       keywords: ["evals", "scorer library", "pre-defined scorers"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
@@ -454,6 +461,7 @@ export function evalDatasetsOperations(deps: EvalDatasetsDeps = defaultDeps): Mc
       keywords: ["evals", "score history", "runs of an eval", "trend", "baseline"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "evals:read",
       params: z.object({
         ...projectScoped,

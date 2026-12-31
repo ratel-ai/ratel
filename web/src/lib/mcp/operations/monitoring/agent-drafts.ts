@@ -28,6 +28,7 @@ export function agentDraftOperations(
       keywords: ["alert from words", "draft alert", "describe an alert", "natural language alert"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         words: wordsParam(ALERT_WORDS_MAX, "What the alert watches and when it fires"),
@@ -54,6 +55,7 @@ export function agentDraftOperations(
       keywords: ["scorer from words", "draft scorer", "describe a scorer", "criteria from words"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         words: wordsParam(SCORER_WORDS_MAX, "What a good run does, or what the agent does"),

@@ -93,6 +93,7 @@ export function toolCrafterOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         status: z.enum(CRAFT_STATUSES).optional(),
@@ -135,6 +136,7 @@ export function toolCrafterOperations(
       keywords: ["tool craft", "crafted definition", "drafted definition", "tool stub", "tool"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, craftId: uuidParam() }),
       async execute(ctx, params) {
         const row = await deps.getProposal(ctx.projectId, params.craftId);
@@ -184,6 +186,7 @@ export function toolCrafterWriteOperations(
       keywords: ["draft tool crafts", "draft fixes", "run crafter", "propose tool merges", "tool"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const existing = await deps.findInFlightJob(ctx.projectId, "craft_tools");

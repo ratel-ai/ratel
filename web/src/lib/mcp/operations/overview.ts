@@ -10,6 +10,7 @@ import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
 import {
   type ContentAccessDeps,
   defaultContentAccessDeps,
+  withheldMarker,
 } from "@/lib/mcp/operations/content-access";
 import { mcpActor } from "@/lib/mcp/operations/health";
 import { rqlContent } from "@/lib/mcp/operations/monitoring/deps";
@@ -104,17 +105,18 @@ export interface OverviewOperationDeps extends ContentAccessDeps {
   now: () => Date;
 }
 
-type WidgetData = (data: FocusedOverviewData) => unknown;
+/** `words`: false for an API key with no content access. */
+type WidgetData = (data: FocusedOverviewData, words: boolean) => unknown;
 
 /** What an agent reads of each widget: the same numbers as the page. Null when it is removed. */
 export const WIDGET_DATA: Readonly<Record<OverviewWidgetId, WidgetData>> = {
   metrics: ({ metrics }) => metrics && metricsView(metrics),
   topology: ({ topology }) => topology && topologyView(topology),
   health: ({ health }) => health && healthView(health),
-  attention: ({ attention, root }) => attention && attentionView(attention, root),
+  attention: ({ attention, root }, words) => attention && attentionView(attention, root, words),
   alerts: ({ alerts }) => alerts && alertsView(alerts),
   // The agent's block holds the caller's cards.
-  agent: ({ needs_you }) => needs_you && needsYouView(needs_you),
+  agent: ({ needs_you }, words) => needs_you && needsYouView(needs_you, words),
   // The same numbers as Agent health and get_task_economics, over Agent health's window.
   tasks: ({ tasks }) => tasks && tasksView(tasks),
 };
@@ -168,6 +170,7 @@ export function overviewOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         // A string, so that an unknown name gets the refusal below, which lists the project's widgets.
@@ -192,17 +195,27 @@ export function overviewOperations(
           ? { layout: alone, revision: "", undo: null }
           : await savedLayout(project.id, layoutDeps(deps, ctx.auth));
         const { layout } = saved;
-        const data = await load(deps, { project, organization }, layout, params.range, ctx.auth);
+        const content = await rqlContent(ctx, deps);
+        const words = content !== "withheld";
+        const data = await load(
+          deps,
+          { project, organization },
+          layout,
+          params.range,
+          ctx.auth,
+          content,
+        );
         const tracker = new TruncationTracker();
         if (alone) {
           const [{ id }] = alone;
           return {
             data: {
-              ...pageData(data),
+              ...pageData(data, words),
               widget: id,
               ...(isDashboardItem(id)
                 ? { dashboardWidgets: dashboardWidgetsView(data, tracker) }
-                : { [id]: deps.widgetData[id](data) }),
+                : { [id]: deps.widgetData[id](data, words) }),
+              ...withheldMarker(words),
             },
             truncated: tracker.value,
           };
@@ -210,7 +223,7 @@ export function overviewOperations(
         const removed = layout.filter((placed) => placed.removed).map(({ id }) => id);
         return {
           data: {
-            ...pageData(data),
+            ...pageData(data, words),
             layout: {
               of:
                 isProjectBound(ctx.auth) || (await deps.restricted())
@@ -220,10 +233,11 @@ export function overviewOperations(
             },
             ...Object.fromEntries(
               layout.flatMap(({ id }) =>
-                isDashboardItem(id) ? [] : [[id, deps.widgetData[id](data)]],
+                isDashboardItem(id) ? [] : [[id, deps.widgetData[id](data, words)]],
               ),
             ),
             dashboardWidgets: dashboardWidgetsView(data, tracker),
+            ...withheldMarker(words),
           },
           truncated: tracker.value,
           ...(removed.length > 0
@@ -244,6 +258,7 @@ export function overviewOperations(
       keywords: ["overview history", "layout history", "undo", "restore layout", "who changed"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const { project } = await requireOverview(deps, ctx.projectId);
@@ -284,6 +299,7 @@ export function overviewWriteOperations(
       ],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         change: z
@@ -330,6 +346,7 @@ export function overviewWriteOperations(
       keywords: ["undo layout", "take back", "revert overview"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, revision: REVISION }),
       async execute(ctx, params) {
         const overview = await requireOverview(deps, ctx.projectId);
@@ -351,6 +368,7 @@ export function overviewWriteOperations(
       keywords: ["restore layout", "go back", "earlier layout", "revert overview"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         changeId: z
@@ -476,6 +494,7 @@ async function load(
   layout: OverviewLayout,
   range: "7d" | "30d",
   auth: McpAuthContext,
+  content: Awaited<ReturnType<typeof rqlContent>>,
 ): Promise<FocusedOverviewData> {
   const [needsYou, setup] = await Promise.all([
     deps.needsYou(project, auth),
@@ -489,7 +508,7 @@ async function load(
     ...(setup ? { recentAlerts: true } : {}),
     project: { id: project.id, name: project.name, slug: project.slug, isDemo: project.isDemo },
     organization,
-    content: await rqlContent({ auth, projectId: project.id }, deps),
+    content,
     window: range === "30d" ? 30 : 7,
     layout,
     now: deps.now(),
@@ -602,7 +621,7 @@ function layoutChange(params: ChangeParams): Record<string, unknown> {
   };
 }
 
-function pageData(data: FocusedOverviewData) {
+function pageData(data: FocusedOverviewData, words: boolean) {
   return {
     project: { id: data.project.id, name: data.project.name },
     // The page has no window switch: it always shows the last 30 days.
@@ -612,7 +631,7 @@ function pageData(data: FocusedOverviewData) {
     hasTelemetry: data.hasTelemetry,
     traces: data.tracesSeen,
     // The agent's cards sit above the widgets, not in the layout (plan decision overview-agent-panel).
-    ...(data.needs_you ? { needsYou: needsYouView(data.needs_you) } : {}),
+    ...(data.needs_you ? { needsYou: needsYouView(data.needs_you, words) } : {}),
   };
 }
 
@@ -762,7 +781,7 @@ function healthView({ windowDays, href, card }: FocusedHealth) {
 }
 
 /** The caller's cards, as list_agent_cards gives them, without their evidence and visuals (a fix's face stays). */
-function needsYouView(needsYou: NeedsYou | "failed") {
+function needsYouView(needsYou: NeedsYou | "failed", words: boolean) {
   if (needsYou === "failed") return { failed: true };
   return {
     count: countedCards(needsYou.cards).length,
@@ -771,16 +790,7 @@ function needsYouView(needsYou: NeedsYou | "failed") {
       kind: card.kind,
       status: card.status,
       severity: card.severity,
-      title: card.title,
-      summary: card.summary,
-      ...(card.action ? { action: card.action } : {}),
-      ...(card.resolution ? { resolution: card.resolution, outcome: card.outcome } : {}),
-      // RTL-2306: a card about a fix shows its stage, live metric and eval results, as on Overview.
-      ...(card.fix ? { fix: card.fix } : {}),
-      actions: card.actions,
-      ...(card.threadHref ? { threadHref: card.threadHref } : {}),
-      // Ratel's own card: what it offers to set up, and where a person does it.
-      ...(card.setup ? { setup: card.setup } : {}),
+      ...(words ? cardWords(card) : {}),
     })),
     limit: needsYou.limit,
     hint: needsYou.limit.allowed
@@ -789,9 +799,25 @@ function needsYouView(needsYou: NeedsYou | "failed") {
   };
 }
 
-function attentionView(attention: FocusedAttention, root: string) {
+/** What the agent wrote on a card, from the traces, and what a caller does with it. */
+function cardWords(card: NeedsYou["cards"][number]) {
   return {
-    rows: attention.items.map((item) => attentionRow(item, root)),
+    title: card.title,
+    summary: card.summary,
+    ...(card.action ? { action: card.action } : {}),
+    ...(card.resolution ? { resolution: card.resolution, outcome: card.outcome } : {}),
+    // RTL-2306: a card about a fix shows its stage, live metric and eval results, as on Overview.
+    ...(card.fix ? { fix: card.fix } : {}),
+    actions: card.actions,
+    ...(card.threadHref ? { threadHref: card.threadHref } : {}),
+    // Ratel's own card: what it offers to set up, and where a person does it.
+    ...(card.setup ? { setup: card.setup } : {}),
+  };
+}
+
+function attentionView(attention: FocusedAttention, root: string, words: boolean) {
+  return {
+    rows: attention.items.map((item) => attentionRow(item, root, words)),
     moreIssues: attention.moreIssues,
     // Agent health still locked: its issues are not listed until it opens (`healthUnlock`).
     ...(attention.healthLock
@@ -830,7 +856,7 @@ function alertsView(alerts: FocusedAlerts | "failed") {
   };
 }
 
-function attentionRow(item: AttentionItem, root: string) {
+function attentionRow(item: AttentionItem, root: string, words: boolean) {
   const { subject } = item;
   return {
     key: item.key,
@@ -842,7 +868,9 @@ function attentionRow(item: AttentionItem, root: string) {
         ? null
         : subject.kind === "tools"
           ? { tools: subject.tools.map(({ name }) => name), more: subject.more }
-          : { [subject.kind]: subject.name },
+          : words
+            ? { [subject.kind]: subject.name }
+            : null,
     figure: `${item.figure.value} ${item.figure.caption}`,
     href: item.target.kind === "link" ? item.target.href : `${root}?peek=${item.target.peek}`,
   };

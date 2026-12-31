@@ -75,6 +75,7 @@ export function agentRoutineOperations(
       keywords: ["routines", "scheduled checks", "agent schedule", "recurring check"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const listed = await listAgentRoutines({ projectId: ctx.projectId }, actionDeps(ctx));
@@ -101,6 +102,7 @@ export function agentRoutineOperations(
       keywords: ["schedule a check", "recurring check", "every monday", "cron"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, ...routineFieldsSchema.shape }),
       async execute(ctx, params) {
         const created = await createAgentRoutine(
@@ -121,6 +123,7 @@ export function agentRoutineOperations(
       keywords: ["edit routine", "reschedule"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         routineId: routineIdParam,
@@ -144,6 +147,7 @@ export function agentRoutineOperations(
       keywords: ["resume routine", "unpause"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, routineId: routineIdParam }),
       async execute(ctx, params) {
         const set = await enableAgentRoutine(
@@ -163,6 +167,7 @@ export function agentRoutineOperations(
       keywords: ["pause routine", "stop routine"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, routineId: routineIdParam }),
       authorize: adminForSystem,
       async execute(ctx, params) {
@@ -183,6 +188,7 @@ export function agentRoutineOperations(
       keywords: ["run routine", "trigger routine"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, routineId: routineIdParam }),
       async execute(ctx, params) {
         const ran = await runAgentRoutine(
@@ -210,6 +216,7 @@ export function agentRoutineOperations(
       keywords: ["routine runs", "routine history", "did the routine run"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         routineId: routineIdParam,

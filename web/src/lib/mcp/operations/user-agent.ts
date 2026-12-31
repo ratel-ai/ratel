@@ -37,6 +37,7 @@ export function userAgentOperations(
       keywords: ["my agent", "user agent", "personal agent", "ask across projects", "routine"],
       scope: "none",
       mutates: true,
+      contentAccess: "checked",
       params: z.object({
         text: z.string().min(1).max(8_000).describe("The message."),
         threadId: threadIdParam.optional().describe("Omit to open a new thread."),
@@ -63,6 +64,7 @@ export function userAgentOperations(
       keywords: ["my agent threads", "routine results", "user agent"],
       scope: "none",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({ status: z.enum(["open", "closed", "all"]).default("all") }),
       async execute(ctx, params) {
         const listed = await listUserAgentThreads(
@@ -88,6 +90,7 @@ export function userAgentOperations(
       keywords: ["my agent answer", "user agent thread"],
       scope: "none",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({ threadId: threadIdParam }),
       async execute(ctx, params) {
         const read = await readUserAgentThread(

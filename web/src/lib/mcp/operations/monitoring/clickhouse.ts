@@ -78,6 +78,7 @@ export function clickHouseOperations(deps: ClickHouseOpsDeps = defaultDeps): Mcp
       keywords: ["clickhouse write failures", "sync status", "clickhouse migrations"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({ ...projectScoped }),
       async execute() {
         const db = deps.db();

@@ -50,6 +50,7 @@ export function agentApprovalOperations(
       keywords: ["approve a change", "inline approval"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params,
       async execute(ctx, input) {
         const approved = await approveAgentAction(
@@ -69,6 +70,7 @@ export function agentApprovalOperations(
       keywords: ["deny a change", "refuse a change"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params,
       async execute(ctx, input) {
         const denied = await denyAgentAction(

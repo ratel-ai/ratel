@@ -246,6 +246,7 @@ function dispatch(
     {
       registry: buildRegistry(qualityOperations(deps(recorded, overrides))),
       auth: caller,
+      contentOptIn: async () => true,
     },
   );
   return { result, recorded };

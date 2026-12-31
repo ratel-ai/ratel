@@ -338,6 +338,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "setup guide", "set up evals", "baseline"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
@@ -357,6 +358,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "eval definitions", "suite", "sandbox evals"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
@@ -400,6 +402,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "eval definition"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped, eval: evalParam }),
       async execute(ctx, params) {
@@ -449,6 +452,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "new eval", "scorers", "dataset"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
@@ -546,6 +550,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "edit eval", "change eval", "matrix"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
@@ -633,6 +638,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "eval cases"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       apiKeyScope: "evals:read",
       params: z.object({
         ...projectScoped,
@@ -643,21 +649,24 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
         const definition = params.eval ? await findEval(deps, ctx.projectId, params.eval) : null;
         if (params.eval && !definition) throw notFound("eval");
         const read = capRows(await deps.listCases(ctx.projectId, definition?.id), CASES_SHOWN);
+        const named = read.rows.length === 0 || (await mayReadCaseNames(deps, ctx));
         const cases = read.rows.map((evalCase) => ({
           caseId: evalCase.id,
           evalId: evalCase.evalId,
-          name: evalCase.name,
+          name: named ? evalCase.name : null,
           labels: evalCase.labels,
           version: currentRow(evalCase)?.number ?? null,
           createdAt: evalCase.createdAt.toISOString(),
         }));
         return {
-          data: { cases },
+          data: { cases, ...(named ? {} : { contentWithheld: true }) },
           ...(read.truncated ? { truncated: true } : {}),
           hint:
             cases.length === 0
               ? "No case yet. Create one with evals_create_case."
-              : "Call evals_get_case to read a case, or evals_start_run to run the cases.",
+              : named
+                ? "Call evals_get_case to read a case, or evals_start_run to run the cases."
+                : contentWithheldHint(ctx.projectId, deps.consoleUrl ?? defaultConsoleLink),
         };
       },
     }),
@@ -670,6 +679,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "case detail", "expected output"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped, caseId: caseIdParam }),
       async execute(ctx, params) {
@@ -682,7 +692,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
           data: {
             caseId: evalCase.id,
             evalId: evalCase.evalId,
-            name: evalCase.name,
+            name: (await mayReadCaseNames(deps, ctx)) ? evalCase.name : null,
             labels: evalCase.labels,
             version: current ? versionView(current, readable) : null,
             ...(readable ? {} : { contentWithheld: true }),
@@ -702,6 +712,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "save as case", "new case", "trace to eval"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
@@ -806,6 +817,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "start eval run", "matrix", "sandbox version", "dataset"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
@@ -966,6 +978,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "eval runs", "baseline"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
@@ -1009,6 +1022,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "eval results", "raw counts", "baseline"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped, runId: runIdParam }),
       async execute(ctx, params) {
@@ -1054,6 +1068,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "trial detail", "scorer reason"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "evals:read",
       params: z.object({
         ...projectScoped,
@@ -1106,6 +1121,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "regression", "verdict", "baseline", "compare with baseline"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       apiKeyScope: "evals:read",
       params: z.object({
         ...projectScoped,
@@ -1140,6 +1156,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "pin baseline", "baseline"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       apiKeyScope: "evals:write",
       params: z.object({ ...projectScoped, runId: runIdParam }),
       async execute(ctx, params) {
@@ -1167,6 +1184,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       keywords: ["evals", "unpin baseline", "baseline"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       apiKeyScope: "evals:write",
       params: z.object({ ...projectScoped, runId: runIdParam }),
       async execute(ctx, params) {
@@ -1243,6 +1261,14 @@ async function drive(experiment: Experiment): Promise<void> {
 /** The MCP server that an eval runs, for an eval that runs one. */
 function serverOf({ target }: EvalVersion) {
   return isMcpTarget(target) ? { mcpServer: { serverId: target.serverId, kind: target.kind } } : {};
+}
+
+/** A case can take its name from the input it was saved from, so a key needs content access for it. */
+async function mayReadCaseNames(
+  deps: EvalsOperationDeps,
+  ctx: Pick<OperationContext, "auth" | "projectId">,
+): Promise<boolean> {
+  return ctx.auth.kind !== "api-key" || (await deps.mayReadContent(ctx));
 }
 
 export function requester(auth: McpAuthContext): string {

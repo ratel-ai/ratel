@@ -174,7 +174,11 @@ function harness(over: Partial<IntentsOperationDeps> = {}, caller: McpAuthContex
     dispatchOperation(
       id,
       { projectId: PROJECT, ...params },
-      { registry: buildRegistry(intentsOperations(deps)), auth: caller },
+      {
+        contentOptIn: async () => true,
+        registry: buildRegistry(intentsOperations(deps)),
+        auth: caller,
+      },
     );
   return { run, exampleReads };
 }

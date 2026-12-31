@@ -57,6 +57,7 @@ export function agentCardOperations(
       keywords: ["needs you", "agent cards", "agent proposals", "notifications", "inbox"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const listed = await listAgentCards(
@@ -84,6 +85,7 @@ export function agentCardOperations(
       keywords: ["agent card", "proposal"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, cardId: cardIdParam }),
       async execute(ctx, params) {
         const read = await readAgentCard(
@@ -103,6 +105,7 @@ export function agentCardOperations(
       keywords: ["accept proposal", "reject proposal", "ack", "skip", "defer", "snooze"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         cardId: cardIdParam,
@@ -150,6 +153,7 @@ export function agentCardOperations(
       keywords: ["hide resolved cards", "needs you settings"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, showResolvedByOthers: z.boolean() }),
       async execute(ctx, params) {
         const changed = await changeAgentCardSettings(

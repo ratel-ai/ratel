@@ -53,6 +53,17 @@ export const OPERATION_DOMAINS: readonly OperationDomain[] = [
 /** What the operation needs resolved and authorized before it runs. */
 export type OperationScope = "project" | "organization" | "none";
 
+/**
+ * What an operation can give of captured text: the words of a customer's traffic (prompts, messages,
+ * tool arguments and results, search queries), and text that a model wrote from them.
+ *
+ * - `none`: no answer holds it, for any params.
+ * - `checked`: the operation asks `operations/content-access.ts` for each caller, and leaves the text
+ *   out or refuses the params that read it.
+ * - `required`: its answer can hold it. Dispatch refuses an API key with no content access.
+ */
+export type ContentAccess = "none" | "checked" | "required";
+
 export interface OperationContext {
   auth: McpAuthContext;
   /**
@@ -130,6 +141,12 @@ export interface McpOperation<Schema extends AnyParamsSchema = AnyParamsSchema> 
    * mechanically rather than by reading each implementation.
    */
   mutates: boolean;
+  /**
+   * What the operation can give of captured text. Decide it from the code: each field of the answer,
+   * and each param that filters or searches text. When you are not sure, it is `required`.
+   * `contract.test.ts` pins each value, and `content-marks.integration.test.ts` calls the tools.
+   */
+  contentAccess: ContentAccess;
   /**
    * The feature scope that an API key also needs, as the REST route of the same action asks
    * (`sandboxes:run`, `evals:write`, ...). Dispatch checks it next to `mcp:read` or `mcp:write`, so a

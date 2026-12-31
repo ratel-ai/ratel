@@ -145,6 +145,7 @@ export async function monitoring(
     dispatchOperation(id, params, {
       registry,
       auth,
+      contentOptIn: async () => set.contentOptIn,
       projectOwner: async (projectId) =>
         [PROJECT, OTHER].includes(projectId) ? { organizationId: ORG } : null,
     });

@@ -25,6 +25,7 @@ function op(overrides: Partial<McpOperation> = {}): McpOperation {
     description: "demo operation",
     scope: "project",
     mutates: false,
+    contentAccess: "none",
     params: z.object({
       projectId: z.string().uuid().optional(),
       count: z.number().int().min(1).optional(),
@@ -330,6 +331,7 @@ const writeOperation = defineOperation({
   description: "A mutating operation, for write tests.",
   scope: "project",
   mutates: true,
+  contentAccess: "none",
   params: z.object({ projectId: z.string().uuid().optional() }),
   async execute() {
     return { data: { wrote: true } };
@@ -425,6 +427,114 @@ test("a key with no MCP scope is refused every tool, read or write", async () =>
   }
 });
 
+// The content access of a tool (`contentAccess`): one rule, asked before the tool runs.
+
+const contentKey: McpAuthContext = { ...apiKeyAuth, scopes: ["mcp:read", "content:read"] };
+const projectAgent: McpAuthContext = {
+  kind: "project-agent",
+  projectId: PROJECT,
+  organization: { id: "org-1", slug: "acme", effectivePlan: "pro" },
+};
+
+async function callWith(
+  auth: McpAuthContext,
+  contentAccess: unknown,
+  contentOptIn: () => Promise<boolean>,
+) {
+  let ran = 0;
+  let asked = 0;
+  const demo = op({
+    contentAccess: contentAccess as McpOperation["contentAccess"],
+    async execute() {
+      ran += 1;
+      return { data: null };
+    },
+  });
+  const result = await dispatchOperation(
+    "demo_op",
+    { projectId: PROJECT },
+    {
+      registry: registryOf(demo),
+      auth,
+      projectOwner: ownedByMine,
+      onHold: async () => false,
+      contentOptIn: () => {
+        asked += 1;
+        return contentOptIn();
+      },
+    },
+  );
+  return { result, ran, asked };
+}
+
+const settingOn = async () => true;
+const settingOff = async () => false;
+
+test("a tool that requires content access runs for a key only with its scope and the project setting", async () => {
+  assert.ok((await callWith(contentKey, "required", settingOn)).result.ok);
+
+  for (const [auth, setting] of [
+    [readOnlyKey, settingOn],
+    [readOnlyKey, settingOff],
+    [contentKey, settingOff],
+    [apiKeyAuth, settingOff],
+  ] as const) {
+    const { result, ran } = await callWith(auth, "required", setting);
+    assert.ok(!result.ok);
+    assert.equal(result.error, "forbidden");
+    assert.equal(result.reason, "no_content_access");
+    assert.match(result.message, /demo_op/);
+    assert.match(result.personStep ?? "", /content permission/);
+    assert.equal(ran, 0);
+  }
+});
+
+test("a failed read of the setting refuses the call", async () => {
+  const { result, ran } = await callWith(contentKey, "required", async () => {
+    throw new Error("statement timeout");
+  });
+  assert.ok(!result.ok);
+  assert.equal(result.reason, "no_content_access");
+  assert.equal(ran, 0);
+});
+
+test("a tool with no mark follows the rule of a tool that requires content access", async () => {
+  const { result } = await callWith(readOnlyKey, undefined, settingOn);
+  assert.ok(!result.ok);
+  assert.equal(result.reason, "no_content_access");
+});
+
+test("a member and the project's agent use every tool, and the setting is not read for them", async () => {
+  for (const auth of [oauthAuth, projectAgent]) {
+    const { result, asked } = await callWith(auth, "required", settingOff);
+    assert.ok(result.ok, auth.kind);
+    assert.equal(asked, 0);
+  }
+});
+
+test("the setting is read only when the answer depends on it", async () => {
+  assert.equal((await callWith(contentKey, "none", settingOff)).asked, 0);
+  assert.equal((await callWith(contentKey, "checked", settingOff)).asked, 0);
+  assert.equal((await callWith(readOnlyKey, "required", settingOff)).asked, 0);
+  assert.equal((await callWith(contentKey, "required", settingOn)).asked, 1);
+});
+
+test("a tool that calls another gives its caller no more access", async () => {
+  const inner = op({ id: "inner_op", contentAccess: "required" });
+  const outer = op({
+    id: "outer_op",
+    contentAccess: "checked",
+    execute: async (ctx) => ({ data: await ctx.call?.("inner_op", {}) }),
+  });
+  const result = await dispatchOperation(
+    "outer_op",
+    {},
+    { registry: registryOf(outer, inner), auth: contentKey, contentOptIn: settingOff },
+  );
+  assert.ok(result.ok);
+  assert.equal((result.data as { reason?: string }).reason, "no_content_access");
+});
+
 function operation(id: string): McpOperation {
   return {
     id,
@@ -433,6 +543,7 @@ function operation(id: string): McpOperation {
     description: `does ${id}`,
     scope: "project",
     mutates: false,
+    contentAccess: "none",
     params: z.object({}),
     async execute() {
       return { data: null };
