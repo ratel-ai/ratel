@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import type { RatelYaml } from "../domain/config";
+import type { SandboxProvider } from "../ports/sandbox-provider";
 import { sandboxRuns } from "../schema";
 import {
   DEPLOYMENT,
@@ -19,6 +20,17 @@ const COMMAND_CONFIG = {
   ...CONFIG,
   run: { mode: "command", command: ["sh", "/agent/answer.sh"], timeoutSeconds: 60 },
 } satisfies RatelYaml;
+
+/**
+ * Makes the user `user`, in the group `docker`, with a `sudo` that asks for no password. That `sudo`
+ * is a script on a bash that starts as root: the real one needs a download, and the VM has none.
+ */
+const NORMAL_USER = [
+  "adduser -D user && addgroup user docker",
+  "cp /bin/bash /opt/root-bash && chmod 4755 /opt/root-bash",
+  `printf '%s\\n' '#!/bin/sh' '[ "$1" = -n ] && shift' 'exec /opt/root-bash -p -c "$*"' > /usr/local/bin/sudo`,
+  "chmod 755 /usr/local/bin/sudo",
+].join(" && ");
 
 describeLocalDocker((e2e) => {
   test("a pushed image gets ready, runs in HTTP and command mode, reuses its VM and cleans up", {
@@ -86,4 +98,77 @@ describeLocalDocker((e2e) => {
     );
     for (const marker of MARKERS) assert.equal(existsSync(marker), false, marker);
   });
+
+  // A VM of the service runs each command as a normal user, who is in the group `docker` and has sudo.
+  test("a VM whose commands do not run as root sets the kill order, and one with no sudo still works", {
+    timeout: 600_000,
+  }, async () => {
+    const orders: string[] = [];
+    const provider = asNormalUser(e2e.provider, orders);
+    const t = await setup({ ...e2e, provider });
+    const version = await t.version(CONFIG, e2e.bundle);
+    await t.ready(version);
+    e2e.snapshots.push((await t.versions.get(PROJECT_ID, version))?.imageRef ?? "");
+    orders.length = 0; // The smoke check gives no place back.
+
+    const withSudo = await t.run(version, {});
+    assert.equal(withSudo.status, "completed", `${withSudo.errorCode}: ${withSudo.reason}`);
+    assert.deepEqual(orders, ["1000"]);
+
+    await e2e.provider.exec(withSudo.instanceRef ?? "", {
+      command: "rm /usr/local/bin/sudo",
+      timeoutS: 30,
+    });
+    const noSudo = await t.run(version, {});
+    assert.equal(noSudo.status, "completed", `${noSudo.errorCode}: ${noSudo.reason}`);
+    assert.equal(noSudo.vmId, withSudo.vmId);
+    assert.deepEqual(orders, ["1000", "0"]);
+
+    // Each figure of the memory is there for a normal user, so both runs gave their place back.
+    const answered = await t.db.select({ at: sandboxRuns.answeredAt }).from(sandboxRuns);
+    assert.equal(answered.length, 2);
+    for (const { at } of answered) assert.ok(at);
+    for (const vm of await provider.listVms({})) await provider.deleteVm(vm.vmRef);
+  });
 });
+
+/**
+ * The provider with a VM that runs each command as the user `user`. `orders` gets the
+ * `oom_score_adj` of the container of a run, read as root just before its container stops.
+ */
+function asNormalUser(root: SandboxProvider, orders: string[]): SandboxProvider {
+  const asRoot = async (vmRef: string, command: string) => {
+    const ran = await root.exec(vmRef, { command, timeoutS: 90 });
+    assert.equal(ran.exitCode, 0, ran.stderr);
+    return ran.stdout.trim();
+  };
+  return {
+    ...root,
+    async startVm(request) {
+      const vm = await root.startVm(request);
+      // The snapshot of the prepare VM keeps the user and sudo for the VMs that start from it.
+      if (!request.fromSnapshot) {
+        await asRoot(vm.vmRef, NORMAL_USER);
+      }
+      await asRoot(vm.vmRef, "chgrp docker /var/run/docker.sock && chown user /home/user");
+      return vm;
+    },
+    async exec(vmRef, request) {
+      const stops = /^docker stop -t \d+ (\S+) /.exec(request.command)?.[1];
+      if (stops) {
+        const pid = `$(docker inspect -f '{{.State.Pid}}' ${stops})`;
+        orders.push(await asRoot(vmRef, `cat /proc/${pid}/oom_score_adj`));
+      }
+      const command = `exec setpriv --reuid=user --regid=user --init-groups bash -c "$1"`;
+      const quoted = `'${request.command.replaceAll("'", `'\\''`)}'`;
+      return root.exec(vmRef, {
+        ...request,
+        command: `HOME=/home/user bash -c ${`'${command}'`} bash ${quoted}`,
+      });
+    },
+    async writeFile(vmRef, request) {
+      await root.writeFile(vmRef, request);
+      await asRoot(vmRef, `chown user '${request.path}'`);
+    },
+  };
+}

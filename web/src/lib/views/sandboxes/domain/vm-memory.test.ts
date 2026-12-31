@@ -28,8 +28,8 @@ for (const { name, over, fits } of [
     over: { available_kb: 2800, highest_peak: 700 },
     fits: false,
   },
-  { name: "exactly four containers and the reserve", over: { available_kb: 656 }, fits: true },
-  { name: "one MB less than that", over: { available_kb: 655 }, fits: false },
+  { name: "exactly four containers and the reserve", over: { available_kb: 1168 }, fits: true },
+  { name: "one MB less than that", over: { available_kb: 1167 }, fits: false },
   {
     name: "a VM with a memory limit of its own that is nearly full",
     over: { available_kb: 10_000, vm_limit: 4096, vm_used: 3700, vm_cache: 100 },

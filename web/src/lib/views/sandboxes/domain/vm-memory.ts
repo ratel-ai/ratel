@@ -1,6 +1,9 @@
 const MB = 1024 * 1024;
-/** Free memory that no container may count on: Docker needs some for each container. */
-const RESERVE_BYTES = 256 * MB;
+/**
+ * Free memory that no container may count on. The VM service keeps 512 MB of each VM for itself, and
+ * `/proc/meminfo` can show them as free. Docker needs the rest, some for each container.
+ */
+const RESERVE_BYTES = (512 + 256) * MB;
 
 /**
  * True when `containers` more containers fit in the memory of the VM, by the report that

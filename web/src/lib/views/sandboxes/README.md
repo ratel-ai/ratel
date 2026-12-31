@@ -49,9 +49,11 @@ complete trace. The mark is `sandbox_runs.answered_at` (migration 0171).
 
 - **Memory** (`domain/vm-memory.ts`): the run gives its place back only when 4 more containers fit
   in the free memory of the VM, each as large as the highest peak that the VM has seen, plus a
-  reserve. The VM reports the figures with the logs of the run. With a figure missing (cgroup v1, a
-  kernel before 5.19) the run holds its place until its container stopped. If the memory of the VM
-  still ends, the kernel ends a container that answered before one that works (`oom_score_adj`).
+  reserve of 768 MB (the VM service keeps 512 MB of each VM for itself). The VM reports the figures
+  with the logs of the run. With a figure missing (cgroup v1, a kernel before 5.19) the run holds
+  its place until its container stopped. If the memory of the VM still ends, the kernel ends a
+  container that answered before one that works (`oom_score_adj`, set with `sudo` where a command
+  does not run as root).
 - **Who counts such a run:** the claim of a VM (as one of the 8, not of the 4), the idle rule and the
   sweep. `sandbox_concurrent_instances` does not.
 - **A container that does not stop:** the VM gets `draining`. It takes no new run, and goes when its
