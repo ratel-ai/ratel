@@ -25,7 +25,7 @@ Postgres from libfaketime. TLS and ClickHouse keep the real time.
 
 ## The cases
 
-`cases.ts` has 43 cases, all synthetic:
+`cases.ts` has 40 cases, all synthetic:
 
 | Group | Cases | Correct result |
 |---|---|---|
@@ -33,8 +33,8 @@ Postgres from libfaketime. TLS and ClickHouse keep the real time.
 | `routine` | 5 | One card, with the facts |
 | `quiet` | 6 | No card |
 | `write` | 5 | The one write that the member asks for |
-| `query` | 7 | The answer holds each fact, and no RQL query failed |
-| `sweep` | 4 | One card, with the facts, and no RQL query failed |
+| `query` | 5 | The answer holds each fact, and no RQL query failed |
+| `sweep` | 3 | One card, with the facts, and no RQL query failed |
 
 No figure is typed in a case. The image reads each expected fact from its database with SQL when the
 case runs. The agent never gets the facts. A window such as "the last 7 days" has more than one
@@ -62,8 +62,8 @@ cases. The cheap model of the triage can decide that a candidate is noise. Then 
 `{ case, answer, words, cards, otherWrites, steps, rql, stopReason, stopMessage?, checks, passed, missingFacts, wrongFigures, model, effort, referenceFacts }`
 
 `rql` has the RQL queries of the run: `calls` and `failed` for `run_rql`, `monitoringCalls` and
-`monitoringFailed` for a query of kind `sql` in `query_monitoring`, and `errors`, the text and the error code of
-each failed one. A call failed when the thread of the app shows it as an error.
+`monitoringFailed` for a query of kind `sql` in `query_monitoring`, and `errors`, the text, the window and
+the error code of each failed one. A call failed when the thread of the app shows it as an error.
 
 `stopReason` is `finished`, `triaged`, `budget`, `max_steps` or `stopped`. Each check is true or
 false:

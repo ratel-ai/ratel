@@ -52,8 +52,8 @@ export type RqlQueries = {
   /** The `query_monitoring` calls with a query of kind `sql`: RQL too. */
   monitoringCalls: number;
   monitoringFailed: number;
-  /** Each failed query and its error code. */
-  errors: { query: string; error: string }[];
+  /** Each failed query, with its window: a wrong one is refused too. */
+  errors: { query: string; since?: unknown; until?: unknown; error: string }[];
 };
 
 /** The names of the facts that the text does not hold. */
@@ -135,6 +135,8 @@ export function rqlQueries(parts: readonly MessagePart[]): RqlQueries {
     monitoringFailed: monitoring.filter(failed).length,
     errors: [...runRql, ...monitoring].filter(failed).map(({ args, summary }) => ({
       query: String(args.text ?? sqlTextOf(args) ?? ""),
+      ...("since" in args ? { since: args.since } : {}),
+      ...("until" in args ? { until: args.until } : {}),
       error: summary ?? "error",
     })),
   };

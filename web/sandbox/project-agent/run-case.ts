@@ -324,7 +324,9 @@ async function startJob(theCase: EvalCase, owner: Owner): Promise<JobRecord> {
 async function systemRoutineOf(key: string, { projectId }: Owner): Promise<Routine> {
   const routines = createDrizzleRoutineStore(getDb());
   await routines.installSystem(SYSTEM_ROUTINES, new Date());
-  const routine = (await routines.list(projectId, null)).find(({ systemKey }) => systemKey === key);
+  const routine = (await routines.list(projectId, MEMBER.id)).find(
+    ({ systemKey }) => systemKey === key,
+  );
   if (!routine) throw new Error(`The project has no system routine ${key}.`);
   return routine;
 }

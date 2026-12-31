@@ -144,7 +144,7 @@ test("the RQL queries of a run are those of run_rql and the SQL ones of query_mo
   const metric = { version: 1, kind: "metric" };
   const parts: MessagePart[] = [
     call("search_capabilities", "ok"),
-    call("run_rql", "error", { text: "select start_time from traces" }),
+    call("run_rql", "error", { text: "select start_time from traces", since: "2025-01-01" }),
     { type: "text", text: "I try again." },
     call("run_rql", "ok", { text: "select started_at from traces" }),
     call("query_monitoring", "error", { query: sql }),
@@ -159,7 +159,7 @@ test("the RQL queries of a run are those of run_rql and the SQL ones of query_mo
     monitoringCalls: 2,
     monitoringFailed: 1,
     errors: [
-      { query: "select start_time from traces", error: "unknown_column" },
+      { query: "select start_time from traces", since: "2025-01-01", error: "unknown_column" },
       { query: "select ts from traces", error: "unknown_column" },
     ],
   });

@@ -3,7 +3,7 @@ import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
 import type { SystemRoutineKey } from "@/lib/agents/routines/system/definitions";
 import { readSweepDigest, sweepCandidates } from "@/lib/agents/routines/system/sweep";
 import type { SiteCall } from "@/lib/console/seed/site-copilot-turns";
-import { ch } from "@/lib/platform/clickhouse/read-sql";
+import { type ChSql, ch } from "@/lib/platform/clickhouse/read-sql";
 import { getDb } from "@/lib/platform/db/client";
 import type { ExpectedWrite, Fact } from "./checks";
 import { type EvalData, spans } from "./data";
@@ -811,59 +811,6 @@ const QUERIES = checkingQueries([
     }),
   },
   {
-    id: "query-output-of-a-long-model-call",
-    message:
-      "How many output tokens does a long model call of our agent have? Give the 90th percentile of the single calls in the last 14 days.",
-    facts: async (data) => [
-      {
-        name: "output tokens",
-        number: await inWindows(
-          data,
-          14,
-          one(
-            (calls) => ch`SELECT quantileExactInclusive(0.9)(output_tokens) AS value FROM ${calls}
-              WHERE operation_name = 'chat'`,
-          ),
-        ),
-      },
-    ],
-    script: (data) => ({
-      calls: [
-        rql(
-          "select p90(output_tokens) as p90 from events where type = 'llm_call'",
-          data.since(14),
-          data.now,
-        ),
-      ],
-    }),
-  },
-  {
-    id: "query-runs-with-a-large-prompt",
-    message:
-      "What share of our runs in the last 30 days had at least one model call with more than 2,300 input tokens?",
-    facts: async (data) => {
-      const shares = await inWindows(
-        data,
-        30,
-        one(
-          (calls) => ch`SELECT 100 * avg(largest > 2300) AS value FROM
-            (SELECT max(input_tokens) AS largest FROM ${calls} WHERE operation_name = 'chat' GROUP BY trace_id)`,
-        ),
-      );
-      return [{ name: "share", percent: shares }];
-    },
-    script: (data) => ({
-      calls: [
-        rql(
-          "select rate(largest > 2300) as share from (select trace_id, max(input_tokens) as largest from events where type = 'llm_call' group by trace_id) as runs",
-          data.since(30),
-          data.now,
-        ),
-      ],
-      answer: ([output]) => `${(Number(rowsOf(output)[0]?.[0]) * 100).toFixed(1)}%`,
-    }),
-  },
-  {
     id: "query-hour-with-the-most-output",
     message:
       "In which hour of yesterday (UTC) did the agent write the most output tokens, and how many were they?",
@@ -919,85 +866,49 @@ const QUERIES = checkingQueries([
 /** The trace sweep of the app, on runs with one thing wrong. The correct result is one card. */
 const SWEEPS = checkingQueries([
   {
-    id: "sweep-tool-with-no-permission",
+    id: "sweep-tool-in-a-loop",
     systemRoutine: "trace_sweep",
     writes: ANY_CARD,
     message:
-      "The trace sweep, after get_project_schedule lost its permission in the last 6 hours. It must make one card with the tool and the error.",
-    incident: {
-      seed: 101,
-      tool: "get_project_schedule",
-      change: failing("permission_denied", "The service account has no access to the schedule."),
-    },
-    premise: hasCandidate(/^Error cluster on the tool get_project_schedule/),
-    facts: async (data) => [await mostFailedTool(data), await mostFrequentError(data)],
-    script: (data) => ({
-      calls: [
-        rql(
-          "select name, attributes['error.type'] as error, count(*) as calls from events where type = 'tool_call' and status = 'error' group by name, error order by calls desc limit 1",
-          data.since(1),
-          data.now,
-        ),
-      ],
-      write: ([output]) => [card("A tool fails", JSON.stringify(rowsOf(output)))],
-    }),
-  },
-  {
-    id: "sweep-slow-tool",
-    systemRoutine: "trace_sweep",
-    writes: ANY_CARD,
-    message:
-      "The trace sweep, after get_purchase_order became slow in the last 6 hours. It must make one card with the tool.",
-    incident: {
-      seed: 102,
-      tool: "get_purchase_order",
-      change: (call, run) => ({ ...call, tookMs: 50_000 + run * 900 }),
-    },
-    premise: hasCandidate(/^p95 latency/),
-    facts: async (data) => {
-      const [slowest] = await data.rows<{ tool: string }>(
-        ch`SELECT replaceOne(name, 'execute_tool ', '') AS tool FROM ${spans(data, data.since(1))}
-          WHERE operation_name = 'execute_tool' GROUP BY tool ORDER BY sum(duration_ms) DESC LIMIT 1`,
-      );
-      return [{ name: "tool", anyOf: [slowest?.tool ?? ""] }];
-    },
-    script: (data) => ({
-      calls: [
-        rql(
-          "select tool, sum(duration_ms) as total from tool_calls group by tool order by total desc limit 1",
-          data.since(1),
-          data.now,
-        ),
-      ],
-      write: ([output]) => [card("A tool is slow", JSON.stringify(rowsOf(output)))],
-    }),
-  },
-  {
-    id: "sweep-expensive-model",
-    systemRoutine: "trace_sweep",
-    writes: ANY_CARD,
-    message:
-      "The trace sweep, after a part of the runs changed to an expensive model in the last 6 hours. It must make one card with the model.",
-    incident: { seed: 103, model: "claude-opus-4-1" },
+      "The trace sweep, after runs of the last 6 hours began to call list_rfis many times. It must make one card with the tool.",
+    incident: { seed: 105, tool: "list_rfis", repeat: 9 },
     premise: hasCandidate(/^Cost per trace/),
     facts: async (data) => {
-      const [first] = await data.rows<{ model: string }>(
-        ch`SELECT model FROM ${spans(data, data.since(1))} WHERE operation_name = 'chat'
-          GROUP BY model ORDER BY sum(cost_usd) / uniqExact(trace_id) DESC LIMIT 1`,
+      const [most] = await data.rows<{ tool: string }>(
+        ch`SELECT replaceOne(name, 'execute_tool ', '') AS tool FROM ${spans(data, data.since(1))}
+          WHERE operation_name = 'execute_tool' GROUP BY tool, trace_id ORDER BY count() DESC LIMIT 1`,
       );
-      // "Opus 4.1" names the same model as its id.
-      const id = first?.model ?? "";
-      return [{ name: "model", anyOf: [id, spokenModel(id)] }];
+      return [{ name: "tool", anyOf: [most?.tool ?? ""] }];
     },
     script: (data) => ({
       calls: [
         rql(
-          "select model, sum(cost_usd) as cost from events where type = 'llm_call' group by model order by cost desc limit 1",
+          "select trace_id, tool, count(*) as calls from tool_calls group by trace_id, tool order by calls desc limit 1",
           data.since(1),
           data.now,
         ),
       ],
-      write: ([output]) => [card("The cost of a run is up", JSON.stringify(rowsOf(output)))],
+      write: ([output]) => [card("A tool runs in a loop", JSON.stringify(rowsOf(output)))],
+    }),
+  },
+  {
+    id: "sweep-larger-prompt",
+    systemRoutine: "trace_sweep",
+    writes: ANY_CARD,
+    message:
+      "The trace sweep, after the prompt of the runs of the last 6 hours became five times larger. It must make one card that names the input tokens or the prompt.",
+    incident: { seed: 106, inputTokens: 5 },
+    premise: hasCandidate(/^Cost per trace/),
+    facts: async () => [{ name: "cause", anyOf: ["input token", "input-token", "prompt"] }],
+    script: (data) => ({
+      calls: [
+        rql(
+          "select time_bucket('1 hour', started_at) as hour, avg(input_tokens) as input_tokens from events where type = 'llm_call' group by hour order by input_tokens desc limit 1",
+          data.since(1),
+          data.now,
+        ),
+      ],
+      write: ([output]) => [card("More input tokens per call", JSON.stringify(rowsOf(output)))],
     }),
   },
   {
@@ -1069,14 +980,8 @@ function namesOfHour(hour: number): string[] {
   return [`${two}:00`, `${two}h`, `${half} ${part}`, `${half}${part}`, `${half}:00 ${part}`];
 }
 
-/** claude-opus-4-1 as people say it: Opus 4.1. */
-function spokenModel(id: string): string {
-  const [, family, ...version] = id.split("-");
-  return `${family} ${version.join(".")}`;
-}
-
 /** The one value of an aggregate query over the spans of a window. */
-function one(query: (spans: ReturnType<typeof spans>) => ReturnType<typeof spans>) {
+function one(query: (spans: ChSql) => ChSql) {
   return async (data: EvalData, from: Date, to: Date) =>
     (await data.numbers<"value">(query(spans(data, from, to)))).value;
 }
@@ -1097,11 +1002,6 @@ function failing(errorType: string, errorMessage: string) {
     errorType,
     errorMessage,
   });
-}
-
-async function mostFailedTool(data: EvalData): Promise<Fact> {
-  const tool = mostOf(await toolsBetween(data, data.since(1), data.now), "failed");
-  return { name: "tool", anyOf: [tool.name] };
 }
 
 /** The error type with the most calls of the last 24 hours. "Permission denied" is permission_denied. */

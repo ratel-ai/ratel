@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { SITE_COPILOT_MODEL, type SiteToolId } from "@/lib/console/seed/site-copilot-catalog";
+import type { SiteToolId } from "@/lib/console/seed/site-copilot-catalog";
 import { renderSiteCopilotOtlp } from "@/lib/console/seed/site-copilot-otlp";
 import { planSiteCopilot, type SiteConversation } from "@/lib/console/seed/site-copilot-plan";
 import { hexOf } from "@/lib/console/seed/site-copilot-rng";
@@ -31,9 +31,11 @@ export type Incident = {
   /** The wrong runs call this tool. By default they call any tool. */
   tool?: SiteToolId;
   /** What is wrong with each call of `tool`, or with the first call of a run. */
-  change?(call: SiteCall, run: number): SiteCall;
-  /** The model that the wrong runs use in place of the usual one. */
-  model?: string;
+  change?(call: SiteCall): SiteCall;
+  /** How many times each call of `tool` runs. 1 by default. */
+  repeat?: number;
+  /** The input tokens of each model call, times this. 1 by default. */
+  inputTokens?: number;
 };
 
 const HEALTHY = { seed: 100, runs: 240, hours: 48 };
@@ -53,7 +55,7 @@ export async function addIncident(
   const wrong = render({ ...incident, ...WRONG }, now);
   const batches = [
     ...healthy.batches,
-    ...wrong.batches.map((batch) => withModel(batch, incident.model)),
+    ...wrong.batches.map((batch) => withInputTokens(batch, incident.inputTokens)),
   ];
   const traceIds = [
     ...new Set([...healthy.chatSpans, ...wrong.chatSpans].map(({ traceId }) => traceId)),
@@ -116,7 +118,7 @@ function render(runs: Runs, now: Date) {
 }
 
 /** One run for each conversation, spread over the hours. */
-function conversationsOf({ seed, runs, tool, change }: Runs): SiteConversation[] {
+function conversationsOf({ seed, runs, tool, change, repeat = 1 }: Runs): SiteConversation[] {
   const found = planSiteCopilot({ seed, turns: PLANNED_TURNS })
     .conversations.flatMap(({ userId, turns }) => turns.map((turn) => ({ userId, turn })))
     .filter(({ turn }) => turn.calls.every(({ outcome }) => outcome === "ok"))
@@ -125,9 +127,12 @@ function conversationsOf({ seed, runs, tool, change }: Runs): SiteConversation[]
   if (found.length < runs) throw new Error(`The plan has only ${found.length} runs: ${tool}.`);
   return found.map(({ userId, turn }, run) => {
     const wrong = (call: SiteCall, at: number) => (tool ? call.tool === tool : at === 0);
-    const calls = turn.calls.map((call, at) =>
-      change && wrong(call, at) ? change(call, run) : call,
-    );
+    const steps = turn.calls.flatMap((call, at) => {
+      const step = { call, modelMs: turn.modelMs[at] ?? 0 };
+      if (!wrong(call, at)) return [step];
+      return Array.from({ length: repeat }, () => ({ ...step, call: change?.(call) ?? call }));
+    });
+    const calls = steps.map(({ call }) => call);
     const failed = calls.some(({ outcome }) => outcome === "error");
     return {
       key: `incident-${run}`,
@@ -140,6 +145,7 @@ function conversationsOf({ seed, runs, tool, change }: Runs): SiteConversation[]
           index: 0,
           gapBeforeMs: 0,
           calls,
+          modelMs: [...steps.map(({ modelMs }) => modelMs), turn.modelMs.at(-1) ?? 0],
           ...(failed ? { reply: "I could not look that up: the system refused the request." } : {}),
         },
       ],
@@ -147,9 +153,11 @@ function conversationsOf({ seed, runs, tool, change }: Runs): SiteConversation[]
   });
 }
 
-function withModel(batch: object, model: string | undefined): object {
-  if (!model) return batch;
-  return JSON.parse(JSON.stringify(batch).replaceAll(SITE_COPILOT_MODEL, model));
+function withInputTokens(batch: object, times = 1): object {
+  const usage = /("key":"gen_ai\.usage\.input_tokens","value":\{"intValue":")(\d+)"/g;
+  return JSON.parse(
+    JSON.stringify(batch).replace(usage, (_, key, tokens) => `${key}${Number(tokens) * times}"`),
+  );
 }
 
 /**
