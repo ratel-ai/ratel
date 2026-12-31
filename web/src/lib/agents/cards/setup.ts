@@ -8,6 +8,7 @@ import type { Setup, SetupStep } from "@/lib/console/onboarding/plan/setup";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
+import { loadOrFallback } from "@/lib/platform/resilient-read";
 import type { NeedsYouSetup } from "@/lib/views/home/needs-you";
 import { organizationGithubInstallations } from "@/lib/views/repositories/schema";
 import type { CardView } from "./list";
@@ -25,6 +26,9 @@ import type { ApproverRights } from "./rights";
  * GitHub, for an admin on an install with its GitHub App and no installation. The connection is for
  * the whole organization, so its dismiss is too: it lasts for that member in each of the
  * organization's projects (`agent_setup_card_dismissals`).
+ *
+ * The other offers (`SetupOffer`, `cache-usage.ts`) come after it, once the setup is over: the setup
+ * asks for one thing at a time.
  */
 
 /** Fixed, so MCP and a dismiss that waits for its Undo name the card as any other. */
@@ -35,6 +39,18 @@ export const CONNECT_GITHUB = "connect_github";
 
 export const SETUP_CARD_REFUSAL =
   "This card has nothing to accept or defer. Skip it, or a person does its step on the project's Overview.";
+
+/** The same for an offer whose button copies a prompt. */
+export const SETUP_PROMPT_REFUSAL =
+  "This card has nothing to accept or defer. Skip it, or follow its setup.prompt in the code of the agent.";
+
+/** A card that is no step of the setup: it decides for itself when it shows, and keeps its dismiss. */
+export interface SetupOffer {
+  id: string;
+  /** The card, also one that the member dismissed (`myState`); null when it is not for them now. */
+  read(subject: AgentSubject): Promise<CardView | null>;
+  dismiss(subject: AgentSubject): Promise<void>;
+}
 
 export interface SetupCards {
   /** The cards of the member's list, in order: the one in front, then the ones out of the count. */
@@ -58,6 +74,8 @@ export interface SetupCardsDeps {
   restricted(): Promise<boolean>;
   /** This install has its GitHub App, so there is something to connect. */
   appReady(): Promise<boolean>;
+  /** The offers of a project whose setup is over, in order. */
+  offers?: readonly SetupOffer[];
 }
 
 /** The card id of a step. */
@@ -69,14 +87,14 @@ export function setupCardId(step: string): string {
 
 export function setupCards(db: ReturnType<typeof getDb>, deps: SetupCardsDeps): SetupCards {
   const github = githubOffer(db, deps);
+  const offers = deps.offers ?? [];
   const idOf = (raw: unknown) => {
     if (typeof raw !== "string") return null;
     const id = raw.toLowerCase();
     return (
-      deps
-        .steps()
-        .map(setupCardId)
-        .find((known) => id === known || id === cardShortId(known)) ?? null
+      [...deps.steps().map(setupCardId), ...offers.map((offer) => offer.id)].find(
+        (known) => id === known || id === cardShortId(known),
+      ) ?? null
     );
   };
   return {
@@ -85,12 +103,25 @@ export function setupCards(db: ReturnType<typeof getDb>, deps: SetupCardsDeps): 
     async list(subject) {
       const setup = await deps.setup(subject);
       if (!setup) return [];
-      const offer = setup.established ? await github.read(subject) : null;
+      const offered = await Promise.all([
+        ...(setup.established ? [github.read(subject)] : []),
+        // An offer that cannot be read is never worth the cards that wait for an answer.
+        ...(setup.over
+          ? offers.map((offer) =>
+              loadOrFallback({
+                operation: "setup_offer",
+                distinctId: `project:${subject.projectId}`,
+                fallback: null,
+                load: () => offer.read(subject),
+              }),
+            )
+          : []),
+      ]);
       return [
         // In front it asks for the person, also when they put it off before.
         ...(setup.front ? [{ ...cardOf(subject, setup.front, setup), myState: null }] : []),
         ...setup.extras.map((step) => cardOf(subject, step, setup)),
-        ...(offer && !offer.myState ? [offer] : []),
+        ...offered.flatMap((card) => (card && !card.myState ? [card] : [])),
       ];
     },
 
@@ -98,6 +129,8 @@ export function setupCards(db: ReturnType<typeof getDb>, deps: SetupCardsDeps): 
       const setup = await deps.setup(subject);
       if (!setup) return null;
       if (setup.established && cardId === CONNECT_GITHUB_CARD_ID) return github.read(subject);
+      const offer = offers.find(({ id }) => id === cardId);
+      if (offer) return setup.over ? offer.read(subject) : null;
       const step = [...setup.cards, ...setup.extras].find(({ id }) => setupCardId(id) === cardId);
       return step && (step.state === "todo" || step.state === "skipped")
         ? cardOf(subject, step, setup)
@@ -108,6 +141,8 @@ export function setupCards(db: ReturnType<typeof getDb>, deps: SetupCardsDeps): 
       const setup = await deps.setup(subject);
       if (!setup) return;
       if (setup.established && cardId === CONNECT_GITHUB_CARD_ID) return github.dismiss(subject);
+      const offer = offers.find(({ id }) => id === cardId);
+      if (offer) return offer.dismiss(subject);
       const step = [...setup.cards, ...setup.extras].find(({ id }) => setupCardId(id) === cardId);
       if (step) await deps.skipSteps(subject.projectId, step.covers);
     },
@@ -146,7 +181,7 @@ function cardOf(subject: AgentSubject, step: SetupStep, setup: Setup): CardView 
 }
 
 /** What each of these cards is: open, for information, and with a skip as its only action. */
-const OWN_CARD = {
+export const OWN_CARD = {
   agent: "project",
   kind: "notification",
   status: "open",
@@ -194,7 +229,7 @@ function githubOffer(db: ReturnType<typeof getDb>, deps: SetupCardsDeps) {
       const [facts] = await db
         .select({
           connected: sql<boolean>`exists (select 1 from ${organizationGithubInstallations} where ${organizationGithubInstallations.organizationId} = ${subject.organizationId})`,
-          dismissed: githubDismissedSql(subject.organizationId, subject.actor),
+          dismissed: dismissedSql(subject, CONNECT_GITHUB),
           skipped: sql<boolean>`exists (select 1 from ${skipped} where ${and(
             eq(skipped.projectId, subject.projectId),
             eq(skipped.step, "github"),
@@ -223,16 +258,7 @@ function githubOffer(db: ReturnType<typeof getDb>, deps: SetupCardsDeps) {
       };
     },
 
-    async dismiss(subject: AgentSubject): Promise<void> {
-      await db
-        .insert(agentSetupCardDismissals)
-        .values({
-          organizationId: subject.organizationId,
-          userId: subject.actor,
-          card: CONNECT_GITHUB,
-        })
-        .onConflictDoNothing();
-    },
+    dismiss: (subject: AgentSubject) => dismissOffer(db, subject, CONNECT_GITHUB),
   };
 }
 
@@ -245,17 +271,29 @@ export async function githubDismissed(
   const rows = await db
     .select({ card: agentSetupCardDismissals.card })
     .from(agentSetupCardDismissals)
-    .where(dismissalOf(organizationId, userId))
+    .where(dismissalOf(organizationId, userId, CONNECT_GITHUB))
     .limit(1);
   return rows.length > 0;
 }
 
-const dismissalOf = (organizationId: string, userId: string) =>
+const dismissalOf = (organizationId: string, userId: string, card: string) =>
   and(
     eq(agentSetupCardDismissals.organizationId, organizationId),
     eq(agentSetupCardDismissals.userId, userId),
-    eq(agentSetupCardDismissals.card, CONNECT_GITHUB),
+    eq(agentSetupCardDismissals.card, card),
   );
 
-const githubDismissedSql = (organizationId: string, userId: string) =>
-  sql<boolean>`exists (select 1 from ${agentSetupCardDismissals} where ${dismissalOf(organizationId, userId)})`;
+/** Whether the member dismissed the offer with this key in `agent_setup_card_dismissals`. */
+export const dismissedSql = (subject: AgentSubject, card: string) =>
+  sql<boolean>`exists (select 1 from ${agentSetupCardDismissals} where ${dismissalOf(subject.organizationId, subject.actor, card)})`;
+
+export async function dismissOffer(
+  db: ReturnType<typeof getDb>,
+  subject: AgentSubject,
+  card: string,
+): Promise<void> {
+  await db
+    .insert(agentSetupCardDismissals)
+    .values({ organizationId: subject.organizationId, userId: subject.actor, card })
+    .onConflictDoNothing();
+}

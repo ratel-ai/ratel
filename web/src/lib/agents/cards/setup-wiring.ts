@@ -29,6 +29,7 @@ import type { CardEvidenceData } from "@/lib/views/home/card-evidence";
 import { firstOwnTraceId, ownDataArrived } from "@/lib/views/home/first-data";
 import { loadShipments } from "@/lib/views/lineage/shipments";
 import { gitHubAppReady } from "@/lib/views/repositories/wiring";
+import { cacheUsageOffer } from "./cache-usage";
 import { readCardEvidence } from "./evidence";
 import { cardEvidenceReads } from "./evidence-reads";
 import { githubDismissed, type SetupCards, setupCards } from "./setup";
@@ -117,6 +118,7 @@ export function memberSetupCards(
     rights,
     restricted,
     appReady: gitHubAppReady,
+    offers: [cacheUsageOffer(getDb(), { rights, restricted, now: () => new Date() })],
     steps: () => ["github", "traces", "first_run", "watch", ...editionSteps()],
     skipSteps: (projectId, steps) => setStepsSkipped(projectId, steps, true),
     setup: async (subject) => {

@@ -20,7 +20,7 @@ import {
 } from "./domain";
 import { type CardView, memberCards, view } from "./list";
 import { isCardShortId } from "./prompt";
-import { SETUP_CARD_REFUSAL, type SetupCards } from "./setup";
+import { SETUP_CARD_REFUSAL, SETUP_PROMPT_REFUSAL, type SetupCards } from "./setup";
 import type { CardStore, ResolveResult, UserCardSettings } from "./store";
 import type { Card, CardLinkRow } from "./types";
 
@@ -121,7 +121,10 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
   if (own) {
     const shown = await setupView(subject, own, deps);
     if (!shown.ok) return shown;
-    if (action !== "skip") return { ok: false, error: SETUP_CARD_REFUSAL };
+    if (action !== "skip") {
+      const error = shown.card.setup?.prompt ? SETUP_PROMPT_REFUSAL : SETUP_CARD_REFUSAL;
+      return { ok: false, error };
+    }
     // The member's own choice about Ratel, not about a finding: no memory learns from it.
     await deps.setup?.skip(subject, own);
     const after = await setupView(subject, own, deps);
