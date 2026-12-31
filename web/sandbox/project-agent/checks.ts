@@ -144,13 +144,10 @@ export function rqlQueries(parts: readonly MessagePart[]): RqlQueries {
   };
 }
 
-/** Which failed queries fail a case: each one, or only those of `run_rql`. */
-export type CheckedQueries = boolean | "run_rql";
-
 /** `queries` is absent on a stored output of a version that did not count them. */
-export function checkQueries(queries: RqlQueries | undefined, checked: CheckedQueries): boolean {
+export function checkQueries(queries: RqlQueries | undefined, checked: boolean): boolean {
   if (!checked) return true;
-  return queries?.failed === 0 && (checked === "run_rql" || queries.monitoringFailed === 0);
+  return queries?.failed === 0 && queries.monitoringFailed === 0;
 }
 
 /** The text of the first query of kind `sql` in the args of `query_monitoring`. */

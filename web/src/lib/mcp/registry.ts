@@ -130,8 +130,10 @@ export interface McpOperation<Schema extends AnyParamsSchema = AnyParamsSchema> 
    * What Ratel's own agents need before their first call, such as the tables of a query language.
    * Their search gives it with the operation, one time in each run (`agents/tools/toolset.ts`). It
    * is not in the description: every MCP client would pay for it, and the search would rank by it.
+   * Operations that share a guide have the same `id`, so a run gets it one time for all of them. The
+   * text cannot be the key: it can have the time now.
    */
-  guide?: () => string;
+  guide?: { id: string; text: () => string };
   /** Extra discovery terms that do not belong in the prose description. */
   keywords?: readonly string[];
   scope: OperationScope;

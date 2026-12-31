@@ -207,8 +207,6 @@ test("a failed query fails only a case that checks its queries", () => {
   assert.equal(checkQueries(clean, true), true);
   assert.equal(checkQueries(failed, true), false);
   assert.equal(checkQueries({ ...clean, monitoringFailed: 1 }, true), false);
-  assert.equal(checkQueries({ ...clean, monitoringFailed: 1 }, "run_rql"), true);
-  assert.equal(checkQueries(failed, "run_rql"), false);
   assert.equal(checkQueries(failed, false), true);
   // A stored output of an older version does not say how its queries went.
   assert.equal(checkQueries(undefined, true), false);

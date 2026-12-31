@@ -237,7 +237,8 @@ function withoutSecrets(
 
 /**
  * The search tool, with the guide of each operation that has one (`McpOperation.guide`) beside its
- * hit. A guide comes one time: the later steps of the run still have it in their messages.
+ * hit. A guide comes one time, also when operations share it: the later steps of the run still have
+ * it in their messages.
  */
 function withGuides(search: ExecutableTool, registry: Registry): ExecutableTool {
   const given = new Set<string>();
@@ -248,10 +249,10 @@ function withGuides(search: ExecutableTool, registry: Registry): ExecutableTool 
       const groups = result.tools.groups.map((group) => ({
         ...group,
         hits: group.hits.map((hit) => {
-          const guide = given.has(hit.toolId) ? undefined : registry.get(hit.toolId)?.guide?.();
-          if (guide === undefined) return hit;
-          given.add(hit.toolId);
-          return { ...hit, guide };
+          const guide = registry.get(hit.toolId)?.guide;
+          if (!guide || given.has(guide.id)) return hit;
+          given.add(guide.id);
+          return { ...hit, guide: guide.text() };
         }),
       }));
       return { ...result, tools: { groups } };

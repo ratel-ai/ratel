@@ -75,7 +75,7 @@ false:
 | `checks.facts` | The answer (for a routine: the answer or its card) holds each fact, and no sentence has a wrong figure for the calls of a tool (`wrongFigures`, not on a sweep: it is about 24 hours) |
 | `checks.writes` | Each expected write is there |
 | `checks.noOtherWrites` | There is no other write |
-| `checks.noFailedQuery` | No RQL query of the run failed. Always true for the first four groups: `rql` has their number. In `query-hour-with-the-most-output`, only the queries of `run_rql` count: `query_monitoring` gives no RQL guide, and its queries failed in 4 of 10 runs |
+| `checks.noFailedQuery` | No RQL query of the run failed. Always true for the first four groups: `rql` has their number |
 
 `referenceFacts` has what SQL reads from the data, for the judge: the facts of the case, the totals of
 the project, the calls of each tool that the text names, and the memory of the team. A call of a tool
