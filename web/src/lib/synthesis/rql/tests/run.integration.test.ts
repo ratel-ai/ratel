@@ -36,7 +36,10 @@ test("a compiled query returns the rows of its project only", async () => {
 test("one query over the parallel cap of a project is refused with a clear error", async () => {
   const gate = createRqlGate();
   const max = RQL_LIMITS.parallelQueriesPerProject;
-  const compiled = await compileRql("select trace_id from traces", { now: NOW });
+  const compiled = await compileRql("select trace_id from traces", {
+    now: NOW,
+    content: "allowed",
+  });
   assert.ok(compiled.ok);
   const results = await Promise.all(
     Array.from({ length: max + 1 }, () =>
@@ -176,7 +179,7 @@ function quiet(): Partial<RqlRunDeps> {
 }
 
 async function run(project: string, query: string): Promise<RqlRunResult> {
-  const compiled = await compileRql(query, { now: NOW });
+  const compiled = await compileRql(query, { now: NOW, content: "allowed" });
   assert.ok(compiled.ok, `${query}: ${JSON.stringify(compiled)}`);
   return runRql(compiled, { projectId: project }, quiet());
 }

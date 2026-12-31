@@ -19,7 +19,11 @@ import type { WidgetInput } from "@/lib/views/dashboards/types";
  * o1 the other project: plan pro, FR, search > read
  */
 
-const SCOPE = { since: new Date("2026-11-02T00:00:00Z"), until: new Date("2026-11-03T00:00:00Z") };
+const SCOPE = {
+  content: "allowed" as const,
+  since: new Date("2026-11-02T00:00:00Z"),
+  until: new Date("2026-11-03T00:00:00Z"),
+};
 const WIDGETS: WidgetInput[] = [
   { title: "", chart: "flow", query: flowQuery("tool") },
   { title: "", chart: "step_flow", query: stepFlowQuery("tool", { start: "none" }) },

@@ -6,7 +6,7 @@ import { printed } from "./test-support";
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 
 async function refusal(text: string) {
-  const result = await compileRql(text, { now: NOW });
+  const result = await compileRql(text, { now: NOW, content: "allowed" });
   if (result.ok) assert.fail(`compiled: ${text}`);
   return result.error;
 }
@@ -51,11 +51,12 @@ test("a $ and an e before a quote stay legal in quoted text, in a quoted name an
     // A word that ends in e, directly before a quote, is a word and then a string.
     "select count(*) from traces where service_name like'a%'",
   ]) {
-    const result = await compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW, content: "allowed" });
     if (!result.ok) assert.fail(`${text}: ${result.error.code} ${result.error.message}`);
   }
   const value = await compileRql("select count(*) from traces where service_name = 'a $$ b'", {
     now: NOW,
+    content: "allowed",
   });
   assert.ok(value.ok && printed(value).params.includes("a $$ b"));
 });
@@ -127,7 +128,7 @@ test("the numbers RQL has still compile, and a digit in a name, text or comment 
     ["select sum(cost_usd) / 1000 as per_1k from traces", 1000],
     ["select sum(cost_usd) / 1000 as_k from traces", 1000],
   ] as const) {
-    const result = await compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW, content: "allowed" });
     if (!result.ok) assert.fail(`${text}: ${result.error.code} ${result.error.message}`);
     assert.ok(printed(result).params.includes(value), text);
   }
@@ -139,7 +140,7 @@ test("the numbers RQL has still compile, and a digit in a name, text or comment 
     "select count(*) from traces /* the 1st 1000, or 1e3 */ where has_error",
     "select count(*) from traces where time_bucket('1 hour', started_at) is not null",
   ]) {
-    const result = await compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW, content: "allowed" });
     if (!result.ok) assert.fail(`${text}: ${result.error.code} ${result.error.message}`);
   }
 });

@@ -773,6 +773,7 @@ test("the Explore link reads exactly the window of the MCP result", async () => 
       PROJECT,
       panel.kind === "sql" && panel.form ? metricOfForm(panel.form) : panel,
       {
+        content: "allowed",
         since,
         until,
         filter: {},

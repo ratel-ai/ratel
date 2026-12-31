@@ -12,13 +12,23 @@ const BOUNDS = [chTime(FROM), chTime(TO)];
 const PROPERTIES = { indexed: ["organization", "plan", "org.id"], detected: ["tenant"] };
 
 async function compiled(text: string, options: Partial<RqlCompileOptions> = {}) {
-  const result = await compileRql(text, { now: NOW, properties: PROPERTIES, ...options });
+  const result = await compileRql(text, {
+    now: NOW,
+    content: "allowed",
+    properties: PROPERTIES,
+    ...options,
+  });
   if (!result.ok) assert.fail(`${result.error.code}: ${result.error.message}`);
   return result;
 }
 
 async function refused(text: string, options: Partial<RqlCompileOptions> = {}) {
-  const result = await compileRql(text, { now: NOW, properties: PROPERTIES, ...options });
+  const result = await compileRql(text, {
+    now: NOW,
+    content: "allowed",
+    properties: PROPERTIES,
+    ...options,
+  });
   if (result.ok) assert.fail(`compiled: ${text}`);
   return result.error;
 }
@@ -95,6 +105,7 @@ test("a property that is not indexed is refused with its name and the fix", asyn
   // is not indexed.
   const unknown = await compileRql("select properties['organisation'] from traces", {
     now: NOW,
+    content: "allowed",
     properties: { indexed: PROPERTIES.indexed },
   });
   assert.ok(!unknown.ok);
@@ -103,19 +114,28 @@ test("a property that is not indexed is refused with its name and the fix", asyn
   assert.match(unknown.error.fix, /Did you mean organization\?/);
 
   // With no indexed set, no property is indexed.
-  const none = await compileRql("select properties['organization'] from traces", { now: NOW });
+  const none = await compileRql("select properties['organization'] from traces", {
+    now: NOW,
+    content: "allowed",
+  });
   assert.ok(!none.ok);
   assert.equal(none.error.code, "property_not_indexed");
 });
 
 test("a check of the shape alone reads any name, and still refuses a column and a long name", async () => {
   assert.ok(
-    (await compileRql("select properties['tenant'] from traces", { now: NOW, properties: "any" }))
-      .ok,
+    (
+      await compileRql("select properties['tenant'] from traces", {
+        now: NOW,
+        content: "allowed",
+        properties: "any",
+      })
+    ).ok,
   );
   for (const name of ["user", "k".repeat(101)]) {
     const result = await compileRql(`select properties['${name}'] from traces`, {
       now: NOW,
+      content: "allowed",
       properties: "any",
     });
     assert.ok(!result.ok, name);
@@ -168,6 +188,7 @@ test("hostile keys: quotes, injection and odd characters are a bound value, or r
       `select count(*) from traces where properties[${literal}] = 'v'`,
       {
         now: NOW,
+        content: "allowed",
         properties: { indexed: [key], detected: [] },
       },
     );
@@ -195,7 +216,7 @@ test("a key that is not a text literal is refused", async () => {
     "select properties[''] from traces",
     "select properties['organi' || 'zation'] from traces",
   ]) {
-    const error = await compileRql(text, { now: NOW, properties: PROPERTIES });
+    const error = await compileRql(text, { now: NOW, content: "allowed", properties: PROPERTIES });
     assert.ok(!error.ok, text);
     assert.match(error.error.fix, /single quotes|properties\['/, text);
   }
