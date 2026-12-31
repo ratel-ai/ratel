@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { MessagePart } from "@/lib/agents/threads/types";
 import {
+  checkQueries,
   checkWrites,
   type ExpectedWrite,
   type Fact,
   missingFacts,
+  rqlQueries,
   type ToolFigures,
   wrongFigures,
 } from "../../../../sandbox/project-agent/checks";
@@ -112,6 +115,51 @@ test("a duration counts in each unit", () => {
     ],
     false,
   );
+  const windows = { durationMs: [6_000, 7_000] };
+  check(
+    [
+      ["6.0 s", windows],
+      ["7.05 s", windows],
+    ],
+    true,
+  );
+  check([["6.5 s", windows]], false);
+});
+
+const call = (name: string, status: "ok" | "error" | "refused", text?: string): MessagePart => ({
+  type: "tool",
+  toolCallId: `${name}-${text}`,
+  name,
+  args: text === undefined ? {} : { text },
+  status,
+  ...(status === "error" ? { summary: "unknown_column" } : {}),
+});
+
+test("the RQL queries of a run are its run_rql calls, and a failed one keeps its text and code", () => {
+  const parts: MessagePart[] = [
+    call("search_capabilities", "ok"),
+    call("run_rql", "error", "select start_time from traces"),
+    { type: "text", text: "I try again." },
+    call("run_rql", "ok", "select started_at from traces"),
+    call("get_trace", "error"),
+  ];
+  assert.deepEqual(rqlQueries(parts), {
+    calls: 2,
+    failed: 1,
+    errors: [{ query: "select start_time from traces", error: "unknown_column" }],
+  });
+  assert.deepEqual(rqlQueries([]), { calls: 0, failed: 0, errors: [] });
+});
+
+test("a failed query fails only a case that checks its queries", () => {
+  const clean = { calls: 2, failed: 0, errors: [] };
+  const failed = { calls: 2, failed: 1, errors: [] };
+  assert.equal(checkQueries(clean, true), true);
+  assert.equal(checkQueries(failed, true), false);
+  assert.equal(checkQueries(failed, false), true);
+  // A stored output of an older version does not say how its queries went.
+  assert.equal(checkQueries(undefined, true), false);
+  assert.equal(checkQueries(undefined, false), true);
 });
 
 test("a text counts in any case and with Markdown, and one of its options is enough", () => {

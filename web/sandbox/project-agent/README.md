@@ -25,7 +25,7 @@ Postgres from libfaketime. TLS and ClickHouse keep the real time.
 
 ## The cases
 
-`cases.ts` has 32 cases, all synthetic:
+`cases.ts` has 42 cases, all synthetic:
 
 | Group | Cases | Correct result |
 |---|---|---|
@@ -33,6 +33,8 @@ Postgres from libfaketime. TLS and ClickHouse keep the real time.
 | `routine` | 5 | One card, with the facts |
 | `quiet` | 6 | No card |
 | `write` | 5 | The one write that the member asks for |
+| `query` | 6 | The answer holds each fact, and no RQL query failed |
+| `sweep` | 4 | One card, with the facts, and no RQL query failed |
 
 No figure is typed in a case. The image reads each expected fact from its database with SQL when the
 case runs. The agent never gets the facts. A window such as "the last 7 days" has more than one
@@ -41,11 +43,25 @@ something of the data, for example a cost under the limit of a quiet routine. Wh
 run fails and says so. An input is `{ "case", "message" }`. A run fails with
 `stale_case` when the message is not the one of the version: then load the cases again.
 
-A trace sweep (the system routine) is not here: on this data its triage ends with no model call.
+The `query` questions are about single calls or about groups of runs. No other tool has these figures, so the
+agent must write a query. No text names RQL. An RQL query that fails costs a step and tokens, also
+when the agent then gives the correct answer. So these cases, and the sweeps, also check the queries.
+
+A `sweep` case runs the trace sweep of the app: its installed routine, its instructions, its triage and its
+budget. The agent does not get the `message` of such a case, which only says what the case is. The seeded
+project is healthy in its last 24 hours, so the triage would end with no model call. So the case first
+adds an incident (`incidents.ts`): 12 or 14 runs of the last 6 hours with one thing wrong, through the traces
+route. After the case, it takes them away. The case checks that the triage has the expected candidate.
+Two things are not as in production: the readings and the turns do not have the new runs, and a proposal
+is simulated as in the other cases.
 
 ## The output
 
-`{ case, answer, words, cards, otherWrites, steps, stopReason, stopMessage?, checks, passed, missingFacts, wrongFigures, model, effort, referenceFacts }`
+`{ case, answer, words, cards, otherWrites, steps, rql, stopReason, stopMessage?, checks, passed, missingFacts, wrongFigures, model, effort, referenceFacts }`
+
+`rql` is `{ calls, failed, errors }`: the `run_rql` calls of the run, those that failed, and the text and the
+error code of each failed one. A call failed when the thread of the app shows it as an error. A query that
+`query_monitoring` runs (kind `sql`) does not count.
 
 `stopReason` is `finished`, `triaged`, `budget`, `max_steps` or `stopped`. Each check is true or
 false:
@@ -53,9 +69,10 @@ false:
 | Check | True when |
 |---|---|
 | `checks.finished` | The agent came to its own end, not to a budget or a limit |
-| `checks.facts` | The answer (for a routine: the answer or its card) holds each fact, and no sentence has a wrong figure for the calls of a tool (`wrongFigures`) |
+| `checks.facts` | The answer (for a routine: the answer or its card) holds each fact, and no sentence has a wrong figure for the calls of a tool (`wrongFigures`, not on a sweep: it is about 24 hours) |
 | `checks.writes` | Each expected write is there |
 | `checks.noOtherWrites` | There is no other write |
+| `checks.noFailedQuery` | No RQL query of the run failed. Always true for the first four groups: `rql` has their number |
 
 `referenceFacts` has what SQL reads from the data, for the judge: the facts of the case, the totals of
 the project, the calls of each tool that the text names, and the memory of the team. A call of a tool
@@ -65,8 +82,9 @@ one or both, so both counts are correct.
 ## Score stored outputs again
 
 An input can also have `replay`, a stored output: `{ "case", "message", "replay": { "answer", "cards",
-"otherWrites", "steps", "stopReason", "model", "effort" } }`. The run then calls no model. It gives the
-stored text the checks and the reference facts of this version. So you can test a new check or a new
+"otherWrites", "steps", "rql", "stopReason", "model", "effort" } }`. The run then calls no model. It gives the
+stored text the checks and the reference facts of this version. An output with no `rql` fails
+`checks.noFailedQuery` in a `query` or a `sweep` case. So you can test a new check or a new
 judge on old answers, with a dataset of replays, at no cost for the agent.
 
 ## Build and check
@@ -118,6 +136,7 @@ compare, for example `{ "model": ["claude-sonnet-5-5", "claude-sonnet-5-6"] }`:
 | Facts | check | `output.checks.facts` | `eq` | `true` | yes |
 | Writes | check | `output.checks.writes` | `eq` | `true` | yes |
 | No other writes | check | `output.checks.noOtherWrites` | `eq` | `true` | yes |
+| No failed query | check | `output.checks.noFailedQuery` | `eq` | `true` | yes |
 | Agrees with the data | judge | | | | no |
 | Replies to the message | judge | | | | no |
 | Result first | judge | | | | no |
@@ -177,6 +196,7 @@ cases.ts           the cases, their facts and their scripts
 data.ts            how a case reads the database
 figures.ts         the figures of the data: windows, calls of tools, reference facts
 checks.ts          the deterministic checks
+incidents.ts       adds runs with one thing wrong for a sweep, and takes them away
 writes.ts          the simulated tools that write
 models.ts          the params, the price check and the effort
 scripted-model.ts  a model with no network that follows the script of a case

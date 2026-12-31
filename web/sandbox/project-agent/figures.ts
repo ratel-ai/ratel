@@ -203,7 +203,8 @@ function lineOf(fact: Fact): string {
   if ("number" in fact) return `Asked, ${fact.name}: ${or(fact.number, short)}`;
   if ("percent" in fact)
     return `Asked, ${fact.name}: ${or(fact.percent, (v) => `${v.toFixed(1)}%`)}`;
-  if ("durationMs" in fact) return `Asked, ${fact.name}: ${Math.round(fact.durationMs)} ms`;
+  if ("durationMs" in fact)
+    return `Asked, ${fact.name}: ${or(fact.durationMs, (v) => `${Math.round(v)} ms`)}`;
   if ("anyOf" in fact) return `Asked, ${fact.name}: ${fact.anyOf.join(" or ")}`;
   if ("list" in fact) return `Asked, ${fact.name}: ${fact.list.join(", ")}, and no other`;
   return `Asked: the tool ${fact.neverCalled} has no call`;

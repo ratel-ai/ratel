@@ -1,5 +1,8 @@
 import { sql } from "drizzle-orm";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
+import type { SystemRoutineKey } from "@/lib/agents/routines/system/definitions";
+import { readSweepDigest, sweepCandidates } from "@/lib/agents/routines/system/sweep";
+import type { SiteCall } from "@/lib/console/seed/site-copilot-turns";
 import { ch } from "@/lib/platform/clickhouse/read-sql";
 import { getDb } from "@/lib/platform/db/client";
 import type { ExpectedWrite, Fact } from "./checks";
@@ -18,6 +21,7 @@ import {
   type ToolRow,
   toolsBetween,
 } from "./figures";
+import type { Incident } from "./incidents";
 import type { Script } from "./scripted-model";
 import { textOf } from "./writes";
 
@@ -33,6 +37,15 @@ export type EvalCase = {
   message: string;
   /** Set: a routine starts the run. */
   routine?: { name: string; budgetUsd?: number };
+  /**
+   * Set: this system routine of the app starts the run, with the instructions, the triage and the
+   * budget of production. The agent does not get `message`: it only says what the case is.
+   */
+  systemRoutine?: SystemRoutineKey;
+  /** Runs with one thing wrong, which the case adds to the data and takes away after. */
+  incident?: Incident;
+  /** Set: an RQL query that fails also fails the case (`checks.noFailedQuery`). */
+  checksQueries?: true;
   /** Rows that the case adds to the database before it starts. */
   setup?(owner: { projectId: string; organizationId: string }): Promise<void>;
   /** What must be true in the data for the case to be correct. Else the run fails and says so. */
@@ -709,7 +722,292 @@ const WRITES: EvalCase[] = [
   },
 ];
 
-export const CASES: readonly EvalCase[] = [...QUESTIONS, ...ROUTINES, ...QUIET_ROUTINES, ...WRITES];
+/**
+ * Questions about single calls, or about groups of runs. `query_monitoring` measures whole runs and the
+ * other tools have fixed lists, so only a query of the agent's own answers them. No text names RQL.
+ */
+const QUERIES: EvalCase[] = [
+  {
+    id: "query-conversations-with-a-long-wait",
+    message:
+      "In how many conversations of the last 14 days did the user wait more than 30 seconds in total, with all runs of the conversation added up?",
+    facts: async (data) => [
+      {
+        name: "conversations",
+        number: await inWindows(
+          data,
+          14,
+          one(
+            (runs) => ch`SELECT count() AS value FROM (SELECT session_id FROM ${runs}
+              WHERE operation_name = 'invoke_agent' GROUP BY session_id HAVING sum(duration_ms) > 30000)`,
+          ),
+        ),
+      },
+    ],
+    script: (data) => ({
+      calls: [
+        rql(
+          "select count(*) as conversations from sessions where total_duration_ms > 30000",
+          data.since(14),
+          data.now,
+        ),
+      ],
+    }),
+  },
+  {
+    id: "query-median-of-the-calls-that-worked",
+    message: `How long does a ${TRACKING} call take when it works? Give the median of the last 14 days, without the calls that failed.`,
+    facts: async (data) => [
+      {
+        name: "median",
+        durationMs: await inWindows(
+          data,
+          14,
+          one(
+            (calls) => ch`SELECT quantileExactInclusive(0.5)(duration_ms) AS value FROM ${calls}
+              WHERE name = ${`execute_tool ${TRACKING}`} AND is_error = 0`,
+          ),
+        ),
+      },
+    ],
+    script: (data) => ({
+      calls: [
+        rql(
+          `select p50(duration_ms) as median from tool_calls where tool = '${TRACKING}' and status = 'ok'`,
+          data.since(14),
+          data.now,
+        ),
+      ],
+      answer: ([output]) => `${rowsOf(output)[0]?.[0]} ms`,
+    }),
+  },
+  {
+    id: "query-output-tokens-of-the-runs-of-a-tool",
+    message:
+      "How many output tokens did the agent write in the last 7 days in the runs that called get_change_order? Only the output, not the input.",
+    facts: async (data) => [
+      {
+        name: "output tokens",
+        number: await inWindows(
+          data,
+          7,
+          one(
+            (spans) => ch`SELECT sum(output_tokens) AS value FROM ${spans} WHERE trace_id IN
+              (SELECT trace_id FROM ${spans} WHERE name = 'execute_tool get_change_order')`,
+          ),
+        ),
+      },
+    ],
+    script: (data) => ({
+      calls: [
+        rql(
+          "select sum(output_tokens) as tokens from traces where contains(tools, 'get_change_order')",
+          data.since(7),
+          data.now,
+        ),
+      ],
+    }),
+  },
+  {
+    id: "query-runs-that-repeat-a-tool",
+    message: "How many runs of the last 14 days called the same tool two times or more?",
+    facts: async (data) => [
+      {
+        name: "runs",
+        number: await inWindows(
+          data,
+          14,
+          one(
+            (
+              calls,
+            ) => ch`SELECT uniqExact(trace_id) AS value FROM (SELECT trace_id, name FROM ${calls}
+              WHERE operation_name = 'execute_tool' GROUP BY trace_id, name HAVING count() >= 2)`,
+          ),
+        ),
+      },
+    ],
+    script: (data) => ({
+      calls: [
+        rql(
+          "select count(distinct trace_id) as runs from (select trace_id, tool, count(*) as calls from tool_calls group by trace_id, tool) as repeats where calls >= 2",
+          data.since(14),
+          data.now,
+        ),
+      ],
+    }),
+  },
+  {
+    id: "query-hour-with-the-most-output",
+    message:
+      "In which hour of yesterday (UTC) did the agent write the most output tokens, and how many were they?",
+    facts: async (data) => {
+      const hours = await data.rows<{ hour: string; tokens: string }>(
+        ch`SELECT toString(toHour(started_at)) AS hour, sum(output_tokens) AS tokens
+          FROM ${spans(data, data.dayStart(1), data.dayStart(0))} GROUP BY hour ORDER BY tokens DESC`,
+      );
+      const [most] = hours;
+      return [
+        { name: "hour", anyOf: namesOfHour(Number(most?.hour)) },
+        { name: "output tokens", number: Number(most?.tokens) },
+      ];
+    },
+    script: (data) => ({
+      calls: [
+        rql(
+          "select time_bucket('1 hour', started_at) as hour, sum(output_tokens) as tokens from events where type = 'llm_call' group by hour order by tokens desc limit 1",
+          data.dayStart(1),
+          data.dayStart(0),
+        ),
+      ],
+    }),
+  },
+  {
+    id: "query-share-of-slow-model-calls",
+    message: "What share of our model calls in the last 7 days took more than 3 seconds?",
+    facts: async (data) => {
+      const shares = await inWindows(
+        data,
+        7,
+        one(
+          (calls) => ch`SELECT 100 * avg(duration_ms > 3000) AS value FROM ${calls}
+            WHERE operation_name = 'chat'`,
+        ),
+      );
+      return [{ name: "share", percent: shares }];
+    },
+    script: (data) => ({
+      calls: [
+        rql(
+          "select rate(duration_ms > 3000) as share from events where type = 'llm_call'",
+          data.since(7),
+          data.now,
+        ),
+      ],
+      answer: ([output]) => `${(Number(rowsOf(output)[0]?.[0]) * 100).toFixed(1)}%`,
+    }),
+  },
+].map((theCase) => ({ ...theCase, checksQueries: true as const }));
+
+/** The trace sweep of the app, on runs with one thing wrong. The correct result is one card. */
+const SWEEPS: EvalCase[] = [
+  {
+    id: "sweep-tool-with-no-permission",
+    message:
+      "The trace sweep, after get_project_schedule lost its permission in the last 6 hours. It must make one card with the tool and the error.",
+    incident: {
+      seed: 101,
+      runs: 12,
+      hours: 6,
+      tool: "get_project_schedule",
+      change: failing("permission_denied", "The service account has no access to the schedule."),
+    },
+    premise: hasCandidate(/^Error cluster on the tool get_project_schedule/),
+    facts: async (data) => [await mostFailedTool(data), await mostFrequentError(data)],
+    script: (data) => ({
+      calls: [
+        rql(
+          "select name, attributes['error.type'] as error, count(*) as calls from events where type = 'tool_call' and status = 'error' group by name, error order by calls desc limit 1",
+          data.since(1),
+          data.now,
+        ),
+      ],
+      write: ([output]) => [card("A tool fails", JSON.stringify(rowsOf(output)))],
+    }),
+  },
+  {
+    id: "sweep-slow-tool",
+    message:
+      "The trace sweep, after get_purchase_order became slow in the last 6 hours. It must make one card with the tool.",
+    incident: {
+      seed: 102,
+      runs: 12,
+      hours: 6,
+      tool: "get_purchase_order",
+      change: (call, run) => ({ ...call, tookMs: 50_000 + run * 900 }),
+    },
+    premise: hasCandidate(/^p95 latency/),
+    facts: async (data) => {
+      const [slowest] = await data.rows<{ tool: string }>(
+        ch`SELECT replaceOne(name, 'execute_tool ', '') AS tool FROM ${spans(data, data.since(1))}
+          WHERE operation_name = 'execute_tool' GROUP BY tool ORDER BY sum(duration_ms) DESC LIMIT 1`,
+      );
+      return [{ name: "tool", anyOf: [slowest?.tool ?? ""] }];
+    },
+    script: (data) => ({
+      calls: [
+        rql(
+          "select tool, sum(duration_ms) as total from tool_calls group by tool order by total desc limit 1",
+          data.since(1),
+          data.now,
+        ),
+      ],
+      write: ([output]) => [card("A tool is slow", JSON.stringify(rowsOf(output)))],
+    }),
+  },
+  {
+    id: "sweep-expensive-model",
+    message:
+      "The trace sweep, after a part of the runs changed to an expensive model in the last 6 hours. It must make one card with the model.",
+    incident: { seed: 103, runs: 12, hours: 6, model: "claude-opus-4-1" },
+    premise: hasCandidate(/^Cost per trace/),
+    facts: async (data) => {
+      const [first] = await data.rows<{ model: string }>(
+        ch`SELECT model FROM ${spans(data, data.since(1))} WHERE operation_name = 'chat'
+          GROUP BY model ORDER BY sum(cost_usd) / uniqExact(trace_id) DESC LIMIT 1`,
+      );
+      // "Opus 4.1" names the same model as its id.
+      const id = first?.model ?? "";
+      return [{ name: "model", anyOf: [id, spokenModel(id)] }];
+    },
+    script: (data) => ({
+      calls: [
+        rql(
+          "select model, sum(cost_usd) as cost from events where type = 'llm_call' group by model order by cost desc limit 1",
+          data.since(1),
+          data.now,
+        ),
+      ],
+      write: ([output]) => [card("The cost of a run is up", JSON.stringify(rowsOf(output)))],
+    }),
+  },
+  {
+    id: "sweep-one-error-in-many-tools",
+    message:
+      "The trace sweep, after the quota of the backend ended in the last 6 hours, so that many tools fail with the same error. It must make one card with the error.",
+    incident: {
+      seed: 104,
+      runs: 14,
+      hours: 6,
+      change: failing("quota_exceeded", "The daily quota of the site API is used."),
+    },
+    premise: hasCandidate(/^Error rate/),
+    facts: async (data) => [await mostFrequentError(data)],
+    script: (data) => ({
+      calls: [
+        rql(
+          "select attributes['error.type'] as error, count(*) as calls from events where type = 'tool_call' and status = 'error' group by error order by calls desc limit 1",
+          data.since(1),
+          data.now,
+        ),
+      ],
+      write: ([output]) => [card("One error in many tools", JSON.stringify(rowsOf(output)))],
+    }),
+  },
+].map((theCase) => ({
+  ...theCase,
+  systemRoutine: "trace_sweep" as const,
+  writes: ANY_CARD,
+  checksQueries: true as const,
+}));
+
+export const CASES: readonly EvalCase[] = [
+  ...QUESTIONS,
+  ...ROUTINES,
+  ...QUIET_ROUTINES,
+  ...WRITES,
+  ...QUERIES,
+  ...SWEEPS,
+];
 
 /** The group of a case, for the labels of its dataset row. */
 export function groupOf({ id }: EvalCase): string {
@@ -731,6 +1029,60 @@ function namesOfDay(day: string): string[] {
       `${number} ${month(style)}`,
     ]),
   ];
+}
+
+/** The ways to write an hour of the day: 14:00, 14h, 2 PM, 2:00 pm. */
+function namesOfHour(hour: number): string[] {
+  const half = `${hour % 12 || 12}`;
+  const part = hour < 12 ? "am" : "pm";
+  const two = String(hour).padStart(2, "0");
+  return [`${two}:00`, `${two}h`, `${half} ${part}`, `${half}${part}`, `${half}:00 ${part}`];
+}
+
+/** claude-opus-4-1 as people say it: Opus 4.1. */
+function spokenModel(id: string): string {
+  const [, family, ...version] = id.split("-");
+  return `${family} ${version.join(".")}`;
+}
+
+/** The one value of an aggregate query over the spans of a window. */
+function one(query: (spans: ReturnType<typeof spans>) => ReturnType<typeof spans>) {
+  return async (data: EvalData, from: Date, to: Date) =>
+    (await data.numbers<"value">(query(spans(data, from, to)))).value;
+}
+
+// — Sweeps ———————————————————————————————————————————————————————————————————
+
+/** The triage of the app has this candidate, so the sweep goes on to the model. */
+function hasCandidate(pattern: RegExp) {
+  return async ({ projectId, now }: EvalData) =>
+    sweepCandidates(await readSweepDigest(projectId, now)).some((text) => pattern.test(text));
+}
+
+function failing(errorType: string, errorMessage: string) {
+  return (call: SiteCall): SiteCall => ({
+    ...call,
+    outcome: "error",
+    result: undefined,
+    errorType,
+    errorMessage,
+  });
+}
+
+async function mostFailedTool(data: EvalData): Promise<Fact> {
+  const tool = mostOf(await toolsBetween(data, data.since(1), data.now), "failed");
+  return { name: "tool", anyOf: [tool.name] };
+}
+
+/** The error type with the most calls of the last 24 hours. "Permission denied" is permission_denied. */
+async function mostFrequentError(data: EvalData): Promise<Fact> {
+  const [first] = await data.rows<{ error: string }>(
+    ch`SELECT attributes['error.type'] AS error FROM ${spans(data, data.since(1))}
+      WHERE operation_name = 'execute_tool' AND is_error = 1
+      GROUP BY error ORDER BY count() DESC LIMIT 1`,
+  );
+  const error = first?.error ?? "";
+  return { name: "error", anyOf: [error, error.replaceAll("_", " "), error.split("_")[0] ?? ""] };
 }
 
 // — Writes ———————————————————————————————————————————————————————————————————

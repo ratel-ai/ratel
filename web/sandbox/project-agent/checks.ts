@@ -1,3 +1,4 @@
+import type { MessagePart } from "@/lib/agents/threads/types";
 import type { Write, WriteTool } from "./writes";
 
 /**
@@ -12,7 +13,7 @@ export type Fact = { name: string } & (
       number: number | readonly number[];
     }
   | { percent: number | readonly number[] }
-  | { durationMs: number }
+  | { durationMs: number | readonly number[] }
   /** One of these texts, in any case. */
   | { anyOf: readonly string[] }
   /** The text lists each of these names, and none of `not` in the same list or sentence after one. */
@@ -39,6 +40,16 @@ export type Checks = {
   writes: boolean;
   /** There is no other write. */
   noOtherWrites: boolean;
+  /** No RQL query of the run failed. True for a case that does not check its queries. */
+  noFailedQuery: boolean;
+};
+
+/** The `run_rql` calls of a run. */
+export type RqlQueries = {
+  calls: number;
+  failed: number;
+  /** Each failed query and its error code. */
+  errors: { query: string; error: string }[];
 };
 
 /** The names of the facts that the text does not hold. */
@@ -102,6 +113,30 @@ export function checkWrites(
   return { writes: found === expected.length, noOtherWrites: rest.length === 0 };
 }
 
+/**
+ * The RQL queries of a run, from the tool calls that its thread stores. A call failed when the app
+ * says so on its part of the thread (`status`), so the eval and the product count the same.
+ */
+export function rqlQueries(parts: readonly MessagePart[]): RqlQueries {
+  const calls = parts
+    .filter((part) => part.type === "tool")
+    .filter(({ name }) => name === "run_rql");
+  const failed = calls.filter(({ status }) => status === "error");
+  return {
+    calls: calls.length,
+    failed: failed.length,
+    errors: failed.map(({ args, summary }) => ({
+      query: String(args.text ?? ""),
+      error: summary ?? "error",
+    })),
+  };
+}
+
+/** `queries` is absent on a stored output of a version that did not count them. */
+export function checkQueries(queries: RqlQueries | undefined, checked: boolean): boolean {
+  return !checked || queries?.failed === 0;
+}
+
 function holdsFact(text: string, fact: Fact): boolean {
   const lower = text.toLowerCase();
   if ("number" in fact) {
@@ -113,7 +148,10 @@ function holdsFact(text: string, fact: Fact): boolean {
     return [fact.percent].flat().some((value) => said.some((number) => says(number, value)));
   }
   if ("durationMs" in fact) {
-    return durationsIn(text).some((ms) => Math.abs(ms - fact.durationMs) <= fact.durationMs * 0.02);
+    const said = durationsIn(text);
+    return [fact.durationMs]
+      .flat()
+      .some((expected) => said.some((ms) => Math.abs(ms - expected) <= expected * 0.02));
   }
   if ("anyOf" in fact) return fact.anyOf.some((option) => lower.includes(option.toLowerCase()));
   if ("list" in fact) return listsOnly(lower, fact.list, fact.not);
