@@ -16,6 +16,7 @@ export function mapShapesOperations(): McpOperation[] {
       keywords: ["map", "geography", "shapes"],
       scope: "none",
       mutates: false,
+      contentAccess: "none",
       appOnly: true,
       params: z.object({
         map: z.enum(Object.keys(MAP_ATLASES) as [MapName, ...MapName[]]).describe("Which map."),

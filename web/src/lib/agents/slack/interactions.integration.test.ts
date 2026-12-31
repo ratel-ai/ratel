@@ -365,6 +365,7 @@ const adminOnlyRegistry = buildRegistry([
     description: "Change a scorer.",
     scope: "project",
     mutates: true,
+    contentAccess: "none",
     params: z.object({ projectId: z.string().optional(), name: z.string() }),
     authorize: async (ctx) => {
       if (callerRole(ctx) !== "admin") throw forbidden("Only an admin changes a scorer.");

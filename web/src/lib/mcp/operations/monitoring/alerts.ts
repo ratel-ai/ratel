@@ -2,6 +2,7 @@ import { z } from "zod";
 import { agentHref } from "@/lib/agents/paths";
 import type { OrgRole } from "@/lib/contracts/session";
 import { notFound } from "@/lib/mcp/errors";
+import { withheldFromKey, withheldMarker } from "@/lib/mcp/operations/content-access";
 import {
   callerAccess,
   callerRole,
@@ -107,17 +108,22 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       keywords: ["alerts", "alert rules", "what is alerting"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({ ...projectScoped, limit: limitParam }),
       async execute(ctx, params) {
         const { projectId } = ctx;
         const rules = await store.listAlertRules(projectId, deps.db());
         const tracker = new TruncationTracker();
+        const withheld = rules.some(failed) && (await withheldFromKey(ctx, deps));
         return {
           data: {
             summary: countOf(rules.length, "alert", rules.map(said)),
             count: rules.length,
             alerting: rules.filter(alertsNow).length,
-            alerts: tracker.take(capRows(rules, params.limit)).map(listed),
+            alerts: tracker
+              .take(capRows(rules, params.limit))
+              .map((rule) => listed(rule, withheld)),
+            ...withheldMarker(!withheld),
             href: alertsHref(projectId),
           },
           truncated: tracker.value,
@@ -137,6 +143,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       keywords: ["alert history", "alert deliveries", "why did it alert"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({ ...projectScoped, alertId: alertIdParam, limit: limitParam }),
       async execute(ctx, params) {
         const { projectId } = ctx;
@@ -149,11 +156,12 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
         ]);
         const tracker = new TruncationTracker();
         const nameOf = (id: string) => destinations.find((d) => d.id === id)?.name ?? id;
+        const withheld = failed(rule) && (await withheldFromKey(ctx, deps));
         return {
           data: {
             summary: `${said(rule)}. ${events.length === 0 ? "No state change yet." : `Last change ${events[0].at.toISOString()}: ${STATE_LABELS[events[0].fromState]} to ${STATE_LABELS[events[0].toState]}.`}`,
             alert: {
-              ...listed(rule),
+              ...listed(rule, withheld),
               query: rule.query,
               destinations: rule.destinationIds.map((id) => ({ id, name: nameOf(id) })),
               dashboardIds: rule.dashboardIds,
@@ -176,6 +184,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
                   ? alertTracesHref(projectId, { ...event, query: rule.query, kind: "fire" })
                   : null,
             })),
+            ...withheldMarker(!withheld),
           },
           truncated: tracker.value,
           hint: "change_alert changes it; query_monitoring reads the same query over any window; get_alert_traces lists the traces that fail its check.",
@@ -196,6 +205,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         alertId: alertIdParam,
@@ -243,6 +253,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       keywords: ["incidents", "what fired", "open incidents", "alert history"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         alertId: alertIdParam
@@ -279,6 +290,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       keywords: ["incident", "why did it fire", "incident dashboards"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({ ...projectScoped, incidentId: incidentIdParam }),
       async execute(ctx, params) {
         const { projectId } = ctx;
@@ -298,6 +310,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
               ),
             }
           : null;
+        const withheld = investigated?.investigation && (await withheldFromKey(ctx, deps));
         return {
           data: {
             summary: `${saidIncident(incident)}. ${countOf(
@@ -324,7 +337,12 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
               valueText: value === null ? null : measuredText(value, unit),
             })),
             related,
-            ...investigated,
+            ...(withheld
+              ? {
+                  investigation: withoutWords(investigated.investigation),
+                  ...withheldMarker(false),
+                }
+              : investigated),
           },
           hint: "run_rql runs matchingRql with this since and until; query_monitoring reads the rule's query over any window; get_dashboard reads a related dashboard.",
         };
@@ -339,6 +357,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       keywords: ["alert destinations", "slack destinations", "notifications"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const caller = monitoringCaller(ctx);
@@ -377,6 +396,7 @@ export function alertReadOperations(deps: MonitoringDeps = defaultMonitoringDeps
       keywords: ["slack channels", "connect slack"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         search: z.string().max(80).optional().describe("Part of the channel's name."),
@@ -429,6 +449,7 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
       keywords: ["create alert", "pause alert", "edit alert"],
       scope: "project",
       mutates: true,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         action: z.enum(["create", "update", "pause", "resume", "delete"]),
@@ -467,14 +488,20 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
             ? contentRefusal(result.error)
             : refusal(result.error);
         const saved = await store.getAlertRule(projectId, result.ruleId, db);
+        const withheld = saved !== null && failed(saved) && (await withheldFromKey(ctx, deps));
         return {
           data: {
             action: params.action,
             alertId: result.ruleId,
             ...(saved
               ? {
-                  alert: { ...listed(saved), query: saved.query, dashboardIds: saved.dashboardIds },
+                  alert: {
+                    ...listed(saved, withheld),
+                    query: saved.query,
+                    dashboardIds: saved.dashboardIds,
+                  },
                   destinationIds: saved.destinationIds,
+                  ...withheldMarker(!withheld),
                 }
               : {}),
           },
@@ -493,6 +520,7 @@ export function alertWriteOperations(deps: MonitoringDeps = defaultMonitoringDep
       keywords: ["add slack channel", "add webhook", "send test alert"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       secretParams: ["webhookUrl"],
       params: z.object({
         ...projectScoped,
@@ -682,7 +710,12 @@ function alertsNow(rule: AlertRule): boolean {
   return rule.enabled && rule.problem === null && rule.state === "alerting";
 }
 
-function listed(rule: AlertRule) {
+/** Whether the last evaluation left an error. The text can quote a value that the query read. */
+function failed(rule: AlertRule): boolean {
+  return rule.lastError !== null;
+}
+
+function listed(rule: AlertRule, withheld: boolean) {
   const unit = unitOf(rule.query);
   return {
     id: rule.id,
@@ -705,7 +738,7 @@ function listed(rule: AlertRule) {
           : STATE_LABELS[rule.state],
     problem: rule.problem,
     /** Why the last evaluation of an RQL rule failed: it does not fire meanwhile. */
-    lastError: rule.lastError,
+    lastError: withheld ? null : rule.lastError,
     lastValue: rule.lastValue,
     lastValueText: rule.lastValue === null ? null : measuredText(rule.lastValue, unit),
     stateChangedAt: rule.stateChangedAt?.toISOString() ?? null,
@@ -716,7 +749,7 @@ function listed(rule: AlertRule) {
 
 /** "Errors (Alerting, 7%): Error rate is above 5% over 15 minutes" */
 function said(rule: AlertRule): string {
-  const { name, status, lastValueText, condition } = listed(rule);
+  const { name, status, lastValueText, condition } = listed(rule, true);
   return `${name} (${lastValueText ? `${status}, ${lastValueText}` : status}): ${condition}`;
 }
 
@@ -773,6 +806,18 @@ function investigationOutput(projectId: string, investigation: IncidentInvestiga
     threadHref,
     cards: investigation.cards.map((card) => ({ ...card, href: threadHref })),
   };
+}
+
+/** The words are the agent's, written from the traces: the status and the links stay. */
+function withoutWords(investigation: ReturnType<typeof investigationOutput>) {
+  return (
+    investigation && {
+      ...investigation,
+      summary: null,
+      error: null,
+      cards: investigation.cards.map((card) => ({ ...card, title: null })),
+    }
+  );
 }
 
 function saidInvestigation({

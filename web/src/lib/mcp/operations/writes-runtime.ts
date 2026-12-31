@@ -46,6 +46,7 @@ export function runtimeWriteOperations(
       keywords: ["override", "override tool description", "make findable", "tool"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         kind: z

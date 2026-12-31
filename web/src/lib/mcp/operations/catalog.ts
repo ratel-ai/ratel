@@ -317,6 +317,7 @@ export function catalogOperations(deps: CatalogOperationDeps = defaultCatalogDep
       keywords: ["skills", "catalog", "capabilities", "published", "draft", "search skills"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         status: z
@@ -409,6 +410,7 @@ export function catalogOperations(deps: CatalogOperationDeps = defaultCatalogDep
       keywords: ["one skill", "full body", "instructions"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, skillId: uuidParam() }),
       async execute(ctx, params) {
         const skill = await deps.getSkillById(ctx.projectId, params.skillId);
@@ -425,6 +427,7 @@ export function catalogOperations(deps: CatalogOperationDeps = defaultCatalogDep
       keywords: ["catalog", "catalog health", "adoption", "catalog version"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const [counts, adopted, version] = await Promise.all([
@@ -457,6 +460,7 @@ export function catalogOperations(deps: CatalogOperationDeps = defaultCatalogDep
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         includeInactive: z.boolean().default(false),
@@ -539,6 +543,7 @@ export function catalogOperations(deps: CatalogOperationDeps = defaultCatalogDep
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, limit: limitParam }),
       async execute(ctx, params) {
         const tracker = new TruncationTracker();
@@ -558,6 +563,7 @@ export function catalogOperations(deps: CatalogOperationDeps = defaultCatalogDep
       keywords: ["override", "overrides set", "searchable", "runtime catalog"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, limit: limitParam }),
       async execute(ctx, params) {
         const tracker = new TruncationTracker();
@@ -593,6 +599,7 @@ export function catalogOperations(deps: CatalogOperationDeps = defaultCatalogDep
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         kind: z

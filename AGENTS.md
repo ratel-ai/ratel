@@ -125,7 +125,7 @@ In a file that also has other cases, only the cases that check the rule in the t
 | `web/scripts/check-ds-tokens.test.mjs` | The console uses only design system tokens for color and text size. |
 | `packages/design-system/test/ratel-css.test.ts` | The stylesheet defines the classes that an edition uses. |
 | `mcp-apps/build.test.ts` | The MCP App view does not import `next/*` and does not copy the design system. |
-| `scripts/workflow-contracts.test.mjs` | The CI workflows keep their required jobs and gates. |
+| `scripts/workflow-contracts.test.mjs` | The CI workflows keep their required jobs and gates, and `web/Dockerfile` keeps its build and server settings. |
 | `scripts/ci-filters.test.mjs` | The path filter agrees with the CI workflow and the workspace packages. |
 | `scripts/passed-legs.test.mjs` | Each leg of CI deletes the files that its hash leaves out, and no image copies one. Only the jobs of the markers can get the AWS role. |
 | `scripts/quick-start.test.mjs` | The Compose file agrees with `.env.example`. |

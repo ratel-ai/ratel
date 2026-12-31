@@ -163,6 +163,7 @@ export function onboardingOperations(
       keywords: ["onboarding", "set up", "setup guide", "get started", "first project"],
       scope: "none",
       mutates: false,
+      contentAccess: "none",
       params: z.object({}),
       async execute() {
         return {
@@ -180,6 +181,7 @@ export function onboardingOperations(
       keywords: ["create project", "new project", "new agent", "onboarding"],
       scope: "none",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         name: z
           .string()
@@ -245,6 +247,7 @@ export function onboardingOperations(
       keywords: ["onboarding", "next step", "progress"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         return { data: await flowResult(deps, ctx.projectId), hint: STATUS_HINT };
@@ -259,6 +262,7 @@ export function onboardingOperations(
       keywords: ["onboarding", "skip step", "not now"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         step: z.enum(ONBOARDING_STEPS).describe("The step, as onboarding_status names it."),

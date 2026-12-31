@@ -98,6 +98,7 @@ function adapt(tool: EditionMcpOperation): McpOperation {
     ...(tool.keywords ? { keywords: tool.keywords } : {}),
     scope: tool.scope,
     mutates: false,
+    contentAccess: tool.contentAccess ?? "required",
     ...(tool.agentText ? { agentText: true } : {}),
     // projectId first, as `projectScoped` leads every core tool's params.
     params: z.object({ ...projectScoped, ...tool.params.shape }) as McpOperation["params"],

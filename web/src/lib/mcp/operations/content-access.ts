@@ -131,6 +131,17 @@ export async function mayReadContent(
 }
 
 /**
+ * Whether text that a tool can only leave out for an API key is left out: names and summaries that a
+ * model wrote, error messages. A member and the project's agent read them.
+ */
+export async function withheldFromKey(
+  ctx: Pick<OperationContext, "auth" | "projectId">,
+  deps: ContentAccessDeps,
+): Promise<boolean> {
+  return ctx.auth.kind === "api-key" && !(await mayReadContent(ctx, deps));
+}
+
+/**
  * Whether this caller may copy captured text into a dataset row or an eval case. A copy is sent to
  * the sandbox and to the judge on every run, so it is Ratel reading the text: it needs the
  * project's opt-in for every caller, a signed-in member too, as the console asks. An API key also
@@ -155,15 +166,51 @@ export async function mayCopyContent(
 /** The experiment attribute carrying the search an end user ran (`selection-view.ts` reads it). */
 export const EXPERIMENT_QUERY_ATTRIBUTE = "ratel.experiment.query";
 
-/** Experiment attributes as a caller may read them: the query left out when text is withheld. */
+/** The experiment attributes that hold an id, an arm, a role or a measure. Any other can hold text. */
+const EXPERIMENT_FACTS: ReadonlySet<string> = new Set(
+  [
+    "agreement.exact_order",
+    "agreement.jaccard_at_k",
+    "agreement.k",
+    "agreement.overlap_count",
+    "agreement.top",
+    "arm",
+    "effective_arm",
+    "fallback.effective_arm",
+    "id",
+    "invocation.age_ms",
+    "invocation.attributed",
+    "invocation.rank",
+    "invocation.tool_id",
+    "iteration",
+    "name",
+    "outcome.score",
+    "result_ids",
+    "result_scores",
+    "role",
+    "selection_id",
+    "served.arm",
+    "served.duration_ms",
+    "served.hit_count",
+    "shadow.arm",
+    "shadow.duration_ms",
+    "shadow.hit_count",
+  ].map((name) => `ratel.experiment.${name}`),
+);
+
+/**
+ * Experiment attributes as a caller may read them, when `content` is what `mayReadContent` said: an
+ * API key with no access reads the facts above, the project's agent every key but the query.
+ */
 export function experimentAttributesFor(
   attributes: Readonly<Record<string, unknown>>,
   content: boolean,
+  auth: OperationContext["auth"],
 ): Readonly<Record<string, unknown>> {
-  if (content || !(EXPERIMENT_QUERY_ATTRIBUTE in attributes)) return attributes;
-  return Object.fromEntries(
-    Object.entries(attributes).filter(([key]) => key !== EXPERIMENT_QUERY_ATTRIBUTE),
-  );
+  if (content) return attributes;
+  const reads = (key: string) =>
+    auth.kind === "api-key" ? EXPERIMENT_FACTS.has(key) : key !== EXPERIMENT_QUERY_ATTRIBUTE;
+  return Object.fromEntries(Object.entries(attributes).filter(([key]) => reads(key)));
 }
 
 /** The marker a withheld result carries; nothing when the text was returned. */

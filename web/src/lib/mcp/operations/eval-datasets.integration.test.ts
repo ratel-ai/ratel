@@ -80,6 +80,7 @@ async function setup(over: Partial<EvalDatasetsDeps> = {}) {
   };
   const call = (id: string, params: Record<string, unknown>, key: McpAuthContext = auth) =>
     dispatchOperation(id, params, {
+      contentOptIn: async () => true,
       registry: buildRegistry(evalDatasetsOperations(deps)),
       auth: key,
     });

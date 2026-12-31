@@ -410,6 +410,7 @@ export function loopEvalSetReadOperations(
       keywords: ["fix eval set", "expected outcome", "holdout runs", "fix", "eval gate"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         fixId: fixIdParam,
@@ -454,6 +455,7 @@ export function loopEvalSetWriteOperations(
       keywords: ["edit eval set", "add eval run", "expected outcome edit", "fix", "eval gate"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         fixId: fixIdParam,
@@ -493,6 +495,7 @@ export function loopEvalSetWriteOperations(
       keywords: ["dismiss fix", "reject a drafted change"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, fixId: fixIdParam }),
       async execute(ctx, params) {
         const model = await deps.loadProjectFixes(ctx.projectId, params.fixId);

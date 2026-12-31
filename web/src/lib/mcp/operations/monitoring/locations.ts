@@ -40,6 +40,7 @@ export function locationReadOperations(
       keywords: ["location settings", "geo attributes", "ip address attribute"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const { projectId } = ctx;
@@ -68,6 +69,7 @@ export function locationWriteOperations(
       keywords: ["set location attributes", "change geo attributes"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         address: name("address"),

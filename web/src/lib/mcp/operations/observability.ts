@@ -199,6 +199,7 @@ export function observabilityOperations(
       keywords: ["latency", "p95", "slow", "error rate", "performance", "how fast"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         ...windowParams,
@@ -254,6 +255,7 @@ export function observabilityOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         ...windowParams,
@@ -376,6 +378,7 @@ export function observabilityOperations(
       keywords: ["trace", "one trace", "span tree", "waterfall", "single request", "timeline"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         traceId: traceIdParam,
@@ -441,6 +444,7 @@ export function observabilityOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         ...windowParams,
@@ -483,6 +487,7 @@ export function observabilityOperations(
       keywords: ["totals for a filter", "spans", "sum", "how many spans", "slice"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, ...windowParams, ...traceFilters }),
       async execute(ctx, params) {
         const window = resolveWindow(params, WINDOW_PRESETS.aggregates);
@@ -506,6 +511,7 @@ export function observabilityOperations(
       keywords: ["cost", "spend", "budget", "tokens", "per day", "over time", "how much"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, ...windowParams }),
       async execute(ctx, params) {
         const window = resolveWindow(params, WINDOW_PRESETS.aggregates);
@@ -561,6 +567,7 @@ export function observabilityOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, ...windowParams, limit: limitParam }),
       async execute(ctx, params) {
         const window = resolveWindow(params, WINDOW_PRESETS.aggregates);
@@ -600,6 +607,7 @@ export function observabilityOperations(
       keywords: ["traces not arriving", "ingest", "dropped spans", "no telemetry"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const diagnostics = await deps.getTracesIngestDiagnostics(ctx.projectId);

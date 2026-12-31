@@ -24,7 +24,7 @@ lower layer and nothing imports it.
 | `operations/show.ts`, `show/blocks.ts` | `show`: a card of 1 to 4 blocks (number, chart, table, run, health, dashboard) for the `show` view (`mcp-apps/views/show`). Each block is read by the operation that reads it (`query_monitoring`, `get_run_summary`, `get_agent_health`, `get_dashboard`) through `OperationContext.call`, with that operation's scope, flag and access checks; a block that fails refuses the card and names the block (`blocks[1]: …`). `data.summary` names each figure the card shows; the blocks go to the result's `view` only. `viewsOnly`: listed only to a client that shows views, with `mcpApps` on (`apps/README.md`). The console has no such card: `MCP_ONLY` in `operations/monitoring/parity.ts` |
 | `show/stage.ts`, `show/cards.ts`, `show/schema.ts` | the pinned card, with `mcpApps` on: the person pins a card that `show` drew in the side panel, and while it stays pinned `show` in the same chat changes it and the chat gets one line that points to it. No chat id comes from the host: the first `show` of a chat names a token (`c_` and 8 hex) that the model passes back as `chat`, and a call without it, or from another chat, draws its own card. `update_pinned_card` changes it and draws nothing in the chat; with nothing pinned it refuses. The view reads its card with the app-only `stage_get`, which keeps it pinned (`pinned_until`, 45 s). The cards live in `mcp_show_cards`, with their chat and one owner per caller (`user:<id>`, or `project:<id>` for a key), and go a day after their last change. `server.ts` registers the three tools; `server.view-meta.test.ts` covers them |
 | `operations/content-access.ts` | which tools may show captured content, and the marker for what is withheld |
-| `telemetry/` | each tool call as an `execute_tool` span with its arguments and result (`trace-tool-call.ts`, owned for one comment; `session.ts`: the client, credential and session ids), sent only to a Ratel project of its own (`export.ts`, owned: off unless `RATEL_SELF_TELEMETRY_MCP_API_KEY` and `RATEL_SELF_TELEMETRY_ENDPOINT` are both set, no default destination), through the text guard of `lib/platform/otel/text-guard.ts`. A tool over the agents' records has `agentText` (set in `operations/index.ts`): where the edition has a rule, its call exports no text |
+| `telemetry/` | each tool call as an `execute_tool` span with its arguments and result (`trace-tool-call.ts`, owned for one comment; `session.ts`: the client (`ratel-project-agent` for the calls of a project's own agent), credential and session ids), sent only to a Ratel project of its own (`export.ts`, owned: off unless `RATEL_SELF_TELEMETRY_MCP_API_KEY` and `RATEL_SELF_TELEMETRY_ENDPOINT` are both set, no default destination), through the text guard of `lib/platform/otel/text-guard.ts`. A tool over the agents' records has `agentText` (set in `operations/index.ts`): where the edition has a rule, its call exports no text |
 | `launch-access.ts` | the app's allowlist at the MCP door: a project key passes, a signed-in caller is decided by the edition (owned) |
 | `operations/members.ts` | `list_members`, `change_member_role`, `remove_member` and `revoke_member_invite`: the open-source edition's Members page (ADR-0027) as tools, listed in that edition only. Each calls the page's action (`views/members/actions.ts`) with its check: an organization admin who signed in, never a project key. Making an invite link is console-only: the link is a secret |
 | `operations/ratel-cloud.ts` | `get_ratel_cloud_status`: the Ratel Cloud section of the organization settings as a tool, through the page's own read (`views/sandboxes/ratel-cloud-status.ts`): connected or not, the services that are on, the quotas, what leaves the install for each service, the provider of the sandboxes and the equal choices. No key: no request to Ratel Cloud. It never gives the key. In the Cloud composition it gives only `available: false` and a message: no provider, no choice. `get_ratel_cloud_simulated` and `set_ratel_cloud_simulated`: the project's setting `Use Ratel Cloud for simulated sandboxes` (`views/repositories/ratel-cloud/`), as the wizard and the settings section read and change it (`setRatelCloudSimulatedAction`); a project admin to change it |
@@ -46,6 +46,38 @@ lower layer and nothing imports it.
 | `operations/agent-cards.ts` | `list_agent_cards`, `get_agent_card`, `resolve_agent_card` (accept, reject with feedback, ack, skip, defer; a second resolution is a `conflict` that names who resolved it first) and `change_agent_card_settings`: the cards of Needs you (spec section 8). `get_agent_card` and `resolve_agent_card` take the full card id or its short id (the first 8 characters; an ambiguous one is `invalid_params` and asks for the full id). An admin whose organization has no GitHub connected also gets Ratel's own card, with `setup` (`lib/agents/cards/connect-github.ts`): only `skip` applies to it. Same flag and listing as `project-agent.ts`; each calls `lib/agents/cards/actions.ts` with the surface `mcp`, as the Overview widget does with `ui` |
 | `operations/params.ts`, `mutation-errors.ts` | the shared `projectId` and end-user params; mutation failures as operation errors |
 | `connect/snippets.ts` | the MCP connection guide's (Integrations, and a project's MCP page) copy-paste client configuration (Claude Code, Claude Desktop, Cursor / VS Code, CI), the worked example and the capability groups; `page-contract.test.ts` keeps the page's tool names real, `connect-ui.test.ts` the connect panel with and without browser sign-in (owned snippets, see below) |
+
+## Content access
+
+Captured text is the words of a customer's traffic (prompts, messages, tool arguments and results,
+search queries, error messages) and text that a model wrote from them (names of intents and tasks,
+summaries, reasons, drafts). Each operation declares what its answer can hold of it, in the required
+field `contentAccess`:
+
+| Value | Meaning | An API key with no content access |
+|---|---|---|
+| `none` | No answer holds captured text, for any params | Uses the tool |
+| `checked` | The operation asks `operations/content-access.ts` for each caller | Uses the tool. The text is left out (`contentWithheld: true`) or the params that read it are refused |
+| `required` | The answer can hold captured text | Is refused by `dispatch.ts` (`contentAccessRefusal`): `forbidden`, reason `no_content_access`, with the person's step |
+
+An API key has content access with its `content:read` scope, in a project with content reading on. The
+setting is read only for a key with the scope, on a tool that requires it. A signed-in member and the
+Project Agent use each tool.
+
+- Any other value refuses as `required` does, so a tool is closed until somebody marks it. An
+  edition's tool without `contentAccess` is `required`.
+- An operation that calls another (`OperationContext.call`) gets the other's own check.
+- `tools/list` lists each tool, as it does for the scopes of a key: the call is refused, not the
+  listing.
+- A query that is not RQL text has its check in `runnableQuery` (`synthesis/metrics/content-access.ts`):
+  a funnel step on a key that is not safe or indexed, the start `intent` and the kind `clusters` are
+  refused. In a dashboard, only the widget that reads them is.
+- A card of `show` keeps what its blocks read, so the keys with no content access have cards of their
+  own (`show/cards.ts` `cardOwner`).
+
+`operations/contract.test.ts` pins the value of each tool. `operations/content-marks.integration.test.ts`
+puts a marker in each place that stores captured text, calls the `none` and `checked` tools with two
+keys that have no content access, and finds no marker.
 
 ## Explore through MCP
 
@@ -124,7 +156,9 @@ A secret is named, never valued: no result carries a value.
 ## Adding an operation
 
 The parity rule is in the repository's `AGENTS.md`. Declare the operation with `defineOperation` and
-list it in `operations/index.ts`, `stages.ts` and `operations/contract.test.ts`. Map the console
+list it in `operations/index.ts`, `stages.ts` and `operations/contract.test.ts`. Decide its
+`contentAccess` from its code, and give `operations/content-marks.integration.test.ts` its params:
+when you are not sure, it is `required`. Map the console
 action it stands for in `operations/monitoring/parity.ts`. Regenerate the tool list with
 `UPDATE_MCP_TOOLS_FIXTURE=1` on `route-handler.test.ts`. A figure the person looks at is a block of
 `show` (`show/blocks.ts`).

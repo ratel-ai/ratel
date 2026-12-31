@@ -36,6 +36,7 @@ import {
   chPropertyGroup,
 } from "@/lib/synthesis/metrics/clickhouse";
 import type { ClustersResult } from "@/lib/synthesis/metrics/clusters";
+import { attributeKeys, contentProblem } from "@/lib/synthesis/metrics/content-access";
 import { type FlowResult, runFlow } from "@/lib/synthesis/metrics/flow";
 import type { FunnelResult } from "@/lib/synthesis/metrics/funnel";
 import { type GeographyResult, runGeography } from "@/lib/synthesis/metrics/geography";
@@ -193,17 +194,26 @@ export async function runQuery<Q extends Query>(
 
 /**
  * The query as the contract of today reads it, over a window it allows, once every trace property
- * it names, and the page filter names, is indexed. Throws `QueryError` otherwise.
+ * it names, and the page filter names, is indexed. A reader with no content access gets no query
+ * that reads captured text (`contentProblem`). Throws `QueryError` otherwise.
  */
 export async function runnableQuery(
   projectId: string,
   query: Query,
-  scope: QueryScope,
+  scope: QueryScope & Partial<SqlScope>,
   db: MetricsDb = getDb(),
 ): Promise<Query> {
   const checked = checkedQuery(query, scope);
+  if (scope.content === "withheld") await refuseCapturedRead(projectId, checked, db);
   await refuseUnindexed(projectId, [checked, { filters: scope.filter }], db);
   return checked;
+}
+
+async function refuseCapturedRead(projectId: string, query: Query, db: MetricsDb): Promise<void> {
+  const named = attributeKeys(query).length > 0;
+  const { indexed } = named ? await loadStoredPropertyNames(projectId, db) : { indexed: [] };
+  const problem = contentProblem(query, indexed);
+  if (problem) throw new QueryError(problem.message, { code: problem.code, fix: problem.fix });
 }
 
 /**

@@ -20,6 +20,7 @@ export function showOperations(): McpOperation[] {
       keywords: ["card", "chart", "figure", "visualize"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       viewsOnly: true,
       params: z.object({
         projectId: projectIdParam,

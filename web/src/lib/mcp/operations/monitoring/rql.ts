@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_SQL_TEXT, QUERY_VERSION, type SqlQuery } from "@/lib/contracts/query";
 import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
+import { withheldFromKey } from "@/lib/mcp/operations/content-access";
 import {
   defaultMonitoringDeps,
   type MonitoringDeps,
@@ -18,6 +19,7 @@ import {
   describeRqlSchema,
   RQL_LIMITS,
   RQL_VERSION,
+  rqlGuide,
   SAFE_ATTRIBUTE_KEYS,
 } from "@/lib/synthesis/rql/compile";
 import {
@@ -57,6 +59,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
       keywords: ["rql schema", "rql tables", "query language"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const { projectId } = ctx;
@@ -85,6 +88,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         since: windowParams.since.describe(
@@ -107,7 +111,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
         const { projectId } = ctx;
         const window = resolveWindow(params, RQL_WINDOW, deps.now());
         // The caller's project only, the newest spans of the window only, under a timeout.
-        const found = await withStatementTimeout(
+        const read = await withStatementTimeout(
           (db) => listAttributeKeys(projectId, window, db, { keys: params.limit }),
           {
             operation: "mcp_list_attribute_keys",
@@ -115,6 +119,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
             timeoutMs: ATTRIBUTE_KEY_LIMITS.timeoutMs,
           },
         );
+        const found = (await withheldFromKey(ctx, deps)) ? withoutCapturedValues(read) : read;
         return {
           data: {
             summary: attributeKeysSummary(found),
@@ -142,8 +147,10 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
       description:
         "Runs one RQL (Ratel Query Language) SELECT over the trace data of the project and gives a table: the columns, the rows and a cut mark. describe_rql_schema gives the tables and the rules. An error gives a code, a message and a fix.",
       keywords: ["rql", "run rql", "sql over traces", "ad hoc query"],
+      guide: () => rqlGuide(deps.now()),
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         text: z
@@ -237,4 +244,16 @@ function attributeKeysHint({ sample, keys, truncated }: AttributeKeys, clamped: 
 /** The RQL expression that reads a key: a single quote in the key is doubled. */
 function rqlAttribute(key: string): string {
   return `attributes['${key.replaceAll("'", "''")}']`;
+}
+
+/** The keys and their counts, with the values of the safe keys only. */
+function withoutCapturedValues(found: AttributeKeys): AttributeKeys {
+  return {
+    ...found,
+    keys: found.keys.map(({ values, ...row }) => {
+      if (!values) return row;
+      const safe = SAFE_ATTRIBUTE_KEYS.some((key) => key === row.key);
+      return safe ? { ...row, values } : { ...row, valuesWithheld: "content" };
+    }),
+  };
 }

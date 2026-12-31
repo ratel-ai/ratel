@@ -46,6 +46,7 @@ const changeScorer = defineOperation({
   description: "Create or change a scorer.",
   scope: "project",
   mutates: true,
+  contentAccess: "none",
   secretParams: ["apiKey"],
   params: z.object({
     name: z.string().min(1),
@@ -63,6 +64,7 @@ const listScorers = defineOperation({
   description: "List the scorers.",
   scope: "project",
   mutates: false,
+  contentAccess: "none",
   params: z.object({}),
   async execute() {
     return { data: [] };
@@ -75,6 +77,7 @@ const runEval = defineOperation({
   description: "Run an eval.",
   scope: "project",
   mutates: true,
+  contentAccess: "none",
   params: z.object({ evalId: z.string() }),
   async execute() {
     return { data: {} };

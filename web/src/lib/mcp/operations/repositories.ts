@@ -195,6 +195,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["github", "repositories", "linked repositories", "github app"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const [data, { agents }] = await Promise.all([
@@ -220,6 +221,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["link repository", "connect repository"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, repositoryId: repositoryIdParam }),
       async execute(ctx, params) {
         await requireAdmin(ctx, deps.keysActAsAdmin, "links a repository");
@@ -255,6 +257,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["unlink repository", "disconnect repository"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, repositoryId: repositoryIdParam }),
       async execute(ctx, params) {
         await requireAdmin(ctx, deps.keysActAsAdmin, "unlinks a repository");
@@ -278,6 +281,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["disconnect github", "remove installation", "github connection"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         installationId: z
@@ -317,6 +321,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["code agents", "detected agents", "agent code"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         repositoryId: repositoryIdParam.optional(),
@@ -341,6 +346,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["pull request", "before after", "pr check", "pr comment", "github"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         repositoryId: repositoryIdParam.optional(),
@@ -375,6 +381,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["github events", "deployments", "pushes", "releases", "what changed", "commits"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         types: z
@@ -438,6 +445,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["changed files", "commit message", "commit diff"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         sha: z
@@ -469,6 +477,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["correct code agent", "fix detected agent", "link agent key"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         codeAgentId: z
@@ -502,6 +511,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["detect agents again", "rescan repository"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, repositoryId: repositoryIdParam }),
       async execute(ctx, params) {
         const queued = await deps.codeAgents.redetect(ctx.projectId, params.repositoryId);
@@ -524,6 +534,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["sandbox build", "simulated sandbox", "builder", "faithfulness", "tool simulator"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const agents = await deps.builds.list(ctx.projectId);
@@ -545,6 +556,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["build again", "rebuild sandbox", "simulated sandbox"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         codeAgentId: z
@@ -587,6 +599,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["build notification", "slack message", "sandbox build"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         buildId: z.string().uuid().describe("The id of a build. sandbox_build_list gives it."),
@@ -616,6 +629,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["repository setup", "wizard", "ci key", "sandbox path", "setup status"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const status = await deps.setup.status(ctx.projectId);
@@ -635,6 +649,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["sandbox path", "image", "simulated"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         codeAgentId: z
@@ -680,6 +695,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       ],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         codeAgentId: z
@@ -721,6 +737,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["source build", "build on ratel", "rebuild image", "docker build"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         codeAgentId: z
@@ -755,6 +772,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["ci key", "repository secret", "ratel_api_key", "github actions", "rotate key"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, repositoryId: repositoryIdParam }),
       async execute(ctx, params) {
         const result = await setupWrite(
@@ -790,6 +808,7 @@ export function repositoryOperations(deps: RepositoryOperationDeps = defaultDeps
       keywords: ["setup pull request", "workflow", "github actions", "ratel.yml"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, repositoryId: repositoryIdParam }),
       async execute(ctx, params) {
         const result = await setupWrite(

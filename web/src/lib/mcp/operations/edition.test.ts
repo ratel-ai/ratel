@@ -44,6 +44,7 @@ function tool<P extends z.ZodObject>(
     keywords: ["widgets"],
     scope: "project",
     stage: null,
+    contentAccess: "none",
     params: z.object({ windowDays: z.number().int().min(1).max(90).default(30) }),
     execute: async ({ projectId, organizationId }, params) => ({
       data: { context: { projectId, organizationId }, params },
@@ -94,6 +95,13 @@ test("an edition tool is read-only and survives a read-only assembly", () => {
 
   const readOnly = assembleOperations({ includeWrites: false }, registrations(tool()));
   assert.ok(ids(readOnly).includes("get_widget_usage"));
+});
+
+test("an edition tool that declares no content access requires it", () => {
+  const accessOf = (patch: Partial<EditionMcpOperation>) =>
+    adaptEditionOperations(registrations(tool(patch)), core)[0]?.operation.contentAccess;
+  assert.equal(accessOf({ contentAccess: "none" }), "none");
+  assert.equal(accessOf({ contentAccess: undefined }), "required");
 });
 
 test("the core adds projectId to the edition's params, first, as on its own tools", () => {

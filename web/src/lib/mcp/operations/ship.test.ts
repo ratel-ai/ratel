@@ -206,7 +206,11 @@ function harness(
     ...over,
   };
   const run = (id: string, params: Record<string, unknown> = {}) =>
-    dispatchOperation(id, params, { registry: buildRegistry(shipOperations(deps)), auth });
+    dispatchOperation(id, params, {
+      contentOptIn: async () => true,
+      registry: buildRegistry(shipOperations(deps)),
+      auth,
+    });
   return { run, calls };
 }
 

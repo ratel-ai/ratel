@@ -59,6 +59,7 @@ function deps(overrides: Partial<JoinsOperationDeps> = {}): JoinsOperationDeps {
 
 function run(operationId: string, params: unknown, joinDeps = deps()) {
   return dispatchOperation(operationId, params, {
+    contentOptIn: async () => true,
     registry: buildRegistry(joinsOperations(joinDeps)),
     auth,
   });

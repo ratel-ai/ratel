@@ -137,7 +137,7 @@ test("with the setup, the rules added this week that do not fire stay listed, un
   const html = drawn(alerts);
   assert.match(html, new RegExp(`data-entity="alert:${fresh}"`));
   assert.match(html.replace(/<[^>]*>/g, " "), /Cost spike\s+Added 3m ago · no data yet/);
-  assert.deepEqual(WIDGET_DATA.alerts({ alerts } as never), {
+  assert.deepEqual(WIDGET_DATA.alerts({ alerts } as never, true), {
     count: 1,
     rows: alerts.items,
     added: alerts.added,
@@ -185,14 +185,14 @@ test("a read that fails says so, on the page and to an agent", async () => {
   assert.equal(data.alerts, "failed");
   const { alerts } = widgetBodies(data, false);
   assert.match(renderToStaticMarkup(createElement("div", null, alerts)), /The alerts did not load/);
-  assert.deepEqual(WIDGET_DATA.alerts(data), { failed: true });
+  assert.deepEqual(WIDGET_DATA.alerts(data, true), { failed: true });
 });
 
 test("an agent reads the rows that the page shows", async () => {
   await rule({});
   const data = await load();
   assert.ok(data.alerts && data.alerts !== "failed");
-  assert.deepEqual(WIDGET_DATA.alerts(data), {
+  assert.deepEqual(WIDGET_DATA.alerts(data, true), {
     count: 1,
     rows: data.alerts.items,
     href: data.alerts.href,
