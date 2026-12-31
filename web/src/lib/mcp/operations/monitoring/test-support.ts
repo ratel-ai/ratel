@@ -70,6 +70,8 @@ export interface Monitoring {
     post: Awaited<ReturnType<MonitoringDeps["slack"]["post"]>>;
     /** `alertInvestigation`, off unless a test turns it on. */
     investigation: boolean;
+    /** The content reading of the project, on unless a test turns it off. */
+    contentOptIn: boolean;
   };
   posted: { destination: SealedDestination; text: string }[];
   events: { event: string; fields: Record<string, unknown> }[];
@@ -95,6 +97,7 @@ export async function monitoring(
     access: { ok: true, teamId: "T1", name: "alerts" },
     post: { ok: true },
     investigation: false,
+    contentOptIn: true,
   };
   const events: Monitoring["events"] = [];
   const posted: Monitoring["posted"] = [];
@@ -134,6 +137,7 @@ export async function monitoring(
     },
     now: () => NOW,
     investigationEnabled: async () => set.investigation,
+    contentOptIn: async () => set.contentOptIn,
   };
   await runRqlOn(db);
   const registry = buildRegistry(operationsOf(deps));

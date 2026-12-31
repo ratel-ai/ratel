@@ -24,6 +24,12 @@ export type AgentFacts = {
   tools: CodeAgentTool[];
 };
 
+/** The model's facts as it gave them, and the fingerprint of the input they answer. */
+export type ModelFacts = { fingerprint: string; facts: AgentFacts };
+
+/** Part of each fingerprint: raise it when {@link parseFacts} keeps something else of an answer. */
+export const FACTS_VERSION = 1;
+
 /** The caps of what is kept from an answer. */
 const LIMITS = { name: 200, prompts: 20, promptText: 20_000, tools: 100, description: 2_000 };
 

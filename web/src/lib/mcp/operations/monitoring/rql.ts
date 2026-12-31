@@ -5,6 +5,7 @@ import {
   defaultMonitoringDeps,
   type MonitoringDeps,
   queryRefusal,
+  rqlContent,
 } from "@/lib/mcp/operations/monitoring/deps";
 import { tableSummary } from "@/lib/mcp/operations/monitoring/results";
 import { projectScoped } from "@/lib/mcp/operations/params";
@@ -13,7 +14,13 @@ import { round, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, windowParams } from "@/lib/mcp/windows";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import type { SqlResult } from "@/lib/synthesis/metrics/query";
-import { describeRqlSchema, RQL_LIMITS, RQL_VERSION } from "@/lib/synthesis/rql/compile";
+import {
+  describeRqlSchema,
+  RQL_LIMITS,
+  RQL_VERSION,
+  rqlGuide,
+  SAFE_ATTRIBUTE_KEYS,
+} from "@/lib/synthesis/rql/compile";
 import {
   ATTRIBUTE_KEY_LIMITS,
   type AttributeKeys,
@@ -57,7 +64,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
         // The caller's project only: its indexed properties, and apart the detected ones.
         const properties = await loadStoredPropertyNames(projectId, deps.db());
         return {
-          data: describeRqlSchema(properties),
+          data: { ...describeRqlSchema(properties), safeAttributeKeys: SAFE_ATTRIBUTE_KEYS },
           hint:
             properties.detected.length > 0
               ? `run_rql runs one query. Use only these tables, columns, functions and indexed properties. A detected property must be indexed first: change_trace_property (index) or the project settings. ${ATTRIBUTE_KEYS_HINT}`
@@ -136,6 +143,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
       description:
         "Runs one RQL (Ratel Query Language) SELECT over the trace data of the project and gives a table: the columns, the rows and a cut mark. describe_rql_schema gives the tables and the rules. An error gives a code, a message and a fix.",
       keywords: ["rql", "run rql", "sql over traces", "ad hoc query"],
+      guide: () => rqlGuide(deps.now()),
       scope: "project",
       mutates: false,
       params: z.object({
@@ -164,7 +172,8 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
       async execute(ctx, params) {
         const { projectId } = ctx;
         const window = resolveWindow(params, RQL_WINDOW, deps.now());
-        // RQL refuses a window over its maximum: the compiler names the limit and the fix.
+        // No cut: RQL reads a window some minutes over its maximum whole, and refuses a longer one
+        // with the limit and the fix.
         const since = window.clamped && params.since ? new Date(params.since) : window.since;
         const query: SqlQuery = {
           version: QUERY_VERSION,
@@ -172,9 +181,10 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
           text: params.text,
           rqlVersion: params.rqlVersion ?? RQL_VERSION,
         };
+        const content = await rqlContent(ctx, deps);
         const result = (await deps
           // An agent's run: RQL reads at most `maxWindowDays`, not the console's long range.
-          .runQuery(projectId, query, { since, until: window.until, purpose: "agent" })
+          .runQuery(projectId, query, { since, until: window.until, purpose: "agent", content })
           .catch((error: unknown) => {
             throw queryRefusal(error);
           })) as SqlResult;
@@ -188,7 +198,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
             truncated: result.truncated,
           },
           truncated: tracker.value,
-          window: window.toJSON(),
+          window: { since: since.toISOString(), until: window.until.toISOString() },
           hint: result.truncated
             ? `A cap of Ratel cut the result: the rows of a query with no LIMIT, the most rows (${RQL_LIMITS.maxLimit}), or the size of a cell or of the rows. Add a LIMIT under ${RQL_LIMITS.maxLimit}, a GROUP BY or a shorter window.`
             : "A row is an array in the order of columns.",

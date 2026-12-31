@@ -11,6 +11,7 @@ import {
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { repriceStored, repriceUnpriced } from "@/lib/synthesis/model-pricing/reprice";
 import type { TraceSummaryRow } from "@/lib/synthesis/traces/clickhouse-write";
 import { scorerSweepStep } from "./register";
 import { attachScorer, createScorer, detachScorer, getScorer, latestScores } from "./store";
@@ -48,6 +49,61 @@ test("a trace is scored once, only after its summary settled", async () => {
     assert.ok((await latestScores(PROJECT, id, 10, db)).every((row) => row.passed));
   } finally {
     await client.close();
+  }
+});
+
+test("a corrected cost does not make the sweep read an old trace again", async () => {
+  for (const [stored, reprice] of [
+    [null, repriceUnpriced],
+    ["9.000000", repriceStored],
+  ] as const) {
+    const { client, db } = await setup();
+    try {
+      await scorer(client, db);
+      const old = new Date(Date.now() - 7_200_000);
+      const received = new Date(Date.now() - 60_000);
+      await seedSpans([
+        {
+          id: `b0000000-0000-4000-8000-${String(setups).padStart(12, "0")}`,
+          projectId: PROJECT,
+          traceId: "repriced",
+          spanId: "s1",
+          name: "chat",
+          kind: 1,
+          spanClass: "llm_call",
+          startedAt: old,
+          endedAt: old,
+          durationMs: 1,
+          statusCode: 0,
+          model: "gpt-4o",
+          inputTokens: 1_000_000,
+          outputTokens: 0,
+          costUsd: stored,
+          attributes: {},
+          receivedAt: received,
+        },
+      ]);
+      await seedTraceSummaries([
+        {
+          projectId: PROJECT,
+          traceId: "repriced",
+          startedAt: old,
+          durationMs: 1,
+          hasError: false,
+          inputTokens: 1_000_000,
+          outputTokens: 0,
+          costUsd: stored ?? "0",
+          spansMaxReceivedAt: received,
+          updatedAt: received,
+        },
+      ]);
+      const now: SweepOptions = { ...on, settleMs: 0 };
+      assert.equal((await sweepScorers(now, db)).tracesScanned, 1);
+      assert.equal((await reprice(db, { projectId: PROJECT })).spans, 1);
+      assert.equal((await sweepScorers(now, db)).tracesScanned, 0);
+    } finally {
+      await client.close();
+    }
   }
 });
 

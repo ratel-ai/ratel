@@ -172,6 +172,7 @@ test("project A's dashboards, properties and asks give nothing to project B", as
       projectId: A,
       actor: "u",
       surface: "console",
+      content: "allowed",
       target: "dashboard",
       dashboardId: null,
       words: "my top end users",

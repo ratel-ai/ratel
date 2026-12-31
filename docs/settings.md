@@ -207,6 +207,7 @@ What each vendor of `modelVendor` or `decisions` is reached with, beside `anthro
 | --- | --- | --- | --- |
 | `TYPESAFE_API_KEY` | `vendors.typesafeApiKey` | unset | **Secret.** The decision vendor `typesafe` (Jev). |
 | `SAGE_API_KEY` | `vendors.sageApiKey` | unset | **Secret.** The decision vendor `levanto` (Sage 2.1). |
+| `SAGE_BASE_URL` | `vendors.sageBaseUrl` | unset | The address of `levanto`, an http or https one, for Sage in one region; unset, `https://sage.levanto.ai`. `SAGE_API_KEY` is sent there. `decisions.baseUrl` is ahead of it when `decisions.vendor` names `levanto`. |
 | `GEMINI_API_KEY` | `vendors.geminiApiKey` | unset | **Secret.** The decision vendor `google` (the Gemini API, not Google Cloud). |
 | `OPENROUTER_API_KEY` | `vendors.openrouterApiKey` | unset | **Secret.** The text vendor `openrouter`: one key for many vendors' models, written `vendor/model`. |
 | `AI_GATEWAY_API_KEY` | `vendors.aiGatewayApiKey` | unset | **Secret.** The text vendor `vercel` (Vercel AI Gateway): one key for many vendors' models. |
@@ -385,7 +386,7 @@ Ratel's own model calls and MCP tool calls as telemetry.
 
 | Variable | Config key | Default | Description |
 | --- | --- | --- | --- |
-| `RATEL_SELF_TELEMETRY_API_KEY` | `selfTelemetry.apiKey` | unset | **Secret.** A project key: the model calls Ratel pays for go to its project, with their prompts and answers. |
+| `RATEL_SELF_TELEMETRY_API_KEY` | `selfTelemetry.apiKey` | unset | **Secret.** A project key: the model calls Ratel pays for go to its project, with their prompts and answers (the detection of code agents sends neither). |
 | `RATEL_SELF_TELEMETRY_MCP_API_KEY` | `selfTelemetry.mcpApiKey` | unset | **Secret.** A project key: each call to Ratel's own MCP tools goes to its project. |
 | `RATEL_SELF_TELEMETRY_ENDPOINT` | `selfTelemetry.endpoint` | unset | The `/v1/traces` of the Ratel deployment that receives them; no default destination. |
 | `RATEL_SELF_TELEMETRY_PROJECT_ID` | `selfTelemetry.projectId` | unset | The project those calls write to, whose own analysis is not exported. |

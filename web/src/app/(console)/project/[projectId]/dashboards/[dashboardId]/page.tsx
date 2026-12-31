@@ -77,6 +77,7 @@ async function ScopedDashboardPageContent({ params, searchParams }: ScopedDashbo
   const results = loadEachWidget(scope.project.id, problem ? [] : dashboard.widgets, {
     ...range,
     filter: filters,
+    content: "allowed",
   });
   // The span still times every widget's read together.
   void timed("dashboard.widgets", () => Promise.allSettled(results), {

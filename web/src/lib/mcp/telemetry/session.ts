@@ -22,6 +22,8 @@ export const DERIVED_SESSION_WINDOW_MS = 30 * 60 * 1000;
 
 const SESSION_HEADER = "mcp-session-id";
 export const UNKNOWN_CLIENT = "unknown";
+/** The client name of the calls that a project's own agent makes in-process: the same for each project. */
+const PROJECT_AGENT_CLIENT = "ratel-project-agent";
 
 export type McpSession = { id: string; source: "header" | "derived" };
 
@@ -46,6 +48,11 @@ export function mcpSessionId(
 export function mcpClientName(headers: Pick<Headers, "get"> | null): string {
   const product = headers?.get("user-agent")?.trim().split(/[\s/]/, 1)[0];
   return product || UNKNOWN_CLIENT;
+}
+
+/** Who makes a call: the project's own agent, or the MCP client that the request names. */
+export function mcpCallerName(auth: McpAuthContext, headers: Pick<Headers, "get"> | null): string {
+  return auth.kind === "project-agent" ? PROJECT_AGENT_CLIENT : mcpClientName(headers);
 }
 
 /** The credential behind a call: the key or the user, by id, never the secret. */

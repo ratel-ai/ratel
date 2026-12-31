@@ -231,7 +231,9 @@ export const healthReads = cache(
           fallback: null,
           load: async () =>
             (await sentimentAnalysisEnabled(read.organization))
-              ? loadTaskCompletionCard(read.project.id, read.windowDays)
+              ? timed("health.task_completion", () =>
+                  loadTaskCompletionCard(read.project.id, read.windowDays),
+                )
               : null,
         }),
       ),
@@ -244,7 +246,9 @@ export const healthReads = cache(
           fallback: null,
           load: async () =>
             (await hallucinationDetectionEnabled(read.organization))
-              ? loadHallucinationRateCard(read.project.id, read.windowDays)
+              ? timed("health.hallucination_rate", () =>
+                  loadHallucinationRateCard(read.project.id, read.windowDays),
+                )
               : null,
         }),
       ),
@@ -471,11 +475,13 @@ async function readRootCauses(base: HealthBase): Promise<SummaryRootCauses | nul
     load: async () =>
       (await sentimentAnalysisEnabled(organization))
         ? {
-            model: await loadRootCauses({
-              projectId: project.id,
-              windowDays,
-              query: rootCauseQuery,
-            }),
+            model: await timed("health.root_causes", () =>
+              loadRootCauses({
+                projectId: project.id,
+                windowDays,
+                query: rootCauseQuery,
+              }),
+            ),
             turn: await loadPanelTurn({
               projectId: project.id,
               organization,

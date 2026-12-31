@@ -144,4 +144,7 @@ fail the run.
 (`*.golden.test.ts`) hold the Claude path to the requests it sent before the kit. Decisions are in
 `readings/decisions` (`vendors.ts`, `DECISION_PROVIDER`); OpenAI, Levanto (Sage 2),
 TypeSafe (Jev 1.14) and Google (Gemini Decision 1) were run live, and `custom` against Sage. The
-Levanto pin is now Sage 2.1, run live with one request only. A reranker or an LLM as the judge is not built.
+Levanto pin is now Sage 2.1, run live with one request only. `SAGE_BASE_URL`
+moves Levanto to another of its addresses (one region), for the configured vendor and for a routed
+organization; `DECISION_BASE_URL` is ahead of it when `DECISION_PROVIDER` names `levanto`. A
+reranker or an LLM as the judge is not built.

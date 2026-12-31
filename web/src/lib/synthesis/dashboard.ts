@@ -9,6 +9,7 @@ import {
 } from "@/lib/ingest/context";
 import type { DailyAggregateRow, PromptCacheTotals } from "@/lib/ingest/otlp/queries";
 import { fmtCost, fmtCount } from "@/lib/platform/format";
+import { formatSharePercent } from "@/lib/readings/trace-signals/figures";
 
 // Re-exported so existing dashboard-component imports keep working; the
 // implementations moved to the shared lib/format.ts.
@@ -53,7 +54,10 @@ export type BreakdownDay = {
   toolsUsed: number;
   toolsUnused: number;
   historyCached: number;
+  /** Only of calls that reported their cache use. */
   historyUncached: number;
+  /** History of calls that did not report it: cached or not, nobody knows. */
+  historyUnreported: number;
 };
 
 /**
@@ -70,10 +74,20 @@ export type BreakdownView = {
   toolsUnusedTotal: number;
   historyCachedTotal: number;
   historyUncachedTotal: number;
-  /** unused / (used + unused), 0..1 — the share of tool tokens that go uncalled. */
-  toolsUnusedRate: number;
-  /** uncached / (cached + uncached), 0..1 — the share of history re-read each run. */
-  historyUncachedRate: number;
+  /**
+   * unused / (used + unused), 0..1: the share of tool tokens that go uncalled. Null when the
+   * tools seen are too few of the input tokens to say ({@link MIN_MEASURED_SHARE}).
+   */
+  toolsUnusedRate: number | null;
+  /**
+   * uncached / (cached + uncached), 0..1: the share of history re-read each run, over the calls
+   * that reported their cache use. Null when none did, or too little history is measured.
+   */
+  historyUncachedRate: number | null;
+  /** Some history is of calls that did not report their cache use, so the rate is of the others. */
+  historyPartial: boolean;
+  /** All the history seen, reported or not, is enough of the input to speak of its growth. */
+  historyMeasured: boolean;
 };
 
 export type DashboardModel = {
@@ -307,7 +321,8 @@ function trendOf(daily: number[]): "up" | "flat" | "down" {
   const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
   const a = avg(first);
   const b = avg(second);
-  if (a === 0) return b > 0 ? "up" : "flat";
+  // Without a baseline there is no growth to claim, as in `halfDelta`.
+  if (a === 0) return "flat";
   const change = (b - a) / a;
   if (change > 0.15) return "up";
   if (change < -0.15) return "down";
@@ -331,8 +346,22 @@ const emptyCatSeries = (): Record<ChartCategory, number[]> =>
 
 const sumAllCat = (v: CategoryValues) => CHART_CATEGORIES.reduce((s, k) => s + v[k], 0);
 
+/**
+ * The share of the window's input tokens that a waste share needs behind it. An export that shows
+ * little of its text (the rest is `unattributed`) would else give a sure figure on a tiny sample.
+ */
+const MIN_MEASURED_SHARE = 0.05;
+
+const isMeasured = (measured: number, total: number) =>
+  measured > 0 && measured >= MIN_MEASURED_SHARE * total;
+
+/** `part / measured`, or null when `measured` is too little of `total` to speak for it. */
+function measuredRate(part: number, measured: number, total: number): number | null {
+  return isMeasured(measured, total) ? part / measured : null;
+}
+
 /** Roll a per-day breakdown timeline up into totals + the two waste rates. */
-function buildBreakdownView(days: BreakdownDay[]): BreakdownView {
+function buildBreakdownView(days: BreakdownDay[], inputTokens: number): BreakdownView {
   const sum = (pick: (d: BreakdownDay) => number) => days.reduce((s, d) => s + pick(d), 0);
   const toolsUsedTotal = sum((d) => d.toolsUsed);
   const toolsUnusedTotal = sum((d) => d.toolsUnused);
@@ -346,19 +375,32 @@ function buildBreakdownView(days: BreakdownDay[]): BreakdownView {
     toolsUnusedTotal,
     historyCachedTotal,
     historyUncachedTotal,
-    toolsUnusedRate: toolsFull > 0 ? toolsUnusedTotal / toolsFull : 0,
-    historyUncachedRate: historyFull > 0 ? historyUncachedTotal / historyFull : 0,
+    toolsUnusedRate: measuredRate(toolsUnusedTotal, toolsFull, inputTokens),
+    historyUncachedRate: measuredRate(historyUncachedTotal, historyFull, inputTokens),
+    historyPartial: days.some((d) => d.historyUnreported > 0),
+    historyMeasured: isMeasured(historyFull + sum((d) => d.historyUnreported), inputTokens),
   };
 }
 
+/** What the window says of the prompt cache: a rate, or that no call reported its cache use. */
+export type PromptCacheUse =
+  // `partial`: some input is of calls that did not report it, so the rate is of the others.
+  { kind: "rate"; rate: number; partial: boolean } | { kind: "not_reported" };
+
 /**
- * The share of the window's input tokens served from the prompt cache, 0..1:
- * `sum(cached_tokens) / sum(input_tokens)`. Null without input (or without the
- * read). Clamped: a row that reports more cached than input caps at 1.
+ * The share of the input tokens served from the prompt cache, 0..1, over the calls that reported
+ * their cache use: a reported 0 is 0%, no report is `not_reported`. Null without input (or without
+ * the read), or when too little of the input is reported to say. Clamped: a row that reports more
+ * cached than input caps at 1.
  */
-export function promptCacheHitRate(totals: PromptCacheTotals | null): number | null {
+export function promptCacheUse(totals: PromptCacheTotals | null): PromptCacheUse | null {
   if (!totals || totals.inputTokens <= 0) return null;
-  return Math.min(1, Math.max(0, totals.cachedTokens) / totals.inputTokens);
+  const { cachedTokens, inputTokens, reportedInputTokens } = totals;
+  if (!totals.reported) return { kind: "not_reported" };
+  const rate = measuredRate(Math.max(0, cachedTokens), reportedInputTokens, inputTokens);
+  return rate === null
+    ? null
+    : { kind: "rate", rate: Math.min(1, rate), partial: reportedInputTokens < inputTokens };
 }
 
 export function buildDashboardModel(
@@ -419,7 +461,8 @@ export function buildDashboardModel(
       toolsUsed: splits.tools_used,
       toolsUnused: splits.tools_unused,
       historyCached: splits.history_cached,
-      historyUncached: splits.history_uncached,
+      historyUncached: r?.historyUncachedReported ?? 0,
+      historyUnreported: r ? splits.history_uncached - r.historyUncachedReported : 0,
     });
   }
 
@@ -449,11 +492,18 @@ export function buildDashboardModel(
   if (runs > 0) for (const c of CHART_CATEGORIES) latencyCatPerRun[c] = latencyCatTotals[c] / runs;
 
   const trend = {} as DashboardModel["trend"];
-  for (const k of CONTEXT_SOURCES) trend[k] = trendOf(srcSeries[k]);
+  // Over the days that show the source: a day with no call, or with no text of it, is no measure.
+  for (const k of CONTEXT_SOURCES) trend[k] = trendOf(srcSeries[k].filter((v) => v > 0));
   const categoryTrend = {} as DashboardModel["categoryTrend"];
   for (const c of CHART_CATEGORIES) categoryTrend[c] = trendOf(catSeries[c]);
 
-  const breakdown = buildBreakdownView(breakdownDays);
+  // The sources can count a call twice (see `inputTokens` of the row), so the reported input is
+  // the total when it is the smaller one. Without any usage, the sources are all there is.
+  const reportedInput = windowDays.reduce((sum, d) => sum + (byDay.get(d)?.inputTokens ?? 0), 0);
+  const breakdown = buildBreakdownView(
+    breakdownDays,
+    reportedInput > 0 ? Math.min(reportedInput, spendTotal) : spendTotal,
+  );
 
   return {
     runs,
@@ -757,6 +807,8 @@ export type Suggestion = {
   perRunTokens: number;
   manual: string;
   ratel: string;
+  /** History only: its tokens trend up in the window. */
+  growing?: boolean;
 };
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -783,22 +835,19 @@ export function buildSuggestions(model: DashboardModel): Suggestion[] {
   const unusedRate = breakdown.toolsUnusedRate;
   const unusedPerRun = breakdown.toolsUnusedTotal / runs;
 
-  if (share("tools") >= 0.3 || unusedRate >= 0.25) {
+  if (share("tools") >= 0.3 || (unusedRate ?? 0) >= 0.25) {
     out.push({
       source: "tools",
       severity: "high",
-      title:
-        unusedRate > 0
-          ? `${pct(unusedRate)} of your tools go unused`
-          : "Tools dominate your context budget",
-      hint:
-        unusedRate > 0
-          ? "tool defs shipped every prompt, never called"
-          : "tool defs crowd every prompt",
-      body:
-        unusedRate > 0
-          ? `About ${pct(unusedRate)} of your tool definitions (roughly ${fmtTokens(unusedPerRun)} every run) ship in the prompt but are never called. Ratel compacts your toolset on the fly, loading only the tools a turn actually needs.`
-          : `Tool definitions are ${pct(share("tools"))} of input tokens, about ${fmtTokens(perRun("tools"))} every run. If most aren't called each turn, they're dead weight in the prompt.`,
+      title: unusedRate
+        ? `${pct(unusedRate)} of your tools go unused`
+        : "Tools dominate your context budget",
+      hint: unusedRate
+        ? "tool defs shipped every prompt, never called"
+        : "tool defs crowd every prompt",
+      body: unusedRate
+        ? `About ${pct(unusedRate)} of your tool definitions (roughly ${fmtTokens(unusedPerRun)} every run) ship in the prompt but are never called. Ratel compacts your toolset on the fly, loading only the tools a turn actually needs.`
+        : `Tool definitions are ${pct(share("tools"))} of input tokens, about ${fmtTokens(perRun("tools"))} every run. If most aren't called each turn, they're dead weight in the prompt.`,
       perRunTokens: perRun("tools"),
       manual: "Trim unused tool definitions",
       ratel: "compact your tools with Ratel",
@@ -822,23 +871,40 @@ export function buildSuggestions(model: DashboardModel): Suggestion[] {
   // the part prompt-caching didn't cover, and what pruning/summarization targets.
   const uncachedRate = breakdown.historyUncachedRate;
   const uncachedPerRun = breakdown.historyUncachedTotal / runs;
+  const mostlyUncached = uncachedRate !== null && uncachedRate >= 0.5;
+  const partial = breakdown.historyPartial;
+  const uncachedBody = !uncachedRate
+    ? ""
+    : partial
+      ? ` On the calls that report their cache use, ${formatSharePercent(uncachedRate)} of history is re-read uncached.`
+      : ` About ${fmtTokens(uncachedPerRun)} per run is re-read uncached, which compounds every turn unless pruned.`;
 
-  if (share("history") >= 0.2 || uncachedRate >= 0.5 || trend.history === "up") {
+  if (
+    share("history") >= 0.2 ||
+    mostlyUncached ||
+    (trend.history === "up" && breakdown.historyMeasured)
+  ) {
     const growing = trend.history === "up";
     out.push({
       source: "history",
-      severity: growing || uncachedRate >= 0.6 ? "high" : "medium",
-      title:
-        uncachedRate >= 0.5
-          ? `${pct(uncachedRate)} of history is read uncached`
-          : "History keeps growing",
+      severity: growing || (uncachedRate ?? 0) >= 0.6 ? "high" : "medium",
+      title: mostlyUncached
+        ? `${formatSharePercent(uncachedRate)} of ${partial ? "reported " : ""}history is read uncached`
+        : growing
+          ? "History keeps growing"
+          : "History fills the prompt",
       hint: growing
-        ? "trending up, re-read at full price"
-        : "re-read uncached, compounds each turn",
-      body: `Conversation history is ${pct(share("history"))} of input tokens (${fmtTokens(perRun("history"))} per run)${growing ? ", trending up this period" : ""}. About ${fmtTokens(uncachedPerRun)} per run is re-read uncached, which compounds every turn unless pruned.`,
+        ? uncachedRate
+          ? "trending up, re-read at full price"
+          : "trending up this period"
+        : uncachedRate
+          ? "re-read uncached, compounds each turn"
+          : "sent again with every prompt",
+      body: `Conversation history is ${pct(share("history"))} of input tokens (${fmtTokens(perRun("history"))} per run)${growing ? ", trending up this period" : ""}.${uncachedBody}`,
       perRunTokens: perRun("history"),
       manual: "Add a summarization step",
       ratel: "prune dead history with Ratel",
+      growing,
     });
   }
 

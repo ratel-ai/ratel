@@ -5,7 +5,12 @@ import { assembleOperations } from "@/lib/mcp/operations";
 import { DAY_MS } from "@/lib/mcp/windows";
 import { metricSeams } from "@/lib/synthesis/metrics/query";
 import { warmParser } from "@/lib/synthesis/rql/adapters/pgsql-ast-parser";
-import { describeRqlSchema, RQL_LIMITS, RQL_VERSION } from "@/lib/synthesis/rql/compile";
+import {
+  describeRqlSchema,
+  RQL_LIMITS,
+  RQL_VERSION,
+  SAFE_ATTRIBUTE_KEYS,
+} from "@/lib/synthesis/rql/compile";
 import { createRqlGate, type RqlGate } from "@/lib/synthesis/rql/domain/gate";
 import type { RqlExecution } from "@/lib/synthesis/rql/ports/executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
@@ -50,7 +55,8 @@ before(async () => {
 after(() => m.client.close());
 
 test("describe_rql_schema gives the language: tables, columns, functions, limits and examples", async () => {
-  const data = await m.data("describe_rql_schema");
+  const { safeAttributeKeys, ...data } = await m.data("describe_rql_schema");
+  assert.deepEqual(safeAttributeKeys, SAFE_ATTRIBUTE_KEYS);
   // The project has no trace property yet.
   assert.deepEqual(data, describeRqlSchema({ indexed: [], detected: [] }));
   assert.deepEqual(
@@ -214,12 +220,26 @@ test("run_rql reads the window it is given, and refuses a window over the most R
   assert.deepEqual(before.rows, []);
   assert.match(before.summary, /^No row\./);
 
-  const wide = await m.call("run_rql", {
-    text: TRACES,
-    since: new Date(NOW.getTime() - 90 * DAY_MS).toISOString(),
-  });
-  assert.equal(wide.ok, false);
-  assert.match(JSON.stringify(wide), new RegExp(`${RQL_LIMITS.maxWindowDays} days`));
+  // Also past the longest window of the console: the error names the limit of this tool.
+  for (const days of [31, 90, 400]) {
+    const wide = await m.call("run_rql", {
+      text: TRACES,
+      since: new Date(NOW.getTime() - days * DAY_MS).toISOString(),
+    });
+    assert.ok(!wide.ok);
+    assert.match(wide.message, /longer than 30 days/);
+    assert.match(JSON.stringify(wide), /at most 30 days/);
+    assert.doesNotMatch(JSON.stringify(wide), /372/);
+  }
+});
+
+test("run_rql reads a window that started 30 days before the agent read the time", async () => {
+  const since = new Date(NOW.getTime() - RQL_LIMITS.maxWindowDays * DAY_MS - 45_000).toISOString();
+  const result = (await m.call("run_rql", { text: TRACES, since })) as DispatchSuccess;
+  assert.ok(result.ok, JSON.stringify(result));
+  assert.equal((result.data as Table).rows.length, 2);
+  // The whole window is read, and the result says it: nothing is cut.
+  assert.deepEqual(result.window, { since, until: NOW.toISOString() });
 });
 
 test("run_rql does not call a result cut when only the query's own LIMIT stopped it", async () => {

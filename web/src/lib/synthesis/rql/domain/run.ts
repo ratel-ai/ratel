@@ -34,8 +34,9 @@ export interface RqlRunError {
 }
 
 /**
- * `rows` are arrays in the order of `columns`. An integer or a number is a JS number, a
- * timestamp is an ISO 8601 string, a list is an array, `attributes` is the JSON object.
+ * `rows` are arrays in the order of `columns`. An integer or a number is a JS number, a boolean
+ * is true or false, a timestamp is an ISO 8601 string, a list is an array, `attributes` is the
+ * JSON object.
  */
 export type RqlRunResult =
   | {

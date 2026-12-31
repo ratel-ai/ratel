@@ -7,7 +7,12 @@ import { GRID_COLUMNS } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
 import { isProjectBound, type McpAuthContext, membershipFor } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
+import {
+  type ContentAccessDeps,
+  defaultContentAccessDeps,
+} from "@/lib/mcp/operations/content-access";
 import { mcpActor } from "@/lib/mcp/operations/health";
+import { rqlContent } from "@/lib/mcp/operations/monitoring/deps";
 import { cappedResult, headline } from "@/lib/mcp/operations/monitoring/results";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import { numbersView } from "@/lib/mcp/operations/task-economics";
@@ -77,7 +82,7 @@ import type { Topology } from "@/lib/views/project-entities/topology";
  * A later widget needs an entry in `WIDGET_DATA`, and no operation.
  */
 
-export interface OverviewOperationDeps {
+export interface OverviewOperationDeps extends ContentAccessDeps {
   getProject: typeof getProjectById;
   getOrganization: (projectId: string) => Promise<Organization | null>;
   loadOverview: typeof loadFocusedOverview;
@@ -115,6 +120,7 @@ export const WIDGET_DATA: Readonly<Record<OverviewWidgetId, WidgetData>> = {
 };
 
 export const defaultOverviewDeps: OverviewOperationDeps = {
+  ...defaultContentAccessDeps,
   getProject: getProjectById,
   getOrganization: getOrganizationByProjectId,
   loadOverview: loadFocusedOverview,
@@ -485,6 +491,7 @@ async function load(
     ...(setup ? { recentAlerts: true } : {}),
     project: { id: project.id, name: project.name, slug: project.slug, isDemo: project.isDemo },
     organization,
+    content: await rqlContent({ auth, projectId: project.id }, deps),
     window: range === "30d" ? 30 : 7,
     layout,
     now: deps.now(),

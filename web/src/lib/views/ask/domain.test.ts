@@ -14,6 +14,7 @@ import { askCallUsd, standInAskModel } from "./model";
 
 const NOW = new Date("2026-11-24T12:00:00Z");
 const OPTIONS = {
+  content: "allowed" as const,
   now: NOW,
   properties: ["plan"],
   range: { from: "2026-11-17T12:00:00Z", to: NOW.toISOString() },
@@ -76,6 +77,18 @@ test("the local stand-in gives widgets that all compile", async () => {
   );
   assert.deepEqual(checked.refused, []);
   assert.equal(checked.widgets.length, 4);
+});
+
+test("a draft follows the content access of the actor", async () => {
+  const candidate = {
+    title: "Results",
+    rql: "select attributes['gen_ai.tool.call.result'] as result from events",
+    chart: "table",
+  };
+  assert.ok((await checkCandidate(candidate, OPTIONS)).ok);
+  const checked = await checkCandidate(candidate, { ...OPTIONS, content: "withheld" });
+  assert.ok(!checked.ok);
+  assert.match(checked.refused.reason, /content:read/);
 });
 
 const GOOD = { title: "Traces", rql: "select count(*) as n from traces", chart: "number" };

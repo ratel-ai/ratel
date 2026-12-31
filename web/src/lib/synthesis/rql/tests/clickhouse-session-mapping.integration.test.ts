@@ -91,7 +91,7 @@ test("RQL gives the session ids of a mapped project", async () => {
 });
 
 async function rows(query: string): Promise<unknown[][]> {
-  const compiled = await compileRql(query, { now: new Date() });
+  const compiled = await compileRql(query, { now: new Date(), content: "allowed" });
   assert.ok(compiled.ok, `${query}: ${JSON.stringify(compiled)}`);
   const result = await runRql(
     compiled,

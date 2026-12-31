@@ -6,6 +6,7 @@ import type {
   SandboxToolNote,
 } from "@/lib/contracts/sandbox-builder";
 import type { UsageLimitsPort } from "@/lib/contracts/usage-limits";
+import type { VersionOrigin } from "@/lib/views/sandboxes/domain/origin";
 import type { SandboxProvider } from "@/lib/views/sandboxes/ports/sandbox-provider";
 import type { DailySpend } from "../budget/daily-spend";
 import type { SourceDrainDeps } from "../source-build/drain";
@@ -194,7 +195,10 @@ export type BuildJobDeps = {
    * The push pipeline of the core with no key (`pushVersionInProcess`), lent as
    * `tools.pushVersion`. Absent: the builder can push only with its key.
    */
-  pushVersion?(projectId: string, version: SandboxPushedVersion): Promise<{ versionId: string }>;
+  pushVersion?(
+    projectId: string,
+    version: SandboxPushedVersion & { origin: VersionOrigin | null },
+  ): Promise<{ versionId: string }>;
   keys: BuildKeys;
   versions: BuildVersions;
   limits: Pick<UsageLimitsPort, "dailyBudgetUsd">;
