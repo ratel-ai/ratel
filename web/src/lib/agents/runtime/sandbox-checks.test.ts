@@ -136,10 +136,23 @@ test("an hour of the day counts in each form that a person writes, and no other 
     "1 PM",
     "1:00 pm",
     "2026-12-17T13:00:00.000Z",
+    "Dec 17 — 13:00 UTC",
+    "**2026-12-17 – 13:00 UTC**: 427",
+    "December 17 - 1 PM UTC",
   ]) {
     assert.ok(holds(text, { hour: 13 }), text);
   }
-  for (const text of ["11 PM", "12:00-13:00", "12:00 to 13:00", "14:00", "13 runs", "1 AM"]) {
+  for (const text of [
+    "11 PM",
+    "12:00-13:00",
+    "12:00 UTC – 13:00 UTC",
+    "12 PM - 1 PM",
+    "12-13:00",
+    "12:00 to 13:00",
+    "14:00",
+    "13 runs",
+    "1 AM",
+  ]) {
     assert.ok(!holds(text, { hour: 13 }), text);
   }
   assert.ok(holds("09:00", { hour: 9 }));

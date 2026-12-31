@@ -302,7 +302,8 @@ function listsOnly(text: string, names: readonly string[], not: readonly string[
 function saysHour(lower: string, hour: number): boolean {
   const two = String(hour).padStart(2, "0");
   const half = `${hour % 12 || 12}(:00)? ?${hour < 12 ? "am" : "pm"}`;
-  const start = "(?<![\\d:.]|\\d ?[-–—] ?|\\bto )";
+  // A dash after a time makes a range. After a date with a space, it does not: "Dec 17 — 13:00".
+  const start = "(?<![\\d:.]|(:\\d\\d|[ap]m|\\dh)( utc)? ?[-–—] ?|\\d[-–—]|\\bto )";
   return new RegExp(
     `${start}(${two}:00|(${two}|${hour})(h\\b| utc\\b)|${half}\\b)|\\bhour (${two}|${hour})\\b`,
   ).test(lower);
