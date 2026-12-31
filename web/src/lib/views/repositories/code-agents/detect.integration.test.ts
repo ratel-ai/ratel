@@ -22,6 +22,9 @@ const REPOSITORY_ID = 4242;
 const FIRST = "a".repeat(40);
 const SECOND = "b".repeat(40);
 const THIRD = "c".repeat(40);
+/** A commit that changes one file of the support agent. */
+const FOURTH = "d".repeat(40);
+const SUPPORT_ENTRY = "agents/support/support/main.py";
 
 const LINK: ProjectRepositoryRow = {
   projectId: PROJECT,
@@ -76,13 +79,18 @@ const FACTS: Record<string, AgentFacts> = {
 let client: Awaited<ReturnType<typeof createMigratedPGlite>>;
 let db: ReturnType<typeof getDb>;
 let sent: string[];
+/** The folder of each agent the model was called for. */
+let calls: string[];
 let read: string[];
 
 /** A fake model that records every file it is sent and answers {@link FACTS}. */
 function fakeModel(overrides: Partial<Record<string, Partial<AgentFacts>>> = {}): FactsModel {
   return {
     model: "fake",
+    // Another answer stands for another model: its input is not the same.
+    fingerprint: ({ candidate, files }) => JSON.stringify([candidate, files, overrides]),
     async extract({ candidate, files }) {
+      calls.push(candidate.folder);
       sent.push(...files.map((file) => file.path));
       return { ...FACTS[candidate.language], ...overrides[candidate.language] };
     },
@@ -104,6 +112,7 @@ function recordingApp(): GitHubApp {
       [THIRD]: Object.fromEntries(
         Object.entries(MONOREPO).filter(([path]) => !path.startsWith("agents/research/")),
       ),
+      [FOURTH]: { ...MONOREPO, [SUPPORT_ENTRY]: `${MONOREPO[SUPPORT_ENTRY]}\n# changed\n` },
     },
   });
   const readFile = fake.readFile.bind(fake);
@@ -145,6 +154,7 @@ after(async () => {
 
 beforeEach(async () => {
   sent = [];
+  calls = [];
   read = [];
   await client.exec("delete from code_agents;");
 });
@@ -156,6 +166,7 @@ describe("repository_detect", () => {
       sha: FIRST,
       found: ["agents/research", "agents/support"],
       staticOnly: [],
+      reused: 0,
       missing: 0,
       skipped: 0,
       keyed: [],
@@ -256,9 +267,65 @@ describe("repository_detect", () => {
     assert.equal(support?.model, null);
   });
 
-  test("a failed model call keeps the static facts of that agent", async () => {
+  test("the same model input makes no second call and keeps the facts", async () => {
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID, sha: FIRST }, deps());
+    const before = await rows();
+    calls = [];
+    const result = await runDetectJob(
+      PROJECT,
+      { repositoryId: REPOSITORY_ID, sha: SECOND },
+      deps(),
+    );
+    assert.deepEqual(calls, []);
+    assert.equal((result as { reused: number }).reused, 2);
+    assert.deepEqual((result as { staticOnly: string[] }).staticOnly, []);
+    assert.deepEqual(
+      await rows(),
+      before.map((row) => ({ ...row, detectedAtSha: SECOND })),
+    );
+  });
+
+  test("a changed file calls the model again for its agent only", async () => {
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID, sha: FIRST }, deps());
+    calls = [];
+    const result = await runDetectJob(
+      PROJECT,
+      { repositoryId: REPOSITORY_ID, sha: FOURTH },
+      deps(),
+    );
+    assert.deepEqual(calls, ["agents/support"]);
+    assert.equal((result as { reused: number }).reused, 1);
+  });
+
+  test("reused facts are the model's, not the customer's fixes", async () => {
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID, sha: FIRST }, deps());
+    await client.exec(
+      `update code_agents set model = 'gpt-5-mini', manual = '{"model":"gpt-5-mini"}' where folder = 'agents/support';`,
+    );
+    calls = [];
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID, sha: SECOND }, deps());
+    const support = async () => (await rows()).find((row) => row.folder === "agents/support");
+    assert.equal((await support())?.model, "gpt-5-mini");
+    // Without the fix, the next detection gives the model's own value back.
+    await client.exec(`update code_agents set manual = '{}' where folder = 'agents/support';`);
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID, sha: SECOND }, deps());
+    assert.equal((await support())?.model, "gpt-5.1");
+    assert.deepEqual(calls, []);
+  });
+
+  test("a missing agent found again takes its stored facts", async () => {
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID, sha: FIRST }, deps());
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID, sha: THIRD }, deps());
+    calls = [];
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID, sha: SECOND }, deps());
+    assert.deepEqual(calls, []);
+    const research = (await rows()).find((row) => row.folder === "agents/research");
+    assert.deepEqual([research?.status, research?.model], ["detected", "claude-sonnet-5-5"]);
+  });
+
+  test("a failed model call keeps the static facts of that agent, and the next detection calls again", async () => {
     const failing: FactsModel = {
-      model: "fake",
+      ...fakeModel(),
       async extract() {
         throw new Error("overloaded");
       },
@@ -272,6 +339,35 @@ describe("repository_detect", () => {
       (await rows()).map((row) => row.status),
       ["static", "static"],
     );
+    const result = await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID, sha: FIRST }, deps());
+    assert.deepEqual([...calls].sort(), ["agents/research", "agents/support"]);
+    assert.equal((result as { reused: number }).reused, 0);
+    assert.deepEqual(
+      (await rows()).map((row) => row.status),
+      ["detected", "detected"],
+    );
+  });
+
+  test("a failed call for a changed file drops the facts of the call before it", async () => {
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID, sha: FIRST }, deps());
+    const failing: FactsModel = {
+      ...fakeModel(),
+      async extract() {
+        throw new Error("overloaded");
+      },
+    };
+    await runDetectJob(
+      PROJECT,
+      { repositoryId: REPOSITORY_ID, sha: FOURTH },
+      deps({ model: failing }),
+    );
+    const support = async () => (await rows()).find((row) => row.folder === "agents/support");
+    assert.equal((await support())?.status, "static");
+    assert.equal((await support())?.modelFacts, null);
+    calls = [];
+    await runDetectJob(PROJECT, { repositoryId: REPOSITORY_ID, sha: FOURTH }, deps());
+    assert.deepEqual(calls, ["agents/support"]);
+    assert.equal((await support())?.status, "detected");
   });
 
   test("links the agents once they are stored, and a failed linking keeps the detection", async () => {

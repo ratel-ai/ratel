@@ -120,7 +120,7 @@ test("a timed-out parse tells the user what to change", async () => {
   const result = await compileQuery(
     "select count(*) from traces",
     async () => ({ ok: false, timedOut: true, message: "it takes more than 250 ms to read" }),
-    { now: NOW },
+    { now: NOW, content: "allowed" },
   );
   assert.ok(!result.ok);
   assert.equal(result.error.code, "syntax_error");

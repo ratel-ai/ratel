@@ -54,6 +54,7 @@ function at(asked: number[]) {
     },
   } as Partial<FocusedReads> as FocusedReads;
   return overviewAt({
+    content: "allowed",
     project: PROJECT,
     organization: ORGANIZATION,
     window: 30,
@@ -79,6 +80,7 @@ test("the widget shows the same numbers as Agent health for the same window", as
 
 test("a failed read shows as failed, never as no tasks", async () => {
   const failing = overviewAt({
+    content: "allowed",
     project: PROJECT,
     organization: ORGANIZATION,
     window: 7,
@@ -130,6 +132,7 @@ test("only a layout that holds it reads it", async () => {
           },
   });
   const off = await loadFocusedOverview({
+    content: "allowed",
     ...base,
     reads: quiet,
     layout: defaultLayout(offeredWidgets(false)),
@@ -137,6 +140,7 @@ test("only a layout that holds it reads it", async () => {
   assert.equal(off.tasks, null);
   assert.deepEqual(asked, []);
   const on = await loadFocusedOverview({
+    content: "allowed",
     ...base,
     reads: quiet,
     layout: defaultLayout(offeredWidgets(false, { tasks: true })),

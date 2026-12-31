@@ -55,6 +55,7 @@ function detect(sha: string) {
       }),
       model: {
         model: "fake",
+        fingerprint: (input) => JSON.stringify(input),
         extract: async () => ({ name: null, model: "gpt-5.1", prompts: [], tools: [] }),
       },
       store: createDrizzleCodeAgentStore(db),

@@ -5,6 +5,7 @@ import {
   defaultMonitoringDeps,
   type MonitoringDeps,
   queryRefusal,
+  rqlContent,
 } from "@/lib/mcp/operations/monitoring/deps";
 import { tableSummary } from "@/lib/mcp/operations/monitoring/results";
 import { projectScoped } from "@/lib/mcp/operations/params";
@@ -13,7 +14,13 @@ import { round, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, windowParams } from "@/lib/mcp/windows";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import type { SqlResult } from "@/lib/synthesis/metrics/query";
-import { describeRqlSchema, RQL_LIMITS, RQL_VERSION } from "@/lib/synthesis/rql/compile";
+import {
+  describeRqlSchema,
+  RQL_LIMITS,
+  RQL_VERSION,
+  rqlGuide,
+  SAFE_ATTRIBUTE_KEYS,
+} from "@/lib/synthesis/rql/compile";
 import {
   ATTRIBUTE_KEY_LIMITS,
   type AttributeKeys,
@@ -57,7 +64,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
         // The caller's project only: its indexed properties, and apart the detected ones.
         const properties = await loadStoredPropertyNames(projectId, deps.db());
         return {
-          data: describeRqlSchema(properties),
+          data: { ...describeRqlSchema(properties), safeAttributeKeys: SAFE_ATTRIBUTE_KEYS },
           hint:
             properties.detected.length > 0
               ? `run_rql runs one query. Use only these tables, columns, functions and indexed properties. A detected property must be indexed first: change_trace_property (index) or the project settings. ${ATTRIBUTE_KEYS_HINT}`
@@ -136,6 +143,7 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
       description:
         "Runs one RQL (Ratel Query Language) SELECT over the trace data of the project and gives a table: the columns, the rows and a cut mark. describe_rql_schema gives the tables and the rules. An error gives a code, a message and a fix.",
       keywords: ["rql", "run rql", "sql over traces", "ad hoc query"],
+      guide: () => rqlGuide(deps.now()),
       scope: "project",
       mutates: false,
       params: z.object({
@@ -173,9 +181,10 @@ export function rqlOperations(deps: MonitoringDeps = defaultMonitoringDeps): Mcp
           text: params.text,
           rqlVersion: params.rqlVersion ?? RQL_VERSION,
         };
+        const content = await rqlContent(ctx, deps);
         const result = (await deps
           // An agent's run: RQL reads at most `maxWindowDays`, not the console's long range.
-          .runQuery(projectId, query, { since, until: window.until, purpose: "agent" })
+          .runQuery(projectId, query, { since, until: window.until, purpose: "agent", content })
           .catch((error: unknown) => {
             throw queryRefusal(error);
           })) as SqlResult;

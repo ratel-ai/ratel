@@ -313,7 +313,7 @@ test("a stored widget that is not one is a broken entry; the rest loads, and the
   const results = await loadWidgets(
     PROJECT,
     read,
-    { since: new Date("2026-11-02"), until: new Date("2026-11-03") },
+    { since: new Date("2026-11-02"), until: new Date("2026-11-03"), content: "allowed" },
     async (projectId, item, scope) => {
       asked.push(item.title);
       return runQuery(projectId, metricOf(item), scope, db as unknown as MetricsDb);
@@ -397,7 +397,12 @@ test("a dashboard filter narrows every widget, on top of its own filter", async 
       await loadWidgets(
         PROJECT,
         shown,
-        { since: new Date("2026-11-02"), until: new Date("2026-11-03"), filter },
+        {
+          since: new Date("2026-11-02"),
+          until: new Date("2026-11-03"),
+          filter,
+          content: "allowed",
+        },
         (projectId, widget, scope) =>
           runQuery(projectId, metricOf(widget), scope, db as unknown as MetricsDb),
       )
@@ -499,7 +504,12 @@ test("context data of two environments stays whole under a dashboard filter; a t
       await loadWidgets(
         PROJECT,
         shown,
-        { since: new Date("2026-11-12"), until: new Date("2026-11-13"), filter },
+        {
+          since: new Date("2026-11-12"),
+          until: new Date("2026-11-13"),
+          filter,
+          content: "allowed",
+        },
         (projectId, item, scope) =>
           runQuery(projectId, metricOf(item), scope, db as unknown as MetricsDb),
       )
@@ -573,6 +583,7 @@ test("a sql widget: saved, loaded, refused by RQL, exported and imported", async
   await ok({ action: "remove-widget", dashboardId: id, widgetId: drawn.id });
 
   const scope = {
+    content: "allowed" as const,
     since: new Date(Date.now() - 3_600_000),
     until: new Date(),
     filter: { environments: ["prod"] },

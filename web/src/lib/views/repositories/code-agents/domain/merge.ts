@@ -1,4 +1,4 @@
-import type { CodeAgentPrompt, CodeAgentTool } from "./facts";
+import type { CodeAgentPrompt, CodeAgentTool, ModelFacts } from "./facts";
 import type { Language } from "./frameworks";
 
 /**
@@ -46,6 +46,8 @@ export type StoredAgent = {
   /** `""` or absent: found by its folder. */
   agentKey?: string;
   manual: ManualFields;
+  /** The facts of its last model call; null or absent when that call failed or was never made. */
+  modelFacts?: ModelFacts | null;
 };
 
 export type DetectedAgent = {
@@ -54,6 +56,8 @@ export type DetectedAgent = {
   /** The agent key its code sets; `""` or absent for an agent found by its folder. */
   agentKey?: string;
   fields: CodeAgentFields;
+  /** What the next detection reuses for an equal model input: never merged with `manual`. */
+  modelFacts?: ModelFacts | null;
   status: Exclude<CodeAgentStatus, "missing">;
 };
 
@@ -64,14 +68,14 @@ export function planDetection(
   stored: readonly StoredAgent[],
   detected: readonly DetectedAgent[],
 ): { save: AgentWrite[]; missing: string[] } {
-  const found = new Set(detected.map(keyOf));
-  const manualOf = new Map(stored.map((agent) => [keyOf(agent), agent.manual]));
+  const found = new Set(detected.map(agentId));
+  const manualOf = new Map(stored.map((agent) => [agentId(agent), agent.manual]));
   return {
     save: detected.map((agent) => {
-      const manual = manualOf.get(keyOf(agent)) ?? {};
+      const manual = manualOf.get(agentId(agent)) ?? {};
       return { ...agent, manual, fields: withManual(agent.fields, manual) };
     }),
-    missing: stored.filter((agent) => !found.has(keyOf(agent))).map((agent) => agent.id),
+    missing: stored.filter((agent) => !found.has(agentId(agent))).map((agent) => agent.id),
   };
 }
 
@@ -84,6 +88,7 @@ export function withManual(fields: CodeAgentFields, manual: ManualFields): CodeA
   return out;
 }
 
-function keyOf(agent: { folder: string; language: Language; agentKey?: string }): string {
+/** What makes an agent the same agent across detections. */
+export function agentId(agent: { folder: string; language: Language; agentKey?: string }): string {
   return JSON.stringify([agent.language, agent.folder, agent.agentKey ?? ""]);
 }

@@ -72,7 +72,7 @@ test("HAVING compares the value of rate that the result shows", async () => {
 });
 
 async function run(query: string): Promise<{ columns: unknown; rows: unknown[][] }> {
-  const compiled = await compileRql(query, { now: NOW });
+  const compiled = await compileRql(query, { now: NOW, content: "allowed" });
   assert.ok(compiled.ok, `${query}: ${JSON.stringify(compiled)}`);
   const result = await runRql(
     compiled,
