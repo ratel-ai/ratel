@@ -22,7 +22,7 @@ const ERROR_TEXT_NAMES = new Set([
   "status_description",
 ]);
 const ERROR_TEXT_FIX =
-  "RQL has no column for the text of an error. attributes['error.type'] on the table events has its type. get_span, or the page of the span, shows what Ratel has of one span: its error type and, when the project permits content, its attributes and its tool result.";
+  "RQL has no column for the text of an error. attributes['error.type'] on the table events has its type. get_span, or the page of the span, shows what Ratel has of one span: its error type and, when the project permits content, its message and stack trace, its attributes and its tool result.";
 
 /** The names that an attribute of the table events has. */
 const ATTRIBUTE_NAMES: Readonly<Record<string, string>> = {
