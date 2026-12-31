@@ -34,9 +34,9 @@ function nextPage(from: string): Promise<void> {
   return new Promise((resolve) => {
     const isHere = () =>
       // The old page has a card in front too: the one that made the project.
-      document.querySelector(NEXT_CARD) !== null ||
+      isSeen(NEXT_CARD) ||
       // Until the Overview knows its cards, it shows the skeleton of the console, then of its body.
-      (location.pathname !== from && document.querySelector(SKELETON) === null);
+      (location.pathname !== from && !isSeen(SKELETON));
     if (isHere()) return resolve();
     const seen = new MutationObserver(() => isHere() && done());
     const late = window.setTimeout(done, LONGEST_HOLD);
@@ -45,6 +45,16 @@ function nextPage(from: string): Promise<void> {
       window.clearTimeout(late);
       resolve();
     }
-    seen.observe(document.body, { childList: true, subtree: true });
+    // Next shows a page that was hidden with its style alone.
+    seen.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style"],
+    });
   });
 }
+
+/** A person can see one of these: Next keeps the pages from before in the document, hidden. */
+const isSeen = (selector: string) =>
+  [...document.querySelectorAll(selector)].some((element) => element.checkVisibility());

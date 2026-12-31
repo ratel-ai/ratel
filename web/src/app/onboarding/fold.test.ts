@@ -6,6 +6,8 @@ import { foldInto } from "./fold";
 
 const FROM = "/onboarding";
 let parts = new Set<string>();
+/** What Next keeps in the document of the pages from before: nobody sees it. */
+let hidden = new Set<string>();
 let changed = () => {};
 let isHeld = false;
 /** Whether a part of the page answers the selector: the skeleton, or the card of a step. */
@@ -26,8 +28,12 @@ const fakes: Record<string, unknown> = {
   document: {
     documentElement: { dataset: {} },
     body: {},
-    querySelector: (selector: string) =>
-      [...parts].some((part) => isIn(selector, part)) ? {} : null,
+    querySelectorAll: (selector: string) =>
+      [parts, hidden].flatMap((page) =>
+        [...page]
+          .filter((part) => isIn(selector, part))
+          .map(() => ({ checkVisibility: () => page === parts })),
+      ),
     startViewTransition: (update: () => Promise<void>) => {
       isHeld = true;
       const finished = update().then(() => {
@@ -61,6 +67,7 @@ after(() => {
 });
 beforeEach(() => {
   parts = new Set();
+  hidden = new Set();
   place.pathname = FROM;
 });
 
@@ -100,6 +107,21 @@ test("a next page with no setup card ends the hold too, once it has read what it
   assert.equal(isHeld, true, "the page reads its first card");
   await show();
   assert.equal(isHeld, false);
+});
+
+test("the hidden page of another project does not end the hold, and does not make it longer", async () => {
+  hidden = new Set(["traces", "data-skeleton"]);
+  foldInto(go);
+  await settle();
+  assert.equal(isHeld, true, "its card is in front, but nobody sees it");
+  arrive();
+  await show("data-shell-skeleton");
+  assert.equal(isHeld, true);
+  await show("traces");
+  assert.equal(isHeld, false);
+  foldInto(go);
+  await show();
+  assert.equal(isHeld, false, "its skeleton is no part of this page");
 });
 
 test("the hold is never longer than one second", async (t) => {
