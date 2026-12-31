@@ -16,29 +16,25 @@ export const PANEL_WAIT_MS = 1_000;
 
 /**
  * The agent's panel for the widgets that come with it. One that is not read in time does not hold
- * them: it then comes on its own. In the look `deck` the cards, the setup and the quiet state
- * have the same height, so their room stays free and the widgets do not move. In the look `plain` it
- * moves them.
+ * them: it then comes on its own. In the look `deck` each of its states has the same height, so its
+ * room stays free and the widgets do not move; in the look `plain` it moves them.
  */
 export function panelInTime(panel: Promise<Panel>, look: Promise<CardLook>): Promise<Panel> {
   let timer: NodeJS.Timeout | undefined;
   let known: CardLook = "plain";
-  const read = look.then(
-    (value) => {
-      known = value;
+  look.then(
+    (read) => {
+      known = read;
     },
     () => {},
-  );
-  const inTime = Promise.all([panel, read]).then(([drawn]) =>
-    known === "deck" && drawn ? <DeckRoom>{drawn}</DeckRoom> : drawn,
   );
   const late = new Promise<Panel>((resolve) => {
     timer = setTimeout(() => {
       const alone = <Suspense fallback={null}>{panel}</Suspense>;
-      resolve(known === "deck" ? <DeckRoom late>{panel}</DeckRoom> : alone);
+      resolve(known === "deck" ? <DeckKept>{alone}</DeckKept> : alone);
     }, PANEL_WAIT_MS);
   });
-  return Promise.race([inTime, late]).finally(() => clearTimeout(timer));
+  return Promise.race([panel, late]).finally(() => clearTimeout(timer));
 }
 
 /** The panel, or one that says that it could not be read. It never rejects. */
@@ -51,22 +47,13 @@ export function readPanel(projectId: string, load: () => Promise<Panel>): Promis
   });
 }
 
-/**
- * The room of the deck (`.card-deck-kept` in `deck.css`), free until a late deck is there. A deck in
- * time stands in it too: a refresh then keeps the panel, with what the person did in it.
- */
-function DeckRoom({
-  late = false,
-  children,
-}: {
-  late?: boolean;
-  children: Panel | Promise<Panel>;
-}) {
+/** The room of the deck, free until the deck is there (`.card-deck-kept` in `deck.css`). */
+function DeckKept({ children }: { children: ReactElement }) {
   return (
-    <div className="card-deck-kept" data-late={late ? "" : undefined}>
+    <div className="card-deck-kept" data-deck-kept="">
       <DeckStyles />
       <div aria-hidden className="card-deck-space" />
-      <Suspense fallback={null}>{children}</Suspense>
+      {children}
     </div>
   );
 }

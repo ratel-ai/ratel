@@ -38,14 +38,14 @@
 .card-deck-space {
   container: deck / inline-size;
 }
-.card-deck-kept[data-late] > .card-deck-space::before {
+.card-deck-space::before {
   content: "";
   display: block;
   height: var(--deck-room);
 }
 /* In one column the evidence gives the deck its height, so no widget shows before it is there. */
 @container deck (max-width: 899px) {
-  .card-deck-kept[data-late] > .card-deck-space::before {
+  .card-deck-space::before {
     min-height: calc(100svh - 150px);
   }
 }
