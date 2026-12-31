@@ -14,9 +14,7 @@ import { FixEvidence } from "./FixEvidence";
 import { EvidenceFrame, TEXT } from "./frame";
 
 /**
- * The evidence of a card in the deck (`cardDeck`): what `CardEvidence` shows beside a plain card,
- * with large type and charts, on the ground of the page. The plan, the read and the words are the
- * same in both looks.
+ * The evidence of a card (`CardEvidence`), with large type and charts, on the ground of the page.
  */
 
 const ACTION =
@@ -29,7 +27,7 @@ export function DeckEvidence(props: CardEvidenceProps) {
   const data = read?.state === "read" ? read.data : null;
   const more = cut || titleCut || hasMore(card, plan);
   const link = preview ? null : linkOf(projectId, data);
-  const line = acceptLine(card, "deck");
+  const line = acceptLine(card);
   return (
     <EvidenceFrame
       title={plan.body.kind === "fix" ? "What changes" : titleOf(plan, data)}

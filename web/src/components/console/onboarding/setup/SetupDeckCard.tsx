@@ -94,7 +94,6 @@ export function SetupDeckCard({
           aria-labelledby={front ? titleId : undefined}
           data-card={card.cardId}
           data-setup-card={face ? undefined : card.step}
-          data-setup-face={face ? "" : undefined}
           head={
             <>
               <DeckCardTopic words={words.topic} pictogram={PICTOGRAMS.paw} />

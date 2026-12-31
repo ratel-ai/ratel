@@ -1,5 +1,4 @@
 import type { ComponentType } from "react";
-import type { CardLook } from "./card-look";
 
 /**
  * The browser's card preview seam: a card of a project's agent drawn as a member sees it in
@@ -28,8 +27,6 @@ export type CardPreviewProps = {
   projectId: string;
   /** When the card was made; now when absent. */
   createdAt?: string;
-  /** The look of the cards; `plain` when absent. */
-  look?: CardLook;
 };
 
 export type CardPreviewLoader = () => Promise<{ default: ComponentType<CardPreviewProps> }>;

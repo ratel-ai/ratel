@@ -1,22 +1,13 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import {
-  type ComponentType,
-  createContext,
-  type ReactNode,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import type { CardEvidenceData } from "@/lib/views/home/card-evidence";
 
 /**
  * How a card gets the evidence that is read from the project (`cardEvidence`, `reads`), after its
  * message shows. The console's pages have a reader; a surface with none (an MCP App view, the
  * preview of a card that is not made yet) makes no call, and its cards show what they say
- * themselves. The drawings load with the first evidence, not with the card.
+ * themselves.
  */
 
 export type EvidenceRead =
@@ -25,27 +16,16 @@ export type EvidenceRead =
   /** Not there, or not readable now. */
   | { state: "failed" };
 
-type EvidenceBodyProps = { projectId: string; data: CardEvidenceData };
-
 type Reader = {
   read(cardId: string, version: string): Promise<CardEvidenceData | null>;
   /** What an earlier read of the same version gave; undefined when none ended. */
   known(cardId: string, version: string): CardEvidenceData | null | undefined;
-  Body: ComponentType<EvidenceBodyProps>;
-  Preview: ComponentType<Pick<EvidenceBodyProps, "data">>;
 };
 
 const Context = createContext<Reader | null>(null);
 
 /** How long a card's evidence serves the page, its pile and the floating agent, before a new read. */
 const FRESH_MS = 60_000;
-
-const Body = dynamic(() => import("./bodies").then((module) => module.EvidenceBody), {
-  loading: () => null,
-});
-const Preview = dynamic(() => import("./bodies").then((module) => module.EvidencePreview), {
-  loading: () => null,
-});
 
 export function CardEvidenceProvider({
   projectId,
@@ -66,7 +46,7 @@ export function useCardEvidence(
   cardId: string,
   version: string,
   wanted: boolean,
-): { read: EvidenceRead; reader: Pick<Reader, "Body" | "Preview"> } | null {
+): { read: EvidenceRead } | null {
   const reader = useContext(Context);
   const key = `${cardId}:${version}`;
   const [ended, setEnded] = useState<{ key: string; data: CardEvidenceData | null } | null>(null);
@@ -83,7 +63,6 @@ export function useCardEvidence(
   if (!reader) return null;
   const data = ended?.key === key ? ended.data : reader.known(cardId, version);
   return {
-    reader,
     read:
       data === undefined
         ? { state: "reading" }
@@ -99,8 +78,6 @@ function createReader(projectId: string): Reader {
     { at: number; answer: Promise<CardEvidenceData | null>; data?: CardEvidenceData | null }
   >();
   return {
-    Body,
-    Preview,
     known: (cardId, version) => reads.get(`${cardId}:${version}`)?.data,
     read(cardId, version) {
       const key = `${cardId}:${version}`;

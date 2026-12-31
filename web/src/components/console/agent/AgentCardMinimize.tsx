@@ -1,6 +1,5 @@
 "use client";
 
-import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { cn } from "@ratel/design-system/cn";
 import { paperStyle } from "@ratel/design-system/paper";
 import { SplitCardText, SplitCardTitle } from "@ratel/design-system/split-card";
@@ -12,7 +11,7 @@ import {
   type MinimizeParts,
   minimizePlan,
 } from "@/lib/views/agent-widget/minimize";
-import { hasPicture } from "@/lib/views/home/card-paper";
+import { cardPaper, hasPicture } from "@/lib/views/home/card-paper";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { CardTopicLine } from "./AgentCard";
 import {
@@ -23,7 +22,6 @@ import {
   WORK_ITEM,
   WORK_SLOT,
 } from "./AgentWorkingArea";
-import { useCardLook, usePaperOf } from "./CardLook";
 
 /**
  * A card that goes to the background with the member's reply, and comes back when the agent is
@@ -69,12 +67,9 @@ const FADE_MS = 300;
 /** The fade of a copy whose way ends early: the member scrolled its place away. */
 const GIVE_UP_MS = 140;
 /** The card's own space around its message, in px, by size: the copy has the same. */
-const PAD = {
-  deck: { large: { x: 28, y: 20 }, compact: { x: 20, y: 14 } },
-  plain: { large: { x: 28, y: 24 }, compact: { x: 20, y: 16 } },
-};
+const PAD = { large: { x: 28, y: 20 }, compact: { x: 20, y: 14 } };
 /** From the first line of a large card to its title, with a picture between them and without. */
-const TITLE_UNDER = { picture: 162, words: 28, plain: 8 };
+const TITLE_UNDER = { picture: 162, words: 28 };
 /** In the floating agent a picture stands beside the words of a card that is this wide (`HudCard`). */
 const BESIDE = { from: 480, words: 220 };
 /** The width of the message of a large card: the evidence beside it stays out of the copy. */
@@ -93,9 +88,7 @@ export function AgentCardMinimize({
   const done = useRef(onDone);
   done.current = onDone;
   const { card, text, spot, back } = path;
-  const look = useCardLook();
-  const color = usePaperOf()(card);
-  const paper = color && paperStyle(color);
+  const paper = paperStyle(cardPaper(card));
   const [box, setBox] = useState<Box | null>(path.cardBox);
   const [compact, setCompact] = useState(path.compact);
   // The card in the stack, hidden while its copy is on the way back to it.
@@ -140,7 +133,7 @@ export function AgentCardMinimize({
         }),
       );
     } else {
-      const plan = minimizePlan(box, spot.box, measure(node, PAD[look].large), spot.kind);
+      const plan = minimizePlan(box, spot.box, measure(node, PAD.large), spot.kind);
       const timing = {
         duration: plan.duration,
         easing: plan.easing,
@@ -191,33 +184,24 @@ export function AgentCardMinimize({
       lead?.removeEventListener("finish", finish);
       for (const animation of animations) animation.cancel();
     };
-  }, [box, spot, back, look]);
+  }, [box, spot, back]);
 
   if (!box) return null;
-  const isBeside =
-    look === "deck" && compact && box.width >= BESIDE.from && (card.setup || hasPicture(card));
-  const pad = isBeside
-    ? { ...PAD.deck.compact, x: BESIDE.words }
-    : PAD[look][compact ? "compact" : "large"];
-  const under = !paper
-    ? TITLE_UNDER.plain
-    : hasPicture(card)
-      ? TITLE_UNDER.picture
-      : TITLE_UNDER.words;
+  const isBeside = compact && box.width >= BESIDE.from && (card.setup || hasPicture(card));
+  const pad = isBeside ? { ...PAD.compact, x: BESIDE.words } : PAD[compact ? "compact" : "large"];
+  const under = hasPicture(card) ? TITLE_UNDER.picture : TITLE_UNDER.words;
   return createPortal(
     <div
       ref={copy}
       aria-hidden
-      className={cn(
-        "surface-split pointer-events-none fixed isolate z-toast overflow-hidden will-change-transform",
-      )}
+      className="surface-split pointer-events-none fixed isolate z-toast overflow-hidden will-change-transform"
       data-card-minimize={card.id}
       style={{
         left: box.left,
         top: box.top,
         width: box.width,
         height: box.height,
-        padding: `${pad.y}px ${PAD[look][compact ? "compact" : "large"].x}px ${pad.y}px ${pad.x}px`,
+        padding: `${pad.y}px ${PAD[compact ? "compact" : "large"].x}px ${pad.y}px ${pad.x}px`,
       }}
     >
       <div
@@ -225,29 +209,19 @@ export function AgentCardMinimize({
         style={compact ? undefined : { maxWidth: MESSAGE - 2 * pad.x }}
         data-part="full"
       >
-        {paper ? (
-          // The card's paper: the mini card has none, so it goes with the card's own words.
-          <span
-            className="absolute inset-y-0 left-0 -z-1"
-            style={{ ...paper, width: compact ? "100%" : MESSAGE }}
-          />
-        ) : compact ? null : (
-          <p className="mb-5 flex h-7 items-center gap-2 text-ui font-medium text-fg">
-            <BadgerMark className="h-3 w-auto shrink-0 text-brand-cream" />
-            Ratel agent
-          </p>
-        )}
-        <div className={cn("flex items-center", (paper || compact) && "h-7")} style={paper}>
+        {/* The card's paper: the mini card has none, so it goes with the card's own words. */}
+        <span
+          className="absolute inset-y-0 left-0 -z-1"
+          style={{ ...paper, width: compact ? "100%" : MESSAGE }}
+        />
+        <div className="flex h-7 items-center" style={paper}>
           <CardTopicLine card={card} />
         </div>
         <SplitCardTitle
           compact={compact}
-          className={cn(
-            "w-fit origin-left",
-            compact ? (paper ? "mt-2.5" : "mt-1.5") : "text-[26px] leading-8",
-          )}
+          className={cn("w-fit origin-left", compact ? "mt-2.5" : "text-[26px] leading-8")}
           style={{
-            color: paper?.color,
+            color: paper.color,
             ...(compact ? {} : { marginTop: under }),
           }}
           data-part="title"
@@ -256,7 +230,7 @@ export function AgentCardMinimize({
         </SplitCardTitle>
       </div>
       <div
-        className={cn("flex min-h-0 flex-col gap-2", paper ? "mt-2.5" : "mt-3")}
+        className="mt-2.5 flex min-h-0 flex-col gap-2"
         style={{
           ...paper,
           backgroundColor: undefined,

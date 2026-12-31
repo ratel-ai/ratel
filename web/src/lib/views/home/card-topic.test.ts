@@ -173,10 +173,9 @@ test("a notification is named by where it comes from, also when it carries an op
 });
 
 test("the words over a title: the topic, then the thing the call changes", () => {
-  assert.deepEqual(topicWords(proposal("change_alert"), "plain"), ["Monitoring", "Alert"]);
-  assert.deepEqual(topicWords(proposal("change_alert"), "deck"), ["Alert"]);
+  assert.deepEqual(topicWords(proposal("change_alert")), ["Alert"]);
   const named = (operationId: string, params: Record<string, unknown>) =>
-    topicWords({ ...proposal(operationId), action: { operationId, params } }, "deck");
+    topicWords({ ...proposal(operationId), action: { operationId, params } });
   assert.deepEqual(named("change_alert", { action: "create", alert: { name: "Slow answers" } }), [
     "Alert",
     "Slow answers",
@@ -185,31 +184,27 @@ test("the words over a title: the topic, then the thing the call changes", () =>
     "Dashboard",
     "Refunds",
   ]);
-  assert.deepEqual(topicWords(proposal("change_task_scorer"), "plain"), ["Monitoring", "Scorer"]);
-  assert.deepEqual(topicWords(proposal("import_skills"), "plain"), ["Agent setup", "Skill"]);
-  assert.deepEqual(topicWords(proposal("repository_link"), "plain"), ["Code change", "Repository"]);
-  assert.deepEqual(topicWords(proposal("something_new"), "plain"), ["Decision"]);
+  assert.deepEqual(topicWords(proposal("change_task_scorer")), ["Monitoring", "Scorer"]);
+  assert.deepEqual(topicWords(proposal("import_skills")), ["Agent setup", "Skill"]);
+  assert.deepEqual(topicWords(proposal("repository_link")), ["Code change", "Repository"]);
+  assert.deepEqual(topicWords(proposal("something_new")), ["Decision"]);
 });
 
 test("the words over a title never say the topic twice", () => {
-  assert.deepEqual(topicWords(proposal("code_agent_update"), "plain"), ["Code change"]);
+  assert.deepEqual(topicWords(proposal("code_agent_update")), ["Code change"]);
 });
 
 test("the words over a title name the routine that made a card, and a fix by its kind and task", () => {
-  assert.deepEqual(topicWords(card({ origin: routine("Trace sweep", null) }), "plain"), [
+  assert.deepEqual(topicWords(card({ origin: routine("Trace sweep", null) })), [
     "Update",
     "Trace sweep",
   ]);
-  assert.deepEqual(topicWords(card({}), "plain"), ["Update"]);
+  assert.deepEqual(topicWords(card({})), ["Update"]);
   const fix = { kindLabel: "Edit a prompt", task: "Refunds" } as NonNullable<
     Parameters<typeof topicWords>[0]["fix"]
   >;
-  assert.deepEqual(topicWords({ ...proposal("edit_prompt"), fix }, "plain"), [
+  assert.deepEqual(topicWords({ ...proposal("edit_prompt"), fix }), ["Edit a prompt", "Refunds"]);
+  assert.deepEqual(topicWords({ ...proposal("edit_prompt"), fix: { ...fix, task: null } }), [
     "Edit a prompt",
-    "Refunds",
   ]);
-  assert.deepEqual(
-    topicWords({ ...proposal("edit_prompt"), fix: { ...fix, task: null } }, "plain"),
-    ["Edit a prompt"],
-  );
 });

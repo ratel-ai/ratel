@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, Maximize2, Minus } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import {
   type ComponentProps,
   createContext,
@@ -12,7 +12,6 @@ import {
   useState,
 } from "react";
 import { cn } from "../cn";
-import { IconButton } from "./button";
 import { Pictogram } from "./dot-matrix";
 import { PAPERS, type Paper, paperStyle } from "./paper";
 
@@ -22,13 +21,12 @@ import { PAPERS, type Paper, paperStyle } from "./paper";
  * window's: under 870 px the evidence goes under the message.
  *
  * It knows nothing about what it shows. `head` is the first line (`SplitCardTopic` and what stands
- * at its end), `picture` a band from edge to edge under it, `children` the rest of the message
- * (`SplitCardTitle`, `SplitCardText`), `actions` its row of buttons, `evidence` the right half
- * (`SplitCardEvidence`). With no evidence the card is as wide as its message.
+ * at its end), `children` the rest of the message (`SplitCardTitle`, `SplitCardText`), `actions` its
+ * row of buttons, `evidence` the right half (`SplitCardEvidence`). With no evidence the card is as
+ * wide as its message.
  *
- * In one column, evidence taller than 280 px waits behind "Show the evidence". A `compact` card
- * shows its `picture`, or a `preview` of the evidence, over the actions, and a button opens the
- * evidence in its place. The keyboard goes message, actions, evidence in every form.
+ * In one column, evidence taller than 280 px waits behind "Show the evidence". The keyboard goes
+ * message, actions, evidence in every form.
  */
 
 /** In one column, evidence up to this height shows at once. */
@@ -37,80 +35,47 @@ const OPEN_UP_TO_PX = 280;
 export type SplitCardProps = Omit<ComponentProps<"article">, "children"> & {
   /** The message: its title and text. */
   children: ReactNode;
-  /** The ground of the message and its actions; the neutral surface when absent. */
-  paper?: Paper;
+  /** The ground of the message and its actions. */
+  paper: Paper;
   /** The first line of the message. */
-  head?: ReactNode;
-  /** From edge to edge between the first line and the title; over the actions when `compact`. */
-  picture?: ReactNode;
+  head: ReactNode;
   actions?: ReactNode;
   /** The right half; absent, the card is as wide as its message. */
   evidence?: ReactNode;
-  /** One column at any width, for a floating panel. */
-  compact?: boolean;
-  /** One column: a small picture of the evidence, which a button opens in place. */
-  preview?: ReactNode;
-  /** One column: tall evidence may wait behind a button. Off when it is the task itself, such as a form. */
-  foldable?: boolean;
-  /** One column: whether tall evidence is expected, so the first draw is closed already. */
-  tall?: boolean;
-  /** The card is behind another one now: its opened evidence closes. */
-  away?: boolean;
-  /** Told when the reader opens or closes the evidence in one column. */
-  onEvidenceOpenChange?: (open: boolean) => void;
 };
 
 export function SplitCard({
   children,
   paper,
   head,
-  picture,
   actions,
   evidence,
-  compact = false,
-  preview,
-  foldable = true,
-  tall = false,
-  away = false,
-  onEvidenceOpenChange,
   className,
   ...article
 }: SplitCardProps) {
   const evidenceId = useId();
   const [opened, setOpened] = useState(false);
-  if (away && opened) setOpened(false);
   const content = useRef<HTMLDivElement>(null);
-  const band = compact && Boolean(picture);
-  const previewed = band || (preview !== undefined && preview !== null);
   // What grows in view was asked for (such as more details in it): it stays open.
-  const { isTall: over, measured } = useTall(content, tall, () => {
-    if (!previewed) setOpened(true);
-  });
-  const isTall = foldable && over;
+  const { isTall, measured } = useTall(content, () => setOpened(true));
   // Two columns always show it: the classes that close it stop at that width.
-  const closed = !opened && (previewed || isTall);
-  const change = (open: boolean) => {
-    setOpened(open);
-    onEvidenceOpenChange?.(open);
-  };
+  const closed = !opened && isTall;
   const split = Boolean(evidence);
-  const ground = paper ? { "data-paper": paper, style: paperStyle(paper) } : {};
-  // The whole card is its message: its corners, and its edge in a pile, are paper too.
-  const whole = paper && (compact || !split);
+  const ground = { "data-paper": paper, style: paperStyle(paper) };
   return (
     <article
       className={cn(
         // No `outline-none` here: it would take the style of the focus outline too.
         "surface-split @container/split w-full overflow-clip focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
-        !split && !compact && SPLIT_CARD_NARROW,
+        !split && SPLIT_CARD_NARROW,
         className,
       )}
-      data-split-card={compact ? "compact" : "large"}
-      data-ground={whole ? paper : undefined}
+      // A card that is only its message: its corners are paper too.
+      data-ground={split ? undefined : paper}
       style={
-        whole
-          ? { backgroundColor: PAPERS[paper].paper, borderColor: PAPERS[paper].edge }
-          : undefined
+        split
+          ? undefined
+          : { backgroundColor: PAPERS[paper].paper, borderColor: PAPERS[paper].edge }
       }
       {...article}
     >
@@ -118,121 +83,35 @@ export function SplitCard({
         className={cn(
           "flex h-full flex-col",
           split &&
-            !compact &&
             "@min-[870px]/split:grid @min-[870px]/split:grid-cols-[clamp(370px,38%,460px)_minmax(0,1fr)] @min-[870px]/split:grid-rows-[1fr_auto]",
         )}
       >
-        <div
-          className={cn("flex min-w-0 flex-1 flex-col", paper && PAPER)}
-          data-split-message=""
-          {...ground}
-        >
-          {head ? (
-            <div className={cn(compact ? "px-5 pt-3.5" : "px-5 pt-5 @min-[440px]/split:px-7")}>
-              {head}
-            </div>
-          ) : null}
-          {picture && !band ? (
-            <div className={cn("shrink-0", head && "mt-1.5")}>{picture}</div>
-          ) : null}
-          <div
-            className={cn(
-              "flex min-w-0 flex-1 flex-col",
-              compact
-                ? cn("px-5 pb-3", head ? "pt-2.5" : "pt-4")
-                : cn(
-                    "px-5 @min-[440px]/split:px-7",
-                    !head
-                      ? "pt-5 pb-5 @min-[440px]/split:pt-6"
-                      : cn("pb-4", picture ? "pt-4" : "pt-7"),
-                  ),
-            )}
-          >
+        <div className={cn("flex min-w-0 flex-1 flex-col", PAPER)} {...ground}>
+          <div className="px-5 pt-5 @min-[440px]/split:px-7">{head}</div>
+          <div className="flex min-w-0 flex-1 flex-col px-5 pt-7 pb-4 @min-[440px]/split:px-7">
             {children}
           </div>
         </div>
         {actions ? (
           <div
-            className={cn(
-              compact
-                ? cn("sticky bottom-0 z-1 order-last bg-raised px-5", paper ? "pb-2" : "pb-3")
-                : "px-5 pb-1 @min-[440px]/split:px-7 @min-[870px]/split:col-start-1",
-              paper && "transition-colors duration-500 motion-reduce:transition-none",
-            )}
+            className="px-5 pb-1 transition-colors duration-500 motion-reduce:transition-none @min-[440px]/split:px-7 @min-[870px]/split:col-start-1"
             {...ground}
           >
-            <div
-              className={cn(
-                "flex items-center",
-                !compact ? "min-h-16" : paper ? "min-h-11" : "min-h-9",
-                !paper && !compact && "border-t border-line",
-              )}
-            >
-              {actions}
-            </div>
+            <div className="flex min-h-16 items-center">{actions}</div>
           </div>
         ) : null}
         {split ? (
           <div
-            className={cn(
-              "relative flex min-w-0 flex-col",
-              compact
-                ? !paper && "mx-5 mb-3 border-y border-line"
-                : cn(
-                    "@min-[870px]/split:col-start-2 @min-[870px]/split:row-span-2 @min-[870px]/split:row-start-1",
-                    paper
-                      ? EVIDENCE_SURFACE
-                      : "border-t border-line @min-[870px]/split:border-t-0 @min-[870px]/split:border-l",
-                  ),
-            )}
+            className="relative flex min-w-0 flex-col bg-raised @min-[870px]/split:col-start-2 @min-[870px]/split:row-span-2 @min-[870px]/split:row-start-1"
             data-split-evidence=""
           >
-            {previewed ? (
-              <>
-                {/* One button for both ways, so the focus stays on it. */}
-                <span
-                  className={cn(
-                    "absolute z-1 rounded-full bg-transparent!",
-                    paper ? "right-4" : "right-0",
-                    band && !opened ? "bottom-2" : "top-4",
-                  )}
-                  {...(opened ? {} : ground)}
-                >
-                  <IconButton
-                    label={opened ? "Hide the evidence" : "Show the evidence"}
-                    size="icon-sm"
-                    variant={band && !opened ? "secondary" : "ghost"}
-                    className={cn("text-fg-muted", paper && "rounded-full")}
-                    icon={opened ? <Minus aria-hidden /> : <Maximize2 aria-hidden />}
-                    aria-expanded={opened}
-                    aria-controls={evidenceId}
-                    onClick={() => change(!opened)}
-                  />
-                </span>
-                <Fold open={!opened} wide={false} still={!measured}>
-                  <div {...ground}>
-                    {band ? (
-                      picture
-                    ) : (
-                      <div
-                        className={cn(
-                          "flex min-h-18 flex-col justify-center py-3 pr-11",
-                          paper && "mx-5 border-t border-line",
-                        )}
-                      >
-                        {preview}
-                      </div>
-                    )}
-                  </div>
-                </Fold>
-              </>
-            ) : isTall ? (
+            {isTall ? (
               <button
                 type="button"
                 className="flex h-12 w-full items-center gap-2 px-5 text-left text-ui font-medium text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-inset @min-[440px]/split:px-7 @min-[870px]/split:hidden"
                 aria-expanded={opened}
                 aria-controls={evidenceId}
-                onClick={() => change(!opened)}
+                onClick={() => setOpened(!opened)}
               >
                 {opened ? "Hide the evidence" : "Show the evidence"}
                 <ChevronDown
@@ -244,23 +123,9 @@ export function SplitCard({
                 />
               </button>
             ) : null}
-            <Fold
-              id={evidenceId}
-              open={!closed}
-              wide={!compact}
-              still={!measured}
-              className="flex-1"
-            >
-              <div
-                ref={content}
-                className={cn(
-                  "flex h-full flex-col",
-                  compact ? paper && cn(EVIDENCE_SURFACE, "px-5") : "px-5 @min-[440px]/split:px-7",
-                  // Room for its button, in the corner.
-                  previewed && "[&_[data-split-evidence-head]]:pr-9",
-                )}
-              >
-                <OnPaper value={paper !== undefined}>{evidence}</OnPaper>
+            <Fold id={evidenceId} open={!closed} still={!measured}>
+              <div ref={content} className="flex h-full flex-col px-5 @min-[440px]/split:px-7">
+                {evidence}
               </div>
             </Fold>
           </div>
@@ -270,12 +135,6 @@ export function SplitCard({
   );
 }
 
-/** Whether the message beside the evidence stands on a paper: the evidence is then level with it. */
-const OnPaper = createContext(false);
-
-/** The one place that says what the evidence stands on. */
-const EVIDENCE_SURFACE = "bg-raised";
-
 /** The message on its paper: a light on its top edge, and one slow change from night to day. */
 const PAPER =
   "shadow-[inset_0_1px_0_var(--paper-edge)] transition-colors duration-500 motion-reduce:transition-none";
@@ -284,55 +143,26 @@ const PAPER =
 export const SPLIT_CARD_NARROW = "max-w-[460px]";
 
 /**
- * What the card is about: its type, then its subject in a quiet color. The type has a shape
- * (`pictogram`, or a dot) and a word. `label` says what a dot's color means.
+ * What the card is about: its type as a shape (`pictogram`) and a word, then its subject in a quiet
+ * color.
  */
 export function SplitCardTopic({
   words,
   pictogram,
-  dot = "bg-fg-faint",
-  label,
-  className,
 }: {
   words: readonly string[];
   /** Five rows of five characters (`Pictogram`). */
-  pictogram?: readonly string[];
-  /** The dot's class, with no pictogram: a semantic background color. */
-  dot?: string;
-  /** For a reader who does not see the color. */
-  label?: string;
-  className?: string;
+  pictogram: readonly string[];
 }) {
   const [first, second] = words;
   return (
-    <p className={cn("flex min-w-0 items-center gap-2 text-ui text-fg-muted", className)}>
-      {pictogram ? (
-        <Pictogram rows={pictogram} className="mr-0.5 text-fg" />
-      ) : (
-        <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", dot)} />
-      )}
-      {label ? <span className="sr-only">{label}: </span> : null}
-      {pictogram ? (
-        // One line of text: where the room is short, the subject gives way before the type.
-        <span className="min-w-0 truncate" title={words.join(" ")}>
-          <span className="font-medium text-fg">{first}</span>
-          {second ? <span className="ml-2">{second}</span> : null}
-        </span>
-      ) : (
-        <>
-          <span className="shrink-0">{first}</span>
-          {second ? (
-            <>
-              <span aria-hidden className="text-fg-faint">
-                /
-              </span>
-              <span className="min-w-0 truncate" title={second}>
-                {second}
-              </span>
-            </>
-          ) : null}
-        </>
-      )}
+    <p className="flex min-w-0 items-center gap-2 text-ui text-fg-muted">
+      <Pictogram rows={pictogram} className="mr-0.5 text-fg" />
+      {/* One line of text: where the room is short, the subject gives way before the type. */}
+      <span className="min-w-0 truncate" title={words.join(" ")}>
+        <span className="font-medium text-fg">{first}</span>
+        {second ? <span className="ml-2">{second}</span> : null}
+      </span>
     </p>
   );
 }
@@ -360,20 +190,16 @@ export function SplitCardTitle({
 /** Why, in one or two short sentences, on three lines at most. */
 export function SplitCardText({
   compact = false,
-  open = false,
   className,
   ...props
 }: ComponentProps<"p"> & {
   compact?: boolean;
-  /** All of it, for a card that opens its text in place. */
-  open?: boolean;
 }) {
   return (
     <p
       className={cn(
-        "text-pretty text-fg-muted [overflow-wrap:anywhere]",
+        "line-clamp-3 text-pretty text-fg-muted [overflow-wrap:anywhere]",
         compact ? "text-sm leading-5" : "text-[15px] leading-[23px]",
-        !open && "line-clamp-3",
         className,
       )}
       {...props}
@@ -397,8 +223,8 @@ export function SplitCardStage({ className, ...props }: ComponentProps<"div">) {
 
 /**
  * The right half: what it is, one fact about it, its body, and a last line. The head and the last
- * line keep their places, level with the message's first line and its actions. Beside a paper the
- * body starts at one height on each card, else it stands in the middle of its room.
+ * line keep their places, level with the message's first line and its actions. The body starts at one
+ * height on each card.
  */
 export function SplitCardEvidence({
   icon,
@@ -418,7 +244,6 @@ export function SplitCardEvidence({
   fact?: ReactNode;
   footer?: ReactNode;
 }) {
-  const onPaper = useContext(OnPaper);
   const onStage = useContext(StageContext);
   if (onStage) {
     return (
@@ -460,13 +285,7 @@ export function SplitCardEvidence({
   }
   return (
     <section aria-label={title} className={cn("flex flex-1 flex-col", className)} {...section}>
-      <header
-        className={cn(
-          "mt-4 flex h-7 min-w-0 items-center gap-2.5",
-          onPaper ? "@min-[870px]/split:mt-5" : "@min-[870px]/split:mt-6",
-        )}
-        data-split-evidence-head=""
-      >
+      <header className="mt-4 flex h-7 min-w-0 items-center gap-2.5 @min-[870px]/split:mt-5">
         {icon ? (
           <span aria-hidden className="shrink-0 text-fg-subtle [&_svg]:size-4">
             {icon}
@@ -477,15 +296,7 @@ export function SplitCardEvidence({
         </h4>
         {fact ? <div className="shrink-0 text-xs text-fg-subtle tabular-nums">{fact}</div> : null}
       </header>
-      <div
-        className={cn(
-          "flex flex-1 flex-col pt-4",
-          footer ? "pb-4" : "pb-6",
-          !onPaper && "justify-center",
-        )}
-      >
-        {children}
-      </div>
+      <div className={cn("flex flex-1 flex-col pt-4", footer ? "pb-4" : "pb-6")}>{children}</div>
       {footer ? (
         <footer className="mb-1 flex min-h-12 items-center gap-2.5 border-t border-line text-ui text-fg-muted @min-[870px]/split:min-h-16">
           {footer}
@@ -495,34 +306,31 @@ export function SplitCardEvidence({
   );
 }
 
-/** Content that opens and closes by its height. Closed, it is out of reach of the keyboard too. */
+/**
+ * Content that opens and closes by its height, always open in two columns. Closed, it is out of reach
+ * of the keyboard too.
+ */
 function Fold({
   id,
   open,
-  wide,
   still,
-  className,
   children,
 }: {
-  id?: string;
+  id: string;
   open: boolean;
-  /** Always open in two columns. */
-  wide: boolean;
   /** Not measured yet: it takes its place with no movement. */
   still: boolean;
-  className?: string;
   children: ReactNode;
 }) {
   return (
     <div
       id={id}
       className={cn(
-        "grid min-w-0",
+        "grid min-w-0 flex-1",
         !still &&
           "transition-[grid-template-rows,visibility] duration-200 ease-enter motion-reduce:transition-none",
         open ? "visible grid-rows-[1fr]" : "invisible grid-rows-[0fr]",
-        wide && "@min-[870px]/split:visible @min-[870px]/split:grid-rows-[1fr]",
-        className,
+        "@min-[870px]/split:visible @min-[870px]/split:grid-rows-[1fr]",
       )}
     >
       <div className="min-h-0 min-w-0 overflow-clip">{children}</div>
@@ -536,10 +344,9 @@ function Fold({
  */
 function useTall(
   content: React.RefObject<HTMLElement | null>,
-  first: boolean,
   onGrow: () => void,
 ): { isTall: boolean; measured: boolean } {
-  const [isTall, setTall] = useState(first);
+  const [isTall, setTall] = useState(false);
   const [measured, setMeasured] = useState(false);
   const last = useRef<boolean | null>(null);
   const grow = useRef(onGrow);

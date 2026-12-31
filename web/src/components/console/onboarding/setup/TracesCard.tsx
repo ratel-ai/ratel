@@ -23,7 +23,6 @@ import {
   firstDataArrivedAction,
   sendTestTraceAction,
 } from "@/app/(console)/project/[projectId]/setup-actions";
-import { useCardLook } from "@/components/console/agent/CardLook";
 import { ApiKeyRow } from "@/components/console/onboarding/ApiKeyRow";
 import { CaptureConsentPanel } from "@/components/console/onboarding/CaptureConsentPanel";
 import { SdkQuickstart } from "@/components/console/onboarding/SdkQuickstart";
@@ -40,7 +39,6 @@ import { setupPrompt } from "@/lib/views/sandboxes/setup-prompt";
 import { justArrived } from "./arrival";
 import { useKept } from "./hold";
 import { ListeningGround, WAVE_MS } from "./ListeningGround";
-import { useSetupBody } from "./parts";
 import {
   QuietButton,
   SetupCardActions,
@@ -99,7 +97,6 @@ export function TracesCard({
   /** The edition's importer of past runs; null without one. */
   importer: ReactNode;
 }) {
-  const room = useSetupBody();
   const asked = useSearchParams().get(IMPORT_PARAM) === IMPORT_VALUE;
   const [importing, setImporting] = useKept("traces.importing", asked && importer !== null);
   const [way, setWay] = useKept<Way>("traces.way", "agent");
@@ -130,18 +127,17 @@ export function TracesCard({
 
   // The sentence and its switch are for what the person copies: `ratel connect` only saves a key,
   // and the curl call sends one fixed span.
-  const deck = useCardLook() === "deck";
   // The run is here: one wave goes through the ground, and then the next card comes.
   const [heard, setHeard] = useState(false);
   // The first run has the next card, and it comes with no warning.
-  useNextLandscapes(deck ? NEXT : []);
+  useNextLandscapes(NEXT);
   const ways = (
     <SegmentedControl
       label="How to connect"
       options={[...WAYS]}
       value={way}
       onValueChange={setWay}
-      className={deck ? "setup-ways" : undefined}
+      className="setup-ways"
     />
   );
   const captures = way === "terminal" ? !connect.code : !(way === "manual" && lang === "curl");
@@ -174,12 +170,12 @@ export function TracesCard({
               projectId={projectId}
               tested={setup.tested}
               heard={heard}
-              onHear={deck ? () => setHeard(true) : null}
+              onHear={() => setHeard(true)}
               onImport={importer && !importing ? () => setImporting(true) : null}
             />
           }
         >
-          <div className={cn("flex flex-col gap-4", deck ? "flex-1" : room.centered)}>
+          <div className="flex flex-1 flex-col gap-4">
             {importing ? (
               importer
             ) : (
@@ -197,7 +193,7 @@ export function TracesCard({
                   keyNote={keyNote}
                 />
                 {captures ? <Reading content={content} onContent={setContent} /> : null}
-                {deck ? <ListeningGround heard={heard} /> : null}
+                <ListeningGround heard={heard} />
               </>
             )}
           </div>
@@ -270,15 +266,10 @@ function WayBody({
     () => freshKeys.read(projectId),
     () => undefined,
   );
-  const deck = useCardLook() === "deck";
   // Hidden while a code is on its way, so the key does not flash.
   const key =
     way !== "manual" && (coded || minting) ? null : fresh ? (
-      <ApiKeyRow
-        apiKey={fresh.apiKey}
-        keyRevealable={fresh.keyRevealable}
-        className={deck ? "setup-key" : undefined}
-      />
+      <ApiKeyRow apiKey={fresh.apiKey} keyRevealable={fresh.keyRevealable} className="setup-key" />
     ) : (
       keyNote
     );
@@ -305,13 +296,7 @@ function WayBody({
         tabIndex={0}
         data-card-scroll
         data-short={way === "terminal" ? "" : undefined}
-        className={cn(
-          deck
-            ? "setup-prompt"
-            : "touch-auto overflow-y-auto rounded-lg bg-rail px-4 py-3 font-mono text-xs leading-5 whitespace-pre-wrap text-fg-muted outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-focus",
-          !deck && (way === "agent" ? "h-40" : "max-h-40"),
-          minting && "opacity-60",
-        )}
+        className={cn("setup-prompt", minting && "opacity-60")}
       >
         {text}
       </section>
@@ -372,8 +357,8 @@ function Listening({
   tested: boolean;
   /** The run is here, and the ground shows it. */
   heard: boolean;
-  /** Shows that the run is here before the next card comes; null in the plain look. */
-  onHear: (() => void) | null;
+  /** Shows that the run is here before the next card comes. */
+  onHear: () => void;
   onImport: (() => void) | null;
 }) {
   const { refresh } = useOnboardingCard();
@@ -386,7 +371,7 @@ function Listening({
     again: true,
     onChange: () => {
       justArrived.mark(projectId);
-      const waves = onHear && !heard && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const waves = !heard && !matchMedia("(prefers-reduced-motion: reduce)").matches;
       if (!waves) return refresh();
       onHear();
       next.current = window.setTimeout(refresh, WAVE_MS);

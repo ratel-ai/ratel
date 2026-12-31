@@ -30,7 +30,7 @@ import { drawSeal } from "./seal";
 import { DeckTable, type Move } from "./table";
 
 /**
- * The agent's cards on the Overview as a deck (the look `deck`): a tall card at the left with the
+ * The agent's cards on the Overview as a deck: a tall card at the left with the
  * others under it, each a little turned, and the evidence of the front card on the page beside it.
  * The front card gives its light to the page. Where the page is narrow the evidence goes under the
  * card. `AgentCard` has all that a card does; here is where each one lies (`DeckSeat`) and what a
@@ -410,7 +410,6 @@ export function CardDeck({
                 key={card.id}
                 projectId={projectId}
                 card={card}
-                size="large"
                 onAct={
                   onAct
                     ? async (cardId, input) => {

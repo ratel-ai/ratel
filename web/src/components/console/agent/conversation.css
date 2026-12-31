@@ -54,17 +54,16 @@
   --ds-lift-tint: 0%;
   --ds-lift-tint-strong: 0%;
 }
-/* The cards under the open one: edges, which follow the deck. With papers, in their color. */
+/*
+ * The pile of an MCP App outside the chat (`CardPile`). The cards under the open one are edges in the
+ * color of their paper, which follow the deck.
+ */
 [data-deck] > [data-pile] {
   transition:
     transform var(--deck-ms, 220ms) cubic-bezier(0.32, 0.72, 0, 1),
-    border-color 150ms ease-out,
     filter 150ms ease-out;
 }
-[data-deck][data-card-look="plain"] > [data-pile]:hover {
-  border-color: var(--ds-line-strong);
-}
-[data-deck][data-card-look="deck"] > [data-pile]:hover {
+[data-deck] > [data-pile]:hover {
   filter: brightness(1.08);
 }
 /*
@@ -85,7 +84,7 @@
   transition: opacity var(--deck-ms, 220ms) ease-out;
   pointer-events: none;
 }
-[data-deck] [data-pile-face] > :is([data-card], [data-setup-face]) {
+[data-deck] [data-pile-face] > [data-card] {
   background: none;
   box-shadow: none;
   border-color: transparent;
@@ -204,12 +203,6 @@
   }
 }
 
-/* A card's row of actions, or the Not now presets in its place: a quick fade, nothing moves. */
-@keyframes card-picture-in {
-  from {
-    opacity: 0;
-  }
-}
 /* An engraved picture takes its ink one time, from its middle to its edges. The picture is drawn once. */
 @property --plate-ink {
   syntax: "<percentage>";
@@ -221,15 +214,13 @@
     --plate-ink: 0%;
   }
 }
+/* A card's row of actions, or the Not now presets in its place: a quick fade, nothing moves. */
 @keyframes card-bar-in {
   from {
     opacity: 0;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .card-picture-in {
-    animation: card-picture-in 200ms ease-out;
-  }
   .card-plate-in {
     mask-image: radial-gradient(
       farthest-corner at var(--plate-x) var(--plate-y),

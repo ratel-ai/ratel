@@ -56,8 +56,7 @@ shows it on its signed-out landing.
 `feature-flags.ts` names the core's switches by semantic key (`CORE_FLAGS`:
 `rankingCatalogDrift`, `mcpApps`, `piiRedaction`, `evals`,
 `sentimentAnalysis`, `hallucinationDetection`, `unifiedRunStatus`,
-`agentConnect`, `sessionIssues`, `sessionIssueModel`, `fixRequests`, `alertInvestigation`,
-`cardDeck`) and the
+`agentConnect`, `sessionIssues`, `sessionIssueModel`, `fixRequests`, `alertInvestigation`) and the
 optional
 `featureFlags` port. The deployment's configuration (`web/src/config.ts`, `flags.<key>`) may
 force each one on or off; only that file knows the environment variable of each. Without the port
@@ -317,8 +316,7 @@ their headers are slots of their own: `OrganizationsPageActions`, `MembersPageAc
 (`metadataBase`, OpenGraph, Twitter card); without it they name this deployment (`APP_NAME`,
 `BASE_URL`); the root layout reads it per request, after `connection()`. `RootProvider` renders
 inside the root layout's request boundary, after `connection()`, so it may read the environment and
-the request. `OnboardingArt` replaces the first-run screen's backdrop; without it the core's soft light stays.
-Its `Emblem` is optional and the core no longer draws it. `OnboardingCards` and `OnboardingWelcomeFields` are
+the request. The core no longer draws `OnboardingArt`: the landscape of the first-run screen took its place. `OnboardingCards` and `OnboardingWelcomeFields` are
 the components of the onboarding plan (below). `accountNote` is a line under the name and email at
 the top of the account menu (Cloud's "Local session (auth bypassed)").
 

@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type ComponentProps, createElement } from "react";
+import { createElement } from "react";
 import { AgentBudgetMeter } from "@/components/console/agent/AgentBudgetMeter";
 import { AgentCard, type CardParts } from "@/components/console/agent/AgentCard";
-import { CardLookProvider } from "@/components/console/agent/CardLook";
 import DeckBack from "@/components/console/agent/deck/DeckBack";
 import { DeckSeat } from "@/components/console/agent/deck/DeckSeat";
 import { OverviewSetupPanel } from "@/components/console/agent/OverviewSetupPanel";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
-import { render, visibleText } from "@/lib/views/tasks/test-support";
+import { render, renderWithChunks, visibleText } from "@/lib/views/tasks/test-support";
 
 const PROJECT = { projectId: "11111111-1111-4111-8111-111111111111" };
 
@@ -44,8 +43,11 @@ const CARD: NeedsYouCard = {
 };
 
 // The page is drawn on the server, before the state of the agent is in the browser.
-test("the page brings the agent's cards with their buttons: none comes later and moves the widgets", () => {
-  const html = render(createElement(OverviewSetupPanel, { ...PROJECT, initial: [CARD] }));
+test("the page brings the agent's cards with their buttons: none comes later and moves the widgets", async () => {
+  const html = await renderWithChunks(
+    createElement(OverviewSetupPanel, { ...PROJECT, initial: [CARD] }),
+    () => import("@/components/console/agent/deck/CardDeck"),
+  );
   const text = visibleText(html);
   assert.match(text, /Alert me when check_refund fails/);
   assert.match(text, /Accept/);
@@ -87,11 +89,9 @@ test("a card of the deck names its alert on the front and on the back", () => {
     const card = createElement(AgentCard, {
       ...PROJECT,
       card: { ...CARD, action },
-      size: "large",
       frame,
     });
-    const inDeck = { look: "deck" } as ComponentProps<typeof CardLookProvider>;
-    const text = visibleText(render(createElement(CardLookProvider, inDeck, card)));
+    const text = visibleText(render(card));
     assert.match(text, /Alert\s*Handoffs/, side);
     assert.doesNotMatch(text, /Monitoring/, side);
   }

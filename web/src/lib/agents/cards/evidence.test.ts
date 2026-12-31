@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { CardLook } from "@/lib/contracts/card-look";
 import type { Fix } from "@/lib/views/fixes/types";
 import type { CardEvidenceInput, EvidenceStep } from "@/lib/views/home/card-evidence";
 import { type CardEvidenceReads, changeOf, fixExample, readCardEvidence } from "./evidence";
@@ -32,7 +31,7 @@ test("what a card names and the project does not have gives no evidence", async 
   assert.equal(await read(null), null);
 });
 
-test("an alert with a widget reads what its look shows: the widget, or in the deck its rule", async () => {
+test("an alert with a widget reads its rule, not the widget", async () => {
   const query = { kind: "metric", measures: [{ measure: "latency", aggregation: "p95" }] };
   const alert: CardEvidenceInput = {
     ...card([{ type: "widget", definition: { title: "Latency" } }] as never),
@@ -44,10 +43,7 @@ test("an alert with a widget reads what its look shows: the widget, or in the de
     chart: async () => ({ kind: "chart" }) as never,
     alert: async () => ({ kind: "alert" }) as never,
   };
-  const kind = async (look?: CardLook) => (await readCardEvidence("p", alert, reads, look))?.kind;
-  assert.equal(await kind(), "chart");
-  assert.equal(await kind("plain"), "chart");
-  assert.equal(await kind("deck"), "alert");
+  assert.equal((await readCardEvidence("p", alert, reads))?.kind, "alert");
 });
 
 test("one run is its steps, cut to a card with the rest counted", async () => {
@@ -155,8 +151,6 @@ test("a long line of a prompt is cut around what changes in it", () => {
     assert.ok(row?.text.includes(words), row?.text);
     assert.ok(row.text.startsWith("…") && row.text.endsWith("…") && row.text.length <= 170);
   }
-  // The whole lines stay for the plain card.
-  assert.equal(change?.lines?.[0]?.text.length, `${same}Offer a refund. ${same}`.length);
 });
 
 test("a tested fix has one ask with its two answers, cut, and a failed read costs only them", async () => {
@@ -178,12 +172,7 @@ test("a tested fix has one ask with its two answers, cut, and a failed read cost
     withheld: false,
   };
   const reading = (found: CardEvidenceReads["example"]) =>
-    readCardEvidence(
-      "p",
-      card([{ type: "fix", fixId: "f" }]),
-      { ...nothing, fix: async () => fix(detail), example: found },
-      "deck",
-    );
+    read([{ type: "fix", fixId: "f" }], { fix: async () => fix(detail), example: found });
   const whole = await reading(async () => example);
   assert.ok(whole?.kind === "fix" && whole.example);
   assert.equal(whole.example.input, example.input);
@@ -204,11 +193,6 @@ test("a tested fix has one ask with its two answers, cut, and a failed read cost
   assert.ok(silent?.kind === "fix" && silent.example === null, "two empty answers say nothing");
   const failed = await reading(async () => Promise.reject(new Error("no answer")));
   assert.ok(failed?.kind === "fix" && failed.example === null && failed.lines?.length === 2);
-  const plain = await read([{ type: "fix", fixId: "f" }], {
-    fix: async () => fix(detail),
-    example: async () => assert.fail("a plain card shows no example"),
-  });
-  assert.ok(plain?.kind === "fix" && plain.example === null);
 });
 
 test("the example of a fix is read only for a tested prompt edit, behind the switch of its panel", async () => {

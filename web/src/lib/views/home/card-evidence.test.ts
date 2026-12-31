@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { CardLook } from "@/lib/contracts/card-look";
 import { acceptLine, type CardEvidenceInput, cardEvidence, runSteps } from "./card-evidence";
 
 const card = (over: Partial<CardEvidenceInput> = {}): CardEvidenceInput => ({
@@ -45,9 +44,9 @@ test("the first thing of the order is the body, whatever order the card holds th
   });
 });
 
-test("in the deck an alert whose query can give a chart shows its rule first, else it keeps its place", () => {
+test("an alert whose query can give a chart shows its rule first, else it keeps its place", () => {
   const measures = [{ measure: "scorer_pass_rate", aggregation: "avg" }];
-  const body = (query: unknown, look: CardLook = "deck") =>
+  const body = (query: unknown) =>
     cardEvidence(
       card({
         kind: "proposal",
@@ -57,10 +56,8 @@ test("in the deck an alert whose query can give a chart shows its rule first, el
           params: { action: "create", alert: { name: "Polite", query } },
         },
       }),
-      { look },
     )?.body.kind;
   assert.equal(body({ kind: "metric", measures }), "alert");
-  assert.equal(body({ kind: "metric", measures }, "plain"), "chart");
   assert.equal(body({ kind: "sql", text: "select 1", form: { measures } }), "alert");
   // A text with no form gives one number, not a chart; and a change can leave the query out.
   assert.equal(body({ kind: "sql", text: "select 1" }), "chart");
@@ -127,9 +124,10 @@ test("a call that makes a scorer or a dashboard comes before the facts; any othe
 });
 
 test("the line under the evidence says what Accept does, only while the card is open", () => {
-  const open = { status: "open", action: alert } as const;
-  assert.equal(acceptLine(open), "You find it in Monitoring › Alerts.");
-  assert.equal(acceptLine({ ...open, status: "resolved" }), null);
+  assert.equal(acceptLine({ status: "open", action: alert }), null);
+  const prompt = { status: "open", action: { operationId: "publish_prompt", params: {} } } as const;
+  assert.equal(acceptLine(prompt), "Your agent gets it on its next check.");
+  assert.equal(acceptLine({ ...prompt, status: "resolved" }), null);
   assert.equal(acceptLine({ status: "open", action: null }), null);
   assert.equal(
     acceptLine({ status: "open", action: { operationId: "set_catalog_override", params: {} } }),
@@ -149,17 +147,6 @@ test("the line under the evidence says what Accept does, only while the card is 
     }) ?? "",
     /records who handed the fix off/,
   );
-});
-
-test("a card of the deck does not say where the result goes, but still what an accept does", () => {
-  const inDeck = (operationId: string, params: Record<string, unknown> = {}) =>
-    acceptLine({ status: "open", action: { operationId, params } }, "deck");
-  assert.equal(acceptLine({ status: "open", action: alert }, "deck"), null);
-  assert.equal(inDeck("change_alert", { action: "update" }), null);
-  assert.equal(inDeck("set_catalog_override"), "Accept runs: set catalog override.");
-  const prompt = { status: "open", action: { operationId: "publish_prompt", params: {} } } as const;
-  assert.notEqual(acceptLine(prompt), null);
-  assert.equal(acceptLine(prompt, "deck"), acceptLine(prompt), "it changes what the agent gets");
 });
 
 test("a run keeps its root and its longest steps, in the order they ran", () => {

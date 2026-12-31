@@ -3,7 +3,7 @@
  * step higher and smaller for each place back, as the toasts that join it in front. A new place
  * moves it from where it is, so presses as fast as they come keep the pile moving. Only the front
  * card shows its words; the open card behind toasts shows them dimmed; the others are bare
- * surfaces, in the color of their paper, or darker further back in the `plain` look.
+ * surfaces, in the color of their paper.
  */
 [data-hud-deck] > [data-hud-card] {
   /* Where it stands now: its place, less what a drag of the front card has lifted the pile. */
@@ -23,20 +23,8 @@
   --at: max(0, calc(var(--place) - var(--reveal, 0)));
 }
 [data-hud-deck][data-dragging] > [data-hud-card],
-[data-hud-deck][data-dragging] > [data-hud-card]::after,
 [data-hud-deck][data-dragging] > [data-hud-card] [data-card] > * {
   transition: none;
-}
-[data-hud-deck]:where([data-card-look="plain"]) > [data-hud-card]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  border-radius: 1.25rem;
-  background: var(--ds-shadow-ink);
-  opacity: calc(var(--shown) * 0.14);
-  pointer-events: none;
-  transition: opacity 300ms ease-out;
 }
 [data-hud-deck] > [data-hud-card] [data-card] > * {
   transition: opacity 200ms ease-out;
@@ -71,7 +59,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   [data-hud-deck] > [data-hud-card],
-  [data-hud-deck]:where([data-card-look="plain"]) > [data-hud-card]::after,
   [data-hud-deck] > [data-hud-card] [data-card] > * {
     transition: opacity 150ms ease-out;
   }

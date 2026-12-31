@@ -1,4 +1,4 @@
-/* `/onboarding` with the look `deck` (`WelcomeLandscape`, `WelcomeCard`): words over a landscape. */
+/* `/onboarding` (`WelcomeLandscape`, `WelcomeCard`): words over a landscape. */
 .welcome {
   --edge: clamp(24px, 6.6vw, 112px);
   position: relative;

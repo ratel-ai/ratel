@@ -169,11 +169,11 @@ export type EditionUi = {
    */
   ScopeSwitcher?: ComponentType<{ projects: readonly EditionProject[]; collapsed: boolean }>;
   /**
-   * The first-run screen's art (`/onboarding`): the full-bleed backdrop. Without it, the core's
-   * soft light.
+   * The first-run screen's art (`/onboarding`). The core's landscape took its place, so nothing here
+   * is drawn.
    */
   OnboardingArt?: {
-    /** Follows the flow: it may fill with `level` and react when `step` changes. */
+    /** No longer drawn by the core (the page before the landscape had it). */
     Backdrop: ComponentType<OnboardingBackdropProps>;
     /** No longer drawn by the core (the naming step from before the flow had it). */
     Emblem?: ComponentType<{ tone?: "coral" | "mint" }>;
@@ -181,7 +181,7 @@ export type EditionUi = {
   /**
    * The components of the edition's onboarding steps, by step id (`onboardingPlan`). The core draws
    * the card, its art and its words; each part is optional. `Evidence` is the right half (a
-   * `SplitCardEvidence` of the design system): without it the card is as wide as its message.
+   * `SplitCardEvidence` of the design system): without it the card stands alone.
    * `Actions` is the row of buttons, in place of the primary link and "Not now" (`skip`); a help
    * card always has "Back to setup" in its corner. `Provider` wraps
    * the card, for state that both halves share. They act through `useOnboardingCard`

@@ -12,12 +12,10 @@ import { CARD_CHANGED } from "@/lib/agents/cards/store";
 import { type ApproverLookup, cardActionDeps } from "@/lib/agents/cards/wiring";
 import type { AgentAccessDeps } from "@/lib/agents/threads/actions";
 import { McpOperationError } from "@/lib/mcp/errors";
-import { mcpActor } from "@/lib/mcp/operations/health";
 import { callerRole } from "@/lib/mcp/operations/monitoring/deps";
 import { projectScoped } from "@/lib/mcp/operations/params";
 import { agentRefusal, mcpAgentAccess } from "@/lib/mcp/operations/project-agent";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
-import { cardLook } from "@/lib/views/home/card-look-gate";
 import { countedCards } from "@/lib/views/home/needs-you";
 
 /**
@@ -29,12 +27,10 @@ import { countedCards } from "@/lib/views/home/needs-you";
 
 export interface AgentCardOperationDeps {
   cardDeps(access: AgentAccessDeps, approver: ApproverLookup): CardActionDeps;
-  cardLook: typeof cardLook;
 }
 
 export const defaultAgentCardDeps: AgentCardOperationDeps = {
   cardDeps: (access, approver) => cardActionDeps(access, "mcp", approver),
-  cardLook,
 };
 
 const CARD_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$|^[0-9a-f]{8}$/i;
@@ -75,18 +71,6 @@ export function agentCardOperations(
             cards: await cardDtos(ctx.projectId, listed.cards),
             settings: listed.settings,
           },
-          // Only a view draws the cards: it has them in the look of the console.
-          ...(ctx.forView
-            ? {
-                view: {
-                  look: await deps.cardLook({
-                    ...(ctx.organizationId ? { organizationId: ctx.organizationId } : {}),
-                    projectId: ctx.projectId,
-                    actor: mcpActor(ctx.auth, ctx.projectId),
-                  }),
-                },
-              }
-            : {}),
           ...(count === 0 ? { hint: "Nothing needs you now." } : {}),
         };
       },

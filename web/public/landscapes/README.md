@@ -1,6 +1,6 @@
 # Landscapes
 
-The engraved landscapes of the setup, the welcome and the quiet state with the look `deck` (`cardDeck`).
+The engraved landscapes of the setup, the welcome and the quiet state.
 Each picture is an AVIF file, with a WebP file as the second choice. The ground is transparent.
 
 | Files | Use |

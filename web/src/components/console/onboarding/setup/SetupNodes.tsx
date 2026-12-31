@@ -40,11 +40,8 @@ import { WatchCard, type WatchSetup, type WatchTarget } from "./WatchCard";
 export type SetupNode = {
   id: string;
   node: ReactNode;
-  /** What shows of it while it comes up from the pile. */
+  /** What shows of it behind another card. */
   face: ReactNode;
-  /** It has evidence, so it is as wide as the page. */
-  wide: boolean;
-  /** Of its message, and of its edge in the pile. */
   paper: Paper;
 };
 
@@ -96,7 +93,7 @@ async function coreNode(
 ): Promise<SetupNode> {
   const projectId = scope.project.id;
   const at = { projectId, card };
-  const node = (node: ReactNode, wide = true) => nodeOf(card, node, wide);
+  const node = (node: ReactNode) => nodeOf(card, node);
   const end = {
     projectName: scope.project.name,
     last: !setup.unread && setup.cards.every(({ id, state }) => id === step.id || state !== "todo"),
@@ -149,7 +146,7 @@ async function coreNode(
           ? null
           : await readRepeatedToolNote(projectId, run.run.traceId).catch(() => null),
       };
-      return node(<FirstRunCard {...at} first={first} />, first !== null);
+      return node(<FirstRunCard {...at} first={first} />);
     }
     default:
       return node(
@@ -176,19 +173,14 @@ function editionNode(
     project: { id: project.id, name: project.name },
     hasRun: setup.hasRun,
   };
-  return nodeOf(
-    card,
-    <EditionCard parts={parts} props={props} card={card} help={help} />,
-    Boolean(parts?.Evidence),
-  );
+  return nodeOf(card, <EditionCard parts={parts} props={props} card={card} help={help} />);
 }
 
-function nodeOf(card: SetupCardView, node: ReactNode, wide: boolean): SetupNode {
+function nodeOf(card: SetupCardView, node: ReactNode): SetupNode {
   return {
     id: card.cardId,
     node,
-    face: <SetupCardFace card={card} wide={wide} />,
-    wide,
+    face: <SetupCardFace card={card} />,
     paper: setupPaper(card.mood),
   };
 }

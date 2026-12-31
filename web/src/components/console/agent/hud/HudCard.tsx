@@ -14,11 +14,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
+import { cardPaper, cardPictogram, drawnFromCard, hasPicture } from "@/lib/views/home/card-paper";
+import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import type { CardParts } from "../AgentCard";
 import { CardPointerProvider } from "../CardPointer";
 import { DeckWords } from "../deck/DeckWords";
-import { showsPicture, TestInWords } from "../picture/CardPicture";
+import type { CardEvidenceView } from "../evidence/CardEvidence";
 import { HudLandscape } from "./HudLandscape";
 
 /**
@@ -178,6 +179,24 @@ export function HudCard({
         </CardPointerProvider>
       )}
     </article>
+  );
+}
+
+/** Whether this card, on this surface, has a picture: one that nobody can read here has none. */
+function showsPicture(card: NeedsYouCard, view: CardEvidenceView | null): boolean {
+  if (!hasPicture(card)) return false;
+  // The ring of a test needs only the card. The other pictures are drawn where evidence is read.
+  return Boolean((drawnFromCard(card) && card.fix?.eval?.total) || view?.reader || view?.held);
+}
+
+/** The count of a test, which only the ring shows, for a screen reader. */
+function TestInWords({ card }: { card: NeedsYouCard }) {
+  const test = card.fix?.eval;
+  if (!test) return null;
+  return (
+    <p className="sr-only">
+      {test.after} of {test.total} cases pass with the fix, {test.before} before it.
+    </p>
   );
 }
 

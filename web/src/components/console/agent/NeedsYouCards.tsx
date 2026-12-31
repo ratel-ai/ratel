@@ -23,7 +23,6 @@ import { flushSync } from "react-dom";
 import { pileWords } from "@/lib/views/home/agent-recap";
 import { cardEvidence } from "@/lib/views/home/card-evidence";
 import { cardPaper } from "@/lib/views/home/card-paper";
-import { inDeck } from "@/lib/views/home/deck/in-deck";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import {
   AgentCard,
@@ -31,9 +30,7 @@ import {
   type CardActResult,
   type CardDismissAction,
   type CardRevision,
-  type StackSize,
 } from "./AgentCard";
-import { useCardLook } from "./CardLook";
 import type { DoneLately } from "./deck/done-lately";
 import { usePileHeight } from "./hud/pile-height";
 import { PileHeader } from "./PileHeader";
@@ -41,9 +38,10 @@ import { PileNav } from "./PileNav";
 import { focusAfterRemoval, HEADING, usePile } from "./pile";
 
 /**
- * The cards of Needs you as a pile: a header row (`PileHeader`) with how many cards wait and the
- * arrows, the open card on top, and the edges of up to two more under it, each in the
- * color of its paper when the cards have one. A click on an edge, the
+ * The cards of Needs you. On the page they are a deck of tall cards (`CardDeck`). Where the height is
+ * short (an MCP App) they are a pile: a header row (`PileHeader`) with how many cards
+ * wait and the arrows, the open card on top, and the edges of up to two more under it, each in the
+ * color of its paper. A click on an edge, the
  * Previous and Next buttons, or the arrow keys while the stack itself has the focus bring a card
  * forward. The open card is tracked by its id: it stays open while the list changes around it (a
  * new card, a poll). A card that leaves (accepted, acked, put off, dismissed) goes down, toward
@@ -59,7 +57,6 @@ export type {
   CardDismissAction,
   CardRevision,
   DeferChoice,
-  StackSize,
 } from "./AgentCard";
 
 /**
@@ -68,9 +65,10 @@ export type {
  * bottom of the window, so it grows up, where there is room.
  */
 const HUD_PILE = {
-  plain: { step: 10, scale: 0.05, shown: 3 },
+  step: 8,
+  scale: 0.042,
   /** The papers of up to four cards show over the front one. */
-  deck: { step: 8, scale: 0.042, shown: 5 },
+  shown: 5,
 };
 /** The cards of the floating agent's pile that are drawn (the pile is as tall as the tallest). */
 const HUD_CARDS = 12;
@@ -86,7 +84,7 @@ const THROW = "hud-throw";
 /** Card edges drawn behind the top card. */
 const EDGES_BEHIND = 2;
 /** How much lower each card under the top one sits, in px. */
-const EDGE_STEP_PX = { deck: 12, plain: 10 };
+const EDGE_STEP_PX = 12;
 /** How long a card that left the page's pile takes to go, and the next one to come. */
 const GONE_MS = 260;
 /** A drag starts after this many px up or down, and sends the card to the back past the distance or the speed. */
@@ -127,8 +125,6 @@ export type NeedsYouCardsProps = {
   footer?: ReactNode;
   /** The Overview's setup: Edit makes the open card's next version in place. */
   revisionFor?: (card: NeedsYouCard) => CardRevision;
-  /** `compact`: the page's pile with the floating agent's cards, where the height is short (an MCP App). */
-  size?: StackSize;
   /** No heading row, for a reader only: the pile's edges say there are more (the HUD). */
   bare?: boolean;
   /** With no card: where the cards come from, and how to ask for one. */
@@ -144,15 +140,13 @@ export type NeedsYouCardsProps = {
   /** The coral dot of the header row; when a card of the agent waits, by default. */
   live?: boolean;
   /**
-   * A card that the page draws itself (a card of the setup); null for a card of the agent. Behind
-   * the open card only its `face` is drawn: the card itself would listen and count twice.
+   * The deck: a card that the page draws itself (a card of the setup); null for a card of the agent.
+   * Behind the open card only its `face` is drawn: the card itself would listen and count twice.
    */
-  ownCard?: (
-    card: NeedsYouCard,
-  ) => { node: ReactNode; face: ReactNode; wide: boolean; paper: Paper } | null;
+  ownCard?: (card: NeedsYouCard) => { node: ReactNode; face: ReactNode; paper: Paper } | null;
   /** The deck: what was done lately, which its header line opens. The pile has it under the cards. */
   done?: DoneLately;
-  /** The cards lie as a deck: the page says it. Without it, `inDeck` decides. */
+  /** The page: the cards lie as a deck. */
   asDeck?: boolean;
   /**
    * A card of the deck is on its way out, also when the list is empty by then: the page keeps the
@@ -161,17 +155,11 @@ export type NeedsYouCardsProps = {
   onLeaving?: (isLeaving: boolean) => void;
 };
 
-/** On the page with the look `deck` the pile is a deck of tall cards, in a chunk of its own. */
+/** The deck of the page: tall cards, in a chunk of its own. */
 const CardDeck = dynamic(() => import("./deck/CardDeck").then((module) => module.CardDeck));
 
 export function NeedsYouCards(props: NeedsYouCardsProps) {
-  const look = useCardLook();
-  const page = props.size !== "compact" && !props.bare;
-  return page && (props.asDeck ?? inDeck(look, props.cards)) ? (
-    <CardDeck {...props} />
-  ) : (
-    <CardPile {...props} />
-  );
+  return props.asDeck ? <CardDeck {...props} /> : <CardPile {...props} />;
 }
 
 function CardPile({
@@ -189,7 +177,6 @@ function CardPile({
   empty,
   footer,
   revisionFor,
-  size = "large",
   bare = false,
   emptyDescription = "The agent puts its proposals and findings here. Ask it for one below.",
   front,
@@ -197,9 +184,7 @@ function CardPile({
   toastsInFront = 0,
   onShowCard,
   live,
-  ownCard,
 }: NeedsYouCardsProps) {
-  const look = useCardLook();
   const { at, open, count, waiting, go } = usePile(cards, { front, onFront });
   const headingId = useId();
   const stack = useRef<HTMLElement>(null);
@@ -227,7 +212,7 @@ function CardPile({
     lift: (p: number, ms: number | null) => void;
   } | null>(null);
   const pile = useRef<HTMLDivElement>(null);
-  usePileMotion(pile, bare, cards, open?.id, EDGE_STEP_PX[look]);
+  usePileMotion(pile, bare, cards, open?.id);
   if (!open) {
     return (
       <div
@@ -299,7 +284,7 @@ function CardPile({
     return () => motion.cancel();
   };
   // How the card it moves stands in the pile: further down, smaller and darker.
-  const slot = (step: number) => `translateY(${step * stepPx}px) scale(${1 - step * 0.045})`;
+  const slot = (step: number) => `translateY(${step * EDGE_STEP_PX}px) scale(${1 - step * 0.045})`;
   /** The open card goes to the back of the pile, the last one: out its way, then under the others. */
   const away = (side: -1 | 1, fromY = 0, speed = 0) => {
     if (leaving.current) return;
@@ -494,17 +479,11 @@ function CardPile({
     else return;
     event.preventDefault();
   };
-  const stepPx = EDGE_STEP_PX[look];
-  const isNarrow = (card: NeedsYouCard) => {
-    const own = ownCard?.(card);
-    return own ? !own.wide : narrow(card);
-  };
   /** A card of the pile with its actions, as the open card is drawn; `ghost` for one that left. */
   const cardFor = (card: NeedsYouCard, position: number, ghost = false) => (
     <AgentCard
       projectId={projectId}
       card={card}
-      size="compact"
       nav={cardNav(position)}
       onAct={
         onAct
@@ -541,14 +520,7 @@ function CardPile({
   // takes the height of the tallest one, and they keep their place.
   const cardNav = (position: number) =>
     bare && count > 1 ? (
-      <PileNav
-        at={position}
-        count={count}
-        onPrevious={previous}
-        onNext={next}
-        short={look === "plain"}
-        className={look === "plain" ? "-my-1.5 -mr-1.5" : undefined}
-      />
+      <PileNav at={position} count={count} onPrevious={previous} onNext={next} />
     ) : undefined;
   const words = pileWords({ waiting, cards: count, working: 0, done: 0, doneCapped: false });
   const heading = { id: headingId, tabIndex: -1, [HEADING]: "" };
@@ -595,10 +567,9 @@ function CardPile({
             deck.current = node;
             pile.current = node;
           }}
-          className={cn("relative isolate w-full touch-pan-x", isNarrow(open) && SPLIT_CARD_NARROW)}
-          style={{ marginBottom: behind.length * stepPx }}
+          className={cn("relative isolate w-full touch-pan-x", narrow(open) && SPLIT_CARD_NARROW)}
+          style={{ marginBottom: behind.length * EDGE_STEP_PX }}
           data-deck=""
-          data-card-look={look}
           onPointerDown={onPointerDown}
           onClickCapture={onClickCapture}
         >
@@ -609,35 +580,32 @@ function CardPile({
             data-top=""
             data-swipe={count > 1 ? "" : undefined}
           >
-            {ownCard?.(open)?.node ?? (
-              <AgentCard
-                projectId={projectId}
-                card={open}
-                size={size}
-                onAct={
-                  onAct
-                    ? async (cardId, input) => {
-                        const result = await onAct(cardId, input);
-                        if (result.ok) focusAfterRemoval(stack.current, cardId);
-                        return result;
-                      }
-                    : undefined
-                }
-                onDismiss={
-                  onDismiss
-                    ? (card, action) => {
-                        onDismiss(card, action);
-                        focusAfterRemoval(stack.current, card.id);
-                      }
-                    : undefined
-                }
-                linked={linkedId === open.id}
-                onReply={onReply}
-                onSetup={onSetup}
-                dismissError={dismissErrors?.[open.id]}
-                revision={revisionFor?.(open)}
-              />
-            )}
+            <AgentCard
+              projectId={projectId}
+              card={open}
+              onAct={
+                onAct
+                  ? async (cardId, input) => {
+                      const result = await onAct(cardId, input);
+                      if (result.ok) focusAfterRemoval(stack.current, cardId);
+                      return result;
+                    }
+                  : undefined
+              }
+              onDismiss={
+                onDismiss
+                  ? (card, action) => {
+                      onDismiss(card, action);
+                      focusAfterRemoval(stack.current, card.id);
+                    }
+                  : undefined
+              }
+              linked={linkedId === open.id}
+              onReply={onReply}
+              onSetup={onSetup}
+              dismissError={dismissErrors?.[open.id]}
+              revision={revisionFor?.(open)}
+            />
           </div>
           {behind.map(({ step, position, card }) => (
             <div
@@ -648,13 +616,12 @@ function CardPile({
               className="surface-split absolute inset-0 origin-bottom overflow-hidden motion-reduce:transition-none"
               style={{
                 zIndex: -step,
-                ...(look === "deck" ? edgeOf(ownCard?.(card)?.paper ?? cardPaper(card)) : {}),
+                ...edgeOf(cardPaper(card)),
                 // On the page the deck's lift (`--p`) brings each card a step up.
-                transform: `translateY(calc((${step} - var(--p, 0)) * ${stepPx}px)) scale(calc(1 - (${step} - var(--p, 0)) * 0.045))`,
+                transform: `translateY(calc((${step} - var(--p, 0)) * ${EDGE_STEP_PX}px)) scale(calc(1 - (${step} - var(--p, 0)) * 0.045))`,
               }}
             >
-              {/* In the `plain` look a setup card behind the open one is its edge alone. */}
-              {step === 1 && (look === "deck" || !ownCard?.(card)) ? (
+              {step === 1 ? (
                 // The next card's words, there already as the open card goes off: they show as the
                 // deck lifts. Only a picture of it: the card itself takes the open place.
                 <div
@@ -662,22 +629,19 @@ function CardPile({
                   aria-hidden
                   data-pile-face
                   // Its own width, whatever the open card's is.
-                  className={cn("w-[100cqw]", isNarrow(card) && SPLIT_CARD_NARROW)}
+                  className={cn("w-[100cqw]", narrow(card) && SPLIT_CARD_NARROW)}
                 >
-                  {ownCard?.(card)?.face ?? (
-                    // With the open card's own actions, so nothing changes when it takes its place.
-                    <AgentCard
-                      projectId={projectId}
-                      card={card}
-                      size={size}
-                      onAct={onAct}
-                      onDismiss={onDismiss}
-                      onReply={onReply}
-                      onSetup={onSetup}
-                      dismissError={dismissErrors?.[card.id]}
-                      revision={revisionFor?.(card)}
-                    />
-                  )}
+                  {/* With the open card's own actions, so nothing changes when it takes its place. */}
+                  <AgentCard
+                    projectId={projectId}
+                    card={card}
+                    onAct={onAct}
+                    onDismiss={onDismiss}
+                    onReply={onReply}
+                    onSetup={onSetup}
+                    dismissError={dismissErrors?.[card.id]}
+                    revision={revisionFor?.(card)}
+                  />
                 </div>
               ) : null}
               <button
@@ -704,7 +668,6 @@ function usePileMotion(
   off: boolean,
   cards: readonly NeedsYouCard[],
   front: string | undefined,
-  stepPx: number,
 ) {
   const seen = useRef<{ id: string; node: HTMLElement; size: Size } | null>(null);
   useLayoutEffect(() => {
@@ -741,10 +704,13 @@ function usePileMotion(
     );
     const done = () => copy.remove();
     gone.finished.then(done, done);
-    node.animate([{ transform: `translateY(${stepPx}px) scale(0.955)` }, { transform: "none" }], {
-      duration: GONE_MS,
-      easing: DECK_EASE,
-    });
+    node.animate(
+      [{ transform: `translateY(${EDGE_STEP_PX}px) scale(0.955)` }, { transform: "none" }],
+      {
+        duration: GONE_MS,
+        easing: DECK_EASE,
+      },
+    );
   });
 }
 
@@ -792,15 +758,13 @@ function HudDeck({
   cards: readonly NeedsYouCard[];
   at: number;
   shift: number;
-  /** The front card is open (the look `deck`). */
+  /** The front card is open. */
   grown: boolean;
   renderCard: (card: NeedsYouCard, position: number, ghost?: boolean) => ReactNode;
   onGo: (position: number) => void;
   onNext: () => void;
   onShowCard?: () => void;
 }) {
-  const look = useCardLook();
-  const pile = HUD_PILE[look];
   const count = cards.length;
   // The drawn cards in the list's order, so a change of places never moves one in the page.
   const drawn = Array.from({ length: Math.min(count, HUD_CARDS) }, (_, index) => {
@@ -812,7 +776,7 @@ function HudDeck({
   const places = useRef(new Map<string, { card: NeedsYouCard; place: number }>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const deck = useRef<HTMLDivElement>(null);
-  usePileHeight(deck, look === "deck", `${grown} ${cards[at]?.id}`);
+  usePileHeight(deck, `${grown} ${cards[at]?.id}`);
   // The places before this render, to tell a move to the next card or the last one from the rest.
   const before = useRef<{ at: number; key: string; shift: number } | null>(null);
   // A drag that sent its card away: where the card was let go.
@@ -834,7 +798,7 @@ function HudDeck({
       now.set(card.id, { card, place: index + shift });
     }
     const gone = [...places.current.values()].filter(
-      ({ card, place }) => !now.has(card.id) && place < pile.shown,
+      ({ card, place }) => !now.has(card.id) && place < HUD_PILE.shown,
     );
     places.current = now;
     if (gone.length === 0) return;
@@ -844,7 +808,7 @@ function HudDeck({
       setLeaving((current) => current.filter((item) => !gone.includes(item)));
     }, LEAVE_MS);
     timers.current.add(timer);
-  }, [cards, at, shift, pile.shown]);
+  }, [cards, at, shift]);
   useEffect(() => {
     const pending = timers.current;
     return () => {
@@ -886,7 +850,7 @@ function HudDeck({
       press.dy = dy;
       press.t = moved.timeStamp;
       node.style.translate = `0 ${dy}px`;
-      // Held further from its place, it is further back: a little smaller, as the old pile's was.
+      // Held further from its place, it is further back: a little smaller.
       node.style.scale = String(1 - Math.min(0.06, Math.abs(dy) / 4000));
       // The card under it only starts to come up, a quarter of its way at most, slower as the drag
       // goes on: the rest of its way is the release's.
@@ -927,14 +891,13 @@ function HudDeck({
       className="relative isolate grid grid-cols-[minmax(0,1fr)]"
       style={
         {
-          marginTop: (Math.min(pile.shown, count) - 1) * pile.step,
-          "--pile-step": `${pile.step}px`,
-          "--pile-scale": pile.scale,
-          "--pile-last": pile.shown - 1,
+          marginTop: (Math.min(HUD_PILE.shown, count) - 1) * HUD_PILE.step,
+          "--pile-step": `${HUD_PILE.step}px`,
+          "--pile-scale": HUD_PILE.scale,
+          "--pile-last": HUD_PILE.shown - 1,
         } as CSSProperties
       }
       data-hud-deck=""
-      data-card-look={look}
     >
       {drawn.map(({ index, position, card }) => {
         const place = index + shift;
@@ -961,7 +924,7 @@ function HudDeck({
             <div inert={!front} className="flex flex-col *:flex-1">
               {renderCard(card, position)}
             </div>
-            {!front && place < pile.shown ? (
+            {!front && place < HUD_PILE.shown ? (
               // Behind the toasts the open card comes back with a press; another card comes forward.
               <button
                 type="button"

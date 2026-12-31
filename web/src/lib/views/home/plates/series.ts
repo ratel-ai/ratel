@@ -1,4 +1,4 @@
-import type { HillsGaps } from "../pictures/hills";
+import type { HillsGaps } from "../pictures/choose";
 import { clamp, mix, smooth } from "./noise";
 
 /**

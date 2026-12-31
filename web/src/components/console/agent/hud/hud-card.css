@@ -353,18 +353,18 @@
 }
 
 /* The pile -------------------------------------------------------------------------------------- */
-[data-hud-deck][data-card-look="deck"] {
+[data-hud-deck] {
   /* Its cards follow it while it goes from one height to the other. */
   grid-template-rows: minmax(0, 1fr);
 }
 /* A card on its way to the back shows what is on it until the pile covers it. */
 @media (prefers-reduced-motion: no-preference) {
-  [data-hud-deck][data-card-look="deck"] > [data-hud-card]:not([data-front], [data-open]) [data-card] > * {
+  [data-hud-deck] > [data-hud-card]:not([data-front], [data-open]) [data-card] > * {
     transition: opacity 100ms ease-out 330ms;
   }
 }
 /* Each card further back lies in the shade of the ones before it. */
-[data-hud-deck][data-card-look="deck"] > [data-hud-card]::after {
+[data-hud-deck] > [data-hud-card]::after {
   content: "";
   position: absolute;
   inset: 0;

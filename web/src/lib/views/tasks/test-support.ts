@@ -1,4 +1,5 @@
 import Module from "node:module";
+import { setImmediate } from "node:timers/promises";
 import {
   AppRouterContext,
   type AppRouterInstance,
@@ -21,6 +22,16 @@ import { renderToStaticMarkup } from "react-dom/server";
   Module as unknown as { _extensions: Record<string, (module: { exports: unknown }) => void> }
 )._extensions[".css"] = (module) => {
   module.exports = {};
+};
+
+/** `registerHooks` of Node 24: the types of this package are older. */
+type Load = (
+  url: string,
+  context: unknown,
+  next: (url: string, context: unknown) => unknown,
+) => unknown;
+const { registerHooks } = Module as unknown as {
+  registerHooks(hooks: { load: Load }): { deregister(): void };
 };
 
 const ROUTER = {
@@ -50,6 +61,32 @@ export function render(
       ),
     ),
   );
+}
+
+/**
+ * The markup with the parts that load as a chunk of their own. Outside the app, `next/dynamic` starts
+ * a chunk at the first render and draws it at the next one. `chunks` imports the same modules, so it
+ * says when they are here.
+ */
+export async function renderWithChunks(
+  node: ReactElement,
+  chunks: () => Promise<unknown>,
+): Promise<string> {
+  // A chunk is an ES module: the rule above for stylesheets does not reach it.
+  const stylesheets = registerHooks({
+    load: (url, context, next) =>
+      url.endsWith(".css")
+        ? { format: "module", source: "", shortCircuit: true }
+        : next(url, context),
+  });
+  try {
+    render(node);
+    await chunks();
+    await setImmediate();
+    return render(node);
+  } finally {
+    stylesheets.deregister();
+  }
 }
 
 /** The words a reader sees: markup stripped. */

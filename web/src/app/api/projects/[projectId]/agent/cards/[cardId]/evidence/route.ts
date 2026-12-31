@@ -7,7 +7,6 @@ import { getLogger } from "@/lib/platform/logger";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 import { getSessionContext } from "@/lib/platform/session";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import { memberCardLook } from "@/lib/views/home/card-look-gate";
 
 const logger = getLogger("agents/card-evidence-route");
 
@@ -36,9 +35,8 @@ async function handleGet(
   );
   try {
     const scope = await findProjectScope(projectId);
-    const look = await memberCardLook(projectId, scope);
     const reads = cardEvidenceReadsFor(scope);
-    const read = await agentCardEvidence({ projectId, cardId }, deps, reads, look);
+    const read = await agentCardEvidence({ projectId, cardId }, deps, reads);
     if (!read.ok) return Response.json({ ok: false }, { status: 404 });
     setRequestLogContext(request, { project_id: projectId });
     return Response.json({ ok: true, evidence: read.evidence });

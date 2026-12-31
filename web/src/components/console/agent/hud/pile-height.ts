@@ -7,22 +7,22 @@ const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 const CONTENT = ".hud-card-words, .hud-card-actions";
 
 /**
- * In the deck the pile goes from one height to the other when its front card opens, closes, or gives
+ * The pile goes from one height to the other when its front card opens, closes, or gives
  * its place to a taller one (`key`), and when the evidence of a card comes a moment later. It stands
  * on its lower edge, so the actions keep their place.
  */
-export function usePileHeight(pile: RefObject<HTMLElement | null>, isOn: boolean, key: string) {
+export function usePileHeight(pile: RefObject<HTMLElement | null>, key: string) {
   const followed = useRef<ReturnType<typeof followHeight> | null>(null);
   const last = useRef(key);
   useLayoutEffect(() => {
-    if (!isOn || !pile.current) return;
+    if (!pile.current) return;
     const follow = followHeight(pile.current);
     followed.current = follow;
     return () => {
       follow.stop();
       followed.current = null;
     };
-  }, [pile, isOn]);
+  }, [pile]);
   // Each render can bring a card or its evidence. Only a new key is a movement of its own.
   useLayoutEffect(() => {
     followed.current?.watch();

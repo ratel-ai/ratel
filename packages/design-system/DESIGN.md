@@ -116,24 +116,6 @@ A paper is the ground of the message of a card. It says what type of card it is.
 the same in both themes. The values are in `src/components/paper.ts`, and `paperStyle` gives the
 semantic tokens their values on a paper, so a button, a text or a focus ring needs no variant.
 
-Papers are part of the `deck` look of the cards, which the switch `cardDeck` turns on. Until the
-switch is on for every organization, the cards are in the `plain` look without it:
-
-| Part | `plain` (the switch is off) | `deck` (the switch is on) |
-|---|---|---|
-| Ground of the message | The surface of the card, with a thin divider to the evidence | A paper |
-| First line of a card of the agent | "Ratel agent" and the age. Under it, the topic with a dot in the color of the severity | A pictogram, the type and the subject, then the severity and the age |
-| Picture of the data | None. A card in one column has a small line of its evidence | A band in the message |
-| Edges of a pile | Plain, 10 px lower each | In the color of their paper, 12 px lower each |
-| Body of the evidence | In the middle of its room | At the top of its room |
-| Setup card, welcome card | The badger on an evergreen strip (`BadgerStrip`) | The engraved landscape of the hour, on the paper |
-| Height of the setup cards | The height of the content | One height |
-| "All quiet" | One row with the badger on a strip | The sleeping badger on the page, as tall as the deck |
-
-The rest of this document describes the `deck` look where the two differ. The focus rings and the
-shadows are the same in both. A component reads the look with `useCardLook`
-(`web/src/components/console/agent/CardLook.tsx`), never the switch.
-
 | Paper | Color | Meaning | Cards |
 |---|---|---|---|
 | `coral` | `#ee5a2f` | Something is wrong now | An alert of a medium, high or critical severity. An update of a high or critical severity |
@@ -182,7 +164,7 @@ Declared exception: screens in the Micro style (see Declared exceptions) are out
 | Control | 6 px (`rounded-md`) | none | Button, input, badge, nav item, row |
 | Surface | 8 px (`rounded-lg`) | 1 px `border-line` | Section, table frame, code block |
 | Floating | 10 px (`rounded-xl`) | `shadow-overlay` | Popover, menu, dialog, panel |
-| Split card | 20 px (`surface-split`) | a hairline and one shadow | `SplitCard`, an edge of a pile, the row of an empty pile |
+| Split card | 20 px (`surface-split`) | a hairline and one shadow | `SplitCard`, an edge of a pile |
 | Fullscreen | 12 px (`rounded-2xl`) | `shadow-dialog` | Command menu, large dialog |
 
 Light cards and controls use subtle shadows. Dark cards use borders.
@@ -294,33 +276,29 @@ dialog to Add widget, and the page scrolls to a widget that was added out of vie
 no layer, drag or text field takes it. Below `lg`, one column in reading order: add, remove and reset only. Without the
 right to edit there is no Edit.
 
-**The split card.** `SplitCard` is one card that asks a person something. The message is on the left,
-on its paper (see Papers). The real evidence is on the right, on the neutral surface.
+**The split card.** `SplitCard` is one card that asks a person something, on one sheet. The message is
+on the left, on its paper (see Papers). The real evidence is on the right, on the neutral surface.
 
-- One idea per card: a first line, a picture when the card has one, a title of at most two lines, one
-  or two sentences, then one row of actions. The primary action is last. No box inside the card.
+- One idea per card: a first line, a title of at most two lines, one or two sentences, then one row of
+  actions. The primary action is last. No box inside the card.
 - The first line has the pictogram, the type in medium weight and the subject in a quiet color. At its
   end: a high or critical severity as a word, the state, the age and the menu. Where the room is
   short, the subject is cut first. On a phone, a severity or a state takes the place of the age.
 - The keyboard and a screen reader go message, actions, evidence, at each width.
 - Two columns from 870 px of its own width. Below that: message, actions, evidence, and a tall
-  evidence opens with "Show the evidence". `compact` (the floating agent) has one column, with its
-  picture or a small `preview` of the evidence over the actions. A button opens the evidence there.
-- With `cardDeck`, the floating agent has the print of the deck card in a wide form (`HudCard`, in the
+  evidence opens with "Show the evidence".
+- The floating agent has the print of the deck card in a wide form (`HudCard`, in the
   console): the picture at the left, 208 px wide, and the words at the right. Open, the picture is
   at the top, 250 px high, and the evidence stands under the words, on the paper. The first line and
   the actions keep their places while the rest scrolls. Under 480 px the picture is over the words.
   Up to four papers show over the front card, 8 px apart, and as thin edges over the closed pill.
-- When the evidence is the task itself (a form, a choice, a code to copy), it never folds
-  (`foldable={false}`).
 - A card with no evidence is one narrow column (`SPLIT_CARD_NARROW`), never an empty half.
 
-**Piles.** Behind the front card, the edges of two more cards show, 12 px lower each, over the full
-width and in the color of their paper. Each edge lies in the shadow of the card over it, so two edges
+**Piles.** In an MCP App outside the chat, the edges of two more cards show behind the front card, 12 px
+lower each, over the full width and in the color of their paper. Each edge lies in the shadow of the card over it, so two edges
 of one color stay two. When the deck moves, the card itself comes up, with its two halves.
 
-**Deck card.** With the look `deck`, the cards of the agent on the Overview are tall sheets of paper
-(`DeckCard`, 408 × 580). The message is the full card, and the evidence lies beside it on the page.
+**Deck card.** The cards of the agent on the Overview are tall sheets of paper (`DeckCard`, 408 × 580). The message is the full card, and the evidence lies beside it on the page.
 
 - A card scales as a print does: each size in it is a share of its width (`--card-u`). At 1440 × 900 it
   has the size of the drawing. Under a deck of 900 px the evidence goes under the card.
@@ -341,44 +319,42 @@ of one color stay two. When the deck moves, the card itself comes up, with its t
 - A movement is a spring that keeps its speed, so a person can change their mind in the middle
   (`web/src/lib/views/home/deck/spring.ts`). At rest nothing runs, and CSS alone gives each place.
 
-**Pictures.** A card with data has one picture in its message: a band of 140 px from edge to edge,
-between the first line and the title (92 px over the actions in the floating agent). The code draws it
-from the data of that card.
+**Pictures.** A card with data has one engraved picture, which the code draws from the data of that card
+on a canvas (`CardPlate`).
 
 | Data | Picture |
 |---|---|
-| A test of a fix, an eval | A ring with one disc for each case, thin ticks over 40 cases. Over 120 cases, each tick is an equal share of them. A disc with a coral rim passes only with the fix. An outline does not pass. The count is in the middle |
-| A chart over time | A range of hills. The front line passes through each reading, from zero |
-| An alert | The same hills with the limit as a straight line. What is on the wrong side of it is solid |
-| One run | A tunnel. Each step starts at its offset, is as long as its time, and lies one level lower |
-| Some runs | One stem for each run, with a disc at the height of its time |
-| Anything else | No picture |
+| A test of a fix, an eval | A ring with one moon for each case, thin ticks over 40 cases. Over 120 cases, each tick is an equal share of them. A moon with a rim in the accent passes only with the fix. An outline does not pass. The count is in the middle |
+| A chart over time | Mountains. The front line passes through each reading, from zero |
+| An alert | A sea with the limit as a straight line. The foam is on the wrong side of it |
+| One run | Tunnels. Each step starts at its offset, is as long as its time, and lies one level lower |
+| Some runs | One reed for each run, as tall as its time, at the time when it started |
+| Nothing to draw where a picture was to come | Calm water, with the limit when the card has one |
+| Only text | On the Overview, a rosette: an ornament, not data |
 
 - The picture has only what is in the data. No shape can read as data that is not there.
-- A time with no reading: the hills go down to the plain. For a rate, a score, or a limit that a value
-  must not fall under, that would read as a fall to zero. There the line stops, and a reading alone is
-  a dot. A thin quiet line goes straight to the next reading, and so does the ground: the range is one
-  shape, and a person sees where there is data.
-- With no reading at all, the plain is calm. An alert keeps its limit there: a rate has its true
+- A time with no reading: the front line goes down to the ground. For a rate, a score, or a limit that a
+  value must not fall under, that would read as a fall to zero. There the line stops, and a reading
+  alone is a dot. A thin quiet line goes straight to the next reading, so a person sees where there is
+  data.
+- With no reading at all, the water is calm. An alert keeps its limit there: a rate has its true
   height between 0% and 100%.
 - The accent colors one thing: the data that matters (the line, a failed run, the slowest step).
-- A line swells and tapers. No line has one width from end to end, but for the limit, a stem and a
-  step. A short speck is a defect.
+- A line swells and tapers. No line has one width from end to end, but for the limit and a step.
+  A short speck is a defect.
 - The picture is decoration for a screen reader, and the evidence says the same in words. A large
   figure is on one half only.
-- The band has its height from the first frame. What was read later fades in for 200 ms.
-- Only a card of the agent has one. No line of it goes behind a word.
+- Its place is there from the first frame. The ink runs out one time, in 0.7 s, and then nothing moves.
+- No line of it goes behind a word.
 
-**Evidence.** The right half shows what the card talks about, as the page behind it shows it: the
+**Evidence.** Beside a card stands what the card talks about, as the page behind it shows it: the
 chart, the changed lines and the cases by name, the steps of the run, the scorers. An alert whose
 query can give a chart shows its rule, the chart and the limit, whatever else the card holds. Never a
-number that the data does not have. A small icon and a title say what it is, a muted fact says when,
-and the footer says what Accept does. The body starts at the same height on each card. While it loads,
-a `Skeleton` holds the height of the body. A read that fails, or finds nothing, shows the card's own
+number that the data does not have. A title says what it is, a muted fact says when, and the last line
+says what Accept does. While it loads, a `Skeleton` holds the height of the body. A read that fails, or finds nothing, shows the card's own
 facts, never an empty chart.
 
-**Evidence in the deck** (the switch `cardDeck`). The evidence stands on the ground of the page beside
-a tall card: no box, no icon, no line around it. From 540 px of its own width it fills the height of
+It stands on the ground of the page beside a tall card: no box, no icon, no line around it. From 540 px of its own width it fills the height of
 its place, and nothing scrolls but Details. Under that it is one column with its own height.
 
 - A title (21/28), one quiet fact, the body, then one sentence (15/23) with the links and Details.

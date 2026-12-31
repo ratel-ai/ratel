@@ -8,7 +8,6 @@ import {
   isNewChatKey,
   isToggleKey,
   ownsShortcut,
-  pillMore,
   pillPhase,
   pillText,
   type WidgetState,
@@ -506,15 +505,8 @@ test("the pill says the one thing that matters most now, in this order", () => {
     "Done · your answer is in the chat",
   );
   assert.equal(pillText({ ...idle, chat: true, cards: 1 }), "Back to the chat");
-  const card = { title: "Add a fast error-rate alert", decide: true };
-  assert.equal(pillText({ ...idle, cards: 3, card }), "Decide: Add a fast error-rate alert");
-  assert.equal(pillMore({ ...idle, cards: 3, card }), 2, "the two others show as +2");
-  assert.equal(pillMore({ ...idle, cards: 3, card, working: ["x"] }), 0);
-  assert.equal(
-    pillText({ ...idle, cards: 1, card: { title: "Weekly recap", decide: false } }),
-    "Read: Weekly recap",
-  );
-  assert.equal(pillText({ ...idle, cards: 2 }), "2 cards wait");
+  assert.equal(pillText({ ...idle, cards: 5 }), "5 cards for you");
+  assert.equal(pillText({ ...idle, cards: 1 }), "1 card for you");
   const setup = { title: "Connect GitHub", index: 1, total: 4, here: false };
   assert.equal(
     pillText({ ...idle, setup }),
@@ -522,7 +514,7 @@ test("the pill says the one thing that matters most now, in this order", () => {
     "not all is good yet",
   );
   assert.equal(pillText({ ...idle, setup: { ...setup, here: true } }), "Ask the agent");
-  assert.equal(pillText({ ...idle, setup, cards: 2 }), "2 cards wait");
+  assert.equal(pillText({ ...idle, setup, cards: 2 }), "2 cards for you");
   // Idle, it says so, and takes turns between a few ways of saying it.
   assert.equal(pillText(idle), IDLE_LINES[0]);
   assert.equal(pillText({ ...idle, idle: 1 }), IDLE_LINES[1]);
@@ -532,17 +524,6 @@ test("the pill says the one thing that matters most now, in this order", () => {
     IDLE_LINES.every((line) => !/^(Open|Show|Take)\b/.test(line)),
     "no command",
   );
-});
-
-test("a pill that holds the pile counts its cards, and names none", () => {
-  const idle = { approval: null, working: [], done: null, chat: false, cards: 0, idle: 0 };
-  const card = { title: "Add a fast error-rate alert", decide: true };
-  const pile = { ...idle, card, holdsPile: true };
-  assert.equal(pillText({ ...pile, cards: 5 }), "5 cards for you");
-  assert.equal(pillText({ ...pile, cards: 1 }), "1 card for you");
-  assert.equal(pillMore({ ...pile, cards: 5 }), 0, "the words have the count");
-  assert.equal(pillText({ ...pile, cards: 5, working: ["Listing alerts"] }), "Listing alerts");
-  assert.equal(pillText({ ...pile, card: null }), IDLE_LINES[0]);
 });
 
 test("a finished chat left with New stays answered for a while, and opens again in the small chat", () => {

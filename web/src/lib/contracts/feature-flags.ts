@@ -46,10 +46,6 @@ export const CORE_FLAGS = [
   // triage run is tied to the incident, its finding is stored on the incident and posted in the
   // Slack thread of the alert message. Remove once it is on for every organization.
   "alertInvestigation",
-  // Owner: rstagi. The new look of the cards of the project agent and of the setup: a paper for each
-  // type and a picture of the data. Off, each card looks as before. Remove once it is on for every
-  // organization.
-  "cardDeck",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

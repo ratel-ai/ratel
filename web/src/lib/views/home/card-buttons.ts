@@ -77,7 +77,10 @@ export function cardFace(
 export type AcceptWords = {
   /** The button: a verb and its thing, "Create alert"; null when the call has no short one. */
   verb: string | null;
-  /** Where the result goes or what happens next, never the button's words again; null for none. */
+  /**
+   * What happens next, never the button's words again; null for none. Not where the result goes: the
+   * page says that after the accept, with a link.
+   */
   next: string | null;
 };
 
@@ -106,22 +109,11 @@ export function acceptWords(call: {
     next:
       SERVED.has(done.thing) && AGENT_GETS[done.verb]
         ? (AGENT_GETS[done.verb] ?? null)
-        : !place
-          ? null
-          : done.verb === "Create" || done.verb === "Add"
-            ? `${NEW_IN}${place}.`
-            : done.verb === "Delete"
-              ? `It leaves ${place}.`
-              : `${SEEN_IN}${place}.`,
+        : place && done.verb === "Delete"
+          ? `It leaves ${place}.`
+          : null,
   };
 }
-
-/** The line of an accept says only where its result is, and nothing of what it does. */
-export const saysOnlyPlace = ({ next }: AcceptWords): boolean =>
-  next !== null && (next.startsWith(NEW_IN) || next.startsWith(SEEN_IN));
-
-const NEW_IN = "You find it in ";
-const SEEN_IN = "You see it in ";
 
 /** How the card was resolved, before "by <name>": "Handed off" for a fix's hand-off. */
 export function resolutionWord(
