@@ -51,7 +51,7 @@ complete trace. The mark is `sandbox_runs.answered_at` (migration 0171).
   in the free memory of the VM, each as large as the highest peak that the VM has seen, plus a
   reserve. The VM reports the figures with the logs of the run. With a figure missing (cgroup v1, a
   kernel before 5.19) the run holds its place until its container stopped. If the memory of the VM
-  still ends, the kernel ends a container that only stops first (`oom_score_adj`).
+  still ends, the kernel ends a container that answered before one that works (`oom_score_adj`).
 - **Who counts such a run:** the claim of a VM (as one of the 8, not of the 4), the idle rule and the
   sweep. `sandbox_concurrent_instances` does not.
 - **A container that does not stop:** the VM gets `draining`. It takes no new run, and goes when its

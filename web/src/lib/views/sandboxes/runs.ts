@@ -558,9 +558,9 @@ function runIn(
     timeoutS: run.timeoutS,
     onAnswer: async (memoryReport) => {
       // At most MAX_RUNS_PER_VM containers work after this one, and each can take its peak.
-      if (!fitsInVm(MAX_RUNS_PER_VM, memoryReport)) return false;
-      await deps.runs.markAnswered(run.id, deps.now());
-      return true;
+      if (fitsInVm(MAX_RUNS_PER_VM, memoryReport)) {
+        await deps.runs.markAnswered(run.id, deps.now());
+      }
     },
   });
 }

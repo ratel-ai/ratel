@@ -34,7 +34,7 @@ for (const config of [CONFIG, COMMAND_CONFIG] as RatelYaml[]) {
       secrets: {},
       request: {},
       timeoutS: 30,
-      onAnswer: async () => true,
+      onAnswer: async () => {},
     });
     assert.ok(provider.execs.length > 1);
     for (const { command } of provider.execs) {
@@ -139,18 +139,13 @@ for (const config of [CONFIG, COMMAND_CONFIG] as RatelYaml[]) {
 }
 
 /** The outcome of a run, its reports to `onAnswer`, and its commands. */
-async function answered(
-  script: Parameters<typeof scriptAgent>[1],
-  gives = true,
-  config: RatelYaml = CONFIG,
-) {
+async function answered(script: Parameters<typeof scriptAgent>[1], config: RatelYaml = CONFIG) {
   const reports: string[] = [];
   const { ran, commands } = await runIn(
     { memory: "available_kb 1", ...script },
     config,
     async (report) => {
       reports.push(report);
-      return gives;
     },
   );
   return { ran, reports, commands };
@@ -176,7 +171,7 @@ for (const [what, script, config] of [
   ["in command mode", {}, COMMAND_CONFIG],
 ] as Array<[string, Parameters<typeof scriptAgent>[1], RatelYaml]>) {
   test(`the caller hears of no answer of an agent ${what}`, async () => {
-    assert.deepEqual((await answered(script, true, config)).reports, []);
+    assert.deepEqual((await answered(script, config)).reports, []);
   });
 }
 
@@ -185,12 +180,14 @@ test("the memory of the VM is read only for a caller that asks for it", async ()
   assert.ok(!commands.some((command) => command.includes("MemAvailable")), commands.join("\n"));
 });
 
-test("a container that gave its place back is the first one that the kernel ends", async () => {
-  const first = (commands: string[]) => (commands.at(-1) ?? "").indexOf("oom_score_adj");
-  const gave = await answered({});
-  assert.ok(first(gave.commands) >= 0);
-  assert.ok(first(gave.commands) < (gave.commands.at(-1) ?? "").indexOf("docker stop"));
-  assert.equal(first((await answered({}, false)).commands), -1);
+test("a container that answered is the first one that the kernel ends, before its place is free", async () => {
+  const { commands } = await answered({});
+  const at = (text: string) => commands.findIndex((command) => command.includes(text));
+  // The command that puts it first is the one whose report comes before `onAnswer`.
+  assert.ok(at("oom_score_adj") >= 0);
+  assert.equal(at("oom_score_adj"), at("MemAvailable"));
+  assert.ok(at("oom_score_adj") < at("docker stop"));
+  assert.equal((await runIn({})).commands.join().includes("oom_score_adj"), false);
 });
 
 test("a caller that fails on the answer changes nothing of the run", async () => {
