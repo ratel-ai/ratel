@@ -1,13 +1,16 @@
 /* `/onboarding` with the look `deck` (`SetupPage`, `WelcomeCard`). The deck itself is in `deck.css`. */
 .setup-page {
-  --rail: 240px;
-  --edge: 32px;
+  container: setup-page / inline-size;
   display: flex;
   flex-direction: column;
   min-height: 100svh;
   overflow-x: clip;
   background: var(--ds-app);
   color: var(--ds-fg);
+}
+/* The page has the same room before and after a scroll bar comes, so no press moves the form. */
+:root:has(.setup-page) {
+  scrollbar-gutter: stable;
 }
 /* As high as the header of the Overview, with the mark where the menu will have it. */
 .setup-page-bar {
@@ -31,10 +34,13 @@
 }
 /*
  * The card stands where the Overview has it beside the menu. A smaller window gives that room to the
- * form, as long as the card and the form can stand side by side.
+ * form, as long as the card and the form can stand side by side: the deck needs 900px for that. The page
+ * is measured, not the window, because a scroll bar can take a part of the window.
  */
 .setup-page-body {
-  padding: 24px var(--edge) 32px clamp(var(--edge), 100vw - 900px - var(--edge), var(--rail) + var(--edge));
+  --rail: 240px;
+  --edge: 32px;
+  padding: 24px var(--edge) 32px clamp(var(--edge), 100cqw - 900px - var(--edge), var(--rail) + var(--edge));
 }
 .setup-page .card-deck-line h1 {
   flex: none;
@@ -46,7 +52,7 @@
 
 /* The page has no menu at its side, so the grain of the light goes to both edges of the window. */
 .setup-page .card-deck-light::after {
-  inset-inline: -100vw;
+  inset-inline: -100cqw;
 }
 
 /* The form -------------------------------------------------------------------------------------- */
@@ -114,11 +120,14 @@
   z-index: 21;
 }
 
-/* One column: the work is the form, so the card is lower and the first field shows with it. */
-@media (max-width: 963px) {
-  .setup-page {
+/* Here the deck is in one column with each edge. */
+@container setup-page (max-width: 931px) {
+  .setup-page-body {
     --edge: 16px;
   }
+}
+/* One column: the work is the form, so the card is lower and the first field shows with it. */
+@container deck (max-width: 899px) {
   .setup-page .card-deck-table {
     --card-h: min(calc(var(--card-w) * 1.42), 372px);
     row-gap: 36px;
