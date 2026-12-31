@@ -1,6 +1,7 @@
 import type { ParseResult } from "./ast";
 import type { RqlTableName, RqlType } from "./catalog";
 import { type CheckedSelect, checkQuery } from "./check";
+import { type RqlContentAccess, refuseWithheldContent } from "./content-access";
 import { RqlCompileError, type RqlError } from "./errors";
 import { guardText } from "./guard";
 import { RQL_LIMITS } from "./limits";
@@ -11,13 +12,19 @@ import { type RqlWindow, resolveWindow } from "./window";
 export interface RqlCompileOptions {
   /** The time the query runs at: the end of the default window. */
   now: Date;
+  /**
+   * What the query may read of captured text (`content-access.ts`). Each caller says it: there is no
+   * default, and a call that names none reads no captured text.
+   */
+  content: RqlContentAccess;
   /** The window the caller asks for. The default is the last `defaultWindowHours` before `now`. */
   window?: RqlWindow;
   /** The filter of the page the query runs under: rows whose trace matches (`page-filter.ts`). */
   filter?: RqlPageFilter;
   /**
    * A run of the console (a dashboard, Explore, an alert rule): the window can be up to
-   * `consoleMaxWindowDays`. Without it, up to `maxWindowDays`, as `run_rql` gives an agent.
+   * `consoleMaxWindowDays`. Without it, up to `maxWindowDays` and `agentWindowToleranceMinutes`, as
+   * `run_rql` gives an agent.
    */
   console?: boolean;
   /**
@@ -87,10 +94,12 @@ export async function compileQuery(
       options.now,
       options.window,
       options.console ? RQL_LIMITS.consoleMaxWindowDays : RQL_LIMITS.maxWindowDays,
+      options.console ? 0 : RQL_LIMITS.agentWindowToleranceMinutes,
     );
     const parsed = await parse(text);
     guardDepth(parsed);
-    const select = checkQuery(parsed, options.properties);
+    const select = checkQuery(parsed, options.properties, text);
+    refuseWithheldContent(select, options.properties, options.content);
     const limit = Math.min(select.limit ?? RQL_LIMITS.defaultLimit, RQL_LIMITS.maxLimit);
     return {
       ok: true,

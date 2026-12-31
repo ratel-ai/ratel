@@ -62,4 +62,6 @@ turn segmentation and every detector even with the switch off.
 - Configuration comes from what users choose to show and how they define tasks, intents and fixes,
   not from a category.
 - The `project_profile_overrides` table stays until a migration drops it, so no data is deleted.
-- A busy window reads its newest spans and says so. Medians keep at most 400 timings per step.
+- A busy window reads its newest spans and says so. One query over the whole window can fill
+  ClickHouse memory, so a light query first finds the time where the newest spans start, and the
+  full read begins there. Both have a memory limit. Medians keep at most 400 timings per step.

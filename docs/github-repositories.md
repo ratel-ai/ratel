@@ -157,12 +157,29 @@ For each pull request from the same repository, Ratel:
 
 1. reads what changed (the diff that `ratel push --ci` sent, else GitHub's comparison);
 2. picks the evals that the change touches. A file outside the agent's folder touches nothing, docs
-   touch nothing, and a change that Ratel cannot map runs every eval;
+   touch nothing, and a change that Ratel cannot map runs every eval. Only the evals of the
+   sandbox of the head commit's version count, and the evals with no sandbox. With none, the check
+   is skipped;
 3. runs each picked eval on the version before (the base commit's, else the newest of the default
-   branch) and after (the head commit's);
+   branch) and after (the head commit's). Both are versions of the same sandbox. With **Build on
+   Ratel**, it waits for the builds of all agents that the pull request touches;
 4. writes one comment on the pull request, updated in place: the verdict, the pass counts, up to 10
    changed cases with the reason of each eval, the tools that no eval tests, and a link to each
    comparison in Ratel.
+
+A check waits 30 minutes for the image of the head commit. Then it times out. This is normal when
+your workflow sends images only for some files (a `paths` filter). When the image comes later, the
+check starts again, if its commit is still the newest one of the pull request. A check that ended in
+another way does not start again.
+
+A run that names a sandbox and no version never uses code that is not merged. It takes the newest
+ready version of the default branch, or of a push that names no branch (`ratel push` without
+`--ci`). This is true for an eval run, `ratel run`, the API and the MCP tools. A version of a pull
+request or of another branch runs only in the check of its pull request, or when a run gives its id.
+The **Versions** tab marks it. It stays marked after the merge: the push to the default branch makes
+its own version. **Build on Ratel** builds a commit one time: when the default branch moves to the
+same commit (a fast-forward), its version becomes one of the default branch. Ratel knows the default
+branch from the linked repository. With no link, only the versions of pull requests are kept out.
 
 The comment holds names and scores only, never the content of a row or a trace. The checks of a
 sandbox are also in its **Pull requests** tab.
@@ -239,5 +256,9 @@ You can redeliver a delivery from there. Ratel handles each delivery id once.
   link keep their defaults (the default branch, on, `ratel.yaml`). No screen changes them yet.
 - A pull request of a simulated agent that needs no rebuild waits for a version of its head commit,
   and its before/after times out after 30 minutes.
+- A check compares the versions of one sandbox. When the head commit of a pull request makes images
+  for more than one sandbox, the check runs for the newest one with evals that the change
+  touches. When an image with no such eval is ready before the other image comes, the check is
+  skipped.
 - The before/after runs each picked eval with all its rows. It does not replay traces yet.
 - Ratel does not post a GitHub check run yet: the result is the pull request comment.

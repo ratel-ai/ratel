@@ -76,5 +76,7 @@ When the run is complete and its scores are right, pin it with \`evals_pin_basel
 
 Push the changed agent with \`ratel push\`, start a run with \`evals_start_run\`, and compare it with the baseline with \`evals_compare\`. Pin the new run only when it becomes the new reference.
 
+A run takes the newest ready version of the default branch. It never takes a version of a pull request (\`ratel push --ci\` on a pull request) by itself: give the id of that version as \`sandboxVersion\`. \`sandbox_list\` marks such a version with \`onlyById\`.
+
 When a tool result has \`personStep\`, relay that sentence to the person with its \`consoleUrl\`: only they can do it.
 `;

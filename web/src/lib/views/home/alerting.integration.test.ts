@@ -176,6 +176,7 @@ test("a removed widget reads nothing", async () => {
 
 test("a read that fails says so, on the page and to an agent", async () => {
   const data = await loadFocusedOverview({
+    content: "allowed",
     ...INPUT,
     layout: defaultLayout(WIDGET_CATALOG),
     db: db as ReturnType<typeof getDb>,
@@ -205,6 +206,7 @@ async function load(
 ) {
   queries = [];
   const data = await loadFocusedOverview({
+    content: "allowed",
     ...INPUT,
     layout,
     db: db as ReturnType<typeof getDb>,

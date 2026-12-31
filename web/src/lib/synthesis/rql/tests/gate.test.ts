@@ -18,7 +18,11 @@ import { idle } from "./test-support";
 
 const P = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-11-25T12:00:00.000Z");
-const SCOPE = { since: new Date(NOW.getTime() - 3_600_000), until: NOW };
+const SCOPE = {
+  content: "allowed" as const,
+  since: new Date(NOW.getTime() - 3_600_000),
+  until: NOW,
+};
 const NO_DB = {} as never;
 const query: SqlQuery = {
   version: QUERY_VERSION,

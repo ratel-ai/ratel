@@ -98,7 +98,7 @@ const BASE: FocusedReads = {
   addedAlerts: async () => [],
   alertRules: async () => ({ total: 0, on: 0, noData: 0 }),
   dashboards: async () => ({}),
-  context: async () => ({ split: null, suggestions: [], promptCacheHitRate: null }),
+  context: async () => ({ split: null, suggestions: [], promptCache: null }),
 };
 const ALWAYS = ["sdkLatestAt", "telemetry"];
 
@@ -114,6 +114,7 @@ async function load(over: Partial<FocusedReads> = {}, layout: OverviewLayout = D
     ]),
   ) as unknown as FocusedReads;
   const data = await loadFocusedOverview({
+    content: "allowed",
     project: PROJECT,
     organization: ORGANIZATION,
     window: 7,
@@ -172,6 +173,7 @@ function widgetLoaders(over: Partial<FocusedReads> = {}) {
     ]),
   ) as unknown as FocusedReads;
   const at = overviewAt({
+    content: "allowed",
     project: PROJECT,
     organization: ORGANIZATION,
     window: 7,

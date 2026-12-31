@@ -118,7 +118,7 @@ export interface AttentionInput {
   /** Description updates ready to apply; null when Quality is off or not on the plan. */
   pendingRewrites: { count: number; href: string } | null;
   /** Context heuristics from the SDK's token split, and the split they read. */
-  contextSuggestions: readonly Pick<Suggestion, "source" | "severity">[];
+  contextSuggestions: readonly Pick<Suggestion, "source" | "severity" | "growing">[];
   contextSplit: ContextSplit | null;
   /** The Panel the context rows open. */
   contextPeek: string;
@@ -361,7 +361,7 @@ function rewriteItem({ count, href }: { count: number; href: string }): Attentio
 /** Each context source's row: a few words, and the share it is about. */
 const CONTEXT_ROWS: Partial<Record<ContextSource, { waste: string; share: string }>> = {
   tools: { waste: "Tools never called", share: "Tools fill the prompt" },
-  history: { waste: "History re-read uncached", share: "History keeps growing" },
+  history: { waste: "History re-read uncached", share: "History fills the prompt" },
   skills: { waste: "Skills on every prompt", share: "Skills on every prompt" },
   memory: { waste: "Memory to review", share: "Memory to review" },
 };
@@ -372,7 +372,7 @@ const CONTEXT_ROWS: Partial<Record<ContextSource, { waste: string; share: string
  * the source's share of the context. Null without a split to read it from.
  */
 function contextItem(
-  suggestion: Pick<Suggestion, "source" | "severity">,
+  suggestion: Pick<Suggestion, "source" | "severity" | "growing">,
   split: ContextSplit | null,
   peek: string,
 ): AttentionItem | null {
@@ -384,10 +384,20 @@ function contextItem(
     key: `context:${suggestion.source}`,
     tone: suggestion.severity === "high" ? "warning" : "info",
     mark: "context",
-    title: waste ? words.waste : words.share,
+    // A phone hides the caption, so the title also says that the share is of a part.
+    title: waste?.partial
+      ? `Reported ${words.waste.charAt(0).toLowerCase()}${words.waste.slice(1)}`
+      : waste
+        ? words.waste
+        : suggestion.growing
+          ? "History keeps growing"
+          : words.share,
     subject: null,
     figure: waste
-      ? { value: formatSharePercent(waste.share), caption: `of ${row.label.toLowerCase()}` }
+      ? {
+          value: formatSharePercent(waste.share),
+          caption: `of ${waste.partial ? "reported " : ""}${row.label.toLowerCase()}`,
+        }
       : { value: formatSharePercent(row.share), caption: "of context" },
     target: { kind: "peek", peek },
   };

@@ -51,6 +51,7 @@ test("an OAuth session changes the layout, and get_overview and the web read the
   const read = await readOverviewLayout(PROJECT_ID, web);
   assert.ok(read.ok);
   const page = await loadFocusedOverview({
+    content: "allowed",
     project: PROJECT,
     organization: ORGANIZATION,
     window: 7,
@@ -215,6 +216,7 @@ test("the numbers are the web loader's, for both ranges", async () => {
   ] as const) {
     const overview = dataOf(await call("get_overview", { range }));
     const page = await loadFocusedOverview({
+      content: "allowed",
       project: PROJECT,
       organization: ORGANIZATION,
       window,

@@ -1,11 +1,6 @@
-import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
-import {
-  BatchSpanProcessor,
-  type ReadableSpan,
-  type SpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
+import type { ReadableSpan, SpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { type Config, getConfig } from "@/config";
-import { FilteredSpanProcessor, type RatelExportConfig } from "@/lib/platform/otel/ratel-export";
+import { type RatelExportConfig, selfTelemetryProcessors } from "@/lib/platform/otel/ratel-export";
 
 /**
  * Ratel's own MCP server as a customer of Ratel: each tool call is an `execute_tool` span
@@ -27,8 +22,6 @@ import { FilteredSpanProcessor, type RatelExportConfig } from "@/lib/platform/ot
 /** The tracer `traceMcpToolCall` makes its spans with; its scope is what this export selects on. */
 export const MCP_TOOL_TRACER = "ratel-cloud/mcp";
 
-const EXPORT_TIMEOUT_MS = 5_000;
-
 type ScopedSpan = Pick<ReadableSpan, "instrumentationScope">;
 
 /** Where MCP tool spans go and how they authenticate, or null unless both key and endpoint are set. */
@@ -43,17 +36,11 @@ export function resolveMcpExportConfig(
 /** The span processors that send MCP tool spans to their project: none without a key. */
 export function mcpExportProcessors(
   config: RatelExportConfig | null,
-  makeInner: (config: RatelExportConfig) => SpanProcessor = batchExport,
+  makeInner?: (config: RatelExportConfig) => SpanProcessor,
 ): SpanProcessor[] {
-  return config ? [new FilteredSpanProcessor(makeInner(config), isMcpToolSpan)] : [];
+  return selfTelemetryProcessors(config, isMcpToolSpan, makeInner);
 }
 
 export function isMcpToolSpan(span: ScopedSpan): boolean {
   return span.instrumentationScope?.name === MCP_TOOL_TRACER;
-}
-
-function batchExport(config: RatelExportConfig): SpanProcessor {
-  return new BatchSpanProcessor(new OTLPTraceExporter(config), {
-    exportTimeoutMillis: EXPORT_TIMEOUT_MS,
-  });
 }

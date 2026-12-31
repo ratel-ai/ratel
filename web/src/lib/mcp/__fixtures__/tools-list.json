@@ -1713,7 +1713,7 @@
   {
     "name": "get_cost_by_day",
     "title": "Cost and tokens per day",
-    "description": "Tokens and cost per day: the series of the home page and dashboards, so quote it for spend. For latency or single requests, use the span tools. runs counts distinct runs; modelCalls counts model calls. isLowerBound: unpricedCalls or tokenlessCalls above 0. costSplit: cacheReadCost, cacheWriteCost, uncachedInputCost, outputCost, unsplitCost; a null cache cost was not reported.",
+    "description": "Tokens and cost per day, as on the home page: quote it for spend. For latency or one request, use the span tools. runs: distinct runs; modelCalls: model calls. isLowerBound: unpricedCalls or tokenlessCalls above 0. costSplit: cacheReadCost, cacheWriteCost, uncachedInputCost, outputCost, unsplitCost; a null cache cost was not reported. historyUncachedReported: only calls that reported cache use.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5060,7 +5060,7 @@
   {
     "name": "pull_request_check_list",
     "title": "List pull request checks",
-    "description": "Use this tool to see the before/after checks of a project's pull requests. Each check is one head commit of a pull request: its state (waiting_image, running, done, skipped, timed_out, failed) and why, the evals the change touches with the reason of each, the tools no eval tests, and per eval the run before and after the change with the path of their comparison page. The newest first.",
+    "description": "Use this tool to see the before/after checks of a project's pull requests, newest first. Each head commit has its state (waiting_image, running, done, skipped, timed_out, failed) and why, the evals of its sandbox that the change touches with the reason of each, the tools no eval tests, and per eval both runs and their comparison page. A late image restarts a timed_out check of the newest commit.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

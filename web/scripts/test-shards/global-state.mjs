@@ -51,6 +51,8 @@ const SET_ON_LOAD = [
   /^Symbol\(ratel\.platform\.importedSourceIds\)$/,
   // src/lib/platform/clickhouse/readiness-state.ts
   /^Symbol\(ratel\.clickHouseReadiness\)$/,
+  // src/lib/contracts/self-telemetry.ts
+  /^Symbol\(ratel\.self-telemetry\.agent-text\)$/,
   // tslib
   /^__(extends|assign|rest|decorate|param|metadata|awaiter|generator|exportStar|createBinding|values|read|spread|spreadArrays|spreadArray|await|asyncGenerator|asyncDelegator|asyncValues|makeTemplateObject|importStar|importDefault|esDecorate|runInitializers|propKey|setFunctionName|classPrivateFieldGet|classPrivateFieldSet|classPrivateFieldIn|addDisposableResource|disposeResources|rewriteRelativeImportExtension)$/,
 ];

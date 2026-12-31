@@ -2,13 +2,24 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
 import { metricQuery } from "@/lib/contracts/query";
-import { seedScores, seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
+import { saveModelPrice } from "@/lib/ingest/model-pricing/store";
+import { loadStoredPropertyNames } from "@/lib/ingest/properties/store";
+import {
+  seedScores,
+  seedSpans,
+  seedTraceSummaries,
+} from "@/lib/platform/clickhouse/seed/test-support";
 import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import { writeClickHouse } from "@/lib/platform/clickhouse/write";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { metricSeams, runQuery } from "@/lib/synthesis/metrics/query";
+import {
+  repriceProjectModel,
+  repriceStored,
+  repriceUnpriced,
+} from "@/lib/synthesis/model-pricing/reprice";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
 import { createRqlGate, type RqlGate } from "@/lib/synthesis/rql/run";
 import {
@@ -306,7 +317,7 @@ test("the chart of a fire reads the form's metric on the alert path, by buckets 
   try {
     const form = metric("error_rate", "rate").form;
     assert.ok(form);
-    const series = await loadAlertSeries(PROJECT, form, chartFrame(5, now));
+    const series = await loadAlertSeries(PROJECT, form, chartFrame(5, now), db);
     assert.deepEqual(
       series
         ?.map(({ at, value }) => [at.toISOString(), value])
@@ -321,6 +332,80 @@ test("the chart of a fire reads the form's metric on the alert path, by buckets 
     useRql();
   }
 });
+
+for (const [mode, stored, reprice] of [
+  ["backfill:costs", null, () => repriceUnpriced(db)],
+  ["backfill:costs --reprice", "9.000000", () => repriceStored(db)],
+  [
+    "a saved price of the project",
+    "9.000000",
+    async () => {
+      const version = await saveModelPrice(PROJECT, "gpt-4o", { input: 3, output: 3 }, "u", db);
+      return repriceProjectModel(PROJECT, "gpt-4o", version, db);
+    },
+  ],
+] as const)
+  test(`${mode}: a corrected cost of an old trace changes no rule, sends nothing and opens no incident`, async () => {
+    now = new Date();
+    const old = new Date(now.getTime() - 30 * 86_400_000);
+    await testProcessClickHouse()?.client.command({ query: "TRUNCATE TABLE spans" });
+    await seedSpans([
+      {
+        id: "b0000000-0000-4000-8000-000000000001",
+        projectId: PROJECT,
+        traceId: "old",
+        spanId: "s1",
+        name: "chat",
+        kind: 1,
+        spanClass: "llm_call",
+        startedAt: old,
+        endedAt: old,
+        durationMs: 1,
+        statusCode: 2,
+        model: "gpt-4o",
+        inputTokens: 4_000_000,
+        outputTokens: 0,
+        costUsd: stored,
+        attributes: {},
+        receivedAt: old,
+      },
+    ]);
+    await seedTraceSummaries([
+      {
+        projectId: PROJECT,
+        traceId: "old",
+        startedAt: old,
+        durationMs: 1,
+        hasError: true,
+        inputTokens: 4_000_000,
+        outputTokens: 0,
+        costUsd: stored ?? "0",
+        spansMaxReceivedAt: old,
+        updatedAt: old,
+      },
+    ]);
+    const cost = await rule({ query: metric("cost", "sum"), threshold: 5, windowMinutes: 60 });
+    const errors = await rule({ windowMinutes: 60 });
+    const incidents = (await listIncidents(PROJECT, db)).length;
+    const { tick, notifier } = stepper();
+    await tick();
+    const states = async () => [
+      (await store.getAlertRule(PROJECT, cost, db))?.state,
+      (await store.getAlertRule(PROJECT, errors, db))?.state,
+    ];
+    const before = await states();
+
+    assert.equal((await reprice()).spans, 1);
+    now = new Date(Date.now() + 61_000);
+    await tick();
+    assert.deepEqual(await states(), before);
+    assert.deepEqual(notifier.notices, []);
+    const { rows } = await client.query<{ n: number }>(
+      "select count(*)::int as n from alert_events where notice is not null",
+    );
+    assert.equal(rows[0]?.n, 0);
+    assert.equal((await listIncidents(PROJECT, db)).length, incidents);
+  });
 
 test("a rule is not evaluated twice in one tick, nor while it is paused", async () => {
   const id = await rule();
@@ -608,6 +693,83 @@ test("an RQL rule fires over its threshold, resolves under it, and fails without
   assert.deepEqual([fixed?.state, fixed?.lastError, fixed?.lastValue], ["alerting", null, 2]);
 });
 
+test("a rule on captured text follows the project's content reading at each evaluation; any other rule runs", async () => {
+  const readContent = (on: boolean) =>
+    client.exec(
+      `insert into session_replay_settings (project_id, read_content) values ('${PROJECT}', ${on})
+       on conflict (project_id) do update set read_content = ${on}`,
+    );
+  await toolSpan();
+  await client.exec(`
+    insert into trace_property_keys (project_id, name, state, source, seen_count) values
+      ('${PROJECT}', 'app.plan', 'indexed', 'user', 1)`);
+  const count = (condition: string) => ({
+    ...DRAFT,
+    threshold: 0,
+    windowMinutes: 60 as const,
+    query: sqlWidgetQuery(`select count_if(${condition}) from events`),
+  });
+  const captured = await rule(count("attributes['gen_ai.tool.call.result'] like 'synthetic%'"));
+  const unindexed = await rule(count("coalesce(attributes['app.team'], 'none') = 'none'"));
+  const plain = await rule(
+    count("attributes['error.type'] = 'timeout' and attributes['app.plan'] = 'pro'"),
+  );
+  const read = async (id: string) => {
+    const found = await store.getAlertRule(PROJECT, id, db);
+    return [found?.state, found?.lastValue, found?.lastError];
+  };
+  const { tick, notifier } = stepper();
+  try {
+    await tick();
+    assert.deepEqual(await read(captured), ["alerting", 1, null]);
+    assert.deepEqual(await read(plain), ["alerting", 1, null]);
+    const sent = notifier.notices.length;
+
+    // Turned off: the rule says which setting is off, keeps its state and sends nothing.
+    await readContent(false);
+    await later(5);
+    await tick();
+    const [state, value, error] = await read(captured);
+    assert.deepEqual([state, value], ["alerting", 1]);
+    assert.match(String(error), /^Content reading is off in the settings of this project/);
+    assert.match(String((await read(unindexed))[2]), /Index app\.team as a trace property/);
+    assert.deepEqual(await read(plain), ["alerting", 1, null]);
+    assert.equal(notifier.notices.length, sent);
+
+    await readContent(true);
+    await later(5);
+    await tick();
+    assert.deepEqual(await read(captured), ["alerting", 1, null]);
+  } finally {
+    await client.exec("delete from session_replay_settings; delete from trace_property_keys");
+    await testProcessClickHouse()?.client.command({ query: "TRUNCATE TABLE spans" });
+  }
+});
+
+test("the chart of a fire on an indexed property draws with content reading off too", async () => {
+  const chart = () =>
+    loadAlertSeries(
+      PROJECT,
+      formOf(
+        metricQuery("trace_count", "count", { filters: { properties: { "app.plan": ["x"] } } }),
+      ),
+      chartFrame(5, now),
+      db,
+    );
+  await client.exec(`
+    insert into trace_property_keys (project_id, name, state, source, seen_count) values
+      ('${PROJECT}', 'app.plan', 'indexed', 'user', 1)`);
+  try {
+    assert.ok(await chart());
+    await client.exec(
+      `insert into session_replay_settings (project_id, read_content) values ('${PROJECT}', false)`,
+    );
+    assert.ok(await chart());
+  } finally {
+    await client.exec("delete from session_replay_settings; delete from trace_property_keys");
+  }
+});
+
 test("an RQL rule must give one row with one number: anything else is refused at save", async () => {
   const draft = (text: string) => ({ ...DRAFT, query: sqlWidgetQuery(text) });
   const refusals: [string, RegExp][] = [
@@ -689,6 +851,31 @@ async function trace(failed: boolean) {
   ]);
 }
 
+/** A failed tool span with its synthetic result and a key of the project's own. */
+function toolSpan() {
+  const at = new Date(now.getTime() - 60_000);
+  return seedSpans([
+    {
+      id: "b0000000-0000-4000-8000-000000000002",
+      projectId: PROJECT,
+      traceId: "tool",
+      spanId: "s1",
+      name: "execute_tool lookup",
+      kind: 1,
+      spanClass: "tool",
+      startedAt: at,
+      endedAt: at,
+      durationMs: 1,
+      statusCode: 2,
+      attributes: {
+        "error.type": "timeout",
+        "app.plan": "pro",
+        "gen_ai.tool.call.result": "synthetic result",
+      },
+    },
+  ]);
+}
+
 async function later(minutes: number) {
   now = new Date(now.getTime() + minutes * 60_000);
 }
@@ -706,6 +893,7 @@ function useRql() {
       observe: async () => {},
       organizationOf: async () => ORG,
     },
+    properties: (projectId) => loadStoredPropertyNames(projectId, db),
     alertGate: createRqlGate(1),
   });
 }
@@ -738,6 +926,7 @@ function change(input: Record<string, unknown>, over: Partial<AlertActionDeps> =
   return changeAlert(
     { projectId: PROJECT, ...input },
     {
+      content: "allowed",
       getSession: async () => ({ user: { id: "u", externalId: "ext" } }),
       findProjectScope: async (id) => ({ project: { id }, organization: { id: ORG } }),
       isRestricted: async () => false,

@@ -4,6 +4,7 @@ import type {
   SandboxBuildVm,
 } from "@/lib/contracts/sandbox-builder";
 import { getLogger } from "@/lib/platform/logger";
+import { buildOriginOf } from "@/lib/views/sandboxes/domain/origin";
 import { InProcessPushError } from "@/lib/views/sandboxes/push-api";
 import { createRecordingRedactor } from "../simulators/domain/redact";
 import type { BuildJobDeps, SandboxBuild } from "./build-ports";
@@ -139,7 +140,12 @@ async function buildWith(build: SandboxBuild, deps: BuildJobDeps): Promise<void>
                   );
                 }
                 const config = { ...version.config, name: sandboxName };
-                const pinned = { ...version, config };
+                const { branch = null, pullRequest, pullRequestTitle = null } = build;
+                const pinned = {
+                  ...version,
+                  config,
+                  origin: buildOriginOf({ branch, pullRequest, pullRequestTitle }),
+                };
                 const pushed = await pushVersion(projectId, pinned).catch((error: unknown) => {
                   // A version made before the failure is this build's: it is withdrawn below.
                   if (error instanceof InProcessPushError) inProcess = error.versionId;
