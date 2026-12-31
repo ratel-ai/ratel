@@ -289,7 +289,7 @@ Model overrides; unset, each job uses its own default.
 | `SANDBOX_DEPLOYMENT_ID` | `sandboxes.deploymentId` | unset | The label of each VM this deployment starts. The sweep deletes only VMs with this label, so deployments that share one VM service account do not delete the VMs of each other. Unset: a hash of the public URL, else of the base URL (`sandboxDeploymentId`). |
 | `SANDBOX_CALLBACK_URL` | `sandboxes.callbackUrl` | unset | The address at which an instance reaches this deployment; the public URL when unset. |
 | `SANDBOX_BUNDLE_DIR` | `sandboxes.bundleDir` | unset | The folder of the pushed bundles; a folder of the system's temporary folder when unset. |
-| `SANDBOX_CONCURRENT_INSTANCES` | `sandboxes.limits.sandbox_concurrent_instances` | `50` | Instances one project may run at once. |
+| `SANDBOX_CONCURRENT_INSTANCES` | `sandboxes.limits.sandbox_concurrent_instances` | `50` | Instances one project may run at once. An instance that answered and only stops can be left out. |
 | `SANDBOX_RUN_SECONDS` | `sandboxes.limits.sandbox_run_seconds` | `1800` | The longest run of one instance, in seconds. |
 | `SANDBOX_RUNS_PER_DAY` | `sandboxes.limits.sandbox_runs_per_day` | `5000` | Runs one project may start per day. |
 | `SANDBOX_VERSIONS_PER_DAY` | `sandboxes.limits.sandbox_versions_per_day` | `100` | Sandbox versions one project may push per day. |

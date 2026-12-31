@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 import type { RatelYaml } from "../domain/config";
+import { sandboxRuns } from "../schema";
 import {
   DEPLOYMENT,
   describeLocalDocker,
@@ -61,6 +62,13 @@ describeLocalDocker((e2e) => {
     const third = await t.run(command, { params: { model: EVIL_PARAM } });
     assert.equal(third.status, "completed", `${third.errorCode}: ${third.reason}`);
     assert.equal((third.response?.output as { agent: string } | undefined)?.agent, "e2e");
+
+    // The commands that read the memory work in a real VM: a small HTTP agent gives its place back.
+    const answered = await t.db
+      .select({ id: sandboxRuns.id, at: sandboxRuns.answeredAt })
+      .from(sandboxRuns);
+    const gave = answered.filter(({ at }: { at: Date | null }) => at !== null);
+    assert.deepEqual(gave.map(({ id }: { id: string }) => id).sort(), [first.id, second.id].sort());
 
     // No run container, volume or file stays in a run VM.
     for (const vmRef of new Set([first.instanceRef, third.instanceRef])) {

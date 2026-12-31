@@ -21,7 +21,8 @@ export type RunVm = {
   versionId: string;
   /** Null while the VM starts. */
   vmRef: string | null;
-  state: "starting" | "ready" | "deleted";
+  /** `draining`: it takes no new run, and goes when its last run ended. */
+  state: "starting" | "ready" | "draining" | "deleted";
   startedAt: Date;
   lastUsedAt: Date;
 };
@@ -31,13 +32,15 @@ export type VmClaim = {
   versionId: string;
   /** The run that gets the VM. */
   runId: string;
-  /** A VM takes at most this many active runs. */
+  /** A VM takes at most this many active runs that did not answer yet. */
   maxRuns: number;
+  /** A VM has at most this many active runs, with the ones that answered and only stop. */
+  maxContainers: number;
   /** A VM that started before this time takes no new run: its end at the provider is near. */
   startedAfter: Date;
   now: Date;
   /**
-   * What happens when each live VM of the version has `maxRuns` active runs: `start` starts one
+   * What happens when no live VM of the version has room for one more run: `start` starts one
    * more VM, `queue` starts none and answers {@link VmBusy}. An eval trial queues: all trials of a
    * version go to one VM, and a trial that finds it full starts later.
    */
@@ -79,14 +82,19 @@ export interface VmStore {
   touch(vmId: string, now: Date): Promise<void>;
   markDeleted(vmId: string, now: Date): Promise<void>;
   /**
+   * Makes a VM `draining`. True when a run other than `runId` is active on it. It takes the lock of
+   * `claim`, so a claim before it counts, and no claim gets the VM after it.
+   */
+  drain(vm: Pick<RunVm, "id" | "projectId">, runId: string): Promise<boolean>;
+  /**
    * Marks a VM deleted that the provider did not start: its row no longer counts in the budgets.
    * Only for a start with no VM at the provider. A VM that started keeps its unit.
    */
   markStartFailed(vmId: string, now: Date): Promise<void>;
   get(vmId: string): Promise<RunVm | null>;
   /**
-   * The VMs to delete: `ready` with no active run and not used since `idleSince`, and `starting`
-   * since before `startingSince` (their process ended).
+   * The VMs to delete: `ready` with no active run and not used since `idleSince`, `draining` with
+   * no active run, and `starting` since before `startingSince` (their process ended).
    */
   listIdle(idleSince: Date, startingSince: Date, limit: number): Promise<RunVm[]>;
   /**

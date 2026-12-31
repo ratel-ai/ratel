@@ -34,9 +34,10 @@ export type OpenRun = Pick<
 export interface RunStore {
   /**
    * Adds a `queued` run when its version is `ready` and `check` passes. `check` gets the active
-   * runs that the project has now and its runs of this UTC day. Two starts of a project at the same
-   * time do not see the same numbers. A retire of the version takes the same lock, so a start sees
-   * the version retired, or its run keeps the version.
+   * runs that the project has now, without the ones that only stop (`markAnswered`), and its runs
+   * of this UTC day. Two starts of a project at the same time do not see the same numbers. A retire
+   * of the version takes the same lock, so a start sees the version retired, or its run keeps the
+   * version.
    */
   create(
     run: NewRun,
@@ -63,6 +64,11 @@ export interface RunStore {
    * when the run was deleted.
    */
   markStarted(runId: string, instanceRef: string, now: Date): Promise<RunStatus | null>;
+  /**
+   * The agent of a `running` run answered, and its container only has to stop: the run gives its
+   * place on the VM back. It stays `running`.
+   */
+  markAnswered(runId: string, now: Date): Promise<void>;
   /** Ends a run that is `queued` or `running`. False when it has ended before. */
   finish(runId: string, outcome: RunOutcome, now: Date): Promise<boolean>;
   markUsageRecorded(runId: string, now: Date): Promise<void>;

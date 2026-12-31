@@ -39,6 +39,26 @@ organization do not run the server.
    `createProvider`), add it to `SANDBOX_PROVIDER` in `web/src/config.ts` and `web/.env.example`,
    and add a test of the choice to `tests/provider-from-env.test.ts`.
 
+## The place of a run on its VM
+
+A VM takes `MAX_RUNS_PER_VM` (4) runs that work, and has at most `MAX_CONTAINERS_PER_VM` (8)
+containers. An HTTP run gives its place back when its agent answered, not when its container
+stopped: a container that ignores SIGTERM stops only after `STOP_GRACE_S`. The run stays `running`
+until the container stopped, so its token still takes the last spans, and a run that ended has its
+complete trace. The mark is `sandbox_runs.answered_at` (migration 0171).
+
+- **Memory** (`domain/vm-memory.ts`): the run gives its place back only when 4 more containers fit
+  in the free memory of the VM, each as large as the highest peak that the VM has seen, plus a
+  reserve. The VM reports the figures with the logs of the run. With a figure missing (cgroup v1, a
+  kernel before 5.19) the run holds its place until its container stopped. If the memory of the VM
+  still ends, the kernel ends a container that only stops first (`oom_score_adj`).
+- **Who counts such a run:** the claim of a VM (as one of the 8, not of the 4), the idle rule and the
+  sweep. `sandbox_concurrent_instances` does not.
+- **A container that does not stop:** the VM gets `draining`. It takes no new run, and goes when its
+  last run ended (`retireVm`).
+- A run in command mode, a run whose agent can still work (a timeout, a cut answer), the smoke check
+  and the runs of an MCP server hold their place to the end.
+
 ## The agent config of a run
 
 A run's token (`rtl_run_…`, the `RATEL_API_KEY` of its container) also reads

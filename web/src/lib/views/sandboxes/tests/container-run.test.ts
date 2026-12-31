@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { runContainer } from "../container-run";
+import { type ContainerRunInput, runContainer } from "../container-run";
 import type { RatelYaml } from "../domain/config";
 import { MAX_RESPONSE_BYTES } from "../domain/contract";
 import { startVmSession } from "../vm-session";
@@ -34,6 +34,7 @@ for (const config of [CONFIG, COMMAND_CONFIG] as RatelYaml[]) {
       secrets: {},
       request: {},
       timeoutS: 30,
+      onAnswer: async () => true,
     });
     assert.ok(provider.execs.length > 1);
     for (const { command } of provider.execs) {
@@ -46,7 +47,11 @@ for (const config of [CONFIG, COMMAND_CONFIG] as RatelYaml[]) {
 
 // Live (RP-421): a VM from a saved snapshot is ready before Docker has loaded its images, so a
 // `docker run` right after the start tried a registry pull and failed.
-async function runIn(script: Parameters<typeof scriptAgent>[1], config: RatelYaml = CONFIG) {
+async function runIn(
+  script: Parameters<typeof scriptAgent>[1],
+  config: RatelYaml = CONFIG,
+  onAnswer?: ContainerRunInput["onAnswer"],
+) {
   const provider = createFakeProvider();
   scriptAgent(provider, script);
   const vm = await startVmSession(provider, {
@@ -65,6 +70,7 @@ async function runIn(script: Parameters<typeof scriptAgent>[1], config: RatelYam
     secrets: {},
     request: {},
     timeoutS: 30,
+    ...(onAnswer ? { onAnswer } : {}),
   });
   return { ran, commands: provider.execs.map((exec) => exec.command) };
 }
@@ -131,3 +137,66 @@ for (const config of [CONFIG, COMMAND_CONFIG] as RatelYaml[]) {
     assert.ok(removal > teardown.indexOf("docker stop"), teardown);
   });
 }
+
+/** The outcome of a run, its reports to `onAnswer`, and its commands. */
+async function answered(
+  script: Parameters<typeof scriptAgent>[1],
+  gives = true,
+  config: RatelYaml = CONFIG,
+) {
+  const reports: string[] = [];
+  const { ran, commands } = await runIn(
+    { memory: "available_kb 1", ...script },
+    config,
+    async (report) => {
+      reports.push(report);
+      return gives;
+    },
+  );
+  return { ran, reports, commands };
+}
+
+test("the caller hears of an answer, with the memory of the VM, also when the answer is an error", async () => {
+  assert.deepEqual((await answered({})).reports, ["available_kb 1"]);
+  const failed = await answered({ answer: { status: 500, body: "{}" } });
+  assert.equal(failed.ran.answer.ok, false);
+  assert.deepEqual(failed.reports, ["available_kb 1"]);
+});
+
+// Such an agent can still work and take more memory, or its container has ended already.
+for (const [what, script, config] of [
+  ["that did not answer in time", { answer: { curlExit: 28 } }, CONFIG],
+  ["that closed with no answer", { answer: { curlExit: 52 } }, CONFIG],
+  [
+    "whose answer is too large",
+    { answer: { status: 200, body: "x".repeat(MAX_RESPONSE_BYTES + 1) } },
+    CONFIG,
+  ],
+  ["that is not healthy", { health: "never" }, CONFIG],
+  ["in command mode", {}, COMMAND_CONFIG],
+] as Array<[string, Parameters<typeof scriptAgent>[1], RatelYaml]>) {
+  test(`the caller hears of no answer of an agent ${what}`, async () => {
+    assert.deepEqual((await answered(script, true, config)).reports, []);
+  });
+}
+
+test("the memory of the VM is read only for a caller that asks for it", async () => {
+  const { commands } = await runIn({});
+  assert.ok(!commands.some((command) => command.includes("MemAvailable")), commands.join("\n"));
+});
+
+test("a container that gave its place back is the first one that the kernel ends", async () => {
+  const first = (commands: string[]) => (commands.at(-1) ?? "").indexOf("oom_score_adj");
+  const gave = await answered({});
+  assert.ok(first(gave.commands) >= 0);
+  assert.ok(first(gave.commands) < (gave.commands.at(-1) ?? "").indexOf("docker stop"));
+  assert.equal(first((await answered({}, false)).commands), -1);
+});
+
+test("a caller that fails on the answer changes nothing of the run", async () => {
+  const { ran } = await runIn({}, CONFIG, async () => {
+    throw new Error("the database did not answer");
+  });
+  assert.equal(ran.answer.ok, true);
+  assert.equal(ran.cleaned, true);
+});

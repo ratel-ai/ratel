@@ -38,6 +38,14 @@ export type ContainerRunInput = {
   /** The `run-request`. */
   request: unknown;
   timeoutS: number;
+  /**
+   * Runs when the agent answered an HTTP run, before its container stops: from now on the container
+   * only waits for its end. It gets what the VM reports of its memory (`domain/vm-memory.ts`). True:
+   * the run gave its place back, so another container can start next to this one. A failure counts
+   * as false. It does not run when the agent can still work (a timeout, a cut answer), nor in
+   * command mode, where the container has ended at the answer.
+   */
+  onAnswer?: (memoryReport: string) => Promise<boolean>;
 };
 
 export type ContainerRun = {
@@ -76,6 +84,13 @@ export const STOP_GRACE_S = 5;
 const SHELL_LOG_BYTES = 256 * 1024;
 /** The VM sends at most this much of an answer: one byte more than the cap shows that it is over. */
 const ANSWER_BYTES = MAX_RESPONSE_BYTES + 1;
+/** The highest memory peak of each container that this VM ran, one on each line. */
+const PEAKS_FILE = "/tmp/ratel-peaks";
+/**
+ * A shell function: the cgroup folder of a process in a container. It prints nothing for a process
+ * that ended, and never the root: the root has the processes of the VM itself.
+ */
+const CGROUP_OF = `cgroup_of() { c=$(sed -n 's/^0:://p' "/proc/$1/cgroup"); [ "\${#c}" -gt 1 ] && echo "/sys/fs/cgroup$c"; }`;
 /** Exit codes of the health wait. */
 const STOPPED = 2;
 const NOTHING_LISTENS = 3;
@@ -114,6 +129,7 @@ export async function runContainer(vm: VmSession, input: ContainerRunInput): Pro
   let ran: Ran;
   let cleaned = false;
   let agentMayRun = false;
+  let gavePlace = false;
   try {
     const envBody = Buffer.from(env);
     await vm.writeSecretFile({ path: files.env, body: envBody, size: envBody.length });
@@ -125,6 +141,7 @@ export async function runContainer(vm: VmSession, input: ContainerRunInput): Pro
     } else {
       agentMayRun = true;
       ran = config.run?.mode === "command" ? await commandMode(vm, run) : await httpMode(vm, run);
+      if (ran.memoryReport !== undefined) gavePlace = await givesPlace(run, ran.memoryReport);
     }
   } catch (error) {
     if (!agentMayRun && error instanceof Error) {
@@ -132,7 +149,7 @@ export async function runContainer(vm: VmSession, input: ContainerRunInput): Pro
     }
     throw error;
   } finally {
-    cleaned = await clean(vm, run);
+    cleaned = await clean(vm, run, gavePlace);
   }
   return {
     answer: redactAnswer(ran.answer, hidden),
@@ -150,7 +167,13 @@ type Run = ContainerRunInput & {
   port: number;
   files: { env: string; request: string; exit: string; stderr: string };
 };
-type Ran = { answer: ContainerAnswer; durationMs: number; logs: string };
+type Ran = {
+  answer: ContainerAnswer;
+  durationMs: number;
+  logs: string;
+  /** Set when the agent answered and the caller has an `onAnswer`. */
+  memoryReport?: string;
+};
 
 async function httpMode(vm: VmSession, run: Run): Promise<Ran> {
   const { name, port, tag, timeoutS, files } = run;
@@ -213,7 +236,9 @@ async function httpMode(vm: VmSession, run: Run): Promise<Ran> {
   const cut = answered.stdout.lastIndexOf("\n");
   const status = Number(answered.stdout.slice(cut + 1).trim());
   const body = cut < 0 ? "" : answered.stdout.slice(0, cut);
-  return await ended(vm, run, judgeHttpAnswer(status, body), durationMs);
+  return await ended(vm, run, judgeHttpAnswer(status, body), durationMs, {
+    readMemory: run.onAnswer !== undefined,
+  });
 }
 
 /**
@@ -273,28 +298,67 @@ function healthFailure(exitCode: number | null, port: number): ContainerAnswer {
   return fail("no_health", `GET /ratel/health did not answer 200 in ${HEALTH_WAIT_S} s.`);
 }
 
-/** The end of an HTTP run: the logs of the container, read before it is removed. */
+/**
+ * The end of an HTTP run: the logs of the container, read before it is removed. With `readMemory`
+ * the same command also reports the memory of the VM, on stderr.
+ */
 async function ended(
   vm: VmSession,
   run: Run,
   answer: ContainerAnswer,
   durationMs: number,
+  { readMemory = false } = {},
 ): Promise<Ran> {
+  const report = readMemory
+    ? `; { ${memoryReportCommand(run.name)}; } 3>&2 2>/dev/null >&3; true`
+    : "";
   const logs = await vm.exec({
-    command: `docker logs ${run.name} 2>&1 | tail -c ${SHELL_LOG_BYTES}`,
+    command: `docker logs ${run.name} 2>&1 | tail -c ${SHELL_LOG_BYTES}${report}`,
     timeoutS: DOCKER_STEP_S,
   });
-  return { answer, durationMs, logs: logs.stdout };
+  const ran = { answer, durationMs, logs: logs.stdout };
+  return readMemory ? { ...ran, memoryReport: logs.stderr } : ran;
+}
+
+/**
+ * Prints the figures of `fitsInVm`. The kernel gives the peak of a container in cgroup v2 only
+ * (`memory.peak`, Linux 5.19): without it the figure is missing.
+ */
+function memoryReportCommand(name: string): string {
+  const root = "/sys/fs/cgroup";
+  return [
+    CGROUP_OF,
+    `pid_of() { docker inspect -f '{{.State.Pid}}' "$@"; }`,
+    `sed -n 's/^MemAvailable: *\\([0-9]*\\) kB$/available_kb \\1/p' /proc/meminfo`,
+    `if [ -f ${root}/memory.max ]; then echo "vm_limit $(cat ${root}/memory.max)"; echo "vm_used $(cat ${root}/memory.current)"; sed -n 's/^inactive_file /vm_cache /p' ${root}/memory.stat; fi`,
+    `own=$(cat "$(cgroup_of "$(pid_of ${name})")/memory.peak") && echo "own_peak $own"`,
+    `for pid in $(pid_of $(docker ps -q)); do cat "$(cgroup_of "$pid")/memory.peak"; done >> ${PEAKS_FILE}`,
+    `echo "highest_peak $(sort -n ${PEAKS_FILE} | tail -n 1)"`,
+  ].join("; ");
+}
+
+async function givesPlace(run: Run, memoryReport: string): Promise<boolean> {
+  try {
+    return (await run.onAnswer?.(memoryReport)) ?? false;
+  } catch (error) {
+    logger.warn({ err: error }, "place not given back");
+    return false;
+  }
 }
 
 /**
  * Stops the container ({@link STOP_GRACE_S}), then removes it with its anonymous volumes, and the
- * files. A failure is logged: the caller decides about the VM.
+ * files. A failure is logged: the caller decides about the VM. When the run gave its place back,
+ * its processes come first if the VM has no memory left: the kernel then ends this container, whose
+ * answer is known, and not the one that works in the place.
  */
-async function clean(vm: VmSession, run: Run): Promise<boolean> {
+async function clean(vm: VmSession, run: Run, gavePlace: boolean): Promise<boolean> {
+  const endFirst = gavePlace
+    ? `{ ${CGROUP_OF}; for pid in $(cat "$(cgroup_of "$(docker inspect -f '{{.State.Pid}}' ${run.name})")/cgroup.procs"); do echo 1000 > "/proc/$pid/oom_score_adj"; done; } 2>/dev/null; `
+    : "";
   try {
     const removed = await vm.exec({
-      command: `docker stop -t ${STOP_GRACE_S} ${run.name} >/dev/null 2>&1; docker rm -f -v ${run.name} >/dev/null 2>&1; rm -f ${run.files.env} ${run.files.request} ${run.files.exit} ${run.files.stderr}; true`,
+      command: `${endFirst}docker stop -t ${STOP_GRACE_S} ${run.name} >/dev/null 2>&1; docker rm -f -v ${run.name} >/dev/null 2>&1; rm -f ${run.files.env} ${run.files.request} ${run.files.exit} ${run.files.stderr}; true`,
       timeoutS: STOP_GRACE_S + DOCKER_STEP_S,
     });
     return removed.exitCode === 0;

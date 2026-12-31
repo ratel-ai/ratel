@@ -14,7 +14,9 @@ export function createDrizzleVmStore(db: Db): VmStore {
       return db.transaction(async (tx) => {
         // One claim of a project at a time, so the counts below are right.
         await lockProject(tx, claim.projectId);
-        const active = sql<number>`(select count(*) from ${sandboxRuns} where ${sandboxRuns.vmId} = ${sandboxVms.id} and ${sandboxRuns.status} in ('queued', 'running'))`;
+        const active = sql`${sandboxRuns.vmId} = ${sandboxVms.id} and ${sandboxRuns.status} in ('queued', 'running')`;
+        const containers = sql<number>`(select count(*) from ${sandboxRuns} where ${active})`;
+        const working = sql<number>`(select count(*) from ${sandboxRuns} where ${active} and ${sandboxRuns.answeredAt} is null)`;
         // A `starting` VM of a run has a run: the prepare and smoke VMs of a build have none. A
         // start older than its time budget ended with its process.
         const startingSince = new Date(claim.now.getTime() - VM_START_TIMEOUT_MS);
@@ -33,7 +35,7 @@ export function createDrizzleVmStore(db: Db): VmStore {
         const [warm] = await tx
           .select()
           .from(sandboxVms)
-          .where(and(live, lt(active, claim.maxRuns)))
+          .where(and(live, lt(working, claim.maxRuns), lt(containers, claim.maxContainers)))
           // A ready VM first, then the VM used last: the warmest.
           .orderBy(sql`${sandboxVms.state} = 'ready' desc`, desc(sandboxVms.lastUsedAt))
           .limit(1);
@@ -82,6 +84,28 @@ export function createDrizzleVmStore(db: Db): VmStore {
         .update(sandboxVms)
         .set({ state: "deleted", deletedAt: now })
         .where(and(eq(sandboxVms.id, vmId), ne(sandboxVms.state, "deleted")));
+    },
+
+    drain(vm, runId) {
+      return db.transaction(async (tx) => {
+        await lockProject(tx, vm.projectId);
+        await tx
+          .update(sandboxVms)
+          .set({ state: "draining" })
+          .where(and(eq(sandboxVms.id, vm.id), ne(sandboxVms.state, "deleted")));
+        const others = await tx
+          .select({ id: sandboxRuns.id })
+          .from(sandboxRuns)
+          .where(
+            and(
+              eq(sandboxRuns.vmId, vm.id),
+              inArray(sandboxRuns.status, ["queued", "running"]),
+              ne(sandboxRuns.id, runId),
+            ),
+          )
+          .limit(1);
+        return others.length > 0;
+      });
     },
 
     async markStartFailed(vmId, now) {
@@ -186,13 +210,14 @@ async function countedStart(
 }
 
 /**
- * `ready` with no active run and not used since `idleSince`, or `starting` since before
- * `startingSince`.
+ * `ready` with no active run and not used since `idleSince`, `draining` with no active run, or
+ * `starting` since before `startingSince`.
  */
 function idle(idleSince: Date, startingSince: Date) {
   const noActiveRun = sql`not exists (select 1 from ${sandboxRuns} where ${sandboxRuns.vmId} = ${sandboxVms.id} and ${sandboxRuns.status} in ('queued', 'running'))`;
   return or(
     and(eq(sandboxVms.state, "ready"), lt(sandboxVms.lastUsedAt, idleSince), noActiveRun),
+    and(eq(sandboxVms.state, "draining"), noActiveRun),
     and(eq(sandboxVms.state, "starting"), lt(sandboxVms.startedAt, startingSince)),
   );
 }

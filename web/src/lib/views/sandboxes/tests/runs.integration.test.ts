@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { drizzle } from "drizzle-orm/pglite";
 import { createInMemoryUsageLimits } from "@/lib/contracts/usage-limits.fake";
 import { hashApiKey } from "@/lib/platform/api-keys";
 import { authenticateApiKey } from "@/lib/platform/api-keys/authenticate";
 import { API_KEY_SCOPES } from "@/lib/platform/api-keys/scopes";
+import * as schema from "@/lib/platform/db/tables";
 import { sealSecret } from "@/lib/platform/sealed-secrets";
 import { createDrizzleBuildStore } from "../adapters/drizzle-build-store";
 import { createDrizzleRunStore } from "../adapters/drizzle-run-store";
@@ -27,6 +29,7 @@ import {
 import { START_STOPPED_MS, sweepRuns } from "../run-sweep";
 import { withRunTokens } from "../run-token";
 import {
+  MAX_CONTAINERS_PER_VM,
   MAX_RUNS_PER_VM,
   type RunDeps,
   type RunProgram,
@@ -671,6 +674,195 @@ test("a queued start does not start a second VM when the VM of the version is fu
     ).size,
     2,
   );
+});
+
+/** What a VM of 4 GB reports after the answer of a light agent, and of one of 700 MB. */
+const LIGHT = "available_kb 3400000\nown_peak 90000000\nhighest_peak 90000000";
+const HEAVY = "available_kb 1000000\nown_peak 734003200\nhighest_peak 734003200";
+
+/** Containers that stop only when the test says so. */
+function slowStop() {
+  const waiting = new Map<string, { end: () => void; fail: () => void }>();
+  return {
+    waiting,
+    stop: (name: string) =>
+      new Promise<void>((resolve, reject) => {
+        waiting.set(name, { end: resolve, fail: () => reject(new ProviderUnavailable()) });
+      }),
+    /** Waits until so many containers stop. */
+    async until(count: number) {
+      for (let i = 0; i < 500 && waiting.size < count; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      }
+      assert.equal(waiting.size, count);
+    },
+    endAll() {
+      for (const { end } of waiting.values()) end();
+    },
+  };
+}
+
+/** A version whose runs answer at once and then stop slowly. A message `hang` never answers. */
+async function answering(memory: string, over: Setup = {}) {
+  const stops = slowStop();
+  const t = await setup({ ...over, agent: { memory, stop: stops.stop } });
+  await t.makeReady();
+  const queued = async (message = "case", more: Partial<RunDeps> = {}) =>
+    t.start(more, { message }, { whenVmFull: "queue" });
+  /** Starts runs that answer, and waits until their containers stop. */
+  const stopping = async (count: number) => {
+    const before = stops.waiting.size;
+    const started = await Promise.all(Array.from({ length: count }, () => queued()));
+    await stops.until(before + count);
+    return started.flatMap((one) => (one.ok ? [one.run] : assert.fail(one.message)));
+  };
+  const hanging = (more: Partial<RunDeps> = {}) => {
+    const provider: SandboxProvider = {
+      ...t.provider,
+      exec: (vmRef, request) =>
+        request.command.includes("/ratel/run")
+          ? new Promise((resolve) => {
+              release = () => resolve(t.provider.exec(vmRef, request));
+            })
+          : t.provider.exec(vmRef, request),
+    };
+    let release = () => {};
+    return { started: queued("work", { provider, ...more }), answer: () => release() };
+  };
+  return { ...t, stops, queued, stopping, hanging };
+}
+
+test("a run gives its place back at the answer, and stays active until its container stopped", async () => {
+  const t = await answering(LIGHT);
+  const first = await t.stopping(MAX_RUNS_PER_VM);
+  for (const { id } of first) {
+    const run = await t.read(id);
+    assert.equal(run.status, "running", "a reader of a finished run gets the whole trace");
+    const token = t.envOf(run.instanceRef ?? "", id).RATEL_API_KEY ?? "";
+    assert.ok(await t.runs.findByTokenHash(hashApiKey(token)), "the last spans still arrive");
+  }
+  await t.stopping(MAX_CONTAINERS_PER_VM - MAX_RUNS_PER_VM);
+  const over = await t.queued();
+  assert.ok(!over.ok && over.reason === "vm_busy", "the containers of a VM have a limit too");
+  assert.equal(t.provider.starts.length, 1);
+  t.stops.endAll();
+  await t.settle();
+  for (const { id } of first) assert.equal((await t.read(id)).status, "completed");
+  assert.ok((await t.queued()).ok);
+});
+
+for (const [what, memory] of [
+  ["a heavy agent", HEAVY],
+  ["a VM that does not report its memory", ""],
+] as const) {
+  test(`a run of ${what} holds its place until its container stopped`, async () => {
+    const t = await answering(memory);
+    await t.stopping(MAX_RUNS_PER_VM);
+    const over = await t.queued();
+    assert.ok(!over.ok && over.reason === "vm_busy");
+    t.stops.endAll();
+    await t.settle();
+    assert.ok((await t.queued()).ok);
+  });
+}
+
+test("a run whose place cannot be given back still completes", async () => {
+  const t = await answering(LIGHT);
+  const runs = {
+    ...t.runs,
+    markAnswered: async () => {
+      throw new Error("the database did not answer");
+    },
+  };
+  const started = await t.queued("case", { runs });
+  assert.ok(started.ok);
+  await t.stops.until(1);
+  t.stops.endAll();
+  await t.settle();
+  assert.equal((await t.read(started.run.id)).status, "completed");
+});
+
+test("a VM with a container that stops is not idle", async () => {
+  const t = await answering(LIGHT);
+  await t.stopping(1);
+  t.wait(IDLE_MS + 1000);
+  // The run is not past its timeout and its grace.
+  await t.client.query("update sandbox_runs set started_at = $1", [t.deps.now()]);
+  assert.equal((await t.sweep()).deletedVms, 0);
+  t.stops.endAll();
+  await t.settle();
+  t.wait(IDLE_MS + 1000);
+  assert.equal((await t.sweep()).deletedVms, 1);
+});
+
+test("a run that answered does not count in the concurrency limit", async () => {
+  const t = await answering(LIGHT, { limits: { sandbox_concurrent_instances: 1 } });
+  await t.stopping(1);
+  assert.ok((await t.hanging().started).ok);
+  const refused = await t.queued();
+  assert.ok(!refused.ok && refused.reason === "limit_reached");
+});
+
+test("two processes that claim the last place of a VM at the same time: one gets it", async () => {
+  const t = await answering(LIGHT);
+  await t.stopping(MAX_RUNS_PER_VM);
+  await t.stopping(MAX_CONTAINERS_PER_VM - MAX_RUNS_PER_VM - 1);
+  const other = createDrizzleVmStore(drizzle(t.client, { schema }) as never);
+  const both = await Promise.all([t.hanging().started, t.hanging({ vms: other }).started]);
+  assert.equal(both.filter((one) => one.ok).length, 1);
+  assert.equal(t.provider.starts.length, 1);
+});
+
+test("a container that does not stop ends its VM only after the other runs of the VM", async () => {
+  const t = await answering(LIGHT);
+  const [first] = await t.stopping(1);
+  // This run got the place that the first one gave back.
+  const work = t.hanging();
+  const second = await work.started;
+  assert.ok(first && second.ok);
+  assert.equal(second.run.vmId, first.vmId);
+  t.stops.waiting.get(`run-${first.id}`)?.fail();
+  for (let i = 0; i < 100 && (await t.read(first.id)).status === "running"; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal((await t.read(first.id)).status, "completed");
+  const third = await t.queued();
+  assert.ok(third.ok);
+  assert.notEqual(third.run.vmId, first.vmId, "the VM takes no new run");
+  assert.equal((await t.sweep()).deletedVms, 0);
+  await t.stops.until(2);
+  work.answer();
+  await t.stops.until(3);
+  t.stops.endAll();
+  await t.settle();
+  assert.equal((await t.read(second.run.id)).status, "completed");
+  assert.equal((await t.sweep()).deletedVms, 1);
+  assert.equal((await t.vms.get(first.vmId ?? ""))?.state, "deleted");
+});
+
+test("a run whose process ended after its answer does not end the run that got its place", async () => {
+  const t = await answering(LIGHT);
+  // The stop of the first run never ends: its process is gone.
+  const [first] = await t.stopping(1);
+  assert.ok(first);
+  t.wait(5 * 60_000);
+  const work = t.hanging();
+  const second = await work.started;
+  assert.ok(second.ok);
+  assert.equal(second.run.vmId, first.vmId);
+  for (let i = 0; i < 100 && (await t.read(second.run.id)).status === "queued"; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.deepEqual(await t.sweep(), { endedRuns: 1, deletedVms: 0, sandboxRunErrors: 0 });
+  assert.equal((await t.read(first.id)).status, "timed_out");
+  work.answer();
+  await t.stops.until(2);
+  t.stops.waiting.get(`run-${second.run.id}`)?.end();
+  for (let i = 0; i < 100 && (await t.read(second.run.id)).status === "running"; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal((await t.read(second.run.id)).status, "completed");
+  assert.equal((await t.sweep()).deletedVms, 1);
 });
 
 test("a VM start that fails gives its unit of the daily budget back", async () => {
