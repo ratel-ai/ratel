@@ -141,10 +141,7 @@ export function createDrizzleRunStore(db: Db): RunStore {
     },
 
     async markAnswered(runId, now) {
-      await db
-        .update(sandboxRuns)
-        .set({ answeredAt: now })
-        .where(and(eq(sandboxRuns.id, runId), eq(sandboxRuns.status, "running")));
+      await db.update(sandboxRuns).set({ answeredAt: now }).where(eq(sandboxRuns.id, runId));
     },
 
     async finish(runId, outcome, now) {

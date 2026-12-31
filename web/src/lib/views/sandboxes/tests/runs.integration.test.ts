@@ -840,6 +840,70 @@ test("a container that does not stop ends its VM only after the other runs of th
   assert.equal((await t.vms.get(first.vmId ?? ""))?.state, "deleted");
 });
 
+test("a run that breaks ends its VM only after the other runs of the VM", async () => {
+  const t = await answering(LIGHT);
+  const [other] = await t.stopping(1);
+  const provider: SandboxProvider = {
+    ...t.provider,
+    exec: async (vmRef, request) => {
+      if (request.command.includes("/ratel/health")) throw new ProviderUnavailable();
+      return t.provider.exec(vmRef, request);
+    },
+  };
+  const broken = await t.queued("case", { provider });
+  assert.ok(other && broken.ok);
+  assert.equal(broken.run.vmId, other.vmId);
+  await t.stops.until(2);
+  t.stops.waiting.get(`run-${broken.run.id}`)?.end();
+  for (let i = 0; i < 100 && (await t.read(broken.run.id)).status !== "infra_error"; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal((await t.read(broken.run.id)).status, "infra_error");
+  assert.deepEqual(t.provider.deleted, []);
+  t.stops.endAll();
+  await t.settle();
+  assert.equal((await t.read(other.id)).status, "completed");
+  assert.equal((await t.sweep()).deletedVms, 1);
+});
+
+test("a VM that cannot be marked for its end is deleted at once, as its state is not known", async () => {
+  const t = await answering(LIGHT);
+  const drain = async () => {
+    throw new Error("the database did not answer");
+  };
+  const started = await t.queued("case", { vms: { ...t.vms, drain } });
+  assert.ok(started.ok);
+  await t.stops.until(1);
+  t.stops.waiting.get(`run-${started.run.id}`)?.fail();
+  await t.settle();
+  const run = await t.read(started.run.id);
+  assert.equal(run.status, "completed");
+  assert.deepEqual(t.provider.deleted, [run.instanceRef]);
+});
+
+test("a run that waits for a VM that takes no new run gets another one", async () => {
+  const t = await setup();
+  await t.makeReady();
+  // The start of the first VM never ends here.
+  const first = await t.start({ background: () => {} });
+  assert.ok(first.ok && first.run.vmId);
+  const vm = { id: first.run.vmId, projectId: PROJECT_ID };
+  let waits = 0;
+  const waiter = await t.start({
+    sleep: async () => {
+      waits += 1;
+      await t.vms.drain(vm, first.run.id);
+    },
+  });
+  assert.ok(waiter.ok);
+  assert.equal(waiter.run.vmId, vm.id);
+  await t.settle();
+  const run = await t.read(waiter.run.id);
+  assert.equal(run.status, "completed");
+  assert.notEqual(run.vmId, vm.id);
+  assert.equal(waits, 1, "it does not wait for the time of a start");
+});
+
 test("a run whose process ended after its answer does not end the run that got its place", async () => {
   const t = await answering(LIGHT);
   // The stop of the first run never ends: its process is gone.
