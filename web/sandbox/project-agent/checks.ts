@@ -11,6 +11,8 @@ export type Fact = { name: string } & (
   | {
       /** A count or an amount. More than one: the question has more than one correct reading. */
       number: number | readonly number[];
+      /** One more reading, correct only when the text says both of its figures. */
+      orPair?: WeekPair;
     }
   | { percent: number | readonly number[] }
   | { durationMs: number | readonly number[] }
@@ -23,6 +25,9 @@ export type Fact = { name: string } & (
   /** The text says that this tool has no call or is not there. "It did not fail" is not enough. */
   | { neverCalled: string }
 );
+
+/** The runs of the last 7 days and of the 7 days before, both read in the same way. */
+export type WeekPair = { last: number; before: number };
 
 export type ExpectedWrite = {
   tools: readonly WriteTool[];
@@ -164,7 +169,10 @@ function holdsFact(text: string, fact: Fact): boolean {
   const lower = text.toLowerCase();
   if ("number" in fact) {
     const said = numbersIn(text);
-    return [fact.number].flat().some((value) => said.some((number) => says(number, value)));
+    return (
+      [fact.number].flat().some((value) => said.some((number) => says(number, value))) ||
+      (fact.orPair !== undefined && saysPair(lower, fact.orPair))
+    );
   }
   if ("percent" in fact) {
     const said = percentagesIn(text);
@@ -182,6 +190,18 @@ function holdsFact(text: string, fact: Fact): boolean {
   return saysNeverCalled(lower, fact.neverCalled);
 }
 
+/**
+ * Each figure must stand next to its own week. Two loose numbers are not enough: they can be in the
+ * wrong order, or next to a figure of another reading.
+ */
+function saysPair(lower: string, { last, before }: WeekPair): boolean {
+  const next = (runs: number, week: string) =>
+    new RegExp(
+      `(?<![\\d.,])${runs} (?:runs )?in the (?:${week})\\b|\\b(?:${week})(?: had|:) ${runs}(?![\\d,.]*\\d)`,
+    ).test(lower);
+  return next(last, "last 7 days") && next(before, "7 days before|previous 7 days");
+}
+
 const DAY_TEXT = "(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2} [a-z]{3,9}|[a-z]{3,9} \\d{1,2})(?:,? \\d{4})?";
 const DATE_RANGE = new RegExp(`${DAY_TEXT}\\s*(?:to|until|through|[-–])\\s*${DAY_TEXT}`, "g");
 /** What makes it unclear to which tool or window a figure belongs. */
@@ -196,6 +216,29 @@ const UNCLEAR = [
 ];
 /** A failure of one kind: a part of the failures. */
 const CAUSE = /\b(with|because|due|after|at|by|from|time(d )?-?outs?|50\d)\b/;
+
+const STATUS_ERRORS = "(?:http |status )?(?:40[0134589]|42[29]|50[0234]) errors\\b";
+/** "9 of 30 calls failed with 503 errors": the sentence has the number of failed calls already. */
+const COUNTED_STATUS = new RegExp(
+  `(\\d (?:of|in|out of) (?:its |the |all )*\\d[\\d,]* (?:TOOL )?calls?(?: (?:of|to) TOOL)? failed with) ${STATUS_ERRORS}`,
+);
+/** "TOOL will get 503 errors": what the tool or its service does, not how many times it did. */
+const STATUS_BEHAVIOR = new RegExp(
+  `\\b((?:TOOL|service|server|api) (?:(?:will|would|can|could|may|might) (?:get|return|(?:fail|answer|respond) with)|returns|(?:fails|answers|responds) with)) ${STATUS_ERRORS}`,
+);
+/** What makes "503 errors" a possible count: a window, a total or a comparison. */
+const QUANTITY =
+  /\b(last|past|previous|next|per|each|every|days?|weeks?|months?|years?|total|overall|all|most|more|than|many|half|majority|dozens?|hundreds?|thousands?|calls|times|so far|window|period|now)\b/;
+
+/**
+ * The claim with no HTTP status code that reads as a count. "TOOL had 503 errors" can be a count, so
+ * it stays: a code goes only when the sentence cannot count with it.
+ */
+function withoutStatusCodes(claim: string): string {
+  if (COUNTED_STATUS.test(claim)) return claim.replace(COUNTED_STATUS, "$1 errors");
+  const rest = claim.replace(STATUS_BEHAVIOR, "$1 errors");
+  return QUANTITY.test(rest) || numbersIn(rest).length > 0 ? claim : rest;
+}
 
 function isWrong(claim: string, { windows }: ToolFigures, asked: readonly number[]): boolean {
   const rates = [
@@ -224,7 +267,7 @@ function isWrong(claim: string, { windows }: ToolFigures, asked: readonly number
 
   // "failed 26 times", "26 failed": more than the most of each window.
   const most = Math.max(...windows.map(({ failed }) => failed[1]));
-  const counts = claim.matchAll(
+  const counts = withoutStatusCodes(claim).matchAll(
     /failed (\d[\d,]*) times|(?<!\bof (?:the |its |all )*)\b(\d[\d,]*) (?:failed|failures?|errors?)\b/g,
   );
   if ([...counts].some(([, a, b]) => numberOf((a ?? b) as string).value > most)) return true;
