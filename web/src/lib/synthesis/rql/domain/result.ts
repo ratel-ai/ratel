@@ -48,13 +48,17 @@ export function readRowBytes(row: readonly unknown[]): number {
   return rowBytes(row);
 }
 
-/** The driver gives a 64-bit integer as a string; a Date becomes ISO 8601 text. */
+/**
+ * The driver gives a 64-bit integer as a string, and ClickHouse gives a computed boolean (a
+ * comparison is a `UInt8`) as 0 or 1; a Date becomes ISO 8601 text.
+ */
 function normalizeValue(value: unknown, type: RqlType | undefined): unknown {
   if (value === null || value === undefined) return null;
   if (value instanceof Date) return value.toISOString();
   if (type === "integer" || type === "number") {
     if (typeof value === "string" || typeof value === "bigint") return Number(value);
   }
+  if (type === "boolean" && typeof value === "number") return value !== 0;
   return value;
 }
 

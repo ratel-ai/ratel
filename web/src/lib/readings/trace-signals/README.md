@@ -87,7 +87,8 @@ Stored signals carry
 release resolves at its first miss instead of its second.
 
 **Run steps (ADR-0020).** One model of steps for every project, with no project
-kind. `run-steps/query.ts` reads a window's spans from ClickHouse (the newest 50,000 at most), and
+kind. `run-steps/query.ts` reads a window's spans from ClickHouse (the newest 50,000 at most:
+a light query finds where they start, the full read begins there, both with a memory limit), and
 `run-steps/fold.ts` folds them: a run is one turn (one trace's spans), its conversation counted per flow
 but not the unit; a step is
 any span, named as the Traces view names it (`ingest/otlp/step-kind.ts`); a span inside a model,

@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { z } from "zod";
 import { metricQuery } from "@/lib/contracts/query";
+import type { McpAuthContext } from "@/lib/mcp/auth";
 import {
   defaultOverviewDeps,
   type OverviewOperationDeps,
   overviewOperations,
   WIDGET_DATA,
 } from "@/lib/mcp/operations/overview";
+import { READ_ONLY_SCOPES } from "@/lib/platform/api-keys/scopes";
 import { PROJECT_ID } from "@/lib/readings/trace-signals/signals/integration-support";
 import { metricSeams } from "@/lib/synthesis/metrics/query";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
@@ -17,7 +19,7 @@ import {
   type RqlTestClickHouse,
 } from "@/lib/synthesis/rql/tests/clickhouse-support";
 import { createDashboard, deleteDashboard } from "@/lib/views/dashboards/store";
-import { formOf, formWidget } from "@/lib/views/dashboards/widget";
+import { formOf, formWidget, sqlWidgetQuery } from "@/lib/views/dashboards/widget";
 import { changeOverviewLayout, readOverviewLayout } from "@/lib/views/overview-layout/actions";
 import {
   dashboardItemId,
@@ -137,6 +139,7 @@ async function withBoard(over: Partial<OverviewOperationDeps> = {}) {
       gate: createRqlGate(),
       observe: async () => {},
     },
+    properties: async () => ({ indexed: [] }),
   });
   const made = await createDashboard(
     {
@@ -153,6 +156,39 @@ async function withBoard(over: Partial<OverviewOperationDeps> = {}) {
   const ref = { dashboardId: id, widgetId: "runs" };
   return { ...at, id, ref, entry: dashboardItemId(id, "runs") };
 }
+
+test("a dashboard widget follows the content access of the caller", async () => {
+  const { call, db } = await withBoard({ contentOptIn: async () => true });
+  const widget = (id: string, text: string) => ({
+    id,
+    title: id,
+    chart: "table" as const,
+    query: sqlWidgetQuery(text),
+    layout: { x: 0, y: 0, w: 6, h: 4 },
+  });
+  const made = await createDashboard(
+    {
+      projectId: PROJECT_ID,
+      name: "Content",
+      widgets: [
+        widget("captured", "select attributes['gen_ai.tool.call.result'] as result from events"),
+        widget("plain", "select attributes['gen_ai.tool.name'] as tool from events"),
+      ],
+      updatedBy: "ana",
+      updatedByName: "Ana",
+    },
+    db as never,
+  );
+  assert.ok(made);
+  const read = async (widgetId: string, auth: McpAuthContext) =>
+    JSON.stringify(
+      dataOf(await call("get_overview", { dashboardId: made.id, widgetId }, auth)).dashboardWidgets,
+    );
+  const readKey = { ...KEY, scopes: [...READ_ONLY_SCOPES] } as McpAuthContext;
+  assert.match(await read("captured", readKey), /content:read/);
+  assert.doesNotMatch(await read("plain", readKey), /content:read/);
+  assert.doesNotMatch(await read("captured", ANA), /content:read/);
+});
 
 test("a dashboard widget: added, moved and removed as on the web, with the client in the history", async () => {
   const { call, web, ref, entry } = await withBoard();

@@ -144,7 +144,7 @@ function projectSettings(project: string): Record<string, string> {
 }
 
 async function run(text: string, project = A): Promise<RqlRunResult> {
-  const compiled = await compileRql(text, { now: NOW, properties: "any" });
+  const compiled = await compileRql(text, { now: NOW, content: "allowed", properties: "any" });
   assert.ok(compiled.ok, JSON.stringify(compiled));
   return runRql(
     compiled,
@@ -273,7 +273,10 @@ test("through the executor, a wrong project key reads no row", async () => {
     password: "not the password",
     database: ch.rqlDatabase,
   });
-  const compiled = await compileRql("select count(*) from traces", { now: NOW });
+  const compiled = await compileRql("select count(*) from traces", {
+    now: NOW,
+    content: "allowed",
+  });
   assert.ok(compiled.ok);
   const none = await runRql(
     compiled,
@@ -295,7 +298,10 @@ test("a wrong login is rql_unavailable", async () => {
     { database: ch.rqlDatabase },
   );
   try {
-    const compiled = await compileRql("select count(*) from traces", { now: NOW });
+    const compiled = await compileRql("select count(*) from traces", {
+      now: NOW,
+      content: "allowed",
+    });
     assert.ok(compiled.ok);
     const result = await runRql(
       compiled,
@@ -325,11 +331,15 @@ for (const table of RQL_TABLES)
   });
 
 test("events joins a lookup only for a column that names it", async () => {
-  const compiled = await compileRql("select span_id, model from events", { now: NOW });
+  const compiled = await compileRql("select span_id, model from events", {
+    now: NOW,
+    content: "allowed",
+  });
   assert.ok(compiled.ok && compiled.query);
   assert.ok(!printClickHouse(compiled.query, 10).sql.includes("lookup_"));
   const tools = await compileRql("select span_id from events where contains(tools, 'x')", {
     now: NOW,
+    content: "allowed",
   });
   assert.ok(tools.ok && tools.query);
   const sql = printClickHouse(tools.query, 10).sql;

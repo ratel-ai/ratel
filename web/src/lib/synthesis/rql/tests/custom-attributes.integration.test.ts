@@ -48,6 +48,7 @@ test("a custom attribute is read with no index; a filter on it needs the index",
   const compile = async (text: string, options: Partial<RqlCompileOptions> = {}) =>
     compileRql(text, {
       now: NOW,
+      content: "allowed",
       properties: await loadStoredPropertyNames(PROJECT_ID, db),
       ...options,
     });

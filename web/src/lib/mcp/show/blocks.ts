@@ -31,6 +31,7 @@ import { metricOfForm } from "@/lib/views/dashboards/widget";
 import { mcpServerHref } from "@/lib/views/evals/paths";
 import type { NeedsYouSetup } from "@/lib/views/home/needs-you";
 import { percentChange, pointChange } from "@/lib/views/home/overview-model";
+import { stopsRun } from "@/lib/views/mcp-evals/domain/hosts";
 import type { ServerEvalView } from "@/lib/views/mcp-evals/service";
 import { traceHref } from "@/lib/views/scorers/paths";
 
@@ -889,7 +890,7 @@ async function resolveServer(
 ): Promise<{ block: ShownBlock; line: string }> {
   const result = await call("evals_server_get", { serverId: block.serverId });
   const server = ok(index, result) as unknown as ServerEvalView;
-  const refused = server.hosts.filter(({ state }) => state === "refused").length;
+  const refused = server.hosts.filter(stopsRun).length;
   const unset = server.secrets.filter(({ set }) => !set).length;
   const image = server.image.building
     ? "building"

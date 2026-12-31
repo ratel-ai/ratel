@@ -489,10 +489,14 @@ function decisionHints(config: Config): Hints {
   const name = decisionVendorName(config) ?? "openai";
   const vendor = DECISION_VENDORS[name];
   const own = config.decisions.baseUrl;
+  const vendorOwn = vendor.ownBaseUrl?.(config);
   const base =
     own ??
-    (name === "openai" ? (config.openai.baseUrl ?? OPENAI_DEFAULT_BASE_URL) : vendor.baseUrl);
-  const address = base ? (own ? `DECISION_BASE_URL=${shown(base)}` : shown(base)) : undefined;
+    (name === "openai"
+      ? (config.openai.baseUrl ?? OPENAI_DEFAULT_BASE_URL)
+      : (vendorOwn ?? vendor.baseUrl));
+  const setting = own ? "DECISION_BASE_URL=" : vendorOwn ? "SAGE_BASE_URL=" : "";
+  const address = base ? `${setting}${shown(base)}` : undefined;
   return {
     label: name === "custom" ? "the System One server" : vendor.label,
     key: config.decisions.apiKey ? "DECISION_API_KEY" : DECISION_KEYS[name],

@@ -118,7 +118,7 @@ async function renderExplorePage(
   const panels = decoded?.ok && !problem ? decoded.panels : [];
   const [results, { facets, scorers, properties, usage, taskNames }, dashboards] =
     await Promise.all([
-      loadWidgets(projectId, panels, { ...range, filter: filters }),
+      loadWidgets(projectId, panels, { ...range, filter: filters, content: "allowed" }),
       loadWidgetForm(projectId, range),
       loadOrFallback({
         operation: "explore_dashboards",

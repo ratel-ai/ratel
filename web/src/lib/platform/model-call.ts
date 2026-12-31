@@ -7,7 +7,12 @@ import {
   trace,
 } from "@opentelemetry/api";
 import { composition } from "@/lib/composition/ports";
-import { isSelfTelemetryProject, MODEL_CALL_TRACER } from "@/lib/contracts/self-telemetry";
+import {
+  isSelfTelemetryProject,
+  MODEL_CALL_TRACER,
+  type SubjectIds,
+  setSpanSubject,
+} from "@/lib/contracts/self-telemetry";
 import type {
   ModelCallMeta,
   ModelCallRecord,
@@ -278,6 +283,9 @@ export function setModelCallTracer(next: Tracer | null): () => void {
  * Content (RC-721): a call site may offer its prompt and answer with
  * `content` (`anthropicContent(request)`). They ride the span of every
  * Ratel-paid call, capped per attribute (lib/platform/model-call-content.ts).
+ * The span also knows, in this process only, whose text it holds (the ids of
+ * the call and of its log context): an edition may keep the text of some
+ * organizations out of the export (lib/platform/otel/text-guard.ts).
  */
 
 function addContent<T>(
@@ -305,11 +313,16 @@ function operationOf(_provider: ModelProvider): "chat" | "embeddings" {
 function startModelCallSpan(meta: ModelCallMeta, startTime?: number): Span | undefined {
   try {
     if (meta.payer !== "ratel") return undefined;
-    const projectId = meta.projectId ?? currentLogContext().project_id ?? null;
+    const context = currentLogContext();
+    const projectId = meta.projectId ?? context.project_id ?? null;
     if (isSelfTelemetryProject(projectId)) return undefined;
+    const subject: SubjectIds[] = [
+      meta,
+      { organizationId: context.org_id, projectId: context.project_id },
+    ];
     const operation = operationOf(meta.provider);
     const tracer = tracerOverride ?? trace.getTracer(MODEL_CALL_TRACER);
-    return tracer.startSpan(
+    const span = tracer.startSpan(
       `${operation} ${meta.model}`,
       {
         kind: SpanKind.CLIENT,
@@ -321,8 +334,10 @@ function startModelCallSpan(meta: ModelCallMeta, startTime?: number): Span | und
           "gen_ai.agent.name": meta.feature,
         },
       },
-      agentRunParent(tracer),
+      agentRunParent(tracer, subject),
     );
+    setSpanSubject(span, ...subject);
+    return span;
   } catch {
     // A tracing failure is not the call's failure.
     return undefined;
