@@ -12,7 +12,6 @@ import {
   runContainer,
 } from "./container-run";
 import { secretNamesOf } from "./domain/config";
-import { placesFor } from "./domain/places";
 import {
   buildRunRequest,
   MAX_REQUEST_BYTES,
@@ -61,8 +60,6 @@ export type RunDeps = {
   /** The address at which a container reaches this deployment. */
   callbackUrl: () => string;
   now: () => Date;
-  /** The most runs that a VM takes at the same time (`SANDBOX_RUNS_PER_VM`). */
-  runsPerVm: number;
   /** Runs the long part of a run after the start returns. It must not throw. */
   background: (work: () => Promise<void>) => void;
   /** Waits between two reads of a VM that starts. Default: a timer. */
@@ -129,6 +126,8 @@ type RefusalReason =
   | "invalid"
   | "vm_busy";
 
+/** A VM takes at most this many runs at the same time. */
+export const MAX_RUNS_PER_VM = 4;
 /** The provider deletes a run VM after this time, if the sweep does not. */
 export const VM_TTL_S = 2 * 60 * 60;
 /** A VM takes no new run in the last part of its life: the longest run must end before its TTL. */
@@ -222,7 +221,7 @@ export async function startRun(
     projectId,
     versionId: program?.vmKey ?? versionId,
     runId,
-    maxRuns: deps.runsPerVm,
+    maxRuns: MAX_RUNS_PER_VM,
     startedAfter: new Date(now.getTime() - VM_CLAIM_MAX_AGE_S * 1000),
     now,
     whenFull: options.whenVmFull ?? "start",
@@ -365,7 +364,6 @@ async function executeRun(launch: Launch, provider: SandboxProvider, deps: RunDe
       { attributes },
     );
     const finishedAt = deps.now();
-    await deps.vms.recordPlaces(held.vm.id, placesFor(ran.usage));
     if (await deps.runs.finish(run.id, outcomeOf(ran), finishedAt)) {
       const time = { id: run.id, durationMs: ran.durationMs, startedAt, finishedAt };
       await recordUsage(time, subject, deps);

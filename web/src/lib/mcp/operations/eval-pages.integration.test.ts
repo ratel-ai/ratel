@@ -60,7 +60,6 @@ async function setup(readable = true) {
     library: fakeLibrary(),
     experiments: createDrizzleExperimentStore(db),
     sandboxes: {
-      places: async () => 4,
       enabled: async () => true,
       listVersions: async () => [VERSION],
       getVersion: async (_, id) => (id === VERSION.id ? VERSION : null),

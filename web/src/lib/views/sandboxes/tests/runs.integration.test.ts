@@ -12,7 +12,6 @@ import { createDrizzleSecretStore } from "../adapters/drizzle-secret-store";
 import { createDrizzleVersionStore } from "../adapters/drizzle-version-store";
 import { createDrizzleVmStore } from "../adapters/drizzle-vm-store";
 import type { RatelYaml } from "../domain/config";
-import { FIRST_PLACES, MAX_PLACES } from "../domain/places";
 import { runView, sandboxRunSchema, sandboxRunView } from "../domain/run";
 import {
   type ExecRequest,
@@ -27,7 +26,13 @@ import {
 } from "../ports/sandbox-provider";
 import { START_STOPPED_MS, sweepRuns } from "../run-sweep";
 import { withRunTokens } from "../run-token";
-import { type RunDeps, type RunProgram, type StartRunOptions, startRun } from "../runs";
+import {
+  MAX_RUNS_PER_VM,
+  type RunDeps,
+  type RunProgram,
+  type StartRunOptions,
+  startRun,
+} from "../runs";
 import { type AgentScript, scriptAgent } from "./fake-agent";
 import { createFakeProvider, type FakeVm } from "./fake-provider";
 import {
@@ -115,7 +120,6 @@ async function setup(over: Setup = {}) {
     secrets,
     provider,
     limits,
-    runsPerVm: MAX_PLACES,
     sealingKey: () => ({ ok: true, key: KEY }),
     callbackUrl: () => over.callbackUrl ?? "https://ratel.example",
     now: () => new Date(clock),
@@ -648,13 +652,13 @@ test("a queued start does not start a second VM when the VM of the version is fu
   const queued = () => t.start({}, { message: "case" }, { whenVmFull: "queue" });
   const started = await Promise.all([queued(), queued(), queued(), queued(), queued()]);
   const busy = started.filter((one) => !one.ok);
-  assert.equal(started.filter((one) => one.ok).length, FIRST_PLACES);
+  assert.equal(started.filter((one) => one.ok).length, MAX_RUNS_PER_VM);
   assert.equal(busy.length, 1);
   assert.ok(!busy[0]?.ok && busy[0]?.reason === "vm_busy");
   assert.equal(t.provider.starts.length, 1);
   assert.equal(
     (await t.runs.list(PROJECT_ID, 10)).length,
-    FIRST_PLACES,
+    MAX_RUNS_PER_VM,
     "the busy run is not kept",
   );
   // A start that is not queued still gets a second VM, as before.
@@ -667,47 +671,6 @@ test("a queued start does not start a second VM when the VM of the version is fu
     ).size,
     2,
   );
-});
-
-/** Ends `count` runs one after the other, then starts 20 at the same time that do not end. */
-async function placesAfter(count: number, agent: AgentScript, deps: Partial<RunDeps> = {}) {
-  let hang = false;
-  const answer = () => (hang ? ("hang" as const) : { status: 200, body: JSON.stringify(RESPONSE) });
-  const t = await setup({ agent: { ...agent, answer } });
-  await t.makeReady();
-  for (let index = 0; index < count; index += 1) await t.ran(deps);
-  hang = true;
-  const queued = () => t.start(deps, { message: "case" }, { whenVmFull: "queue" });
-  const started = await Promise.all(Array.from({ length: 20 }, queued));
-  for (const one of started) assert.ok(one.ok || one.reason === "vm_busy");
-  assert.equal(t.provider.starts.length, 1, "one VM");
-  return started.filter((one) => one.ok).length;
-}
-
-test("a VM of light runs gets one more place for each run that ended, up to the most", async () => {
-  // 60 MB, and no CPU to speak of.
-  const light = { usage: { memoryMb: 60, cpuMs: 0.001 } };
-  assert.equal(await placesAfter(1, light), FIRST_PLACES);
-  assert.equal(await placesAfter(6, light), 6);
-  assert.equal(await placesAfter(18, light), MAX_PLACES);
-  assert.equal(await placesAfter(18, light, { runsPerVm: 8 }), 8);
-});
-
-test("a VM keeps its first places when its runs are heavy, or when it cannot tell", async () => {
-  assert.equal(await placesAfter(8, { usage: { memoryMb: 500, cpuMs: 0.001 } }), FIRST_PLACES);
-  assert.equal(await placesAfter(8, {}), FIRST_PLACES);
-});
-
-test("one heavy run after light ones lowers the places of its VM", async () => {
-  const usage = { memoryMb: 60, cpuMs: 0.001 };
-  const t = await setup({ agent: { usage } });
-  await t.makeReady();
-  for (let index = 0; index < 9; index += 1) {
-    usage.memoryMb = index === 5 ? 400 : 60;
-    await t.ran();
-  }
-  const vms = await t.client.query<{ places: number }>("select places from sandbox_vms");
-  assert.deepEqual(vms.rows, [{ places: 5 }]);
 });
 
 test("a VM start that fails gives its unit of the daily budget back", async () => {

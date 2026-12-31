@@ -31,7 +31,7 @@ export type VmClaim = {
   versionId: string;
   /** The run that gets the VM. */
   runId: string;
-  /** A VM takes at most this many active runs, whatever its runs use. */
+  /** A VM takes at most this many active runs. */
   maxRuns: number;
   /** A VM that started before this time takes no new run: its end at the provider is near. */
   startedAfter: Date;
@@ -49,8 +49,7 @@ export type VmBusy = { ok: false; busy: true };
 
 /**
  * The VMs of the projects. Each run VM of a version takes a few runs at the same time while it is
- * warm, also while it starts: `FIRST_PLACES`, then one more for each run that ended, up to the
- * lowest number of `recordPlaces`. Each VM start of each purpose (prepare, smoke, run) has a row, and the
+ * warm, also while it starts. Each VM start of each purpose (prepare, smoke, run) has a row, and the
  * rows are the VM starts of the budgets of `vm-starts.ts`. A row counts from its insert. When the
  * provider does not start the VM, `markStartFailed` gives the unit back.
  */
@@ -76,12 +75,8 @@ export interface VmStore {
     check: (starts: VmStartCounts) => Promise<UsageCheck>,
   ): Promise<{ ok: true; vm: RunVm } | UsageRefusal>;
   markReady(vmId: string, vmRef: string, now: Date): Promise<void>;
-  /** The runs that the live VM of the version takes at the same time now. */
-  places(projectId: string, versionId: string, maxRuns: number): Promise<number>;
   /** The end of a run on the VM. */
   touch(vmId: string, now: Date): Promise<void>;
-  /** How many runs like one that ended fit in the VM. The VM keeps the lowest number. */
-  recordPlaces(vmId: string, places: number): Promise<void>;
   markDeleted(vmId: string, now: Date): Promise<void>;
   /**
    * Marks a VM deleted that the provider did not start: its row no longer counts in the budgets.

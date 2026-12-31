@@ -21,7 +21,6 @@ import { CONFIG_DEFAULTS as D } from "@/config-defaults";
 import type { CoreFlag } from "@/lib/contracts/feature-flags";
 import { SANDBOX_HARD_LIMITS as HARD } from "@/lib/contracts/usage-limits";
 import { featureVariable, MODEL_FEATURES } from "@/lib/readings/models/features";
-import { MAX_PLACES } from "@/lib/views/sandboxes/domain/places";
 
 type Env = Readonly<Record<string, string | undefined>>;
 type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
@@ -1099,17 +1098,6 @@ export const CONFIG_SCHEMA = schema({
      * version that no eval and no run holds, and deletes its snapshot (`snapshot-sweep.ts`).
      */
     keepVersions: setting("SANDBOX_KEEP_VERSIONS", positiveCount, D.sandboxes.keepVersions),
-    /**
-     * The most runs that one VM takes at the same time. A VM starts with 4 places. It gets one more
-     * for each run that ended, while twice as many runs like the largest one so far fit in its memory
-     * and in its CPUs. So up to this many trials of a sandbox version call its model and its tools at
-     * the same time. 4: the places do not grow. At most 16.
-     */
-    runsPerVm: setting(
-      "SANDBOX_RUNS_PER_VM",
-      positiveCount.transform((value) => Math.min(value, MAX_PLACES)),
-      D.sandboxes.runsPerVm,
-    ),
     /**
      * Lets evals of MCP servers run on `local-docker`, which applies no network policy to a VM:
      * only the gateway of each server container closes its network. For development and proof only.

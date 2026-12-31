@@ -59,7 +59,6 @@ async function setup(over: Setup = {}) {
     library: fakeLibrary(),
     experiments: createDrizzleExperimentStore(db),
     sandboxes: {
-      places: async () => 4,
       enabled: async () => true,
       listVersions: async () => [VERSION],
       getVersion: async () => VERSION,

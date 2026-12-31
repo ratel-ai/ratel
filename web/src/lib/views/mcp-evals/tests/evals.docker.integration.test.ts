@@ -19,7 +19,6 @@ import { createDrizzleVersionStore } from "../../sandboxes/adapters/drizzle-vers
 import { createDrizzleVmStore } from "../../sandboxes/adapters/drizzle-vm-store";
 import { createLocalBundleStore } from "../../sandboxes/adapters/local-bundle-store";
 import { createLocalDockerProvider } from "../../sandboxes/adapters/local-docker-provider";
-import { MAX_PLACES } from "../../sandboxes/domain/places";
 import { serverSandboxName } from "../../sandboxes/domain/server-image";
 import { type ImageBuildDeps, runImageBuild } from "../../sandboxes/image-build-job";
 import type { SandboxProvider } from "../../sandboxes/ports/sandbox-provider";
@@ -87,7 +86,6 @@ describe("evals of direct calls, end to end", {
       secrets: t.deps.secrets,
       provider,
       limits,
-      runsPerVm: MAX_PLACES,
       sealingKey: () => ({ ok: true, key: KEY }),
       callbackUrl: () => "https://ratel.example.com",
       now: () => new Date(),

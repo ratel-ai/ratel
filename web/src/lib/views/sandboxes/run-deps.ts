@@ -34,7 +34,6 @@ export function runDeps(
     sealingKey: () => sealedSecretsKey(),
     callbackUrl: () => getConfig().sandboxes.callbackUrl ?? publicBaseUrl(),
     now: () => new Date(),
-    runsPerVm: getConfig().sandboxes.runsPerVm,
     background,
   };
 }

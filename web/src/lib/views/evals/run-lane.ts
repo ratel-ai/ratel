@@ -15,19 +15,18 @@ export type EvalRunsLaneDeps = {
   step: (run: OpenRun, deadline: Date) => Promise<boolean>;
   onError: (run: OpenRun, error: unknown) => void;
   now: () => number;
-  /** The runs of one project that a process steps at the same time. */
-  runsPerProject: number;
 };
 
 /**
- * The loops of one process that take the first run of a project. A loop steps one run at a time. A
- * project with more open runs takes more loops, up to its limit, but only from the
- * `runsPerProject - 1` extra ones that all projects share. So a slow judge holds the runs of its own
- * project only, and these loops go on with the other projects.
+ * The loops of one process that take the first run of a project. A loop steps one run at a time. So
+ * projects with slow judges hold these loops only when there are as many of them.
  */
 export const EVAL_RUN_LOOPS = 4;
-/** The runs of one project that a process steps at the same time. */
-export const RUNS_PER_PROJECT = 2;
+/**
+ * One more loop, which all projects share: it steps a second run of a project. So a slow judge of
+ * one run does not hold the other runs of its project.
+ */
+const SECOND_RUN_LOOPS = 1;
 /** The open runs that one pass of a loop reads. */
 const LIMIT = 50;
 /** A pass takes no more runs and no more trials after this: a stop of the process waits for it. */
@@ -40,15 +39,13 @@ const REST_AFTER_FAILURE_MS = 60_000;
 export function evalRunsLane(deps: EvalRunsLaneDeps): WorkerLane {
   /** The runs that are in a step of this process, by project. */
   const busy = new Map<string, Set<string>>();
-  const extraLoops = Math.max(0, deps.runsPerProject - 1);
   /** The time from which a run takes its next step. */
   const restsUntil = new Map<string, number>();
 
-  /** Whether the project may take one more loop: its first one, or a free extra one. */
   const hasLoop = (ofProject: ReadonlySet<string>) => {
-    if (ofProject.size === 0) return true;
-    const used = [...busy.values()].reduce((sum, runs) => sum + Math.max(0, runs.size - 1), 0);
-    return ofProject.size < deps.runsPerProject && used < extraLoops;
+    if (ofProject.size !== 1) return ofProject.size === 0;
+    const second = [...busy.values()].filter(({ size }) => size > 1).length;
+    return second < SECOND_RUN_LOOPS;
   };
 
   const step = async (run: OpenRun, deadline: Date) => {
@@ -71,7 +68,7 @@ export function evalRunsLane(deps: EvalRunsLaneDeps): WorkerLane {
 
   return {
     name: "eval_runs",
-    concurrency: EVAL_RUN_LOOPS + extraLoops,
+    concurrency: EVAL_RUN_LOOPS + SECOND_RUN_LOOPS,
     roles: ["worker", "all"],
     step: async () => {
       if (!deps.offForAll()) {

@@ -8,10 +8,10 @@ import type {
   StartRunResult,
 } from "@/lib/views/sandboxes";
 import { newestByName, onlyByIdRefusal } from "@/lib/views/sandboxes/domain/by-name";
-import { FIRST_PLACES } from "@/lib/views/sandboxes/domain/places";
 import { EVAL_TRIAL_PREFIX } from "@/lib/views/sandboxes/domain/run";
 import type { VersionStatus } from "@/lib/views/sandboxes/domain/version";
 import { refusedParam } from "@/lib/views/sandboxes/run-form";
+import { MAX_RUNS_PER_VM } from "@/lib/views/sandboxes/runs";
 import { resolveDataset } from "./datasets";
 import { type CaseVersion, type EvalCase, runInputOf } from "./domain/case";
 import { isQueryKind } from "./domain/dataset";
@@ -55,8 +55,6 @@ export type SandboxPort = {
     options: StartRunOptions,
   ) => Promise<StartRunResult>;
   getRun: (projectId: string, runId: string) => Promise<SandboxRun | null>;
-  /** The runs that the VM of the version takes at the same time now. */
-  places: (projectId: string, versionId: string) => Promise<number>;
   /**
    * The secrets this version declares that neither the sandbox nor the project has. Names only.
    * Absent: not checked at the start, and each trial fails on its own.
@@ -167,6 +165,11 @@ export type StartRefusal =
 
 /** The open trials of one project at a time. The others wait. */
 export const OPEN_TRIALS = 20;
+/**
+ * The open trials of a run while another run of its sandbox version waits: half of the places of
+ * their VM. An equal share for each run is slower: a run that is not stepped leaves its part empty.
+ */
+export const SHARED_TRIALS = MAX_RUNS_PER_VM / 2;
 /** A claim that is older than this was left by a process that ended. */
 export const CLAIM_STOPPED_MS = 10 * 60_000;
 /** The running experiments of one project. */
@@ -439,10 +442,6 @@ async function startTrials(
   const vmIsUp = outage && vm.upSince && vm.upSince > outage.failedAt;
   const oneTry = outage !== null && !vmIsUp;
   if (oneTry && (vm.starts || deps.now() < nextTryAt(outage))) return 0;
-  // The VM of an MCP server has another key than its version, and it keeps the first places.
-  const places = isMcpTarget(experiment.target)
-    ? FIRST_PLACES
-    : await deps.sandboxes.places(experiment.projectId, experiment.sandboxVersionId);
   const tried = new Set<string>();
   let full = false;
   for (const limit of [1, OPEN_TRIALS]) {
@@ -450,7 +449,7 @@ async function startTrials(
     const claimed = await experiments.claimStarts(
       experiment,
       OPEN_TRIALS,
-      places,
+      SHARED_TRIALS,
       deps.now(),
       limit,
     );

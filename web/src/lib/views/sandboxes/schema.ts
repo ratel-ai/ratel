@@ -229,9 +229,6 @@ export const sandboxVms = pgTable(
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     // The provider did not start the VM: the row does not count in the VM start budgets.
     startFailed: boolean("start_failed").notNull().default(false),
-    // The runs that fit at the same time, by what its runs used so far (`domain/places.ts`). Null:
-    // no run ended yet.
-    places: integer("places"),
   },
   (t) => [
     index("sandbox_vms_project_started_idx").on(t.projectId, t.startedAt),

@@ -20,12 +20,10 @@ export type AgentScript = {
    * The answer of `POST /ratel/run` (HTTP mode), or the exit code of curl when it has none. A
    * function gets the run request. `hang`: the call never ends.
    */
-  answer?: Answer | ((request: unknown) => Answer | "hang") | "hang";
+  answer?: Answer | ((request: unknown) => Answer) | "hang";
   /** The end of the command (command mode). */
   command?: { exitCode: number; stdout?: string; stderr?: string };
   logs?: string;
-  /** What the container used, for a VM of 4 GB and 2 CPUs. Absent: the VM cannot tell. */
-  usage?: { memoryMb: number; cpuMs: number };
   /** True: `docker rm -f` leaves the container. */
   keepsContainer?: boolean;
   /** True: the image declares a `VOLUME`, so each container gets an anonymous volume. */
@@ -108,17 +106,13 @@ export function scriptAgent(provider: FakeProvider, script: AgentScript = {}) {
     if (command.includes("/ratel/run")) {
       const body = request === undefined ? undefined : JSON.parse(request);
       requests.push(body);
+      if (script.answer === "hang") return new Promise<ExecResult>(() => {});
       const scripted = typeof script.answer === "function" ? script.answer(body) : script.answer;
-      if (scripted === "hang") return new Promise<ExecResult>(() => {});
       const answer = scripted ?? { status: 200, body: '{"output":{"reply":"refunded"}}' };
       if ("curlExit" in answer) return ok("", answer.curlExit, "curl: failed\n");
       return ok(`${answer.body}\n${answer.status}`);
     }
     if (command.startsWith("docker logs")) return ok(script.logs ?? "");
-    if (script.usage && command.includes("memory.peak")) {
-      const { memoryMb, cpuMs } = script.usage;
-      return ok(`${memoryMb * 1024 * 1024} ${cpuMs * 1000} ${4 * 1024 * 1024} 2\n`);
-    }
     return command.includes("rm -f") ? ok() : undefined;
   };
   return { containers, volumes, made, requests };

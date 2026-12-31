@@ -9,7 +9,6 @@ import {
   tailOf,
   tooLarge,
 } from "./domain/contract";
-import type { RunUsage } from "./domain/places";
 import { envFile } from "./secret-values";
 import type { VmSession } from "./vm-session";
 
@@ -49,8 +48,6 @@ export type ContainerRun = {
   logs: string;
   /** False when the removal of the container or its files did not run. */
   cleaned: boolean;
-  /** What the container used. Null: it ended before the reading (each command mode run does). */
-  usage?: RunUsage | null;
   /** Ratel did not do the work (a rule, a budget): the answer says nothing about what it tests. */
   notRun?: boolean;
 };
@@ -115,9 +112,8 @@ export async function runContainer(vm: VmSession, input: ContainerRunInput): Pro
   const hidden = [...Object.values(secrets), ...(input.hidden ?? [])];
   const run: Run = { ...input, port, files };
   let ran: Ran;
-  let end: { cleaned: boolean; usage: RunUsage | null } = { cleaned: false, usage: null };
+  let cleaned = false;
   let agentMayRun = false;
-  const startedAt = Date.now();
   try {
     const envBody = Buffer.from(env);
     await vm.writeSecretFile({ path: files.env, body: envBody, size: envBody.length });
@@ -136,13 +132,13 @@ export async function runContainer(vm: VmSession, input: ContainerRunInput): Pro
     }
     throw error;
   } finally {
-    end = await clean(vm, run, startedAt);
+    cleaned = await clean(vm, run);
   }
   return {
     answer: redactAnswer(ran.answer, hidden),
     durationMs: ran.durationMs,
     logs: tailOf(redact(ran.logs, hidden)),
-    ...end,
+    cleaned,
   };
 }
 
@@ -292,41 +288,20 @@ async function ended(
 }
 
 /**
- * Reads what the container used, stops it ({@link STOP_GRACE_S}), then removes it with its anonymous
- * volumes, and the files. A failure is logged: the caller decides about the VM.
+ * Stops the container ({@link STOP_GRACE_S}), then removes it with its anonymous volumes, and the
+ * files. A failure is logged: the caller decides about the VM.
  */
-async function clean(vm: VmSession, run: Run, startedAt: number) {
-  const wallMs = Math.max(1, Date.now() - startedAt);
+async function clean(vm: VmSession, run: Run): Promise<boolean> {
   try {
     const removed = await vm.exec({
-      command: `${readUsage(run.name)}; docker stop -t ${STOP_GRACE_S} ${run.name} >/dev/null 2>&1; docker rm -f -v ${run.name} >/dev/null 2>&1; rm -f ${run.files.env} ${run.files.request} ${run.files.exit} ${run.files.stderr}; true`,
+      command: `docker stop -t ${STOP_GRACE_S} ${run.name} >/dev/null 2>&1; docker rm -f -v ${run.name} >/dev/null 2>&1; rm -f ${run.files.env} ${run.files.request} ${run.files.exit} ${run.files.stderr}; true`,
       timeoutS: STOP_GRACE_S + DOCKER_STEP_S,
     });
-    return { cleaned: removed.exitCode === 0, usage: usageOf(removed.stdout, wallMs) };
+    return removed.exitCode === 0;
   } catch (error) {
     logger.warn({ err: error }, "container not removed");
-    return { cleaned: false, usage: null };
+    return false;
   }
-}
-
-/**
- * Prints the peak memory and the CPU time of a container that runs, from its cgroup (v2, with both
- * cgroup drivers of Docker), then the memory and the CPUs of the VM. A container that ended has no
- * cgroup, and the line has two values fewer.
- */
-function readUsage(name: string): string {
-  return [
-    `id=$(docker inspect -f '{{.Id}}' ${name} 2>/dev/null)`,
-    'cg=$([ -n "$id" ] && find /sys/fs/cgroup -type d -name "*$id*" 2>/dev/null | head -n 1)',
-    `[ -n "$cg" ] && echo $(cat "$cg/memory.peak") $(awk '/^usage_usec/{print $2}' "$cg/cpu.stat") $(awk '/^MemTotal/{print $2}' /proc/meminfo) $(nproc) 2>/dev/null`,
-  ].join("; ");
-}
-
-function usageOf(line: string, wallMs: number): RunUsage | null {
-  const values = line.trim().split(/\s+/).map(Number);
-  if (values.length !== 4 || !values.every((value) => value > 0)) return null;
-  const [memoryPeakBytes = 0, cpuUs = 0, vmMemoryKb = 0, vmCpus = 0] = values;
-  return { memoryPeakBytes, cpuMs: cpuUs / 1000, wallMs, vmMemoryBytes: vmMemoryKb * 1024, vmCpus };
 }
 
 function timedOut(timeoutS: number, what: string): ContainerAnswer {

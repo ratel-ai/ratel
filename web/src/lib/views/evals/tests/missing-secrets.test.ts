@@ -22,7 +22,6 @@ const version = {
 
 function sandboxes(missing?: string[]): Pick<ExperimentDeps, "sandboxes"> {
   const port = {
-    places: async () => 4,
     enabled: async () => true,
     listVersions: async () => [],
     getVersion: async () => null,

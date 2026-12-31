@@ -70,7 +70,6 @@ async function setup() {
     library: fakeLibrary(),
     experiments,
     sandboxes: {
-      places: async () => 4,
       enabled: async () => true,
       listVersions: async () => [summary(V_BASE), summary(V_OTHER)],
       getVersion: async (_, id) => summary(id),

@@ -207,7 +207,7 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
     claimStarts(
       { id: experimentId, projectId, sandboxVersionId },
       open,
-      places,
+      shared,
       now,
       limit = open,
     ) {
@@ -217,7 +217,12 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
           sql`select pg_advisory_xact_lock(hashtextextended(${`eval_starts:${projectId}`}, 0))`,
         );
         const [row] = await tx
-          .select({ open: count() })
+          .select({
+            open: count(),
+            own: sql<number>`count(*) filter (where ${evalTrials.experimentId} = ${experimentId})`.mapWith(
+              Number,
+            ),
+          })
           .from(evalTrials)
           .innerJoin(evalExperiments, eq(evalExperiments.id, evalTrials.experimentId))
           .where(
@@ -227,23 +232,25 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
               inArray(evalTrials.state, ["starting", "running"]),
             ),
           );
-        const own = sql<number>`(select count(*)::int from ${evalTrials} where ${evalTrials.experimentId} = ${experimentId} and ${evalTrials.state} in ('starting', 'running'))`;
-        const [others] = await tx
-          .select({ waiting: count(), own })
-          .from(evalExperiments)
-          .where(
-            and(
-              eq(evalExperiments.projectId, projectId),
-              eq(evalExperiments.sandboxVersionId, sandboxVersionId),
-              eq(evalExperiments.state, "running"),
-              ne(evalExperiments.id, experimentId),
-              sql`exists (select 1 from ${evalTrials} where ${evalTrials.experimentId} = ${evalExperiments.id} and ${evalTrials.state} = 'pending')`,
-            ),
-          );
-        const share = others?.waiting
-          ? Math.ceil(places / (others.waiting + 1)) - others.own
-          : Number.POSITIVE_INFINITY;
-        const room = Math.min(open - (row?.open ?? 0), limit, share);
+        let room = Math.min(open - (row?.open ?? 0), limit);
+        const left = shared - (row?.own ?? 0);
+        if (room > left) {
+          const [waiting] = await tx
+            .select({ id: evalTrials.id })
+            .from(evalTrials)
+            .innerJoin(evalExperiments, eq(evalExperiments.id, evalTrials.experimentId))
+            .where(
+              and(
+                eq(evalExperiments.projectId, projectId),
+                eq(evalExperiments.sandboxVersionId, sandboxVersionId),
+                eq(evalExperiments.state, "running"),
+                ne(evalExperiments.id, experimentId),
+                eq(evalTrials.state, "pending"),
+              ),
+            )
+            .limit(1);
+          if (waiting) room = left;
+        }
         if (room <= 0) return [];
         const next = await tx
           .select({ id: evalTrials.id })

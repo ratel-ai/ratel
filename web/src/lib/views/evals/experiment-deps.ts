@@ -9,7 +9,6 @@ import {
   getSandboxVersionDetail,
   listSandboxVersions,
   sandboxesEnabledForProject,
-  sandboxPlaces,
   sandboxSecretSources,
   startRun,
 } from "@/lib/views/sandboxes";
@@ -50,7 +49,6 @@ export function experimentDeps(): ExperimentDeps {
       getVersion: getSandboxVersion,
       startRun,
       getRun,
-      places: sandboxPlaces,
       missingSecrets: async (projectId, version) => {
         const detail = await getSandboxVersionDetail(projectId, version.id);
         const names = detail?.config.secrets ?? [];

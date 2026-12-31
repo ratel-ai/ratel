@@ -2,7 +2,6 @@ import { and, asc, desc, eq, gt, inArray, lt, ne, or, sql } from "drizzle-orm";
 import type { UsageCheck, UsageRefusal } from "@/lib/contracts/usage-limits";
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
-import { FIRST_PLACES } from "../domain/places";
 import { VM_START_TIMEOUT_MS } from "../ports/sandbox-provider";
 import type { RunVm, VmClaim, VmStartCounts, VmStore } from "../ports/vm-store";
 import { sandboxRuns, sandboxVms } from "../schema";
@@ -34,7 +33,7 @@ export function createDrizzleVmStore(db: Db): VmStore {
         const [warm] = await tx
           .select()
           .from(sandboxVms)
-          .where(and(live, lt(active, placesOf(claim.maxRuns))))
+          .where(and(live, lt(active, claim.maxRuns)))
           // A ready VM first, then the VM used last: the warmest.
           .orderBy(sql`${sandboxVms.state} = 'ready' desc`, desc(sandboxVms.lastUsedAt))
           .limit(1);
@@ -64,22 +63,6 @@ export function createDrizzleVmStore(db: Db): VmStore {
       });
     },
 
-    async places(projectId, versionId, maxRuns) {
-      const [vm] = await db
-        .select({ places: placesOf(maxRuns).mapWith(Number) })
-        .from(sandboxVms)
-        .where(
-          and(
-            eq(sandboxVms.projectId, projectId),
-            eq(sandboxVms.versionId, versionId),
-            ne(sandboxVms.state, "deleted"),
-          ),
-        )
-        .orderBy(desc(sandboxVms.lastUsedAt))
-        .limit(1);
-      return vm?.places ?? Math.min(FIRST_PLACES, maxRuns);
-    },
-
     async markReady(vmId, vmRef, now) {
       await db
         .update(sandboxVms)
@@ -92,13 +75,6 @@ export function createDrizzleVmStore(db: Db): VmStore {
         .update(sandboxVms)
         .set({ lastUsedAt: now })
         .where(and(eq(sandboxVms.id, vmId), lt(sandboxVms.lastUsedAt, now)));
-    },
-
-    async recordPlaces(vmId, places) {
-      await db
-        .update(sandboxVms)
-        .set({ places: sql`least(${sandboxVms.places}, ${places}::int)` })
-        .where(eq(sandboxVms.id, vmId));
     },
 
     async markDeleted(vmId, now) {
@@ -152,15 +128,6 @@ export function createDrizzleVmStore(db: Db): VmStore {
       return new Set(rows.map(({ id }) => id));
     },
   };
-}
-
-/**
- * The runs that a VM takes at the same time: the first places, and one more for each run that ended,
- * as its reading shows that the next one fits.
- */
-function placesOf(maxRuns: number) {
-  const ended = sql`(select count(*) from ${sandboxRuns} where ${sandboxRuns.vmId} = ${sandboxVms.id} and ${sandboxRuns.status} not in ('queued', 'running'))`;
-  return sql<number>`least(${maxRuns}::int, coalesce(${sandboxVms.places}, ${FIRST_PLACES}), greatest(${FIRST_PLACES}, ${ended}))`;
 }
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];

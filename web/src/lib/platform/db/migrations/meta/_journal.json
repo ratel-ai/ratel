@@ -1198,13 +1198,6 @@
       "when": 1798647793043,
       "tag": "0170_code_agent_model_facts",
       "breakpoints": true
-    },
-    {
-      "idx": 171,
-      "version": "7",
-      "when": 1798662775200,
-      "tag": "0171_sandbox_vm_places",
-      "breakpoints": true
     }
   ]
 }

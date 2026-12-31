@@ -31,14 +31,14 @@ export interface ExperimentStore {
 
   /**
    * `pending` to `starting`, while at most `open` trials of the project are open. At most `limit`
-   * trials in this claim. While other runs of the same sandbox version have
-   * a trial that waits, the run has at most its equal share of the `places` of the VM: a run with
-   * slow trials must not keep them all.
+   * trials in this claim. While another run of the same sandbox version has a trial that waits, the
+   * run has at most `shared` open trials: the runs of a version share the places of one VM, and a run
+   * with slow trials must not keep them all.
    */
   claimStarts(
     experiment: Pick<Experiment, "id" | "projectId" | "sandboxVersionId">,
     open: number,
-    places: number,
+    shared: number,
     now: Date,
     limit?: number,
   ): Promise<Trial[]>;

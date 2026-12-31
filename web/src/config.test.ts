@@ -463,10 +463,3 @@ test("a ClickHouse password left as REPLACE_ME reads as unset", () => {
   const config = resolveConfig({ env: { CLICKHOUSE_PASSWORD: "REPLACE_ME" } });
   assert.equal(config.telemetry.clickhouse.password, undefined);
 });
-
-test("a VM takes 16 runs at most, whatever the setting says", () => {
-  const runsPerVm = (value?: string) =>
-    resolveConfig({ env: value === undefined ? {} : { SANDBOX_RUNS_PER_VM: value } }).sandboxes
-      .runsPerVm;
-  assert.deepEqual([runsPerVm(), runsPerVm("4"), runsPerVm("99")], [16, 4, 16]);
-});

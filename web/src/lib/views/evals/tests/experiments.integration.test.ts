@@ -90,7 +90,6 @@ async function setup() {
   const started: Started[] = [];
   let versions = [VERSION];
   let refuse: ((n: number) => Exclude<StartRunResult, { ok: true }> | null) | null = null;
-  let places = 4;
   let clock = Date.parse("2026-11-25T10:00:00Z");
   const judge: EvalJudge = {
     provider: "openai",
@@ -135,7 +134,6 @@ async function setup() {
         const run = runs.get(id);
         return run?.projectId === projectId ? run : null;
       },
-      places: async () => places,
     },
     judge: {
       judge: { judgeFor: async () => judge },
@@ -217,9 +215,6 @@ async function setup() {
     step: (experiment: Awaited<ReturnType<typeof start>>) => advanceExperiment(experiment, deps),
     setVersions: (next: SandboxVersionSummary[]) => {
       versions = next;
-    },
-    setPlaces: (next: number) => {
-      places = next;
     },
     setRefuse: (next: typeof refuse) => {
       refuse = next;
@@ -620,7 +615,7 @@ test("a start that throws, a run that is gone and a claim of an ended process ar
   const t = await setup();
   await t.addCase("one");
   const experiment = await t.start();
-  const [claimed] = await t.deps.experiments.claimStarts(experiment, 1, 4, t.deps.now());
+  const [claimed] = await t.deps.experiments.claimStarts(experiment, 1, 1, t.deps.now());
   t.pass(CLAIM_STOPPED_MS + 1000);
   t.setRefuse(() => {
     throw new Error("down");
@@ -1489,46 +1484,50 @@ test("the judges of a trial run at the same time", async () => {
   assert.equal(most, 3);
 });
 
-test("a run has its equal share of the places while another run of its version waits", async () => {
+test("while another run of its version waits, a run has at most half of the places of the VM", async () => {
   const t = await setup();
-  for (let n = 0; n < 5; n += 1) await t.addCase(`case ${n}`);
+  for (let n = 0; n < 2; n += 1) await t.addCase(`case ${n}`);
   const slow = await t.start();
   const other = await t.start();
-  t.setPlaces(9);
-  assert.equal((await t.step(slow)).started, 5);
+  assert.equal((await t.step(slow)).started, 2);
   assert.equal((await t.step(slow)).started, 0);
-  assert.equal((await t.step(other)).started, 5);
-  // Runs that do not wait for the places of this version hold nothing.
-  for (const [what, values] of [
-    ["no trial waits", "trials"],
-    ["completed", "state = 'completed'"],
-    ["another version", `sandbox_version_id = '${crypto.randomUUID()}'`],
-    ["another project", `project_id = '${OTHER_PROJECT_ID}'`],
-  ] as const) {
-    const u = await setup();
-    for (let n = 0; n < 5; n += 1) await u.addCase(`case ${n}`);
-    const alone = await u.start();
-    const second = await u.start();
-    await u.client.exec(
-      values === "trials"
-        ? `update eval_trials set state = 'done', result = 'pass' where experiment_id = '${second.id}'`
-        : `update eval_experiments set ${values} where id = '${second.id}'`,
-    );
-    assert.equal((await u.step(alone)).started, 15, what);
-  }
+  assert.equal((await t.step(other)).started, 2);
+  // The trials of the other run end, and it takes the next ones. The slow run gets no more.
+  for (const [index, run] of [...t.runs.values()].entries()) if (index >= 2) t.end(run);
+  assert.deepEqual(await t.step(other), { started: 2, finished: 2, closed: false });
+  assert.equal((await t.step(slow)).started, 0);
 });
+
+for (const [what, change] of [
+  ["has no trial that waits", "update eval_trials set state = 'done' where experiment_id = $1"],
+  ["ended", "update eval_experiments set state = 'completed' where id = $1"],
+  [
+    "is of another version",
+    "update eval_experiments set sandbox_version_id = gen_random_uuid() where id = $1",
+  ],
+  [
+    "is of another project",
+    `update eval_experiments set project_id = '${OTHER_PROJECT_ID}' where id = $1`,
+  ],
+] as const) {
+  test(`a run takes all places when the other run ${what}`, async () => {
+    const t = await setup();
+    for (let n = 0; n < 2; n += 1) await t.addCase(`case ${n}`);
+    const run = await t.start();
+    const other = await t.start();
+    await t.client.query(change, [other.id]);
+    assert.equal((await t.step(run)).started, 6);
+  });
+}
 
 test("the experiments of a project share the open trials", async () => {
   const t = await setup();
   for (let n = 0; n < 5; n += 1) await t.addCase(`case ${n}`);
   const first = await t.start();
+  t.setVersions([{ ...VERSION, id: crypto.randomUUID() }]);
   const second = await t.start();
-  let open = 0;
-  t.setPlaces(40);
-  for (let round = 0; round < 2; round += 1) {
-    for (const run of [first, second]) open += (await t.step(run)).started;
-  }
-  assert.equal(open, OPEN_TRIALS);
+  assert.equal((await t.step(first)).started, 15);
+  assert.equal((await t.step(second)).started, OPEN_TRIALS - 15);
 });
 
 test("the read of a key does not load the outputs", async () => {
@@ -1587,7 +1586,7 @@ test("a start that became running is not ended as interrupted", async () => {
   await t.addCase("one");
   const experiment = await t.start({ trialsPerCase: 1 });
   const { experiments } = t.deps;
-  const [claimed] = await experiments.claimStarts(experiment, 1, 4, t.deps.now());
+  const [claimed] = await experiments.claimStarts(experiment, 1, 1, t.deps.now());
   assert.ok(claimed);
   await experiments.markRunning(claimed.id, VERSION.id);
   const late = new Date(t.deps.now().getTime() + 1e9);
