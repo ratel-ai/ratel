@@ -110,7 +110,8 @@ export async function previewWidgetAction(
     logTimed(
       "console_query_run",
       { project_id: project, query_kind: parsed.widget.query.kind },
-      () => loadWidget(project, parsed.widget, { ...window, filter: filter.data }),
+      () =>
+        loadWidget(project, parsed.widget, { ...window, filter: filter.data, content: "allowed" }),
       (read) =>
         read === null
           ? { result: "failed" }

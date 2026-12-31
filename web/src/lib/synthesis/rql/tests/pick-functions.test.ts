@@ -11,13 +11,13 @@ import { printed } from "./test-support";
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 
 async function sqlOf(text: string): Promise<{ sql: string; columns: unknown[] }> {
-  const result = await compileRql(text, { now: NOW });
+  const result = await compileRql(text, { now: NOW, content: "allowed" });
   if (!result.ok) assert.fail(`${text}: ${result.error.code}: ${result.error.message}`);
   return { sql: printed(result).sql, columns: result.columns };
 }
 
 async function refusal(text: string): Promise<{ code: string; fix?: string }> {
-  const result = await compileRql(text, { now: NOW });
+  const result = await compileRql(text, { now: NOW, content: "allowed" });
   assert.ok(!result.ok, `${text} compiled: ${JSON.stringify(result)}`);
   return result.error;
 }

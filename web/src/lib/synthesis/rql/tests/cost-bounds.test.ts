@@ -35,12 +35,16 @@ import { idle } from "./test-support";
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 const A = "aaaaaaaa-0000-4000-8000-000000000001";
 const B = "bbbbbbbb-0000-4000-8000-000000000002";
-const SCOPE = { since: new Date(NOW.getTime() - 3_600_000), until: NOW };
+const SCOPE = {
+  content: "allowed" as const,
+  since: new Date(NOW.getTime() - 3_600_000),
+  until: NOW,
+};
 
 mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOW });
 
 const compile = (text: string, parser = inProcessAstParser) =>
-  compileRql(text, { now: NOW }, parser);
+  compileRql(text, { now: NOW, content: "allowed" }, parser);
 
 async function compiled(text: string): Promise<RqlCompiled> {
   const result = await compile(text);
@@ -282,7 +286,7 @@ async function whileProjectAHoldsItsPlaces(
     runner(
       projectId,
       { version: QUERY_VERSION, kind: "sql", text, rqlVersion: RQL_VERSION },
-      scope,
+      { ...scope, content: "allowed" },
       NO_DB,
     );
   const agent = { ...SCOPE, purpose: "agent" as const };

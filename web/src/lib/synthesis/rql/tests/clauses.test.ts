@@ -10,7 +10,7 @@ const TO = "2026-11-25T12:00:00.000Z";
 const BOUNDS = [chTime(FROM), chTime(TO)];
 
 async function compiled(text: string) {
-  const result = await compileRql(text, { now: NOW });
+  const result = await compileRql(text, { now: NOW, content: "allowed" });
   if (!result.ok) assert.fail(`${result.error.code}: ${result.error.message}`);
   return result;
 }

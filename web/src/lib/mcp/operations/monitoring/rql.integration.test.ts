@@ -5,7 +5,12 @@ import { assembleOperations } from "@/lib/mcp/operations";
 import { DAY_MS } from "@/lib/mcp/windows";
 import { metricSeams } from "@/lib/synthesis/metrics/query";
 import { warmParser } from "@/lib/synthesis/rql/adapters/pgsql-ast-parser";
-import { describeRqlSchema, RQL_LIMITS, RQL_VERSION } from "@/lib/synthesis/rql/compile";
+import {
+  describeRqlSchema,
+  RQL_LIMITS,
+  RQL_VERSION,
+  SAFE_ATTRIBUTE_KEYS,
+} from "@/lib/synthesis/rql/compile";
 import { createRqlGate, type RqlGate } from "@/lib/synthesis/rql/domain/gate";
 import type { RqlExecution } from "@/lib/synthesis/rql/ports/executor";
 import { sqlQueryRunner } from "@/lib/synthesis/rql/query";
@@ -50,7 +55,8 @@ before(async () => {
 after(() => m.client.close());
 
 test("describe_rql_schema gives the language: tables, columns, functions, limits and examples", async () => {
-  const data = await m.data("describe_rql_schema");
+  const { safeAttributeKeys, ...data } = await m.data("describe_rql_schema");
+  assert.deepEqual(safeAttributeKeys, SAFE_ATTRIBUTE_KEYS);
   // The project has no trace property yet.
   assert.deepEqual(data, describeRqlSchema({ indexed: [], detected: [] }));
   assert.deepEqual(

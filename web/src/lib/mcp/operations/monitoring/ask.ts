@@ -4,6 +4,7 @@ import {
   defaultMonitoringDeps,
   type MonitoringDeps,
   monitoringCaller,
+  rqlContent,
 } from "@/lib/mcp/operations/monitoring/deps";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
@@ -79,6 +80,7 @@ export function askOperations(
             projectId: caller.projectId,
             actor: caller.actor,
             surface: "mcp",
+            content: await rqlContent(ctx, deps),
             target: params.target,
             dashboardId,
             words: params.words,

@@ -14,7 +14,7 @@ import { type RqlResultShape, resultShape } from "../domain/result-shape";
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 
 async function shapeOf(text: string): Promise<RqlResultShape> {
-  const result = await compileRql(text, { now: NOW }, inProcessAstParser);
+  const result = await compileRql(text, { now: NOW, content: "allowed" }, inProcessAstParser);
   if (!result.ok) assert.fail(`${text}: ${result.error.message}`);
   return resultShape(result.query.select);
 }
