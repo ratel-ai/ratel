@@ -3,12 +3,23 @@
 import "@ratel/design-system/deck-card.css";
 import "./deck.css";
 import type { Paper } from "@ratel/design-system/paper";
-import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { pileWords } from "@/lib/views/home/agent-recap";
 import { cardPaper } from "@/lib/views/home/card-paper";
-import { PILE_SHOWN, type Point, SPREAD_MOST } from "@/lib/views/home/deck/places";
+import { PILE_SHOWN, type Point, SPREAD_MOST, seatOf } from "@/lib/views/home/deck/places";
 import { doneNote, sealWord } from "@/lib/views/home/done-note";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
+import { SetupSeatProvider } from "../../onboarding/setup/seat";
 import { AgentCard, type CardActInput, type CardDismissAction } from "../AgentCard";
 import type { NeedsYouCardsProps } from "../NeedsYouCards";
 import { focusAfterRemoval, HEADING, usePile } from "../pile";
@@ -174,7 +185,10 @@ export function CardDeck({
         if (position >= 0) return go(position);
       }
     }
-    const isNew = before !== null && order[0] !== undefined && !before.includes(order[0]);
+    // A step of the setup takes its place under the one that leaves, which moves by itself.
+    const isStep = open !== undefined && ownCard?.(open) != null;
+    const isNew =
+      before !== null && !isStep && order[0] !== undefined && !before.includes(order[0]);
     table.current?.sync(order, move.current ?? (isNew ? { kind: "drop" } : undefined));
     move.current = null;
   }, [key, drawn]);
@@ -208,6 +222,17 @@ export function CardDeck({
     if (isIdle) onLeaving?.(false);
   }, [isIdle, onLeaving]);
 
+  const adopt = useCallback(() => table.current?.adopt(), []);
+  /** The seat of a setup card in front. */
+  const seatInFront = useMemo(
+    () => ({
+      depth: 0,
+      moved: stages.moved,
+      onCover: (covered: boolean) => table.current?.cover(covered),
+      onDraw: adopt,
+    }),
+    [stages.moved, adopt],
+  );
   if (!open && isIdle) return null;
 
   const leaves = (id: string) => setDeciding((now) => (now === id ? null : now));
@@ -318,6 +343,7 @@ export function CardDeck({
   // In the spread the cards read two at a time, from the left.
   const reads = isStill ? shown.filter((id) => !read.includes(id)).slice(0, READS.most) : [];
   const lit = byId.get((wide && up !== null && shown[up]) || (staged ?? "")) ?? open ?? kept[0];
+  const paperOf = (card: NeedsYouCard) => ownCard?.(card)?.paper ?? cardPaper(card);
   const words = pileWords({ waiting, cards: count, working: 0, done: 0, doneCapped: false });
   return (
     <section
@@ -331,8 +357,8 @@ export function CardDeck({
       data-card-stack="large"
     >
       <Light
-        papers={[...new Set([...cards, ...kept].map(cardPaper))]}
-        lit={lit ? cardPaper(lit) : null}
+        papers={[...new Set([...cards, ...kept].map(paperOf))]}
+        lit={lit ? paperOf(lit) : null}
       />
       <div className="card-deck-room">
         <DeckHeader
@@ -353,17 +379,33 @@ export function CardDeck({
           ref={surface}
           className="card-deck-table"
           data-deck=""
-          data-own={own ? "" : undefined}
           data-spread={wide ? "" : undefined}
         >
-          {own ? (
-            // A card of the setup that the page draws itself: whole, in the place of card and evidence.
-            <div className="card-deck-own" data-top="" data-front="">
-              {own.node}
-            </div>
-          ) : null}
-          {seats.map(({ card, depth }) =>
-            own && depth === 0 ? null : (
+          {seats.map(({ card, depth }) => {
+            // A card of the setup draws its own seat and what stands beside it. Behind the front
+            // only its face shows: the card itself would listen and count.
+            const drawn = ownCard?.(card);
+            const lies = seatOf(depth, { spread: wide, aloft: aloft.includes(card.id) });
+            const onHold = wide ? () => table.current?.hold(depth) : undefined;
+            return drawn ? (
+              <Fragment key={card.id}>
+                {depth === 0 ? (
+                  <SetupSeatProvider value={seatInFront}>{drawn.node}</SetupSeatProvider>
+                ) : (
+                  <SetupSeatProvider
+                    value={{
+                      depth: Math.max(1, lies.depth),
+                      under: lies.under,
+                      onShow: () => show(at + depth),
+                      onHold,
+                      onDraw: adopt,
+                    }}
+                  >
+                    {drawn.face}
+                  </SetupSeatProvider>
+                )}
+              </Fragment>
+            ) : (
               <AgentCard
                 key={card.id}
                 projectId={projectId}
@@ -393,10 +435,9 @@ export function CardDeck({
                   <DeckSeat
                     projectId={projectId}
                     parts={parts}
-                    // A card that the list let go lies over the pile.
-                    depth={Math.max(0, Math.min(depth, PILE_SHOWN - 1))}
+                    depth={lies.depth}
                     gone={depth < 0}
-                    hidden={!wide && depth >= PILE_SHOWN && !aloft.includes(card.id)}
+                    hidden={lies.under}
                     stage={
                       card.id === staged
                         ? "front"
@@ -413,7 +454,7 @@ export function CardDeck({
                       setTurned((now) => (now === card.id ? null : card.id));
                     }}
                     onShow={() => show(at + depth)}
-                    onHold={wide ? () => table.current?.hold(depth) : undefined}
+                    onHold={onHold}
                     onStageGone={() => setStages((now) => ({ ...now, last: null }))}
                     onRead={() =>
                       setRead((now) => (now.includes(card.id) ? now : [...now, card.id]))
@@ -421,8 +462,8 @@ export function CardDeck({
                   />
                 )}
               />
-            ),
-          )}
+            );
+          })}
         </div>
         {footer}
       </div>

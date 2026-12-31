@@ -10,7 +10,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { addSetupDashboardAction } from "@/app/onboarding/actions";
+import { useCardLook } from "@/components/console/agent/CardLook";
 import { EvidenceBody } from "@/components/console/agent/evidence/bodies";
+import { EvidenceFrame } from "@/components/console/agent/evidence/deck/frame";
 import { useEvidenceRoom } from "@/components/console/agent/evidence/parts";
 import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
 import { dashboardHref } from "@/lib/views/dashboards/links";
@@ -18,6 +20,7 @@ import type { CardEvidenceData } from "@/lib/views/home/card-evidence";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { traceHref } from "@/lib/views/scorers/paths";
 import { justArrived } from "./arrival";
+import { FirstRunLegs } from "./FirstRunLegs";
 import {
   SetupCardActions,
   SetupCardFrame,
@@ -56,6 +59,7 @@ export function FirstRunCard({
   const room = useEvidenceRoom();
   const mood = useSunrise(projectId);
   const run = first?.run.run;
+  const deck = useCardLook() === "deck";
   // With no run yet its spans may still be on their way; a project with SDK events only has none.
   useOpenRun(run ? run.incomplete : true, run ? OPEN_RUN_READS : MISSING_RUN_READS);
   return (
@@ -86,15 +90,19 @@ export function FirstRunCard({
         </SetupCardActions>
       }
       evidence={
-        first ? (
+        first && deck ? (
+          <EvidenceFrame
+            title="Your first run"
+            fact={startedAgo(first.run.run.startedAt)}
+            footer={first.note}
+          >
+            <FirstRunLegs data={first.run} />
+          </EvidenceFrame>
+        ) : first ? (
           <SplitCardEvidence
             icon={<Activity strokeWidth={1.5} />}
             title={first.run.run.title}
-            fact={
-              <time dateTime={first.run.run.startedAt} suppressHydrationWarning>
-                {relativeTimeLabel(new Date(first.run.run.startedAt), new Date())}
-              </time>
-            }
+            fact={startedAgo(first.run.run.startedAt)}
             footer={
               first.note ? <p className="min-w-0 flex-1 text-pretty">{first.note}</p> : undefined
             }
@@ -108,6 +116,12 @@ export function FirstRunCard({
     />
   );
 }
+
+const startedAgo = (at: string) => (
+  <time dateTime={at} suppressHydrationWarning>
+    {relativeTimeLabel(new Date(at), new Date())}
+  </time>
+);
 
 function AddDashboard({ projectId, card }: { projectId: string; card: SetupCardView }) {
   const router = useRouter();

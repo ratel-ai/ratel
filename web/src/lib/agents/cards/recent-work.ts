@@ -2,7 +2,7 @@ import type { Paper } from "@ratel/design-system/paper";
 import type { Card } from "@/lib/agents/cards/types";
 import { agentHref } from "@/lib/agents/paths";
 import { isFixHandoff, isFixPublish, publishedOf } from "@/lib/views/fix-requests/handoff";
-import { cardPaper } from "@/lib/views/home/card-paper";
+import { cardPaper, cardPictogram, type Pictogram } from "@/lib/views/home/card-paper";
 
 /**
  * What the agent's cards came to lately, for the Overview's conversation: the cards finished in the
@@ -43,8 +43,9 @@ export interface RecentWorkRow {
   /** When it was finished, ISO. */
   at: string;
   href: string;
-  /** The paper of the card, for the deck. */
+  /** The paper of the card and the sign of its type, for the deck. */
   paper: Paper;
+  pictogram: Pictogram;
 }
 
 /** How far back the list goes, and how long it gets. */
@@ -72,6 +73,7 @@ export function recentWork(
       href: agentHref(card.projectId, card.threadId),
       // Where the card came from is not read here: an answer has the paper of an update.
       paper: cardPaper({ ...card, origin: null }),
+      pictogram: cardPictogram({ ...card, origin: null }),
     }));
 }
 

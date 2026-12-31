@@ -14,6 +14,7 @@ import {
   useEffect,
   useId,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   useTransition,
@@ -22,6 +23,7 @@ import {
   firstDataArrivedAction,
   sendTestTraceAction,
 } from "@/app/(console)/project/[projectId]/setup-actions";
+import { useCardLook } from "@/components/console/agent/CardLook";
 import { ApiKeyRow } from "@/components/console/onboarding/ApiKeyRow";
 import { CaptureConsentPanel } from "@/components/console/onboarding/CaptureConsentPanel";
 import { SdkQuickstart } from "@/components/console/onboarding/SdkQuickstart";
@@ -29,6 +31,7 @@ import { useConnectCode } from "@/components/console/onboarding/use-connect-code
 import { usePollChange } from "@/components/console/onboarding/use-first-data-poll";
 import { onboardingTracesTarget } from "@/lib/console/connect/onboarding";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
+import { landscapeOf } from "@/lib/console/onboarding/landscape";
 import { IMPORT_PARAM, IMPORT_VALUE } from "@/lib/console/onboarding/plan/address";
 import { terminalCommand } from "@/lib/console/onboarding/plan/terminal";
 import { buildQuickstartSet, type QuickstartLang } from "@/lib/console/onboarding/quickstart";
@@ -36,6 +39,7 @@ import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
 import { setupPrompt } from "@/lib/views/sandboxes/setup-prompt";
 import { justArrived } from "./arrival";
 import { useKept } from "./hold";
+import { ListeningGround, WAVE_MS } from "./ListeningGround";
 import { useSetupBody } from "./parts";
 import {
   QuietButton,
@@ -43,8 +47,12 @@ import {
   SetupCardFrame,
   type SetupCardView,
 } from "./SetupCardFrame";
+import { useNextLandscapes } from "./SetupLandscape";
 
 type Way = "agent" | "terminal" | "manual";
+
+/** The first run comes at night, and then it is day. */
+const NEXT = [landscapeOf("celebration", "night"), landscapeOf("celebration", "sunrise")];
 
 const WAYS: readonly { value: Way; label: string }[] = [
   { value: "agent", label: "Coding agent" },
@@ -122,6 +130,20 @@ export function TracesCard({
 
   // The sentence and its switch are for what the person copies: `ratel connect` only saves a key,
   // and the curl call sends one fixed span.
+  const deck = useCardLook() === "deck";
+  // The run is here: one wave goes through the ground, and then the next card comes.
+  const [heard, setHeard] = useState(false);
+  // The first run has the next card, and it comes with no warning.
+  useNextLandscapes(deck ? NEXT : []);
+  const ways = (
+    <SegmentedControl
+      label="How to connect"
+      options={[...WAYS]}
+      value={way}
+      onValueChange={setWay}
+      className={deck ? "setup-ways" : undefined}
+    />
+  );
   const captures = way === "terminal" ? !connect.code : !(way === "manual" && lang === "curl");
 
   return (
@@ -145,25 +167,19 @@ export function TracesCard({
           className="[&>header]:h-auto [&>header]:min-h-7 [&>header]:flex-wrap [&_h4]:basis-36"
           icon={importing ? <Download strokeWidth={1.5} /> : <Cable strokeWidth={1.5} />}
           title={importing ? "Import past runs" : "Connect your agent"}
-          fact={
-            importing ? null : (
-              <SegmentedControl
-                label="How to connect"
-                options={[...WAYS]}
-                value={way}
-                onValueChange={setWay}
-              />
-            )
-          }
+          heading={importing ? undefined : ways}
+          fact={importing ? null : ways}
           footer={
             <Listening
               projectId={projectId}
               tested={setup.tested}
+              heard={heard}
+              onHear={deck ? () => setHeard(true) : null}
               onImport={importer && !importing ? () => setImporting(true) : null}
             />
           }
         >
-          <div className={cn("flex flex-col gap-4", room.centered)}>
+          <div className={cn("flex flex-col gap-4", deck ? "flex-1" : room.centered)}>
             {importing ? (
               importer
             ) : (
@@ -181,6 +197,7 @@ export function TracesCard({
                   keyNote={keyNote}
                 />
                 {captures ? <Reading content={content} onContent={setContent} /> : null}
+                {deck ? <ListeningGround heard={heard} /> : null}
               </>
             )}
           </div>
@@ -253,10 +270,15 @@ function WayBody({
     () => freshKeys.read(projectId),
     () => undefined,
   );
+  const deck = useCardLook() === "deck";
   // Hidden while a code is on its way, so the key does not flash.
   const key =
     way !== "manual" && (coded || minting) ? null : fresh ? (
-      <ApiKeyRow apiKey={fresh.apiKey} keyRevealable={fresh.keyRevealable} />
+      <ApiKeyRow
+        apiKey={fresh.apiKey}
+        keyRevealable={fresh.keyRevealable}
+        className={deck ? "setup-key" : undefined}
+      />
     ) : (
       keyNote
     );
@@ -282,9 +304,12 @@ function WayBody({
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a region that scrolls takes the keyboard.
         tabIndex={0}
         data-card-scroll
+        data-short={way === "terminal" ? "" : undefined}
         className={cn(
-          "touch-auto overflow-y-auto rounded-lg bg-rail px-4 py-3 font-mono text-xs leading-5 whitespace-pre-wrap text-fg-muted outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-focus",
-          way === "agent" ? "h-40" : "max-h-40",
+          deck
+            ? "setup-prompt"
+            : "touch-auto overflow-y-auto rounded-lg bg-rail px-4 py-3 font-mono text-xs leading-5 whitespace-pre-wrap text-fg-muted outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-focus",
+          !deck && (way === "agent" ? "h-40" : "max-h-40"),
           minting && "opacity-60",
         )}
       >
@@ -339,21 +364,32 @@ function HelpLink({ label }: { label: string | null }) {
 function Listening({
   projectId,
   tested,
+  heard,
+  onHear,
   onImport,
 }: {
   projectId: string;
   tested: boolean;
+  /** The run is here, and the ground shows it. */
+  heard: boolean;
+  /** Shows that the run is here before the next card comes; null in the plain look. */
+  onHear: (() => void) | null;
   onImport: (() => void) | null;
 }) {
   const { refresh } = useOnboardingCard();
   const [sending, startSending] = useTransition();
   const [sent, setSent] = useState(tested);
+  const next = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(next.current), []);
   usePollChange(async () => (await firstDataArrivedAction(projectId)).arrived, {
     // Until the next card is here: a read in the middle of an ingest can still find no run.
     again: true,
     onChange: () => {
       justArrived.mark(projectId);
-      refresh();
+      const waves = onHear && !heard && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (!waves) return refresh();
+      onHear();
+      next.current = window.setTimeout(refresh, WAVE_MS);
     },
   });
   useEffect(() => {
@@ -375,13 +411,19 @@ function Listening({
     // tall as a button, and the words keep the space that they have in a footer of one line.
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1 py-[9px] @min-[440px]/split:flex-nowrap @min-[440px]/split:py-0">
       <p className="flex min-h-7 min-w-0 flex-auto items-center gap-2.5 [&>:first-child]:shrink-0 @min-[440px]/split:flex-1">
-        {sent ? (
+        {heard ? (
+          <span aria-hidden className="mx-1 size-2 rounded-full bg-accent-mark" />
+        ) : sent ? (
           <CircleCheck aria-hidden className="size-4 text-success" strokeWidth={1.75} />
         ) : (
           <DotLoader label="Listening for your first trace" size="sm" />
         )}
-        <span aria-hidden={!sent} role={sent ? "status" : undefined}>
-          {sent ? "The test arrived. Now run your agent." : "Listening for your first trace"}
+        <span aria-hidden={!sent && !heard} role={sent || heard ? "status" : undefined}>
+          {heard
+            ? "Your first run is here"
+            : sent
+              ? "The test arrived. Now run your agent."
+              : "Listening for your first trace"}
         </span>
       </p>
       {!sent || onImport ? (

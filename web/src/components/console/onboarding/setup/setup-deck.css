@@ -1,0 +1,265 @@
+/*
+ * The setup in the deck (`SetupDeckCard`, `SetupArc`): the landscape on a card, the papers of the
+ * steps to come and what stands on the page beside the card. The card and its place are in
+ * `deck-card.css` and `deck.css`.
+ */
+
+/* Night turns to day: the paper and its words change together. */
+.setup-seat .deck-card-front,
+.setup-seat .deck-card-front :is(.deck-card-suit, .deck-card-name, .deck-card-title, .deck-card-text) {
+  transition:
+    background-color 1200ms ease-in-out,
+    color 1200ms ease-in-out;
+}
+/* The controls too, but only then: on a hover they answer at once. */
+.setup-seat:has(.setup-landscape picture + picture)
+  :is(.deck-card-head, .deck-card-actions)
+  * {
+  transition:
+    background-color 1200ms ease-in-out,
+    color 1200ms ease-in-out;
+}
+.setup-landscape {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  /* The first line stands on bare paper. */
+  mask: linear-gradient(transparent calc(48 * var(--card-u)), #000 calc(84 * var(--card-u)));
+}
+.setup-landscape img {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  opacity: 0;
+  /* The foot of the picture is bare paper. Its edge would show while the paper changes its color. */
+  --foot: linear-gradient(#000 calc(100% - 44 * var(--card-u)), transparent);
+  mask: var(--foot);
+  transition: opacity 1200ms ease-in-out;
+}
+/* With long words the land is smaller, so the badger is whole, and its sides go out softly. */
+.setup-landscape[data-small] img {
+  left: calc((100% - var(--land) * 100%) / 2);
+  width: calc(var(--land) * 100%);
+  mask:
+    linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent) intersect,
+    var(--foot);
+}
+.setup-landscape img[data-here] {
+  opacity: 1;
+}
+.setup-landscape picture:only-child > img[data-here] {
+  transition-duration: 300ms;
+}
+
+/* A picture that the browser has already comes as slowly as one that it reads, with the paper. */
+@starting-style {
+  .setup-landscape picture + picture > img[data-here] {
+    opacity: 0;
+  }
+}
+
+/* The buttons of a step are its own words, and an edition has its own too: long ones take two lines. */
+.setup-seat .deck-card-actions :is(button, a) {
+  min-width: 0;
+  flex-shrink: 1;
+  white-space: normal;
+  line-height: 1.15;
+  text-align: center;
+}
+.setup-seat .deck-card-actions > * > :first-child:not(:only-child, button, a) {
+  margin-left: calc(-12 * var(--card-u));
+}
+.setup-seat .deck-card-actions > * > :first-child:not(:only-child, button, a) :is(button, a) {
+  padding-inline: calc(12 * var(--card-u));
+  font-weight: 450;
+  text-align: left;
+}
+
+/* The papers of the steps to come lie under a card that is alone. */
+.card-deck-table:has(> [data-seat][data-depth="1"]) > .setup-sheet {
+  display: none;
+}
+
+/* Papers with nothing on them are no pile: there is no next card to drag to. */
+.setup-seat[data-front]:not(:has(~ .card-deck-seat[data-seat])) .deck-card {
+  cursor: auto;
+}
+/* A step can need more room than the card: the page grows with it. */
+.setup-stage {
+  height: auto;
+  min-height: calc(var(--card-h) - 8px);
+}
+/* A long list takes the height of the card, and then it scrolls. */
+.setup-stage ul[data-card-scroll] {
+  max-height: max(224px, calc(var(--card-h) - 280px));
+}
+.setup-stage[hidden] {
+  display: none;
+}
+@container deck (max-width: 899px) {
+  .setup-stage {
+    min-height: 0;
+  }
+}
+
+/* The arc --------------------------------------------------------------------------------------- */
+.setup-arc {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.setup-arc svg {
+  overflow: visible;
+  margin-block: -8px 0;
+}
+/* On a phone the way through a pile needs the room of the arc: the words stay. */
+@media (max-width: 480px) {
+  .card-deck-line:has(.card-deck-side nav) .setup-arc svg {
+    display: none;
+  }
+}
+.setup-arc :is(.way, .done) {
+  fill: none;
+  stroke: var(--ds-fg);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+.setup-arc .way {
+  opacity: 0.22;
+}
+.setup-arc .done {
+  transition: stroke-dashoffset 900ms cubic-bezier(0.3, 0.8, 0.3, 1);
+}
+.setup-arc .mark {
+  fill: var(--ds-mark);
+}
+.setup-arc .mark[data-state="skipped"] {
+  fill: var(--ds-app);
+  stroke: var(--ds-fg-subtle);
+  stroke-width: 1;
+}
+.setup-arc .disc {
+  offset-rotate: 0deg;
+  transition: offset-distance 900ms cubic-bezier(0.3, 0.8, 0.3, 1);
+}
+.setup-arc .gap {
+  fill: var(--ds-app);
+}
+.setup-arc :is(.moon, .sun) {
+  transition: opacity 600ms ease-out;
+}
+.setup-arc .moon {
+  fill: var(--ds-brand-cream);
+}
+.setup-arc .sun {
+  fill: var(--ds-accent-mark);
+}
+.setup-arc:not([data-sunny]) .sun,
+.setup-arc[data-sunny] .moon {
+  opacity: 0;
+}
+
+/* The ways to connect are the title of the page. */
+.setup-ways {
+  gap: 0 28px;
+  flex-wrap: wrap;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+  padding: 0;
+}
+.setup-ways > button {
+  height: 28px;
+  padding: 0;
+  border-radius: 4px;
+  font-size: 21px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.028em;
+  color: var(--ds-fg-subtle);
+  opacity: 0.8;
+  background: none;
+  box-shadow: none;
+}
+.setup-ways > button:is(:hover, [data-pressed]) {
+  opacity: 1;
+}
+.setup-ways > button[data-pressed] {
+  color: var(--ds-fg);
+  background: none;
+  box-shadow: none;
+}
+:root .setup-ways > button:focus-visible {
+  box-shadow: 0 0 0 2px var(--ds-focus);
+}
+
+/* What the person copies, as it is: the end of a long text goes out. */
+.setup-prompt {
+  flex: 1 1 0;
+  min-height: 190px;
+  max-height: 300px;
+  overflow-y: auto;
+  margin-left: -4px;
+  padding: 0 4px 40px;
+  border-radius: 6px;
+  outline: none;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  line-height: 28px;
+  letter-spacing: -0.03em;
+  color: var(--ds-fg-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  touch-action: auto;
+  scrollbar-width: thin;
+  mask: linear-gradient(#000 calc(100% - 56px), transparent);
+}
+.setup-prompt[data-short] {
+  flex: none;
+  min-height: 0;
+  padding-bottom: 0;
+  mask: none;
+}
+:root .setup-prompt:focus-visible {
+  box-shadow: 0 0 0 2px var(--ds-focus);
+}
+/* The key stands between two thin lines, with no box. */
+.setup-key > div {
+  height: 44px;
+  padding-inline: 0;
+  border-inline: 0;
+  border-radius: 0;
+  background: none;
+}
+/* The ground that Ratel listens to. */
+.setup-ground {
+  display: block;
+  width: 100%;
+  height: 92px;
+  margin-top: 4px;
+  fill: none;
+  stroke: var(--ds-fg);
+  stroke-width: 1;
+  opacity: 0.42;
+  mask: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+/* In a short window the line under it stays over the agent's pill. */
+@media (max-height: 760px) {
+  .setup-ground {
+    height: 60px;
+    margin-top: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .setup-seat .deck-card-front,
+  .setup-seat .deck-card-front *,
+  .setup-landscape img {
+    transition-duration: 150ms !important;
+  }
+  .setup-arc :is(.done, .disc) {
+    transition: none;
+  }
+}

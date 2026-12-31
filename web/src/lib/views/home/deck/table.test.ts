@@ -221,6 +221,40 @@ test("a list that changes under the spread closes the gap, and a refused decisio
   deck.checkRest();
 });
 
+test("the front card goes under a help card and comes back, and it lies still in both places", () => {
+  const deck = open("ABC");
+  const at = () => Number(/translate3d\((.+?)px/.exec(deck.seat("A").style.transform ?? "")?.[1]);
+  for (const covered of [true, false]) {
+    deck.table.cover(covered);
+    run(60);
+    assert.ok(at() > 0 && at() < 7, "it is on its way");
+    run(5000);
+    deck.checkRest();
+  }
+});
+
+test("a card that is drawn anew with no change of the list goes on from where it was, and moves", () => {
+  const deck = open("AB");
+  deck.table.cover(true);
+  run(60);
+  const old = deck.seat("A");
+  const way = old.style.transform;
+  deck.redraw("A");
+  run(17);
+  assert.notEqual(deck.seat("A"), old);
+  assert.notEqual(way, undefined);
+  assert.ok(deck.seat("A").style.transform, "it is still on its way");
+  run(5000);
+  deck.checkRest();
+  deck.table.cover(false);
+  deck.drag(60, false);
+  assert.ok(deck.seat("A").style.transform, "the card on the page follows the hand");
+  deck.redraw("A");
+  assert.ok(!("cardDrag" in html.dataset));
+  run(5000);
+  deck.checkRest();
+});
+
 test("a drag ends when its card leaves the list, and it leaves no trace on the page", () => {
   const deck = open("ABC");
   deck.drag(60, false);
@@ -292,6 +326,12 @@ function open(ids: string) {
     leave(id: string) {
       root.seats = root.seats.filter((one) => one !== seat(id));
       deck.sync(deck.order.filter((one) => one !== id));
+    },
+    /** The page draws a card again, and the list stays as it is. */
+    redraw(id: string) {
+      const part = Object.assign(new Part(), { dataset: { seat: id } });
+      root.seats = root.seats.map((one) => (one === seat(id) ? part : one));
+      table.adopt();
     },
     drag(by: number, ends: boolean) {
       pointer("pointerdown", 100, root, seat(deck.order[0] as string));

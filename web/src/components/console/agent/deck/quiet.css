@@ -1,0 +1,151 @@
+/* The deck with no card left (`DeckQuiet`): the sleeping badger, the words and the finished cards. */
+.deck-quiet {
+  /* The line of the deck, its space, the card and the pile under it (`deck.css`). */
+  --quiet-h: calc(32px + 24px + clamp(470px, 100svh - 320px, 720px) + 14px);
+  position: relative;
+  isolation: isolate;
+  height: var(--quiet-h);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.deck-quiet-note {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+}
+.deck-quiet-picture {
+  flex: 1 1 0;
+  min-height: 0;
+  /* It goes under the words a little: its foot is water. The badger is left of its middle. */
+  margin: -8px 0 -22px;
+  align-self: stretch;
+  background: var(--dark) calc(50% + 24px) 100% / auto 112% no-repeat;
+  mask: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+}
+[data-theme="light"] .deck-quiet-picture {
+  background-image: var(--light);
+}
+.deck-quiet-words {
+  position: relative;
+  flex: none;
+}
+.deck-quiet-title {
+  font-size: 60px;
+  line-height: 64px;
+  font-weight: 600;
+  letter-spacing: -0.05em;
+  color: var(--ds-fg);
+}
+.deck-quiet-text {
+  margin-top: 10px;
+  font-size: 17px;
+  line-height: 26px;
+  letter-spacing: -0.014em;
+  text-wrap: balance;
+  color: var(--ds-fg-muted);
+}
+.deck-quiet-ask {
+  margin-top: 10px;
+}
+
+/* The button has the room for its words here, also on a phone. */
+.deck-quiet-ask button > span {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  clip-path: none;
+}
+
+/* The finished cards ---------------------------------------------------------------------------- */
+.deck-quiet-done {
+  flex: none;
+  margin-top: 26px;
+}
+.deck-quiet-done ul {
+  position: relative;
+  height: 104px;
+}
+.deck-quiet-done li {
+  position: absolute;
+  left: calc(50% - 34px);
+  top: 0;
+  transform: translate(calc(var(--at) * 64px), calc(var(--at) * var(--at) * 3.6px))
+    rotate(calc(var(--at) * 5.5deg));
+  transition: transform 240ms cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+.deck-quiet-done li:is(:hover, :focus-within) {
+  z-index: 1;
+  transform: translate(calc(var(--at) * 64px), calc(var(--at) * var(--at) * 3.6px - 18px))
+    rotate(calc(var(--at) * 2.2deg));
+}
+.deck-quiet-done a {
+  display: flex;
+  width: 68px;
+  height: 92px;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 8px 7px 7px 8px;
+  border-radius: 8px;
+  outline: none;
+  text-align: left;
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.3),
+    inset 0 0 0 1px rgb(255 255 255 / 0.1),
+    0 1px 2px rgb(var(--deck-shadow-near, 0 0 0 / 0.5)),
+    0 8px 16px -6px rgb(var(--deck-shadow-near, 0 0 0 / 0.5));
+}
+:root .deck-quiet-done a:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+.deck-quiet-done svg {
+  width: 18px;
+  height: 18px;
+}
+.deck-quiet-done > p {
+  max-width: 34rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ds-fg-subtle);
+}
+@media (prefers-reduced-motion: reduce) {
+  .deck-quiet-done li {
+    transition: none;
+  }
+}
+
+@container deck (max-width: 899px) {
+  .deck-quiet {
+    --quiet-h: calc(32px + 24px + min(100cqw, 440px) * 1.42 + 14px);
+  }
+}
+@container deck (max-width: 479px) {
+  .deck-quiet-picture {
+    background-position-x: 46%;
+    background-size: auto 100%;
+    mask: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+  }
+  .deck-quiet-title {
+    font-size: 48px;
+    line-height: 52px;
+  }
+  .deck-quiet-text {
+    font-size: 15px;
+    line-height: 23px;
+  }
+}

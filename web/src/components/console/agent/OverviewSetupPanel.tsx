@@ -2,6 +2,7 @@
 
 import { Button } from "@ratel/design-system/button";
 import { toast } from "@ratel/design-system/toast";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import {
@@ -10,6 +11,7 @@ import {
 } from "@/app/(console)/project/[projectId]/overview-actions";
 import { settleOnboardingTourAction } from "@/app/(console)/tour-actions";
 import { SetupStateContext, useSetupState } from "@/components/console/onboarding/setup/hold";
+import { SetupArc } from "@/components/console/onboarding/setup/SetupArc";
 import type { SetupNode } from "@/components/console/onboarding/setup/SetupNodes";
 import { SetupProgress } from "@/components/console/onboarding/setup/SetupProgress";
 import { withSetup } from "@/lib/agents/cards/list";
@@ -17,7 +19,7 @@ import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/agents/cards/recent-work
 import { AGENT_LAYOUT_CLIENT } from "@/lib/agents/overview/source";
 import type { CardLook } from "@/lib/contracts/card-look";
 import { pileWords } from "@/lib/views/home/agent-recap";
-import { cardPaper } from "@/lib/views/home/card-paper";
+import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
 import { AFTER_SEAL, inDeck } from "@/lib/views/home/deck/in-deck";
 import { type DoneNote, doneNote } from "@/lib/views/home/done-note";
 import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
@@ -27,9 +29,16 @@ import { type AgentAsks, useAgentAsks } from "./AgentAsks";
 import { AgentDoneLine } from "./AgentDoneLine";
 import { AllQuiet } from "./AllQuiet";
 import { CardLookProvider } from "./CardLook";
+import { DeckQuiet } from "./deck/DeckQuiet";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { RecentWork } from "./OverviewBriefing";
 import { AskAgentButton } from "./PileHeader";
+
+/**
+ * The styles of the deck, for the look `deck` only. They are here with the page, so the quiet state
+ * needs nothing when the last card leaves.
+ */
+const DeckStyles = dynamic(() => import("./deck/DeckStyles").then((module) => module.DeckStyles));
 
 /** While the agent works, how often the page looks for its changes of the layout. */
 const LIVE_POLL_MS = 2_000;
@@ -175,10 +184,22 @@ export function OverviewSetupPanel({
   }, [pinned, setPileFront]);
   const working = words.notes.filter((text) => text !== words.done?.note);
   const said = deck ? working : words.notes;
-  const notes = progress ? (
-    <SetupProgress progress={progress} complete={hold === "complete"} />
-  ) : said.length > 0 ? (
-    said.map((text) => <span key={text}>{text}</span>)
+  const notes =
+    progress && deck ? (
+      <SetupArc
+        progress={progress}
+        sunny={inFront?.setup?.hasRun ?? false}
+        complete={hold === "complete"}
+      />
+    ) : progress ? (
+      <SetupProgress progress={progress} complete={hold === "complete"} />
+    ) : said.length > 0 ? (
+      said.map((text) => <span key={text}>{text}</span>)
+    ) : undefined;
+  // With the look of the deck and no card left, the quiet state has all of that.
+  const quiet = look === "deck" && !deck && !unread;
+  const doneSaid = note ? (
+    <AgentDoneLine key={note.title + note.word} note={note} onClose={closeNote} inline />
   ) : undefined;
   // The way to the agent: the HUD, as Cmd+E opens it.
   const ask = (
@@ -198,7 +219,7 @@ export function OverviewSetupPanel({
       data-overview-setup
     >
       {notice ? <div className="mb-4">{notice}</div> : null}
-      {note && !deck ? (
+      {note && !deck && !quiet ? (
         <div className="mb-3">
           <AgentDoneLine key={note.title + note.word} note={note} onClose={closeNote} />
         </div>
@@ -211,6 +232,7 @@ export function OverviewSetupPanel({
         inert={!asks && !progress}
       >
         <CardLookProvider look={look}>
+          {look === "deck" ? <DeckStyles /> : null}
           <SetupStateContext.Provider value={state}>
             <NeedsYouCards
               // A card that arrives, or a card's next version, opens the stack again at the top.
@@ -233,17 +255,20 @@ export function OverviewSetupPanel({
               done={{
                 count: words.done?.count ?? null,
                 rows: finished,
-                note: note ? (
-                  <AgentDoneLine
-                    key={note.title + note.word}
-                    note={note}
-                    onClose={closeNote}
-                    inline
-                  />
-                ) : undefined,
+                note: doneSaid,
               }}
               actions={ask}
-              empty={unread ? <SetupUnread /> : <AllQuiet>{ask}</AllQuiet>}
+              empty={
+                unread ? (
+                  <SetupUnread />
+                ) : quiet ? (
+                  <DeckQuiet rows={finished} count={words.done?.count ?? null} note={doneSaid}>
+                    {ask}
+                  </DeckQuiet>
+                ) : (
+                  <AllQuiet>{ask}</AllQuiet>
+                )
+              }
               // Reply opens the HUD on this card: its box takes the reply, and the agent makes the
               // card's next version.
               onReply={(card) => {
@@ -259,7 +284,7 @@ export function OverviewSetupPanel({
           </SetupStateContext.Provider>
         </CardLookProvider>
       </div>
-      {deck ? null : <RecentWork rows={recent} className="mt-6" />}
+      {deck || quiet ? null : <RecentWork rows={recent} className="mt-6" />}
     </section>
   );
 }
@@ -281,6 +306,7 @@ function doneRow(card: NeedsYouCard, note: DoneNote): RecentWorkRow {
     at: card.resolution?.at ?? new Date().toISOString(),
     href: note.href,
     paper: cardPaper(card),
+    pictogram: cardPictogram(card),
   };
 }
 
