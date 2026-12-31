@@ -7,7 +7,6 @@ import { Input } from "@ratel/design-system/input";
 import {
   SPLIT_CARD_NARROW,
   SplitCard,
-  SplitCardStage,
   SplitCardText,
   SplitCardTitle,
 } from "@ratel/design-system/split-card";
@@ -28,15 +27,19 @@ import { type CreateProjectState, createProjectAction } from "@/app/onboarding/a
 import { useCardLook } from "@/components/console/agent/CardLook";
 import { HowIWork } from "@/components/console/onboarding/setup/HowIWork";
 import { plainLook } from "@/components/console/onboarding/setup/look";
-import { QuietButton } from "@/components/console/onboarding/setup/SetupCardFrame";
+import {
+  QuietButton,
+  type SetupCardView,
+} from "@/components/console/onboarding/setup/SetupCardFrame";
 import { projectRoot } from "@/lib/console/navigation";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
-import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
+import type { SetupCount } from "@/lib/console/onboarding/plan/setup";
 import { foldInto } from "./fold";
 
-/** Only the look `deck` loads it, with its styles. */
-const WelcomeLandscape = dynamic(() =>
-  import("./WelcomeLandscape").then((module) => module.WelcomeLandscape),
+/* Only the look `deck` loads these, with their styles. */
+const SetupPage = dynamic(() => import("./SetupPage").then((module) => module.SetupPage));
+const SetupDeckCard = dynamic(() =>
+  import("@/components/console/onboarding/setup/SetupDeckCard").then((all) => all.SetupDeckCard),
 );
 
 /** No password manager fills these: they are names, not a sign-in. */
@@ -55,12 +58,15 @@ const NO_FILL = {
  * after a refusal.
  */
 export function WelcomeCard({
-  words,
+  card,
+  progress,
   organization,
   workspaceName = null,
   fields,
 }: {
-  words: OnboardingCardWords;
+  card: SetupCardView;
+  /** The place of the step in the setup. */
+  progress: SetupCount;
   organization?: {
     id: string;
     name: string;
@@ -75,6 +81,7 @@ export function WelcomeCard({
   /** The fields that the edition adds (`EditionUi.OnboardingWelcomeFields`). */
   fields?: ReactNode;
 }) {
+  const { words } = card;
   const router = useRouter();
   const deck = useCardLook() === "deck";
   const form = useId();
@@ -180,46 +187,37 @@ export function WelcomeCard({
   );
 
   if (deck) {
-    // One field has its button in it. More fields stand one under the other, and the button after them.
-    const alone = !workspaceField && !fields;
     return (
-      <WelcomeLandscape action={close?.("welcome-close")}>
-        <form id={form} onSubmit={onSubmit} aria-labelledby={title} className="welcome-form">
-          {organizationId}
-          <div className="welcome-words welcome-calm">
-            <h1 id={title} className="welcome-title">
-              {words.title}
-            </h1>
-            <p className="welcome-text">{words.text}</p>
-            <div className="welcome-fields @container/split">
-              <Field label="Name your project">
-                {(id) =>
-                  alone ? (
-                    <div className="welcome-start">
-                      {nameInput(id)}
-                      {create}
-                    </div>
-                  ) : (
-                    nameInput(id)
-                  )
-                }
-              </Field>
-              {workspaceField}
-              {fields}
-              {problem}
-              <div className="welcome-row">
-                {alone ? null : create}
-                <span className={alone ? "-ml-2.5" : undefined}>{seeHow}</span>
-              </div>
-            </div>
-          </div>
-          {how ? (
-            <SplitCardStage className="welcome-how">
-              <HowIWork />
-            </SplitCardStage>
-          ) : null}
-        </form>
-      </WelcomeLandscape>
+      <SetupPage progress={progress} action={close?.("")}>
+        <SetupDeckCard
+          card={card}
+          evidence={
+            <>
+              <form
+                id={form}
+                onSubmit={onSubmit}
+                aria-labelledby={`${card.cardId}-title`}
+                className="setup-form"
+              >
+                {organizationId}
+                <Field label="Name your project">{nameInput}</Field>
+                {workspaceField}
+                {fields}
+                {problem}
+                <div className="setup-form-actions">
+                  {create}
+                  {seeHow}
+                </div>
+              </form>
+              {how ? (
+                <div className="setup-how">
+                  <HowIWork />
+                </div>
+              ) : null}
+            </>
+          }
+        />
+      </SetupPage>
     );
   }
 

@@ -8,7 +8,7 @@ import { type BadgerPose, BadgerStrip } from "@/components/console/badgers/Badge
 /**
  * How a card of Ratel's own looks (a card of the setup, the welcome card) in the look `plain`: the
  * badger is on a strip over the words. With the look `deck` it is a sheet of the deck
- * (`SetupDeckCard`), or the landscape of the welcome (`WelcomeLandscape`).
+ * (`SetupDeckCard`).
  */
 type SetupArt = {
   topic: readonly string[];

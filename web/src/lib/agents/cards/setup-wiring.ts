@@ -102,10 +102,10 @@ async function readSetupOf(input: Parameters<typeof readProjectSetup>[0]): Promi
 
 /** The step to show before the project exists (`/onboarding`). */
 export function readBeforeProject(
-  input: Pick<SetupInput, "organization" | "member">,
+  input: Pick<SetupInput, "organization" | "member" | "restricted">,
   passed: readonly string[],
 ) {
-  return readBefore(input, passed, liveSetupDeps());
+  return readBefore(input, passed, { ...liveSetupDeps(), githubReady: gitHubAppReady });
 }
 
 /** Ratel's own cards of a member's list: for the card actions, the Overview and `get_overview`. */

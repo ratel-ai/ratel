@@ -2,12 +2,18 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { foldInto } from "./fold";
 
-/** The browser holds the welcome while the next page comes: how long, on a page of the test. */
+/** The browser holds the page of the project step while the next page comes: how long, on a page of the test. */
 
 const FROM = "/onboarding";
 let parts = new Set<string>();
 let changed = () => {};
 let isHeld = false;
+/** Whether a part of the page answers the selector: the skeleton, or the card of a step. */
+const isIn = (selector: string, part: string) =>
+  part.endsWith("skeleton")
+    ? selector.includes(part)
+    : selector.includes("data-setup-card") &&
+      !selector.includes(`:not([data-setup-card="${part}"])`);
 const place = { pathname: FROM };
 const kept: Record<string, PropertyDescriptor | undefined> = {};
 const fakes: Record<string, unknown> = {
@@ -21,7 +27,7 @@ const fakes: Record<string, unknown> = {
     documentElement: { dataset: {} },
     body: {},
     querySelector: (selector: string) =>
-      [...parts].some((part) => selector.includes(part)) ? {} : null,
+      [...parts].some((part) => isIn(selector, part)) ? {} : null,
     startViewTransition: (update: () => Promise<void>) => {
       isHeld = true;
       const finished = update().then(() => {
@@ -72,20 +78,24 @@ const arrive = () => {
   place.pathname = "/project/p1";
 };
 
-test("the welcome folds as soon as the first card is there", async () => {
+test("the card turns as soon as the first card of the Overview is there", async () => {
+  // The page that the person leaves has a card in front too.
+  parts = new Set(["name"]);
   foldInto(go);
   await settle();
   assert.equal(isHeld, true);
   arrive();
-  await show("data-setup-card");
+  await show("traces");
   assert.equal(isHeld, false);
 });
 
 test("a next page with no setup card ends the hold too, once it has read what it shows", async () => {
   foldInto(go);
   await show("data-skeleton");
-  assert.equal(isHeld, true, "the welcome is still the page");
+  assert.equal(isHeld, true, "the project step is still the page");
   arrive();
+  await show("data-shell-skeleton");
+  assert.equal(isHeld, true, "the menu is not there yet");
   await show("data-skeleton");
   assert.equal(isHeld, true, "the page reads its first card");
   await show();

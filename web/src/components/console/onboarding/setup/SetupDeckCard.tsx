@@ -145,14 +145,3 @@ export function SetupDeckCard({
     </>
   );
 }
-
-/** The place of one setup card with no pile around it, such as a step before the project. */
-export function SetupDeckTable({ children }: { children: ReactNode }) {
-  return (
-    <div className="card-deck">
-      <div className="card-deck-room">
-        <div className="card-deck-table">{children}</div>
-      </div>
-    </div>
-  );
-}

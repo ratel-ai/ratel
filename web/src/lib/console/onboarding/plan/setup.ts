@@ -59,6 +59,9 @@ export type Setup = {
   established: boolean;
 };
 
+/** The place in the setup as a person reads it ("2 of 5"), with the state of each step in order. */
+export type SetupCount = { index: number; total: number; states: StepState[] };
+
 export type SetupInput = {
   project: { id: string; name: string; createdAt: Date; isDemo: boolean };
   organization: Organization;
@@ -87,6 +90,12 @@ export type SetupDeps = {
   now(): Date;
 };
 
+/** What the steps before the project need; there is no project to read. */
+export type BeforeDeps = Pick<SetupDeps, "port" | "report" | "githubDismissed"> & {
+  /** This install has its GitHub App, so there is something to connect. */
+  githubReady(): Promise<boolean>;
+};
+
 export const NO_SETUP: Setup = {
   cards: [],
   front: null,
@@ -99,6 +108,15 @@ export const NO_SETUP: Setup = {
   unread: false,
   established: false,
 };
+
+/** The count of a setup: its first step made the project, so it is done before any card shows. */
+export function setupCount({ index, total, cards }: Setup): SetupCount {
+  return {
+    index: index + 1,
+    total: total + 1,
+    states: ["done", ...cards.map(({ state }) => state)],
+  };
+}
 
 /** The setup of a project for one person. A sample project has none. */
 export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Setup> {
@@ -119,7 +137,7 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
     deps.hasRun(project.id),
     member && core ? deps.githubDismissed(organization.id, member.externalId) : false,
   ]);
-  const mayLink = (!member || member.role === "admin") && !input.restricted && !dismissed;
+  const mayLink = isLinker(input) && !dismissed;
   const lent = lend(input, deps, hasRun);
 
   // A step that gave no answer may still be to do: the setup is not complete without it.
@@ -183,12 +201,13 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
 /**
  * The step to show at `/onboarding`: the first one before the project that is to do, `name` at the
  * end. `passed` are the ones the person put off on this visit: there is no project to keep it on.
+ * The count goes on to the cards that the project will have for this person.
  */
 export async function readBefore(
-  input: Pick<SetupInput, "organization" | "member">,
+  input: Pick<SetupInput, "organization" | "member" | "restricted">,
   passed: readonly string[],
-  deps: Pick<SetupDeps, "port" | "report">,
-): Promise<{ step: SetupStep; index: number; total: number }> {
+  deps: BeforeDeps,
+): Promise<{ step: SetupStep } & SetupCount> {
   const plan = planOf(deps);
   const lent: OnboardingFacts = {
     place: "before",
@@ -199,16 +218,51 @@ export async function readBefore(
     minutesSinceCreation: null,
     lastShippedFix: async () => null,
   };
-  const read = await Promise.all(
-    plan.before.map((item) =>
-      deps.port?.steps?.[item.id] && item.id !== "name"
-        ? editionStep(item, deps, lent, new Set(passed))
-        : NAME,
+  const [read, toCome] = await Promise.all([
+    Promise.all(
+      plan.before.map((item) =>
+        deps.port?.steps?.[item.id] && item.id !== "name"
+          ? editionStep(item, deps, lent, new Set(passed))
+          : NAME,
+      ),
     ),
-  );
+    cardsToCome(plan, input, { ...lent, place: "cards" }, deps),
+  ]);
   const steps = present(read.map((step) => (step === UNREAD ? null : step)));
   const step = steps.find(({ state }) => state === "todo") ?? NAME;
-  return { step, index: steps.indexOf(step) + 1, total: steps.length };
+  return {
+    step,
+    index: steps.indexOf(step) + 1,
+    total: steps.length + toCome.length,
+    states: [...steps.map(({ state }) => state), ...toCome],
+  };
+}
+
+/** The state of each card of the count that a new project will have for this person. */
+async function cardsToCome(
+  plan: OnboardingPlan,
+  input: Pick<SetupInput, "organization" | "member" | "restricted">,
+  facts: OnboardingFacts,
+  deps: BeforeDeps,
+): Promise<StepState[]> {
+  const { organization, member } = input;
+  const states = await Promise.all(
+    plan.cards
+      .filter(({ role = "step" }) => role === "step")
+      .map(async (item): Promise<StepState | null> => {
+        if (deps.port?.steps?.[item.id]) {
+          // A step may need the project to answer. It is counted then, and it is no problem to report.
+          const step = await editionStep(item, { ...deps, report: () => {} }, facts, new Set());
+          return step === UNREAD ? "todo" : (step?.state ?? null);
+        }
+        if (item.id !== "github") return "todo";
+        if (!isLinker(input) || !(await deps.githubReady())) return null;
+        return member && (await deps.githubDismissed(organization.id, member.externalId))
+          ? null
+          : "todo";
+      }),
+  );
+  return states.flatMap((state) => state ?? []);
 }
 
 /** The steps that the cards of the count settle: one that comes back opens the setup again. */
@@ -270,6 +324,10 @@ export function statusFlow(
     complete: steps.every(({ state }) => state === "done" || state === "skipped"),
   };
 }
+
+/** This person can link a repository. An API key reads the setup as an admin does. */
+const isLinker = ({ member, restricted }: Pick<SetupInput, "member" | "restricted">) =>
+  (!member || member.role === "admin") && !restricted;
 
 const settled = ({ state }: SetupStep) => state !== "todo";
 const present = (steps: readonly (SetupStep | null)[]) => steps.flatMap((step) => step ?? []);

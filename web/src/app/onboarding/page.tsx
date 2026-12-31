@@ -13,6 +13,7 @@ import { billableProjectCount, checkQuota } from "@/lib/platform/entitlements";
 import { PROJECT_LIMIT_PARAM, PROJECT_LIMIT_VALUE } from "@/lib/platform/projects/capacity";
 import { listProjectsForOrganization } from "@/lib/platform/projects/queries";
 import { getSessionContext } from "@/lib/platform/session";
+import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 import { cardLook } from "@/lib/views/home/card-look-gate";
 import { onboardingScreen } from "./screen";
@@ -83,8 +84,12 @@ export default async function OnboardingPage({
   }
   // The edition can put steps before the project; the core has the welcome card alone.
   const passed = [query[PASSED_PARAM] ?? []].flat();
-  const { step, index, total } = await readBeforeProject(
-    { organization, member: { externalId: ctx.user.externalId, role } },
+  const { step, ...progress } = await readBeforeProject(
+    {
+      organization,
+      member: { externalId: ctx.user.externalId, role },
+      restricted: await isRestrictedBySupportSession(),
+    },
     passed,
   );
   const port = composition.workspaceName;
@@ -100,8 +105,7 @@ export default async function OnboardingPage({
   });
   return onboardingScreen({
     step,
-    place: index,
-    total,
+    progress,
     organization: {
       id: organization.id,
       name: organization.name,

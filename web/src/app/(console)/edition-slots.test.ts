@@ -105,15 +105,14 @@ test("an edition's RootPage replaces /", async () => {
 });
 
 test("the access gate wraps the first-run screen too", async () => {
-  const { step, index, total } = await readBefore(
-    { organization: { id: "o1", name: "Acme", slug: "acme" }, member: null },
+  const { step, ...progress } = await readBefore(
+    { organization: { id: "o1", name: "Acme", slug: "acme" }, member: null, restricted: false },
     [],
-    { report: assert.fail },
+    { report: assert.fail, githubReady: async () => false, githubDismissed: async () => false },
   );
   const form = {
     step,
-    place: index,
-    total,
+    progress,
     organization: { id: "o1", name: "Acme", slug: "acme", isFirstProject: true },
     workspaceName: null,
   };
