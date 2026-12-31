@@ -77,6 +77,8 @@ const CONSOLE_ONLY: Readonly<Record<string, string>> = {
   [path.join(WEB_SRC, "components", "console", "dashboards", "ClustersBody")]: path.join(SHELL, "shims", "clusters-body.tsx"),
   // The console's table of RQL rows links, sorts and reads the records of Traces: a view draws the cells.
   [path.join(WEB_SRC, "components", "console", "dashboards", "RqlTable")]: path.join(SHELL, "shims", "rql-table.tsx"),
+  // A view draws one card, never the deck of the Overview.
+  [path.join(WEB_SRC, "components", "console", "agent", "deck", "CardDeck")]: path.join(SHELL, "shims", "card-deck.tsx"),
   // A card in a view reads no evidence: of the pictures it has only the ring of a fix's test.
   [path.join(WEB_SRC, "components", "console", "agent", "picture", "drawings")]: path.join(SHELL, "shims", "card-drawings.tsx"),
   [path.join(WEB_SRC, "components", "console", "agent", "evidence", "bodies")]: path.join(SHELL, "shims", "card-bodies.tsx"),
@@ -128,7 +130,7 @@ const mapShapes: Plugin = {
 const consoleOnly: Plugin = {
   name: "console-only-shims",
   setup(build) {
-    build.onResolve({ filter: /(WhatIfPanel|ClustersBody|RqlTable|drawings|bodies)$/ }, (args) => {
+    build.onResolve({ filter: /(WhatIfPanel|ClustersBody|RqlTable|drawings|bodies|CardDeck)$/ }, (args) => {
       const target = args.path.startsWith("@/") ? path.join(WEB_SRC, args.path.slice(2)) : path.resolve(args.resolveDir, args.path);
       const shim = CONSOLE_ONLY[target];
       return shim ? { path: shim } : undefined;

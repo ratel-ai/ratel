@@ -1,0 +1,377 @@
+/*
+ * The deck of the Overview (`CardDeck`): the line, the pile, the evidence beside it and the light of
+ * the front card on the page. The card itself is in the design system (`deck-card.css`).
+ */
+.card-deck {
+  position: relative;
+  outline: none;
+}
+.card-deck-room {
+  container: deck / inline-size;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  /* A card in the air goes out of the deck, and it never makes a scrollbar. */
+  contain: layout;
+}
+/* A card in the hand or in the air is over the page, also over the menu at its side. */
+.card-deck-room[data-air] {
+  z-index: 40;
+}
+:root .card-deck:focus-visible {
+  outline: 2px solid var(--ds-focus);
+  outline-offset: 8px;
+  border-radius: 8px;
+}
+
+/* The place ------------------------------------------------------------------------------------ */
+.card-deck-table {
+  /* The room around the card at 1440 x 900: the header, the line, and the first row of widgets. */
+  --card-h: clamp(470px, 100svh - 320px, 720px);
+  --card-w: calc(var(--card-h) * 408 / 580);
+  /* `DeckTable` measures the place of the cards from here. */
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--card-w) minmax(0, 1fr);
+  column-gap: 72px;
+  /* The pile lies lower than its front card. */
+  padding-bottom: 14px;
+}
+.card-deck-seat {
+  position: relative;
+  grid-area: 1 / 1;
+  width: var(--card-w);
+  height: var(--card-h);
+  z-index: calc(20 - var(--depth, 0));
+  transform: translate(calc(var(--x, 0) * var(--card-w) / 408), calc(var(--y, 0) * var(--card-w) / 408));
+}
+.card-deck-seat[data-under] {
+  visibility: hidden;
+}
+/* A real pile is never straight. */
+.card-deck-seat[data-depth="1"] {
+  --depth: 1;
+  --x: 7;
+  --y: 7;
+  --deck-turn: 2.1deg;
+  --deck-shade: 0.05;
+}
+.card-deck-seat[data-depth="2"] {
+  --depth: 2;
+  --x: -8;
+  --y: 9;
+  --deck-turn: -2.7deg;
+  --deck-shade: 0.09;
+}
+.card-deck-seat[data-depth="3"] {
+  --depth: 3;
+  --x: 9;
+  --y: 13;
+  --deck-turn: 4.1deg;
+  --deck-shade: 0.12;
+}
+.card-deck-seat[data-depth="4"] {
+  --depth: 4;
+  --x: -7;
+  --y: 14;
+  --deck-turn: -4.6deg;
+  --deck-shade: 0.15;
+}
+/* The pill of a card that is not in front lies on its card, so nothing stands out of the pile. */
+.card-deck-seat:not([data-front]) .deck-limit {
+  right: calc(14 * var(--card-w) / 408);
+}
+.card-deck-show {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(18 * var(--card-w) / 408);
+  transform: rotate(var(--deck-turn, 0deg));
+  cursor: pointer;
+  outline: none;
+}
+:root .card-deck-show:focus-visible {
+  border-radius: calc(18 * var(--card-w) / 408);
+  box-shadow:
+    0 0 0 2px var(--ds-app),
+    0 0 0 4px var(--ds-focus);
+}
+
+/* A card of the setup, drawn whole: it hides the pile. */
+.card-deck-own {
+  position: relative;
+  grid-area: 1 / 1 / 2 / -1;
+  z-index: 20;
+}
+.card-deck-table[data-own] {
+  grid-template-rows: auto;
+}
+.card-deck-table[data-own] > .card-deck-seat {
+  display: none;
+}
+
+/* A card in the air never takes the pointer from the page. */
+.card-deck-seat[data-aloft] {
+  pointer-events: none;
+}
+.card-deck-seat[data-moving] {
+  will-change: transform;
+}
+/* The hand can take the front card and throw it. A vertical move of a finger scrolls the page. */
+.card-deck-seat .deck-card {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+.card-deck-seat[data-front]:has(~ .card-deck-seat) .deck-card {
+  cursor: grab;
+}
+
+/* While the agent writes the next version, each line of the title is a bar of its own. */
+.card-deck-seat [data-card][data-revising] .deck-card-title [data-card-words] {
+  background-size: 200% 72%;
+  background-repeat: repeat-x;
+}
+
+/* The evidence ----------------------------------------------------------------------------------- */
+.card-deck-stage {
+  grid-area: 1 / 2;
+  min-width: 0;
+  /* The title stands level with the first line of the card. */
+  height: calc(var(--card-h) - 8px);
+  margin-top: 8px;
+}
+.card-deck-stage[data-leaving] {
+  pointer-events: none;
+}
+.card-deck-table[data-spread] > .card-deck-stage {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 200ms ease-out,
+    visibility 0s 200ms;
+}
+.card-deck-table[data-spread] > .card-deck-seat {
+  /* The limit of a card stays on it. */
+  cursor: pointer;
+}
+.card-deck-words {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 40rem;
+}
+.card-deck-words-large {
+  font-size: 21px;
+  line-height: 30px;
+  letter-spacing: -0.02em;
+  text-wrap: pretty;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: var(--ds-fg);
+}
+
+/* The line over the deck ---------------------------------------------------------------------- */
+.card-deck-line {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+.card-deck-line h2 {
+  flex: none;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ds-fg);
+  outline: none;
+}
+.card-deck-done,
+.card-deck-notes {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ds-fg-subtle);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+button.card-deck-done {
+  height: 32px;
+  padding: 0 10px;
+  margin: 0 -10px;
+  border-radius: 999px;
+  outline: none;
+  transition:
+    background-color 120ms,
+    color 120ms;
+}
+button.card-deck-done:is(:hover, [data-popup-open]) {
+  background: var(--ds-hover);
+  color: var(--ds-fg);
+}
+:root button.card-deck-done:focus-visible {
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--ds-focus);
+}
+.card-deck-papers {
+  display: flex;
+  padding: 0 1px;
+}
+.card-deck-papers > i {
+  width: 12px;
+  height: 17px;
+  border-radius: 3px;
+  background: var(--deck-paper);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.26),
+    0 1px 2px rgb(0 0 0 / 0.5);
+  transform: rotate(-3.5deg);
+  transform-origin: 50% 120%;
+}
+.card-deck-papers > i + i {
+  margin-left: -4px;
+  transform: rotate(3.5deg);
+}
+.card-deck-papers > i + i + i {
+  transform: rotate(10deg);
+}
+.card-deck-side {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The light of the front card on the page --------------------------------------------------- */
+.card-deck-light {
+  position: absolute;
+  /* The header of the page is 24 px over the deck, and the light ends under it. */
+  inset: -24px 0 0;
+  contain: layout;
+  pointer-events: none;
+  opacity: var(--deck-light, 1);
+}
+[data-theme="light"] {
+  --deck-light: 0.55;
+}
+.card-deck-light > i {
+  position: absolute;
+  /* The middle of the light is the middle of the card at 1440 x 900. */
+  left: 204px;
+  top: 370px;
+  width: 1500px;
+  height: 1240px;
+  margin: -620px 0 0 -750px;
+  clip-path: inset(250px 0 0 0);
+}
+.card-deck-light > i {
+  opacity: 0;
+  visibility: hidden;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--deck-glow) 46%, transparent),
+    color-mix(in srgb, var(--deck-glow) 25%, transparent) 32%,
+    color-mix(in srgb, var(--deck-glow) 8%, transparent) 64%,
+    transparent
+  );
+  transition:
+    opacity 600ms ease-out,
+    visibility 0s 600ms;
+}
+.card-deck-light > i[data-lit] {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 600ms ease-out,
+    visibility 0s;
+}
+/* Noise breaks the steps that a dark gradient shows on a screen of 8 bits. */
+.card-deck-light::after {
+  content: "";
+  position: absolute;
+  /* Over the full page, so it has no edge that shows. */
+  inset: 0 -100px auto;
+  height: 990px;
+  background: var(--deck-grain, none);
+  opacity: 0.35;
+  mask: linear-gradient(#000 80%, transparent);
+}
+[data-glow="indigo"] {
+  --deck-glow: #3a2bc0;
+  --deck-paper: #1a1160;
+}
+[data-glow="teal"] {
+  --deck-glow: #7ba0a0;
+  --deck-paper: #7fa6a4;
+}
+[data-glow="cream"] {
+  --deck-glow: #ece2cf;
+  --deck-paper: #ece2cf;
+}
+[data-glow="coral"] {
+  --deck-glow: #ed5126;
+  --deck-paper: #ee5a2f;
+}
+[data-glow="evergreen"] {
+  --deck-glow: #0c6a50;
+  --deck-paper: #03382d;
+}
+[data-glow="night"] {
+  --deck-glow: #2b322e;
+  --deck-paper: #333b37;
+}
+
+/* The block on top of the Overview is as tall as its content, so nothing of the deck is cut there. */
+[data-grid-lead] [data-agent-block]:has(.card-deck) {
+  overflow: visible;
+}
+/* The widgets stand over the light and over the shadow of the pile. */
+[data-grid-lead]:has(.card-deck) ~ * {
+  position: relative;
+  z-index: 1;
+}
+
+/* The spread needs a table: a thumb has the pile. */
+@container deck (max-width: 639px) {
+  .card-deck-spread {
+    display: none;
+  }
+}
+
+/* One column: the evidence under the card ----------------------------------------------------- */
+@container deck (max-width: 899px) {
+  .card-deck-table {
+    --card-w: min(100cqw, 440px);
+    --card-h: calc(var(--card-w) * 1.42);
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 44px;
+  }
+  .card-deck-seat {
+    justify-self: center;
+  }
+  .card-deck-stage {
+    grid-area: 2 / 1;
+    height: auto;
+    margin-top: 0;
+  }
+}
+
+@container deck (max-width: 479px) {
+  /* The margin beside the card is small, so most of the pill lies on the card. */
+  .card-deck-seat[data-front] .deck-limit {
+    right: calc(-9 * var(--card-w) / 408);
+  }
+  .card-deck-line,
+  .card-deck-side {
+    gap: 12px;
+  }
+  .card-deck-side {
+    gap: 0;
+  }
+  .card-deck-wide {
+    display: none;
+  }
+}

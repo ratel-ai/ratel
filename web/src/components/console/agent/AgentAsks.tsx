@@ -42,6 +42,7 @@ import {
   type WidgetState,
   widgetReducer,
 } from "@/lib/views/agent-widget/machine";
+import { AFTER_SEAL } from "@/lib/views/home/deck/in-deck";
 import { type DismissItem, dismissStore } from "@/lib/views/home/dismiss-storage";
 import { doneNote } from "@/lib/views/home/done-note";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
@@ -578,7 +579,9 @@ function AgentAsksEngine({
           ...(seen ? { seen } : {}),
         });
         await loadCards();
-        if (overviewSetup && result.ok) lightUp(result.card.effects);
+        if (overviewSetup && result.ok) {
+          lightUp(result.card.effects, look === "deck" ? AFTER_SEAL : 0);
+        }
         const note = result.ok && !options?.quiet ? doneNote(result.card) : null;
         if (note) {
           toast({
@@ -595,7 +598,7 @@ function AgentAsksEngine({
         return { ok: false as const, error: UNREACHABLE };
       }
     },
-    [projectId, loadCards, dismissals, overviewSetup, cards, router],
+    [projectId, loadCards, dismissals, overviewSetup, cards, look, router],
   );
 
   const dismiss = useCallback(

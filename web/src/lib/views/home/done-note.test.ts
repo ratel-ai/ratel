@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { doneNote } from "./done-note";
+import { doneNote, sealWord } from "./done-note";
 
 const card = (over: Record<string, unknown>) => ({
   id: "c1",
@@ -70,4 +70,18 @@ test("Ok on an answer or an update: read", () => {
 test("a card that is still open, or was refused, says nothing here", () => {
   assert.equal(doneNote(card({ status: "open", outcome: null }) as never), null);
   assert.equal(doneNote(card({ status: "resolved", outcome: "rejected" }) as never), null);
+});
+
+test("the seal on a card says its note in one word", () => {
+  const words = {
+    Applied: "Applied",
+    "Alert created": "Created",
+    "Alert removed": "Removed",
+    "Accepted, applying": "Accepted",
+    "Approved, publishing": "Approved",
+    "Published as v2": "Published",
+    "Sent to your coding agent": "Sent",
+    "Marked as read": "Read",
+  };
+  for (const [word, seal] of Object.entries(words)) assert.equal(sealWord({ word }), seal);
 });

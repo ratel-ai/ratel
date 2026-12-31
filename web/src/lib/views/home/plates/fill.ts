@@ -21,3 +21,11 @@ export function changedBetween(plate: Plate, from: number, to: number): Region[]
   }
   return regions;
 }
+
+/** The parts of the picture that change when the pointer goes from one moon to another. */
+export function changedUnder(plate: Plate, from: number | null, to: number | null): Region[] {
+  return [from, to].flatMap((index) => {
+    const region = index === null ? null : plate.near(index);
+    return region ? [region] : [];
+  });
+}

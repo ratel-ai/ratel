@@ -24,7 +24,8 @@ function projectOf(pathname: string | null): string | null {
 }
 const listeners = new Set<() => void>();
 
-export function lightUp(effects: readonly PageEffect[]): void {
+/** `after`: the page goes there this many ms later. */
+export function lightUp(effects: readonly PageEffect[], after = 0): void {
   const added = effects.filter((effect) => effect.change === "created" && effect.label);
   if (added.length > 0) {
     const project = projectOf(window.location.pathname);
@@ -32,7 +33,9 @@ export function lightUp(effects: readonly PageEffect[]): void {
     for (const listener of listeners) listener();
   }
   // After the new rows are drawn.
-  requestAnimationFrame(() => requestAnimationFrame(() => flash(effects)));
+  const show = () => requestAnimationFrame(() => requestAnimationFrame(() => flash(effects)));
+  if (after > 0) window.setTimeout(show, after);
+  else show();
 }
 
 function flash(effects: readonly PageEffect[]) {

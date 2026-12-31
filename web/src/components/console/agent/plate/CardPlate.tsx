@@ -3,7 +3,7 @@
 import { cn } from "@ratel/design-system/cn";
 import { PAPERS, type Paper } from "@ratel/design-system/paper";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { changedBetween, filledAt } from "@/lib/views/home/plates/fill";
+import { changedBetween, changedUnder, filledAt } from "@/lib/views/home/plates/fill";
 import type { PlateFrame } from "@/lib/views/home/plates/frame";
 import type { PlatePicture } from "@/lib/views/home/plates/points";
 
@@ -85,32 +85,37 @@ export function CardPlate({
       full.current = filled;
       engine.printPlate(context, plate, colors, { filled, pointed: now.current }, DENSITY, region);
     };
-    node.width = Math.round(size.width * DENSITY);
-    node.height = Math.round(size.height * DENSITY);
-    shown.current = { plate, paper, pointed: now.current };
+    // A card that changes its place in the pile has its picture already: it stays on the canvas.
+    const was = shown.current;
+    const isThere = was?.plate === plate && was.paper === paper;
+    if (!isThere) {
+      node.width = Math.round(size.width * DENSITY);
+      node.height = Math.round(size.height * DENSITY);
+    }
+    // The moon under the pointer is drawn below when it is another one.
+    shown.current = { plate, paper, pointed: isThere ? was.pointed : now.current };
     const moves =
       !still && !moved.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (moves) moved.current = true;
-    draw(moves ? 0 : plate.fills);
+    const start = moves ? 0 : plate.fills;
+    if (!isThere) draw(start);
+    else for (const region of changedBetween(plate, start, full.current)) draw(start, region);
     if (!moves) return;
     node.style.setProperty("--plate-x", `${plate.focus.x}px`);
     node.style.setProperty("--plate-y", `${plate.focus.y}px`);
-    node.classList.add("card-plate-in");
+    if (!was) node.classList.add("card-plate-in");
     if (plate.fills === 0) return;
     // One moon after the other. Only what stands near a moon that changes is drawn again.
     let from: number | null = null;
     let last = 0;
-    let frame = requestAnimationFrame(function fill(time) {
-      from ??= time;
-      const filled = filledAt(plate.fills, time - from);
-      if (filled >= plate.fills) {
-        frame = 0;
-        draw(plate.fills);
-        return;
-      }
+    const fillTo = (filled: number) => {
       for (const region of changedBetween(plate, last, filled)) draw(filled, region);
       last = filled;
-      frame = requestAnimationFrame(fill);
+    };
+    let frame = requestAnimationFrame(function fill(time) {
+      from ??= time;
+      fillTo(filledAt(plate.fills, time - from));
+      frame = last < plate.fills ? requestAnimationFrame(fill) : 0;
     });
     return () => {
       if (frame === 0) return;
@@ -118,7 +123,7 @@ export function CardPlate({
       // Not one frame came: the next picture of this card still moves.
       if (from === null) moved.current = false;
       // The movement stopped before its end: the picture still says all that the data says.
-      draw(plate.fills);
+      fillTo(plate.fills);
     };
   }, [engine, plate, paper, size, still]);
 
@@ -128,10 +133,8 @@ export function CardPlate({
     const context = canvas.current?.getContext("2d");
     if (!context || !engine || !plate || last?.plate !== plate || last.pointed === pointed) return;
     shown.current = { ...last, pointed };
-    for (const index of [last.pointed, pointed]) {
-      const region = index === null ? null : plate.near(index);
-      if (!region) continue;
-      const state = { filled: full.current, pointed };
+    const state = { filled: full.current, pointed };
+    for (const region of changedUnder(plate, last.pointed, pointed)) {
       engine.printPlate(context, plate, PAPERS[last.paper], state, DENSITY, region);
     }
   }, [engine, plate, pointed]);
