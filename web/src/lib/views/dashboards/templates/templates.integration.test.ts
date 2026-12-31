@@ -365,7 +365,9 @@ test("every widget of every template runs on an empty and on a seeded project", 
         if (widget.query.kind !== "sql" || !isMetricChart(widget.chart)) continue;
         const text = textToRun(widget.query, widget.chart, window);
         const query = { ...widget.query, text };
-        const result = await runner(PROJECT, query, window, db).catch((error: Error) => error);
+        const result = await runner(PROJECT, query, { ...window, content: "allowed" }, db).catch(
+          (error: Error) => error,
+        );
         assert.ok(
           !(result instanceof Error),
           `${template.name} › ${widget.title || "widget"} (${seeded ? "seeded" : "empty"}): ${result instanceof Error ? result.message : ""}`,

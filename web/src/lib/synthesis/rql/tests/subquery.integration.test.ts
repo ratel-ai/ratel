@@ -111,7 +111,7 @@ test("lead gives the next span of the run, null after the last one", async () =>
 });
 
 async function run(project: string, query: string): Promise<{ rows: unknown[][] }> {
-  const compiled = await compileRql(query, { now: NOW });
+  const compiled = await compileRql(query, { now: NOW, content: "allowed" });
   assert.ok(compiled.ok, `${query}: ${JSON.stringify(compiled)}`);
   const result = await runRql(
     compiled,

@@ -74,7 +74,8 @@ RQL (Ratel Query Language, `synthesis/rql`) answers a trace question that no que
 - `describe_rql_schema` gives `describeRqlSchema(properties)`: the tables (`events`, `traces`, `scores`,
   `sessions`, `users`, `prompts`), their columns, the functions, the operators, the limits, the rules,
   examples, and the trace properties of the caller's project only (`properties.indexed`, which
-  `properties['name']` reads, and apart `properties.detected`).
+  `properties['name']` reads, and apart `properties.detected`). `safeAttributeKeys` are the attribute keys
+  that a caller with no content access reads.
 - `list_attribute_keys` gives the keys that `attributes['key']` reads in the caller's project
   (`synthesis/traces/attribute-keys.ts`). The console's RQL field reads the same keys for its completion
   (`listAttributeKeysAction`, over 30 days, 200 keys). `list_trace_properties` cannot: it lists only the keys a
@@ -100,7 +101,7 @@ the filters of a dashboard and of `query_monitoring`) and in a metric's group-by
 that is not indexed is refused with the reason `property_not_indexed`, its name and the fix, by
 `run_rql` and by `query_monitoring`. `describe_monitoring_schema` lists kind `sql` in its catalog.
 
-An RQL error reaches the agent as the compiler or the runner wrote it: its code as `reason`, its message, and its `fix` (`deps.ts`, `queryRefusal`). The console
+An RQL error reaches the agent as the compiler or the runner wrote it: its code as `reason`, its message, and its `fix` (`deps.ts`, `queryRefusal`). RQL text follows the content access of the caller (`rqlContent`, the rule of `content-access.ts`): a read of captured text without it is `forbidden` with the reason `no_content_access` (`synthesis/rql/README.md`, Content access). The console
 has no RQL page yet, so `MCP_ONLY` in `parity.ts` lists the three tools with that reason.
 
 ## When a person must act

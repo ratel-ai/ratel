@@ -203,7 +203,7 @@ test("a missing scorer is named once, does not stop the import and reads no numb
   await loadWidgets(
     "p",
     read.dashboard.widgets,
-    { since: new Date(0), until: new Date(1) },
+    { since: new Date(0), until: new Date(1), content: "allowed" },
     async () => {
       reads += 1;
       return null;

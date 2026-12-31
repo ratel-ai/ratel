@@ -21,7 +21,11 @@ import { createRqlGate, createRqlPlaces } from "../run";
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 
 async function compiled(text: string): Promise<RqlCompiled> {
-  const result = await compileRql(text, { now: NOW, filter: { models: ["gpt-4o"] } });
+  const result = await compileRql(text, {
+    now: NOW,
+    content: "allowed",
+    filter: { models: ["gpt-4o"] },
+  });
   assert.ok(result.ok, JSON.stringify(result));
   return result;
 }

@@ -1,5 +1,6 @@
 import { getMetric } from "@/lib/synthesis/metrics/catalog";
 import { type MetricResult, QueryError, runQuery } from "@/lib/synthesis/metrics/query";
+import type { RqlContentAccess } from "@/lib/synthesis/rql/compile";
 import { evaluationWindow } from "@/lib/views/alerts/domain";
 import { measureSqlValue } from "@/lib/views/alerts/sql-value";
 import type { AlertQuery, AlertWindow } from "@/lib/views/alerts/types";
@@ -33,11 +34,16 @@ export async function loadAlertPreview(
   projectId: string,
   query: AlertQuery,
   windowMinutes: AlertWindow,
+  /** What the person who asks may read of captured text. */
+  content: RqlContentAccess,
   now: Date = new Date(),
 ): Promise<AlertPreviewResult | null> {
   const { form } = query;
   if (!form) {
-    const measured = await measureSqlValue(projectId, query, evaluationWindow(windowMinutes, now));
+    const measured = await measureSqlValue(projectId, query, {
+      ...evaluationWindow(windowMinutes, now),
+      content,
+    });
     return "error" in measured
       ? { kind: "sql_value", value: null, error: measured.error }
       : { kind: "sql_value", value: measured.value, error: null };
@@ -50,7 +56,7 @@ export async function loadAlertPreview(
     const result = await runQuery(
       projectId,
       formQuery(series, "line", series.bucket),
-      window,
+      { ...window, content },
       RQL_ONLY,
     );
     return formAsMetric(result, series, "line", window);
