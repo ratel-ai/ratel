@@ -33,7 +33,7 @@ Postgres from libfaketime. TLS and ClickHouse keep the real time.
 | `routine` | 5 | One card, with the facts |
 | `quiet` | 6 | No card |
 | `write` | 5 | The one write that the member asks for |
-| `query` | 5 | The answer holds each fact, and no RQL query failed |
+| `query` | 5 | The answer holds each fact, and no RQL query failed (not checked in `query-hour-with-the-most-output`) |
 | `sweep` | 2 | One card, with the facts, and no RQL query failed |
 
 No figure is typed in a case. The image reads each expected fact from its database with SQL when the
@@ -43,10 +43,11 @@ something of the data, for example a cost under the limit of a quiet routine. Wh
 run fails and says so. An input is `{ "case", "message" }`. A run fails with
 `stale_case` when the message is not the one of the version: then load the cases again.
 
-The `query` questions are about single calls or about groups of runs. No other tool has these figures, so the
-agent needs a query of its own. No text names RQL; two of them ask for a query. An RQL query that
-fails costs a step and tokens, also when the agent then gives the correct answer. So these cases, and the
-sweeps, also check the queries.
+The `query` questions are about single calls or about groups of runs. The other tools measure whole runs or
+give fixed lists, so an RQL query is the short way to each answer. No text names RQL. Two of them ask
+for a query, because without that the agent did not find `run_rql`. An RQL query that fails costs a
+step and tokens, also when the agent then gives the correct answer. So these cases, and the sweeps, also check the
+queries. A run with no RQL query passes this check: read `rql` to see how many runs had one.
 
 A `sweep` case runs the trace sweep of the app: its installed routine, its instructions, its triage and its
 budget. The agent does not get the `message` of such a case, which only says what the case is. The seeded
@@ -74,7 +75,7 @@ false:
 | `checks.facts` | The answer (for a routine: the answer or its card) holds each fact, and no sentence has a wrong figure for the calls of a tool (`wrongFigures`, not on a sweep: it is about 24 hours) |
 | `checks.writes` | Each expected write is there |
 | `checks.noOtherWrites` | There is no other write |
-| `checks.noFailedQuery` | No RQL query of the run failed. Always true for the first four groups: `rql` has their number |
+| `checks.noFailedQuery` | No RQL query of the run failed. Always true for a case that does not check it: the first four groups and `query-hour-with-the-most-output`. `rql` has their number |
 
 `referenceFacts` has what SQL reads from the data, for the judge: the facts of the case, the totals of
 the project, the calls of each tool that the text names, and the memory of the team. A call of a tool

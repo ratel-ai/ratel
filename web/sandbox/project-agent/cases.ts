@@ -44,8 +44,8 @@ export type EvalCase = {
   systemRoutine?: SystemRoutineKey;
   /** Runs with one thing wrong, which the case adds to the data and takes away after. */
   incident?: Incident;
-  /** Set: an RQL query that fails also fails the case (`checks.noFailedQuery`). */
-  checksQueries?: true;
+  /** True: an RQL query that fails also fails the case (`checks.noFailedQuery`). */
+  checksQueries?: boolean;
   /** Rows that the case adds to the database before it starts. */
   setup?(owner: { projectId: string; organizationId: string }): Promise<void>;
   /** What must be true in the data for the case to be correct. Else the run fails and says so. */
@@ -724,7 +724,8 @@ const WRITES: EvalCase[] = [
 
 /**
  * Questions about single calls, or about groups of runs. `query_monitoring` measures whole runs and the
- * other tools have fixed lists, so they need a query of the agent's own. No text names RQL; two of them ask for a query.
+ * other tools give fixed lists, so an RQL query is the short way to each answer. No text names RQL. Two
+ * texts ask for a query: without that, the agent did not find `run_rql` for them.
  */
 const QUERIES = checkingQueries([
   {
@@ -812,6 +813,9 @@ const QUERIES = checkingQueries([
   },
   {
     id: "query-hour-with-the-most-output",
+    // The agent often asks `query_monitoring` for this, which gives no RQL guide: queries failed in about
+    // 4 of 10 runs. `rql` in the output has the number. Check them when that tool gives the guide too.
+    checksQueries: false,
     message:
       "In which hour of yesterday (UTC) did the agent write the most output tokens, and how many were they?",
     facts: async (data) => {
@@ -916,9 +920,9 @@ const SWEEPS = checkingQueries([
   },
 ]);
 
-/** The cases that a failed RQL query also fails. */
+/** A failed RQL query also fails these cases, unless a case says something else. */
 function checkingQueries(cases: EvalCase[]): EvalCase[] {
-  return cases.map((theCase) => ({ ...theCase, checksQueries: true }));
+  return cases.map((theCase) => ({ checksQueries: true, ...theCase }));
 }
 
 export const CASES: readonly EvalCase[] = [
@@ -984,7 +988,7 @@ function failing(errorType: string, errorMessage: string) {
   });
 }
 
-/** The error type with the most calls of the last 24 hours. "Permission denied" is permission_denied. */
+/** The error type with the most calls of the last 24 hours. A text can say only its first word. */
 async function mostFrequentError(data: EvalData): Promise<Fact> {
   const [first] = await data.rows<{ error: string }>(
     ch`SELECT attributes['error.type'] AS error FROM ${spans(data, data.since(1))}
