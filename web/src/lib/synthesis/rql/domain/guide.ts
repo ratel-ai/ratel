@@ -14,7 +14,8 @@ const SYNTAX = [
   "Count rows with count(*), and the rows of a condition with count_if(condition).",
   "The size of a time bucket is a text and comes first: time_bucket('1 hour', started_at).",
   "Test a text_list with contains(tools, 'name'), and group by its values with each(tools).",
-  "On events, read a span attribute with attributes['key']: the tool of a tool_call span is attributes['gen_ai.tool.name'], and the type of an error is attributes['error.type']. A key of the project's own works in the select only, not in WHERE or GROUP BY.",
+  "On events, read a span attribute with attributes['key']: the tool of a tool_call span is attributes['gen_ai.tool.name'], and the type of an error is attributes['error.type']. With content access, a select also reads a key of the project's own, but WHERE and GROUP BY do not.",
+  "With no content access, events reads only the keys in safeAttributeKeys of describe_rql_schema and the indexed trace properties. Name the columns: select * from events is refused.",
   "No column has the text of an error. Select trace_id and span_id: get_span shows the error type of one span and, when the project permits content, its attributes and its tool result.",
   "This is enough to write a query. Call describe_rql_schema only for the meaning of a column or for the names that properties['name'] reads.",
 ];

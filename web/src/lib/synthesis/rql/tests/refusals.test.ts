@@ -6,7 +6,7 @@ import { editDistance, nearestName } from "../domain/errors";
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 
 async function refused(text: string) {
-  const result = await compileRql(text, { now: NOW });
+  const result = await compileRql(text, { now: NOW, content: "allowed" });
   if (result.ok) assert.fail(`compiled: ${text}`);
   assert.ok(result.error.message.length > 0, text);
   assert.ok(result.error.fix.length > 0, text);

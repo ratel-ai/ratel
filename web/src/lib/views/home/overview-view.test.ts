@@ -6,6 +6,7 @@ import { AttentionList } from "@/components/console/home/AttentionList";
 import { ContextBreakdown } from "@/components/console/home/ContextBreakdown";
 import { focusedStats } from "@/components/console/home/overview-stats";
 import type { HealthTile } from "@/lib/readings/trace-signals/view";
+import type { PromptCacheUse } from "@/lib/synthesis/dashboard";
 import type { TraceAggregateSummary } from "@/lib/synthesis/traces/queries";
 import type { AttentionItem } from "@/lib/views/home/attention";
 import type { MetricsData } from "@/lib/views/home/focused-load";
@@ -220,6 +221,24 @@ test("the context breakdown explains itself without SDK reports", () => {
   assert.match(html, /href="https:\/\/docs.ratel.sh"/);
 });
 
+test("the context breakdown says when cache use is not reported, never 0%", () => {
+  const html = (promptCache: PromptCacheUse | null) =>
+    renderToStaticMarkup(
+      createElement(ContextBreakdown, { split: null, suggestions: [], promptCache }),
+    );
+  assert.match(
+    html({ kind: "not_reported" }),
+    /Your model calls do not report how many input tokens came from the prompt cache\./,
+  );
+  assert.match(
+    html({ kind: "rate", rate: 0, partial: false }),
+    />0%<\/span> of input served from the prompt cache/,
+  );
+  assert.match(html({ kind: "rate", rate: 1, partial: true }), /on the calls that report it/);
+  assert.doesNotMatch(html({ kind: "rate", rate: 1, partial: false }), /on the calls/);
+  assert.doesNotMatch(html(null), /prompt cache/);
+});
+
 test("the context breakdown shows each source as a meter with its waste", () => {
   const html = renderToStaticMarkup(
     createElement(ContextBreakdown, {
@@ -241,7 +260,7 @@ test("the context breakdown shows each source as a meter with its waste", () => 
         {
           source: "history",
           severity: "high",
-          title: "History keeps growing",
+          title: "History fills the prompt",
           hint: "",
           body: "History is 61% of input tokens.",
           perRunTokens: 180,

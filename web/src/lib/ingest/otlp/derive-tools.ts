@@ -47,7 +47,8 @@ import type { DecodedSpan } from "./types";
  */
 
 const CALL_ID_KEYS = [GEN_AI.toolCallId, "tool.id", "ai.toolCall.id", "tool_use_id"] as const;
-const ARGUMENT_KEYS = [
+/** The keys of a tool call's arguments and result, by convention: captured text. */
+export const ARGUMENT_KEYS = [
   GEN_AI.toolCallArguments,
   "ai.toolCall.args",
   "gcp.vertex.agent.tool_call_args",
@@ -55,7 +56,7 @@ const ARGUMENT_KEYS = [
   "traceloop.entity.input",
   "input.value",
 ] as const;
-const RESULT_KEYS = [
+export const RESULT_KEYS = [
   GEN_AI.toolCallResult,
   "ai.toolCall.result",
   "gcp.vertex.agent.tool_response",

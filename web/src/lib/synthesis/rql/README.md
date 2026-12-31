@@ -10,7 +10,7 @@ and every path (the console, `run_rql`, alert rules) reads it.
 `register.ts`.
 
 ```ts
-compileRql(text, { now, window?: { from, to, by? }, filter?, console?, properties?: { indexed, detected? } | "any", project? }): Promise<
+compileRql(text, { now, content, window?: { from, to, by? }, filter?, console?, properties?: { indexed, detected? } | "any", project? }): Promise<
   | { ok: true, query, columns: { name, type }[], table, window: { from, to }, limit, ownLimit, oneRow }
   | { ok: false, error: { code, message, fix, at?, property?, retryAfterMs? } }>
 describeRqlSchema(properties?): RqlSchemaDescription   // for describe_rql_schema
@@ -34,6 +34,8 @@ runRql(compiled, { projectId }, deps?):
 | `domain/version.ts` | `RQL_VERSION` alone, so a browser bundle that writes a query of kind sql does not take the catalog |
 | `domain/page-filter.ts` | pure: `RqlPageFilter` (the console's trace filter, trace properties included), its conditions on `rql.traces`, and the values it keeps of each list for `each` |
 | `domain/properties.ts` | pure: `RqlProperties` (the project's indexed and detected names, which the caller reads: the compiler has no database), `propertyRefusal` (a name over 100 characters, a column property such as `user` with its column as the fix, a name that is not indexed) and `notIndexed` (code `property_not_indexed`: the name and the fix. A detected name gets "index it in project settings". A name the detected names leave out gets "Ratel has not seen the property yet", a near name if one exists, and no Settings link. Without the detected names, the refusal says only "not indexed") and `customAttributeRefusal` (`attributes['key']` of a key of the project's own in `WHERE`, `GROUP BY` or `HAVING`, read through an alias or a position: `property_not_indexed` with the fix "index it, then write `properties['key']`", or `attribute_is_property` when it is indexed; a select reads it with no index; a key no one can index, an instrumentation or a content key, is not refused). `"any"` is a check of the shape alone (an alert's columns at save, an old widget's chart): every name reads, and each run checks the project's names again |
+| `domain/safe-keys.ts` | pure: `SAFE_ATTRIBUTE_KEYS`, the attribute keys that read with no content access |
+| `domain/content-access.ts` | pure: `RqlContentAccess` and `refuseWithheldContent(select, properties, access)`, the one check of what a query may read of captured text (section "Content access"). `tests/content-access.test.ts` |
 | `domain/window.ts`, `domain/compile.ts`, `domain/errors.ts` | the window rules; parse and check in one call; the error codes and `nearestName` (edit distance) |
 | `domain/corrections.ts` | pure: the start of a fix that a hint of the catalog cannot say: the text of an error (no column has it), a name that an attribute or another table has, a time function of ClickHouse or Postgres as `time_bucket`, and the RQL form of a text that does not parse |
 | `domain/guide.ts` | pure: `rqlGuide`, what a model needs before its first query in few tokens: the tables, columns, closed values and functions of the catalog, and what differs from SQL. The Project Agent gets it with `run_rql` (`McpOperation.guide`) |
@@ -79,6 +81,39 @@ runRql(compiled, { projectId }, deps?):
   (`select properties`, `properties is null`) is refused, and `select *` leaves it out.
 - `tasks` is a list, as `models`: the sorted ids of the tasks (Agent health workflows) the trace
   ran in. `contains(tasks, 'id')` filters, `each(tasks) as task` groups.
+
+## Content access
+
+RQL follows the content access of its caller, as the other read tools do
+(`lib/mcp/operations/content-access.ts`). `compileRql` takes it as `content`, and the scope of
+`runQuery` takes it for each query that can be RQL text (`SqlScope`). Both are required, so each path
+says who reads. The check runs one time, after the parse and the types, on the whole checked tree.
+
+| `content` | Who | Reads |
+|---|---|---|
+| `allowed` | a signed-in member (the console, MCP over OAuth); an API key with `content:read`, and the Project Agent, in a project with content reading on; an alert rule and an RQL dataset in such a project | every key |
+| `withheld` | each other API key, the Project Agent and an alert rule in a project with content reading off | the safe keys and the indexed trace properties |
+
+- With `withheld`, a key is refused unless it is one of these two:
+  - A safe key: an exact name in `SAFE_ATTRIBUTE_KEYS` (`domain/safe-keys.ts`). By its convention, it
+    holds a name, an id, a code, a number or a flag: `gen_ai.tool.name`, `error.type`,
+    `service.version`. `describe_rql_schema` gives the list as `safeAttributeKeys`. A new key goes on the
+    list only when its convention says that it never holds free text.
+  - A trace property that the project indexed: `properties['app.plan']`, and `attributes['app.plan']` of
+    the same name. An organization admin decides what is indexed. The page filter reads the indexed names
+    only, for each caller. A check with no project (the save of an alert) knows no indexed name, so an own
+    key there reads as `properties['app.plan']`.
+- The whole object (`select attributes`, `select *` from `events`, `attributes is null`) can hold
+  captured text, so it reads only with `allowed`.
+- `get_span` is stricter for a caller with no content access: it gives no attribute.
+- The rule is the same in each clause: `SELECT`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY`, a
+  function, a window and a subquery.
+- A refusal has the code `no_content_access`. It names the key and what to do: read a safe key, index
+  the key, or get content access. It is never a null value.
+  MCP gives it as `forbidden`.
+
+An alert rule reads the setting of the project at each evaluation. The person or the key that saves a
+rule needs the access for its text.
 
 ## What the `rql` views must expose
 
@@ -218,7 +253,7 @@ executor's cases: rows, the limit, the cell and byte caps, isolation, the timeou
 something imports `synthesis/rql/query`. The text is compiled at every run, so a
 saved query is checked again at load: a version newer than `RQL_VERSION` is `rql_version`, an older
 one is compiled with today's RQL and, when it no longer compiles, the compile error says so. The
-window of the query is the scope's (`since`, `until`, and `by: "known"` for an alert rule), up to
+content access of the query is the scope's (`content`). The window of the query is the scope's (`since`, `until`, and `by: "known"` for an alert rule), up to
 `consoleMaxWindowDays` (372); `run_rql` gives `scope.purpose: "agent"` and keeps `maxWindowDays` (30),
 with `agentWindowToleranceMinutes` (10) for the time between the plan of the agent and its call: the query
 reads that window whole. The filter of the scope (the page filter of a

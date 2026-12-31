@@ -6,6 +6,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { withProjectLogContext } from "@/lib/platform/project-log-context";
 import { providersForProject } from "@/lib/platform/provider-routing";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
+import type { RqlContentAccess } from "@/lib/synthesis/rql/compile";
 import type { DashboardsDb } from "@/lib/views/dashboards/store";
 import { loadAskContext } from "./context";
 import {
@@ -44,6 +45,8 @@ export interface DraftAsk {
   /** The person, or `project:<id>` for an API key. */
   actor: string;
   surface: "console" | "mcp";
+  /** What the actor may read of captured text: a widget on it is drafted only with the access. */
+  content: RqlContentAccess;
   target: AskTarget;
   /** The dashboard of a widget ask; null for a new dashboard. */
   dashboardId: string | null;
@@ -139,6 +142,7 @@ export async function draftWidgets(ask: DraftAsk, deps: DraftDeps = {}): Promise
 
   const check: CheckOptions = {
     now,
+    content: ask.content,
     properties: context.properties,
     range,
     project: ask.projectId,

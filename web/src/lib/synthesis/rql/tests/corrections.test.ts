@@ -5,9 +5,10 @@ import { RQL_TABLES } from "../domain/catalog";
 import { syntaxCorrection } from "../domain/corrections";
 
 const NOW = new Date("2026-11-25T12:00:00.000Z");
+// Each query runs with no content access: a fix must not name a form that such a caller cannot run.
 
 async function refused(text: string) {
-  const result = await compileRql(text, { now: NOW });
+  const result = await compileRql(text, { now: NOW, content: "withheld" });
   if (result.ok) assert.fail(`compiled: ${text}`);
   return result.error;
 }
@@ -77,7 +78,7 @@ test("each query that a fix names compiles", async () => {
     "select name, count(*) from events where parent_span_id is null group by name",
     "select trace_id, span_id from events where status = 'error'",
   ]) {
-    const result = await compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW, content: "withheld" });
     assert.ok(result.ok, `${text}: ${result.ok ? "" : result.error.message}`);
   }
 });
@@ -221,7 +222,10 @@ test("each time_bucket, contains and percentile call that a fix suggests compile
       const suggested =
         /^(?:Use|Write) ((?:not )?(?:time_bucket|contains|percentile)\(.*?\))\./.exec(fix)?.[1];
       if (!suggested) continue;
-      const result = await compileRql(`select ${suggested} as x from ${table.name}`, { now: NOW });
+      const result = await compileRql(`select ${suggested} as x from ${table.name}`, {
+        now: NOW,
+        content: "withheld",
+      });
       assert.ok(result.ok, `${call} on ${table.name}: ${suggested}`);
     }
   }

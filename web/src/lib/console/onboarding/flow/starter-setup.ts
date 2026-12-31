@@ -35,6 +35,7 @@ export async function draftStarters(
     draftAlert({ ...caller, words }),
     draftWidgets({
       ...caller,
+      content: "allowed",
       target: "dashboard",
       dashboardId: null,
       // The prefix only when it fits the limit of Ask in words.

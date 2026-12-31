@@ -366,6 +366,7 @@ test("an alert made through MCP equals the one the web app makes", async () => {
   const web = await changeAlert(
     { projectId: PROJECT, action: "create", draft: ALERT },
     {
+      content: "allowed",
       getSession: async () => ({ user: { id: "u", externalId: "u" } }),
       findProjectScope: async () => ({ project: { id: PROJECT }, organization: { id: ORG } }),
       isRestricted: async () => false,

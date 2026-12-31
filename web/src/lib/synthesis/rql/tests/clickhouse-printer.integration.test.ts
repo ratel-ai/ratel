@@ -150,7 +150,13 @@ after(async () => {
 
 /** The rows of one RQL query on ClickHouse, as the runner gives them. */
 async function rows(text: string, filter: RqlPageFilter = {}): Promise<unknown[][]> {
-  const compiled = await compileRql(text, { now: NOW, window: WINDOW, filter, properties: "any" });
+  const compiled = await compileRql(text, {
+    now: NOW,
+    content: "allowed",
+    window: WINDOW,
+    filter,
+    properties: "any",
+  });
   assert.ok(compiled.ok, JSON.stringify(compiled));
   assert.ok(compiled.query);
   const printed = printClickHouse(compiled.query, compiled.limit + 1, { database });

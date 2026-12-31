@@ -26,7 +26,11 @@ import "@/lib/views/scorers/metrics";
  * o1 the other project: plan pro, FR, search > read
  */
 
-const SCOPE = { since: new Date("2026-11-02T00:00:00Z"), until: new Date("2026-11-03T00:00:00Z") };
+const SCOPE = {
+  content: "allowed" as const,
+  since: new Date("2026-11-02T00:00:00Z"),
+  until: new Date("2026-11-03T00:00:00Z"),
+};
 
 let database: Awaited<ReturnType<typeof traceDatabase>>;
 

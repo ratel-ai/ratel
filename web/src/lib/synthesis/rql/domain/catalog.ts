@@ -840,7 +840,7 @@ export const RQL_FUNCTIONS: readonly RqlFunction[] = [
     signature: "attributes['key']",
     returns: "text",
     description:
-      "The value of one span attribute, as text (null when the span has no such key). A select reads any key. WHERE, GROUP BY and HAVING on a key of the project's own are refused: index it, then use properties['key'].",
+      "The value of one span attribute, as text (null when the span has no such key). A select reads any key, or only the safe and the indexed keys with no content access. WHERE, GROUP BY and HAVING on a key of the project's own are refused: index it, then use properties['key'].",
     aggregate: false,
     example:
       "select attributes['gen_ai.tool.name'] as tool, count(*) from events where type = 'tool_call' group by tool",
