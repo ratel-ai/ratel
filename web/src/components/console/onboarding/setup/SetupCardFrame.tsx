@@ -177,6 +177,7 @@ export function SetupCardControls({
   const [reading, startRead] = useTransition();
   const { openHelp, closeHelp } = useHelp();
   const [undone, setUndone] = useHelpUndone(step);
+  const undoOpens = useCardLook() === "deck" && closeHelp !== null;
   const { setHold } = useSetupHold();
   const passBy = usePassBy(step);
   const controls = useMemo<OnboardingCardControls>(() => {
@@ -207,7 +208,12 @@ export function SetupCardControls({
                 title: "Skipped for now",
                 action: {
                   label: "Undo",
-                  onClick: () => void put(false).then((isBack) => isBack && setUndone(undone + 1)),
+                  onClick: () => {
+                    // The message goes, and its button must not keep the focus from the card.
+                    const pressed = document.activeElement;
+                    if (undoOpens && pressed instanceof HTMLElement) pressed.blur();
+                    void put(false).then((isBack) => isBack && setUndone(undone + 1));
+                  },
                 },
               });
             }
@@ -233,6 +239,7 @@ export function SetupCardControls({
     setHold,
     undone,
     setUndone,
+    undoOpens,
     skipping,
     reading,
   ]);

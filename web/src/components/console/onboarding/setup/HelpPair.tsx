@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { useCardLook } from "@/components/console/agent/CardLook";
+import { takesFocus } from "@/lib/console/onboarding/help-focus";
 import type { OnboardingCardControls } from "@/lib/contracts/onboarding-card";
 import { useKept } from "./hold";
 import { SetupSeatProvider, useSetupSeat } from "./seat";
@@ -63,10 +64,17 @@ export function HelpPair({
   const [undone] = useHelpUndone(step);
   const answered = useRef(0);
   useEffect(() => {
-    const isBack = inDeck && open && answered.current !== undone;
-    if (shown.current === open && !isBack) return;
+    const active = document.activeElement;
+    const takes = takesFocus({
+      open,
+      wasOpen: shown.current,
+      undone: inDeck ? undone : 0,
+      answered: answered.current,
+      isFree: !active || active === document.body,
+    });
     shown.current = open;
-    answered.current = undone;
+    answered.current = inDeck ? undone : 0;
+    if (!takes) return;
     const shows = root.current
       ? root.current.querySelector<HTMLElement>(
           ":scope > :not([hidden]) [data-setup-card], :scope > [data-setup-card]",
