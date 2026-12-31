@@ -15,6 +15,7 @@ import {
   sessionsHeader,
 } from "@/components/console/traces-sessions/SessionListPage";
 import { requestNow } from "@/lib/console/request-now";
+import { readTraceHistory } from "@/lib/console/scope/trace-history";
 import { searchFromParams } from "@/lib/synthesis/traces/v2/filters";
 import { legacyWindowSearch } from "@/lib/synthesis/traces/v2/time-range";
 import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
@@ -48,8 +49,15 @@ export default function ScopedTracesPage({ params, searchParams }: ScopedTracesP
           tabs={<TracesTabs tab="sessions" />}
           actions={
             <Suspense fallback={<TracesActionsSkeleton />}>
-              {address.then(([{ projectId }, query]) => (
-                <TracesHeaderActions {...sessionsHeader(projectId, query, requestNow())} />
+              {address.then(async ([{ projectId }, query]) => (
+                <TracesHeaderActions
+                  {...sessionsHeader(
+                    projectId,
+                    query,
+                    requestNow(),
+                    await readTraceHistory(projectId),
+                  )}
+                />
               ))}
             </Suspense>
           }

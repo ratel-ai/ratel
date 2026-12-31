@@ -381,6 +381,23 @@ test("a run reserves a call's worst case before it: a grown conversation never t
   assert.match(messageText(last ?? { parts: [] }), /budget of \$0\.10/);
 });
 
+test("a refusal of the edition's budget stays in the thread as data, beside its words", async () => {
+  const { model } = scriptedModel([]);
+  const limit = { cap: "organization" as const, resetsAt: "2027-01-04T00:00:00.000Z" };
+  const { store, deps } = setup(model, {
+    beforeModelCall: async () => ({ allowed: false, message: "Used up.", limit }),
+  });
+  const posted = await post(store, "which traces failed today?");
+  assert.ok(posted.runJobId);
+  const run = await runAgentTurn(runJob(posted.threadId, posted.runJobId), deps);
+  assert.equal(run.status, "stopped");
+  assert.equal((await store.getThread(posted.threadId))?.lastError, "Used up.");
+  assert.deepEqual((await store.listMessages(posted.threadId)).at(-1)?.parts, [
+    { type: "text", text: "Used up." },
+    { type: "limit", ...limit },
+  ]);
+});
+
 test("a run reserves a call at the price of a cache write, the dearest input", async () => {
   const reserved: number[] = [];
   const { model } = scriptedModel([answer("Done.")]);

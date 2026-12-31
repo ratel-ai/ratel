@@ -12,6 +12,7 @@ import {
   withQuickRange,
 } from "@/lib/synthesis/traces/v2/time-range";
 import type { SearchUpdate } from "./navigation";
+import { useRangeChange } from "./use-range-change";
 
 /**
  * The time range picker of the Traces tabs (RTL-25): the design system's
@@ -30,6 +31,7 @@ export function TracesTimePicker({
   onSearchChange: (next: SearchUpdate) => void;
   anchor?: string;
 }) {
+  const pick = useRangeChange(timeWindow, onSearchChange);
   const selected = TRACE_QUICK_RANGES.find((range) => isQuickRangeOf(range, timeWindow));
   const quick = (range: TraceQuickRange) => ({
     key: quickKey(range),
@@ -48,13 +50,13 @@ export function TracesTimePicker({
       searchQuickRanges={(text) => searchQuickRanges(text).map(quick)}
       onQuickRange={(key) => {
         const range = TRACE_QUICK_RANGES.find((item) => quickKey(item) === key);
-        if (range) onSearchChange((current) => withQuickRange(current, range));
+        if (range) void pick((current) => withQuickRange(current, range));
       }}
       onApply={(from, to) => {
         // Checked once against now; the page reads the applied range again on its own clock.
         const checked = applyTimeFields("", from, to, new Date());
         if ("error" in checked) return checked.error;
-        onSearchChange((current) => {
+        void pick((current) => {
           const applied = applyTimeFields(current, from, to, new Date());
           return "search" in applied ? applied.search : current;
         });

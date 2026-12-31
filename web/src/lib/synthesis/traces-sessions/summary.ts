@@ -8,6 +8,11 @@ import { loadOrFallback, type ResilientReadDeps } from "@/lib/platform/resilient
 import { reportServerException } from "@/lib/platform/telemetry";
 import { formatSpanKind } from "@/lib/synthesis/traces/format";
 import {
+  type HistoryDays,
+  limitTimeWindow,
+  limitTraceParams,
+} from "@/lib/synthesis/traces/v2/history-limit";
+import {
   buildVolumeModel,
   clipVolumeModel,
   needsHourlyVolume,
@@ -85,17 +90,23 @@ export interface SummaryListRange {
 export type SummaryTimeframe = TracesWindow | SummaryListRange;
 
 /** The summary's timeframe from its request: `?window=`, or with `?scope=list` the list's `range`, `from` and `to`. */
-export function summaryTimeframeOf(query: URLSearchParams, now: Date): SummaryTimeframe {
+export function summaryTimeframeOf(
+  query: URLSearchParams,
+  now: Date,
+  historyDays: HistoryDays = null,
+): SummaryTimeframe {
   if (query.get(SUMMARY_SCOPE_PARAM) !== SUMMARY_SCOPE_LIST)
-    return parseTracesWindow(query.getAll(TRACES_WINDOW_PARAM));
-  const range = resolveTraceRange(
+    return limitWindow(parseTracesWindow(query.getAll(TRACES_WINDOW_PARAM)), historyDays, now);
+  const { params } = limitTraceParams(
     {
       range: query.get("range") ?? undefined,
       from: query.get("from") ?? undefined,
       to: query.get("to") ?? undefined,
     },
+    historyDays,
     now,
   );
+  const range = resolveTraceRange(params, now);
   return { since: range.since, until: range.until, from: range.from, to: range.to };
 }
 
@@ -173,6 +184,13 @@ export async function loadTabSummary(
     },
     deps,
   );
+}
+
+/** A preset window as it is, or its part in the history as a range. */
+function limitWindow(window: TracesWindow, historyDays: HistoryDays, now: Date): SummaryTimeframe {
+  const range = tracesWindowRange(window, now);
+  const { since, until, limited } = limitTimeWindow(range, historyDays, now);
+  return limited ? { since, until, from: since.toISOString().slice(0, 10), to: range.to } : window;
 }
 
 /** Hourly bars for a short timeframe, daily for a long one. */

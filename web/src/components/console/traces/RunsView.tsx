@@ -48,6 +48,7 @@ import { fetchRunSummary } from "./run-summary-client";
 import { TraceFilterBar } from "./TraceFilterBar";
 import { TracesEmpty, type TracesEmptyKind } from "./TracesEmpty";
 import { TracesTabLayout } from "./TracesTabLayout";
+import { useRangeChange } from "./use-range-change";
 
 /** A calibration running in this window, in plain words (DESIGN.md, Glossary: arm is "variant"). */
 export interface RunningExperiment {
@@ -107,6 +108,7 @@ const TRACE_COLUMNS_PARAM = "columns";
 export function RunsView(props: RunsViewProps) {
   const { projectId, now, timeWindow, rows, stats, volume, facets, sort, empty } = props;
   const { pathname, search, pending, go, refresh, replaceView } = useTraceNavigation();
+  const pick = useRangeChange(timeWindow, go);
   const peek = usePeek();
   const noun = TURN_NOUN;
   const tracesPath = `/project/${encodeURIComponent(projectId)}/traces`;
@@ -229,6 +231,7 @@ export function RunsView(props: RunsViewProps) {
 
   return (
     <TracesTabLayout
+      timeWindow={timeWindow}
       notice={
         props.experiment ? (
           <Callout
@@ -270,6 +273,7 @@ export function RunsView(props: RunsViewProps) {
             projectId={projectId}
             hasApiKey={props.hasApiKey}
             latestAt={props.latestRunAt}
+            atHistoryStart={timeWindow.history?.atStart}
             onClearFilters={() =>
               go((current) => {
                 const cleared = withoutFilters("runs", current);
@@ -282,7 +286,8 @@ export function RunsView(props: RunsViewProps) {
               props.widerPreset
                 ? {
                     label: `Show ${props.widerPreset.label.toLowerCase()}`,
-                    run: () => go((current) => withRangePreset(current, props.widerPreset!.id)),
+                    run: () =>
+                      void pick((current) => withRangePreset(current, props.widerPreset!.id)),
                   }
                 : undefined
             }

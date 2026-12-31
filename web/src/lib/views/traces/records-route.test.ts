@@ -21,7 +21,7 @@ function route(deps: Partial<RecordsRouteDeps> = {}) {
         {
           dbConfigured: () => true,
           getSession: async () => ({ userId: "u" }),
-          findProject: async () => ({ projectId: "p", organizationId: "o" }),
+          findProject: async () => ({ projectId: "p", organizationId: "o", historyDays: null }),
           setLogContext: () => {},
           loadRecords: async (scope, request) => {
             reads.push({ projectId: scope.projectId, request });

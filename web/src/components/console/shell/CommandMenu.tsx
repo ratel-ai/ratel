@@ -7,8 +7,10 @@ import { Pending } from "@ratel/design-system/pending";
 import { CornerDownLeft, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { type KeyboardEvent, useId, useMemo, useState, useTransition } from "react";
-import type { CommandEntry } from "@/lib/console/navigation";
+import { type CommandEntry, NEW_PROJECT_ENTRY } from "@/lib/console/navigation";
+import { askForNewProject } from "@/lib/console/new-project";
 import { searchCommands } from "@/lib/console/scope/command-search";
+import type { ConsoleOrganization } from "@/lib/console/shell-data";
 import { track } from "@/lib/platform/track-client";
 
 export type CommandAction = {
@@ -51,6 +53,7 @@ export function CommandMenu({
   entries,
   actions,
   projectsInSwitcher = false,
+  organization,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -58,6 +61,8 @@ export function CommandMenu({
   actions: readonly CommandAction[];
   /** The edition's scope switcher holds the projects (see `commandSearchLabel`). */
   projectsInSwitcher?: boolean;
+  /** For the edition's hook on "New project". */
+  organization?: ConsoleOrganization;
 }) {
   const label = commandSearchLabel(projectsInSwitcher);
   const router = useRouter();
@@ -83,7 +88,11 @@ export function CommandMenu({
     reset();
     track("command_palette_used", commandPaletteUsed(item, query, position, trigger));
     if (item.run) item.run();
-    else startOpening(() => router.push(item.href));
+    else {
+      const go = () => startOpening(() => router.push(item.href));
+      if (item.id === NEW_PROJECT_ENTRY) void askForNewProject(organization, go);
+      else go();
+    }
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {

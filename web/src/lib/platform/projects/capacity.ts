@@ -26,9 +26,11 @@ import {
  * screen the reader is not looking at.
  */
 
-/** Query parameter the refusing surfaces set so the Projects page can explain. */
-export const PROJECT_LIMIT_PARAM = "limit";
-export const PROJECT_LIMIT_VALUE = "projects";
+export {
+  PROJECT_LIMIT_PARAM,
+  PROJECT_LIMIT_TOLD_VALUE,
+  PROJECT_LIMIT_VALUE,
+} from "./limit-param";
 
 export interface ProjectCapacity {
   /** Projects that count against the cap: everything except the demo. */

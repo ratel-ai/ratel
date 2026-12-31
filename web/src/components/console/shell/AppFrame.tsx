@@ -231,6 +231,7 @@ export function AppFrame({
           entries={shell?.entries ?? NO_ENTRIES}
           actions={actions}
           projectsInSwitcher={Boolean(statics.scopeSwitcher)}
+          organization={shell?.scope.organization}
         />
         <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} items={items} />
         {/* Mounted once for the project, so it keeps its state from page to page; the Agent page is
@@ -259,6 +260,8 @@ export function AppFrame({
           <AgentAsksProvider
             projectId={projectId}
             userId={settled?.session.account?.id ?? null}
+            authorId={settled?.session.account?.externalId ?? null}
+            organization={shell?.scope.organization}
             enabled={Boolean(shell?.scope.project)}
           >
             {frame}

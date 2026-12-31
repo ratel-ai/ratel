@@ -4,6 +4,7 @@ import { toast } from "@ratel/design-system/toast";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readAgentThreadAction } from "@/app/(console)/project/[projectId]/agent/actions";
 import { askOverviewAction } from "@/app/(console)/project/[projectId]/agent/overview-actions";
+import type { MessageDto } from "@/lib/agents/threads/dto";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 
 /** How often a card's next version is looked for while the agent makes it. */
@@ -29,6 +30,8 @@ export type CardRevisions = {
 export function useCardRevisions(
   projectId: string,
   refresh: (() => Promise<NeedsYouCard[]>) | undefined,
+  /** The run of a reply ended: its thread's messages. */
+  onEnd: (messages: readonly MessageDto[]) => void,
 ): CardRevisions {
   const [working, setWorking] = useState<Record<string, string>>({});
   const [replaced, setReplaced] = useState<string[]>([]);
@@ -56,6 +59,7 @@ export function useCardRevisions(
       for (const [cardId, threadId] of Object.entries(now.current)) {
         const read = await readAgentThreadAction({ projectId, threadId }).catch(() => null);
         if (!read?.ok || read.thread.open) continue;
+        onEnd(read.messages);
         const listed = await refresh().catch(() => [] as NeedsYouCard[]);
         const next = listed.find((card) =>
           card.links.some(
@@ -83,7 +87,7 @@ export function useCardRevisions(
     };
     const timer = window.setInterval(() => void check(), REVISE_POLL_MS);
     return () => window.clearInterval(timer);
-  }, [busy, projectId, refresh]);
+  }, [busy, projectId, refresh, onEnd]);
 
   // One object while nothing changes: the agent's context value depends on it.
   return useMemo(

@@ -10,6 +10,7 @@ import {
   TracesActionsSkeleton,
 } from "@/components/console/traces/TracesSkeletons";
 import { requestNow } from "@/lib/console/request-now";
+import { readTraceHistory } from "@/lib/console/scope/trace-history";
 import type { TraceListSearchParams } from "@/lib/synthesis/traces/view";
 import { RunsPageV2, runsHeader } from "../runs-v2";
 
@@ -36,8 +37,10 @@ export default function TracesTurnsTabPage({ params, searchParams }: TracesTurns
           tabs={<TracesTabs tab="turns" />}
           actions={
             <Suspense fallback={<TracesActionsSkeleton />}>
-              {address.then(([{ projectId }, query]) => (
-                <TracesHeaderActions {...runsHeader(projectId, query, requestNow())} />
+              {address.then(async ([{ projectId }, query]) => (
+                <TracesHeaderActions
+                  {...runsHeader(projectId, query, requestNow(), await readTraceHistory(projectId))}
+                />
               ))}
             </Suspense>
           }

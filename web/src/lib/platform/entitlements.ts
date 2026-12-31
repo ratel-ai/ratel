@@ -199,6 +199,7 @@ export async function checkAgentBudget(request: AgentBudgetRequest): Promise<Age
       cap: "organization",
       resetsAt: null,
       message: "The agent budget could not be checked. Try again in a moment.",
+      unchecked: true,
     };
   }
 }

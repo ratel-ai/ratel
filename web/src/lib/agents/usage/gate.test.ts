@@ -39,6 +39,10 @@ test("a refusal becomes a message that names the cap and the reset", async () =>
   assert.equal(answer.allowed, false);
   assert.match(answer.allowed ? "" : answer.message, /across your organizations/);
   assert.match(answer.allowed ? "" : answer.message, /Sun, 06 Dec 2026 14:10:00 GMT/);
+  assert.deepEqual(answer.allowed ? null : answer.limit, {
+    cap: "user",
+    resetsAt: "2026-12-06T14:10:00.000Z",
+  });
   assert.match(
     limitMessage({ allowed: false, cap: "organization", resetsAt: null, message: "Used up." }),
     /This organization reached its agent budget/,
@@ -52,4 +56,17 @@ test("the gate passes the organization, the person and the call's worst case to 
     return { allowed: true };
   })({ organizationId: ORG, userId: null, reserveUsd: 0.05 });
   assert.deepEqual(asked, [{ organizationId: ORG, userId: null, reserveUsd: 0.05 }]);
+});
+
+test("a budget that could not be read refuses, and names no used cap", async () => {
+  const gate = agentBudgetGate(async () => ({
+    allowed: false,
+    cap: "organization",
+    resetsAt: null,
+    message: "The agent budget could not be checked.",
+    unchecked: true,
+  }));
+  const answer = await gate({ organizationId: ORG, userId: "user_1", reserveUsd: 0.05 });
+  assert.equal(answer.allowed, false);
+  assert.equal("limit" in answer, false);
 });
