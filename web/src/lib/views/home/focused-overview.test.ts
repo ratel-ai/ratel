@@ -676,7 +676,7 @@ test("each failed read costs its own part only", async () => {
 
   for (const over of [{ telemetry: fail }, { telemetry: NO_SPANS, sdkLatestAt: fail }]) {
     const html = page(await load(over));
-    assert.doesNotMatch(html, /SETUP GUIDE|No data yet/, "unread is not empty");
+    assert.doesNotMatch(html, /No data yet/, "unread is not empty");
     assert.match(html, /data-topology="isometric"/);
   }
 });

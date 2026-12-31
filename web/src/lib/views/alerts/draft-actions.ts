@@ -7,10 +7,10 @@ import { conditionText } from "./format";
 import { type AlertWordsDraft, alertWordsRequest, parseAlertWords, wordsProblem } from "./words";
 
 /**
- * An alert drafted from the person's words, on the project agent's model (`alert_draft`), under
- * the limits of Ask in words (`runAgentDraft`). It saves nothing: the person reads the draft,
- * changes it and adds it with `changeAlert`. A message never holds a query: the model picks a
- * metric, and the draft's query is built from it.
+ * An alert drafted from words, on the project agent's model (`alert_draft`), under the limits of Ask
+ * in words (`runAgentDraft`). It saves nothing: `draft_alert` gives the draft to its caller, who
+ * keeps it with `change_alert`. A message never holds a query: the model picks a metric, and the
+ * draft's query is built from it.
  */
 
 export type AlertDraftResult =
@@ -29,7 +29,7 @@ export interface AlertDraftDeps {
 
 const MAX_TOKENS = 400;
 const NOT_SET_UP = "Drafting an alert needs a model, and this deployment has none.";
-const FAILED = "Could not turn that into an alert. Say it in other words, or pick a suggestion.";
+const FAILED = "Could not turn that into an alert. Say it in other words.";
 
 export async function draftAlert(
   input: { projectId: string; actor: string; surface: "console" | "mcp"; words: string },

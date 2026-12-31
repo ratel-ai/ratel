@@ -1,5 +1,5 @@
 /**
- * The line under the key on "<project> is ready", kept short. A later reveal when the edition
+ * The line under the key on the traces card, kept short. A later reveal when the edition
  * kept the key (`apiKeySecrets`); otherwise the core stores hash and prefix only and the key is
  * not shown again.
  */

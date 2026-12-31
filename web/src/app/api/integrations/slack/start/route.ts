@@ -4,7 +4,7 @@ import { guarded, installDeps, respond } from "../deps";
 
 /**
  * Add to Slack: `?projectId=`, the project whose Notifications page the person comes back to, or
- * its onboarding flow with `&returnTo=onboarding`.
+ * its Overview, where the setup is, with `&returnTo=onboarding`.
  */
 export const GET = withRequestLog((request: Request) =>
   guarded(async () => {

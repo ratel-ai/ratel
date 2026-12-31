@@ -33,10 +33,10 @@ import { track } from "@/lib/platform/track-client";
  * and finding the tour still running over a page it no longer matches, so the
  * page is inert until the tour ends, which is one step away at all times.
  *
- * It arrives without a jolt. It waits for the page to settle (the welcome
- * flow's exit lands here, then the page's own content rises in), then the dim
- * fades in while the spotlight settles onto the first target from a little
- * wider, and the card follows a beat later. Leaving runs the same in reverse.
+ * It arrives without a jolt. It waits for the page to settle (its content rises
+ * in first), then the dim fades in while the spotlight settles onto the first
+ * target from a little wider, and the card follows a beat later. Leaving runs
+ * the same in reverse.
  * (A spotlight closing in from the whole screen read as a wipe, so it does not.)
  * The spotlight is tweened in JavaScript: CSS does not transition SVG geometry
  * attributes, so an attribute "transition" only ever jumped.

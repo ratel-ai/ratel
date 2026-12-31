@@ -11,9 +11,9 @@ import {
 } from "./words";
 
 /**
- * A scorer drafted from the person's words, on the project agent's model (`scorer_draft`), under
- * the limits of Ask in words (`runAgentDraft`). It saves nothing: the person reads the criteria,
- * changes them and adds the scorer with `changeScorer`.
+ * A scorer drafted from words, on the project agent's model (`scorer_draft`), under the limits of
+ * Ask in words (`runAgentDraft`). It saves nothing: `draft_scorer` gives the criteria to its caller,
+ * who keeps them with `change_scorer`.
  */
 
 export type ScorerDraftResult =
@@ -32,7 +32,7 @@ export interface ScorerDraftDeps {
 
 const MAX_TOKENS = 500;
 const NOT_SET_UP = "Drafting a scorer needs a model, and this deployment has none.";
-const FAILED = "Could not turn that into a scorer. Say it in other words, or pick a suggestion.";
+const FAILED = "Could not turn that into a scorer. Say it in other words.";
 
 export async function draftScorer(
   input: { projectId: string; actor: string; surface: "console" | "mcp"; words: string },

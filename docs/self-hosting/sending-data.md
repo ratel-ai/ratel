@@ -32,7 +32,7 @@ example `http://localhost:3000`) and `$RATEL_API_KEY` is a project key.
    | Read-only | Reads the catalog, skills, jobs and the intent graph | Server side only |
    | Ingest only (`rtl_pub_…`) | Sends traces, logs and events. Reads nothing | Safe inside an app |
 
-3. On the project's Overview, click **Send a test trace**. Ratel sends one model-call span to
+3. On the project's Overview, click **Send a test** on the traces card. Ratel sends one model-call span to
    `$RATEL_URL/v1/traces` over HTTP, with a short-lived key that it revokes right after. A
    success proves that the address and the proxy in front of Ratel work. A failure tells you
    the status or network error it got.
@@ -439,5 +439,5 @@ install.
 | Spans arrive, but no cost or tokens | No span has the model call attributes (see the table above) |
 | Logs answer `202` with `dropped` | Those records are not GenAI message events or `ratel.*` events (section 5) |
 
-**Send a test trace** on the Overview runs the same request from the server and names the
-failure it gets.
+**Send a test** on the traces card of the Overview runs the same request from the server and
+names the failure it gets.
