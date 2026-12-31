@@ -428,7 +428,7 @@ export const CONFIG_SCHEMA = schema({
   },
   /** Ratel's own model calls and MCP tool calls as telemetry. */
   selfTelemetry: {
-    /** A project key: the model calls Ratel pays for go to its project, with their prompts and answers. */
+    /** A project key: the model calls Ratel pays for go to its project, with their prompts and answers (the detection of code agents sends neither). */
     apiKey: optional("RATEL_SELF_TELEMETRY_API_KEY", headerKey, { sensitive: true }),
     /** A project key: each call to Ratel's own MCP tools goes to its project. */
     mcpApiKey: optional("RATEL_SELF_TELEMETRY_MCP_API_KEY", headerKey, { sensitive: true }),
@@ -642,6 +642,19 @@ export const CONFIG_SCHEMA = schema({
     typesafeApiKey: optional("TYPESAFE_API_KEY", headerKey, { sensitive: true }),
     /** The decision vendor `levanto` (Sage 2.1). */
     sageApiKey: optional("SAGE_API_KEY", headerKey, { sensitive: true }),
+    /**
+     * The address of `levanto`, an http or https one, for Sage in one region; unset,
+     * `https://sage.levanto.ai`. `SAGE_API_KEY` is sent there. `decisions.baseUrl` is ahead of it
+     * when `decisions.vendor` names `levanto`.
+     */
+    sageBaseUrl: optional(
+      "SAGE_BASE_URL",
+      configured.pipe(
+        z
+          .url({ protocol: /^https?$/, error: "write it as an http:// or https:// address" })
+          .optional(),
+      ),
+    ),
     /** The decision vendor `google` (the Gemini API, not Google Cloud). */
     geminiApiKey: optional("GEMINI_API_KEY", headerKey, { sensitive: true }),
     /** The text vendor `openrouter`: one key for many vendors' models, written `vendor/model`. */

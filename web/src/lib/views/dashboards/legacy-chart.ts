@@ -30,6 +30,8 @@ export async function legacySqlCharts(
     const compiled = await compile(text, {
       now: new Date(),
       console: true,
+      // The columns alone: no query runs here. The read of the widget checks its reader.
+      content: "allowed",
       properties: "any",
       ...(project ? { project } : {}),
     });

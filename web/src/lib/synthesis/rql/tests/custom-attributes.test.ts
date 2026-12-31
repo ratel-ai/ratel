@@ -13,13 +13,23 @@ const NOW = new Date("2026-11-25T12:00:00.000Z");
 const PROPERTIES = { indexed: ["app.plan"], detected: ["app.market"] };
 
 async function compiled(text: string, options: Partial<RqlCompileOptions> = {}) {
-  const result = await compileRql(text, { now: NOW, properties: PROPERTIES, ...options });
+  const result = await compileRql(text, {
+    now: NOW,
+    content: "allowed",
+    properties: PROPERTIES,
+    ...options,
+  });
   if (!result.ok) assert.fail(`${result.error.code}: ${result.error.message}`);
   return result;
 }
 
 async function refused(text: string, options: Partial<RqlCompileOptions> = {}) {
-  const result = await compileRql(text, { now: NOW, properties: PROPERTIES, ...options });
+  const result = await compileRql(text, {
+    now: NOW,
+    content: "allowed",
+    properties: PROPERTIES,
+    ...options,
+  });
   if (result.ok) assert.fail(`compiled: ${text}`);
   return result.error;
 }

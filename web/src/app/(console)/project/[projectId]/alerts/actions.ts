@@ -50,6 +50,8 @@ export async function changeAlertAction(input: AlertActionInput): Promise<AlertA
     changeAlert(input, {
       ...access,
       store,
+      // A signed-in member reads captured text, as the trace pages show it.
+      content: "allowed",
       observe: async (fields) => {
         logger.info(fields, "alert_changed");
         await trackServerEvent(
@@ -116,7 +118,7 @@ export async function previewAlertAction(
     if (!parsed.ok) return parsed;
     if (!ALERT_WINDOWS.includes(windowMinutes))
       return { ok: false, error: "The alert settings are invalid." };
-    const result = await loadAlertPreview(scope.project.id, parsed.query, windowMinutes);
+    const result = await loadAlertPreview(scope.project.id, parsed.query, windowMinutes, "allowed");
     return result ? { ok: true, result } : { ok: false, error: "The numbers could not be read." };
   });
 }

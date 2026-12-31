@@ -4,10 +4,12 @@ import type { PGlite } from "@electric-sql/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { QUERY_VERSION } from "@/lib/contracts/query";
+import { setSpanSubject, spanSubject } from "@/lib/contracts/self-telemetry";
 import { seedTraceSummaries } from "@/lib/platform/clickhouse/seed/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { currentLogContext } from "@/lib/platform/logger";
 import { describeRqlSchema, RQL_VERSION } from "@/lib/synthesis/rql/compile";
 import { createDashboard, getDashboards } from "@/lib/views/dashboards/store";
 import type { Widget } from "@/lib/views/dashboards/types";
@@ -76,14 +78,20 @@ beforeEach(async () => {
 });
 
 /** A model that answers from a script, and keeps each request. */
-function fakeModel(...answers: (object | Error)[]): AskModel & { requests: AskRequest[] } {
+function fakeModel(...answers: (object | Error)[]): AskModel & {
+  requests: AskRequest[];
+  projects: (string | undefined)[];
+} {
   const requests: AskRequest[] = [];
+  const projects: (string | undefined)[] = [];
   return {
     model: ASK_MODEL,
     standIn: false,
     requests,
+    projects,
     async complete(request) {
       requests.push(request);
+      projects.push(currentLogContext().project_id);
       const answer = answers.shift();
       if (!answer) throw new Error("no more answers");
       if (answer instanceof Error) throw answer;
@@ -100,6 +108,7 @@ const ask = (over: Partial<Parameters<typeof draftWidgets>[0]> = {}) => ({
   projectId: PROJECT,
   actor: PERSON,
   surface: "console" as const,
+  content: "allowed" as const,
   target: "dashboard" as const,
   dashboardId: null,
   words: "How are my agents doing?",
@@ -164,6 +173,8 @@ test("the repair round's fixed widget joins the draft", async () => {
     [GOOD.title, FIXED.title],
   );
   assert.deepEqual(result.refused, []);
+  // Each call names the project, so its spend line and its span know whose text they hold.
+  assert.deepEqual(model.projects, [PROJECT, PROJECT]);
 });
 
 test("a draft with no refused widget stores its one call and no repair round", async () => {
@@ -300,6 +311,7 @@ async function insertAsks(count: number, over: { actor?: string; usd?: number; a
       projectId: OTHER,
       actor: over.actor ?? "someone",
       surface: "console" as const,
+      content: "allowed" as const,
       target: "widget" as const,
       words: "w",
       model: ASK_MODEL,
@@ -373,6 +385,32 @@ test("the outcome of an ask is set to kept, edited or discarded, for its own pro
     .from(askRequests)
     .where(sql`${askRequests.outcome} is not null`);
   assert.equal(count, 3);
+});
+
+test("a request that holds an ask of the project's agent is an agent's text", async () => {
+  const marks: boolean[] = [];
+  const model = () => {
+    const fake = fakeModel({ widgets: [GOOD] });
+    return {
+      ...fake,
+      complete: (request: AskRequest) => {
+        const span = {};
+        setSpanSubject(span);
+        marks.push(spanSubject(span).agentText);
+        return fake.complete(request);
+      },
+    };
+  };
+  await draftWidgets(ask(), deps(model()));
+  const asked = await draftWidgets(
+    ask({ actor: `project:${PROJECT}`, surface: "mcp" }),
+    deps(fakeModel({ widgets: [GOOD] })),
+  );
+  assert.equal(asked.status, "drafted");
+  if (asked.status !== "drafted") return;
+  await setAskOutcome(PROJECT, asked.askId, "kept", NOW, db);
+  await draftWidgets(ask(), deps(model()));
+  assert.deepEqual(marks, [false, true]);
 });
 
 test("an earlier ask of another member enters a request only after it was kept", async () => {

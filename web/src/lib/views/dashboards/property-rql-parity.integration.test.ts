@@ -96,7 +96,7 @@ test("a property that is not indexed is refused with its name and the fix, by th
       runQuery(
         PROJECT,
         sqlQuery(metricAsRql(formOf(query), "table", "day")),
-        PARITY_WINDOW,
+        { ...PARITY_WINDOW, content: "allowed" },
         database.db,
       ),
     );
@@ -125,13 +125,23 @@ test("a widget on a property that is no longer indexed shows that state, not a d
       "day",
     ),
   };
-  const before = await loadWidget(PROJECT, widget, PARITY_WINDOW, database.db as never);
+  const before = await loadWidget(
+    PROJECT,
+    widget,
+    { ...PARITY_WINDOW, content: "allowed" },
+    database.db as never,
+  );
   assert.equal(before?.kind, "sql");
   await database.client.query(
     "update trace_property_keys set state = 'detected' where name = 'plan'",
   );
   try {
-    const after = await loadWidget(PROJECT, widget, PARITY_WINDOW, database.db as never);
+    const after = await loadWidget(
+      PROJECT,
+      widget,
+      { ...PARITY_WINDOW, content: "allowed" },
+      database.db as never,
+    );
     assert.deepEqual(after?.kind === "refused" && [after.code, after.property], [
       "property_not_indexed",
       "plan",

@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FakeGitHubApp } from "../github/fake";
-import { IMAGE_WAIT_MS, RUN_START_GRACE_MS, runBeforeAfter } from "./check";
-import { advanceChecks } from "./drain";
+import { IMAGE_WAIT_MS, RUN_START_GRACE_MS, runBeforeAfter, versionToWaitFor } from "./check";
+import { ARRIVED_WAIT_MS, advanceChecks } from "./drain";
 import { diffOf, type FakeWorld, fakeDeps } from "./fakes";
 
 const PROJECT = "p1";
@@ -27,8 +27,8 @@ function world(over: Partial<FakeWorld> = {}): FakeWorld {
       ],
     ]),
     versions: new Map([
-      ["v-base", { id: "v-base", status: "ready", tools: ["refund_order"] }],
-      ["v-head", { id: "v-head", status: "ready", tools: ["refund_order"] }],
+      ["v-base", { id: "v-base", sandbox: "support", status: "ready", tools: ["refund_order"] }],
+      ["v-head", { id: "v-head", sandbox: "support", status: "ready", tools: ["refund_order"] }],
     ]),
     evals: [
       {
@@ -53,6 +53,7 @@ test("a tool the head version declares and no eval uses is named untested", asyn
   const versions = world().versions;
   versions.set("v-head", {
     id: "v-head",
+    sandbox: "support",
     status: "ready",
     tools: ["refund_order", "cancel_order"],
   });
@@ -71,6 +72,7 @@ test("a selection made while the image was missing is made again with the versio
   const versions = world().versions;
   versions.set("v-head", {
     id: "v-head",
+    sandbox: "support",
     status: "ready",
     tools: ["refund_order", "cancel_order"],
   });
@@ -103,6 +105,7 @@ test("with no pushed diff, the lines of GitHub's comparison name the changed too
   const versions = world().versions;
   versions.set("v-head", {
     id: "v-head",
+    sandbox: "support",
     status: "ready",
     tools: ["refund_order", "cancel_order"],
   });
@@ -163,7 +166,7 @@ test("the base commit without a version takes the newest ready version of the de
     branch: "main",
   });
   const versions = world().versions;
-  versions.set("v-main", { id: "v-main", status: "ready", tools: [] });
+  versions.set("v-main", { id: "v-main", sandbox: "support", status: "ready", tools: [] });
   const deps = fakeDeps(world({ commits, versions }));
   await runBeforeAfter(PROJECT, payload(), deps);
   assert.equal(deps.checks.all[0].beforeVersionId, "v-main");
@@ -242,7 +245,10 @@ test("the drain step times out a check that waited past wait_until", async () =>
     failed: 0,
   });
   assert.equal(deps.checks.all[0].state, "timed_out");
-  assert.match(deps.checks.all[0].reason ?? "", /no image of aaaaaaa arrived in 30 minutes/);
+  assert.match(
+    deps.checks.all[0].reason ?? "",
+    /no image of aaaaaaa arrived in 30 minutes\. This is normal/,
+  );
 });
 
 test("a selection made with no known change is made again once the push sends the diff", async () => {
@@ -329,4 +335,213 @@ test("a claim gives the runs the grace time to start (A5-1)", async () => {
   assert.deepEqual(claimedUntil, new Date(deps.now().getTime() + RUN_START_GRACE_MS));
   // Once the runs started, the check has no deadline.
   assert.equal(deps.checks.all[0].waitUntil, null);
+});
+
+/** A project with two sandboxes: `support` (the pull request's) and `billing`. */
+function twoSandboxes(evals: FakeWorld["evals"]): FakeWorld {
+  const w = world({ evals });
+  w.versions.set("v-billing", { id: "v-billing", sandbox: "billing", status: "ready", tools: [] });
+  return w;
+}
+
+const evalOn = (id: string, sandbox: string | null): FakeWorld["evals"][number] => ({
+  id,
+  name: id,
+  sandbox,
+  tools: ["refund_order"],
+  rows: [{ id: `r-${id}`, tools: ["refund_order"] }],
+});
+
+test("a check runs and shows only the evals of its sandbox, and the evals with no sandbox", async () => {
+  const w = twoSandboxes([
+    evalOn("own", "support"),
+    evalOn("other", "billing"),
+    evalOn("any", null),
+  ]);
+  const deps = fakeDeps(w);
+  await runBeforeAfter(PROJECT, payload(), deps);
+  const [check] = deps.checks.all;
+  assert.equal(check.state, "running");
+  assert.deepEqual(
+    check.runs.map(({ evalId }) => evalId),
+    ["own", "any"],
+  );
+  assert.deepEqual(
+    check.selection?.evals.map(({ id }) => id),
+    ["own", "any"],
+  );
+  assert.ok(deps.runs.started.every(({ evalIds }) => !evalIds.includes("other")));
+});
+
+test("with no eval of its sandbox, the check is skipped and the reason names the sandbox", async () => {
+  const deps = fakeDeps(twoSandboxes([evalOn("other", "billing")]));
+  await runBeforeAfter(PROJECT, payload(), deps);
+  const [check] = deps.checks.all;
+  assert.equal(check.state, "skipped");
+  assert.equal(check.reason, "No eval runs: no eval uses the sandbox support.");
+  assert.deepEqual(deps.runs.started, []);
+});
+
+test("a commit with images of two sandboxes runs for the one with evals, in each order of the pushes", async () => {
+  for (const order of [
+    ["v-billing", "v-head"],
+    ["v-head", "v-billing"],
+  ]) {
+    const w = twoSandboxes([evalOn("own", "support")]);
+    const head = { diff: diffOf("tools/refund_order.py"), diffTruncated: false };
+    w.versions.set("v-billing", {
+      id: "v-billing",
+      sandbox: "billing",
+      status: "uploading",
+      tools: [],
+    });
+    w.commits.set(HEAD, { ...head, sandboxVersionId: order[0], versionIds: [order[0]] });
+    const deps = fakeDeps(w);
+    if (order[0] === "v-billing") {
+      await runBeforeAfter(PROJECT, payload(), deps);
+      assert.equal(deps.checks.all[0].state, "waiting_image", "the other image can still come");
+    }
+    // The row of the commit names the last push. Both images are ready.
+    w.versions.set("v-billing", {
+      id: "v-billing",
+      sandbox: "billing",
+      status: "ready",
+      tools: [],
+    });
+    w.commits.set(HEAD, { ...head, sandboxVersionId: order[1], versionIds: [order[1], order[0]] });
+    await runBeforeAfter(PROJECT, payload(), deps);
+    assert.equal(deps.checks.all[0].state, "running", order.join());
+    assert.equal(deps.checks.all[0].afterVersionId, "v-head");
+  }
+});
+
+test("a commit with images of two sandboxes with evals runs for the one that the change touches", async () => {
+  const billing = { ...evalOn("other", "billing"), tools: ["issue_invoice"], rows: [] };
+  // Without `refund_order` in its options, the classifier reads the file as not the agent's.
+  const classify = async () => async () => ({ kind: "outside" as const, confidence: 1 });
+  const head = { diff: diffOf("tools/refund_order.py"), diffTruncated: false };
+  const w = twoSandboxes([evalOn("own", "support"), billing]);
+  const versionOf = (status: string) => ({
+    id: "v-billing",
+    sandbox: "billing",
+    status,
+    tools: [],
+  });
+
+  // The image of billing comes first: the check waits, as the one of support can still come.
+  w.versions.set("v-billing", versionOf("uploading"));
+  w.commits.set(HEAD, { ...head, sandboxVersionId: "v-billing" });
+  const deps = fakeDeps(w, { classify });
+  await runBeforeAfter(PROJECT, payload(), deps);
+  assert.equal(deps.checks.all[0].state, "waiting_image");
+
+  // Both are ready, and billing is the newest.
+  w.versions.set("v-billing", versionOf("ready"));
+  w.commits.set(HEAD, {
+    ...head,
+    sandboxVersionId: "v-billing",
+    versionIds: ["v-billing", "v-head"],
+  });
+  await runBeforeAfter(PROJECT, payload(), deps);
+  assert.equal(deps.checks.all[0].state, "running");
+  assert.equal(deps.checks.all[0].afterVersionId, "v-head");
+
+  // Only billing has an image: the change touches none of its evals.
+  w.commits.set(HEAD, { ...head, sandboxVersionId: "v-billing" });
+  const alone = fakeDeps(w, { classify });
+  await runBeforeAfter(PROJECT, payload(), alone);
+  assert.equal(alone.checks.all[0].state, "skipped");
+});
+
+test("the drain step follows the sandbox that the check chose, not another one of the commit", async () => {
+  const w = twoSandboxes([evalOn("own", "support")]);
+  const head = w.commits.get(HEAD);
+  assert.ok(head);
+  w.versions.set("v-head", { id: "v-head", sandbox: "support", status: "uploading", tools: [] });
+  w.commits.set(HEAD, { ...head, versionIds: ["v-billing", "v-head"] });
+  const deps = fakeDeps(w);
+  await runBeforeAfter(PROJECT, payload(), deps);
+  const [check] = deps.checks.all;
+  assert.equal((await versionToWaitFor(check, deps))?.id, "v-head");
+  assert.equal((await versionToWaitFor({ ...check, selection: null }, deps))?.id, "v-billing");
+});
+
+test("a selection made before the sandbox is known is made again for that sandbox", async () => {
+  const w = twoSandboxes([evalOn("own", "support"), evalOn("other", "billing")]);
+  const head = w.commits.get(HEAD);
+  assert.ok(head);
+  w.commits.set(HEAD, { ...head, sandboxVersionId: null });
+  const deps = fakeDeps(w);
+  await runBeforeAfter(PROJECT, payload(), deps);
+  assert.equal(deps.checks.all[0].selection?.evals.length, 2);
+  // The image is not ready yet, but its version names the sandbox.
+  w.commits.set(HEAD, head);
+  w.versions.set("v-head", { id: "v-head", sandbox: "support", status: "preparing", tools: [] });
+  await runBeforeAfter(PROJECT, payload(), deps);
+  assert.equal(deps.checks.all[0].state, "waiting_image");
+  assert.deepEqual(
+    deps.checks.all[0].selection?.evals.map(({ id }) => id),
+    ["own"],
+  );
+});
+
+test("the version before is never a version of another sandbox", async () => {
+  const w = twoSandboxes([evalOn("own", "support")]);
+  const commit = { diff: null, diffTruncated: false, branch: "main" };
+  // The base commit has a version of the other sandbox, and so has the newest commit of main.
+  w.commits.set(BASE, { ...commit, sandboxVersionId: "v-billing" });
+  w.commits.set("1".repeat(40), { ...commit, sandboxVersionId: "v-base" });
+  w.commits.set("2".repeat(40), { ...commit, sandboxVersionId: "v-billing" });
+  const deps = fakeDeps(w);
+  await runBeforeAfter(PROJECT, payload(), deps);
+  assert.equal(deps.checks.all[0].beforeVersionId, "v-base");
+
+  w.commits.delete("1".repeat(40));
+  const none = fakeDeps(w);
+  await runBeforeAfter(PROJECT, payload(), none);
+  assert.equal(none.checks.all[0].state, "failed");
+  assert.equal(
+    none.checks.all[0].reason,
+    "no ready version of the sandbox support at bbbbbbb or on main",
+  );
+});
+
+test("a check does not time out while Ratel prepares its image", async () => {
+  const w = world();
+  const version = { id: "v-head", sandbox: "support", tools: [] };
+  w.versions.set("v-head", { ...version, status: "preparing" });
+  const deps = fakeDeps(w);
+  await runBeforeAfter(PROJECT, payload(), deps);
+  const late = drainDeps(deps, w, new Date(deps.now().getTime() + 2 * IMAGE_WAIT_MS));
+  assert.equal((await advanceChecks(late.drain)).timedOut, 0);
+  assert.equal(deps.checks.all[0].state, "waiting_image");
+  w.versions.set("v-head", { ...version, status: "ready" });
+  assert.equal((await advanceChecks(late.drain)).requeued, 1);
+  // The limit for a build or a job that never ends.
+  const over = drainDeps(deps, w, new Date(deps.now().getTime() + IMAGE_WAIT_MS + ARRIVED_WAIT_MS));
+  assert.equal((await advanceChecks(over.drain)).timedOut, 1);
+  assert.equal(
+    deps.checks.all[0].reason,
+    "Ratel did not prepare the image of aaaaaaa in time. Push it again to start the evals",
+  );
+  Object.assign(deps.checks.all[0], { state: "waiting_image", waitUntil: deps.now() });
+  // An upload that stopped has no more time.
+  w.versions.set("v-head", { ...version, status: "uploading" });
+  assert.equal((await advanceChecks(late.drain)).timedOut, 1);
+});
+
+test("the drain step never times out a check that another job took since it read it", async () => {
+  const w = world();
+  w.commits.delete(HEAD);
+  const deps = fakeDeps(w);
+  await runBeforeAfter(PROJECT, payload(), deps);
+  const late = drainDeps(deps, w, new Date(deps.now().getTime() + IMAGE_WAIT_MS));
+  const { active } = deps.checks;
+  deps.checks.active = async (limit) => {
+    const read = (await active(limit)).map((one) => ({ ...one }));
+    await deps.checks.claim(read[0].id, new Date(deps.now().getTime() + 2 * IMAGE_WAIT_MS));
+    return read;
+  };
+  assert.equal((await advanceChecks(late.drain)).timedOut, 0);
+  assert.equal(deps.checks.all[0].state, "running");
 });

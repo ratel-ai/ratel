@@ -8,6 +8,7 @@ import { Plus, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { backgroundRead } from "@/lib/console/background-read";
 import { formatRelativeTime } from "@/lib/synthesis/traces/v2/format";
+import { runsByName } from "@/lib/views/sandboxes/domain/by-name";
 import type { RunRow, VersionRow } from "@/lib/views/sandboxes/page-model";
 import {
   composerKindOf,
@@ -79,7 +80,10 @@ export function SandboxPlayground({
     errors: {},
   });
   const [lanes, setLanes] = useState<Lane[]>(() => [
-    laneOf(presetVersion ?? ready[0], presetVersion ? preset?.params : undefined),
+    laneOf(
+      presetVersion ?? ready.find(runsByName) ?? ready[0],
+      presetVersion ? preset?.params : undefined,
+    ),
   ]);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [byId, setById] = useState<Record<string, RunRow>>({});

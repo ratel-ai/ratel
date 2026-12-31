@@ -79,6 +79,7 @@ async function build(
       projectId: PROJECT,
       actor: "u1",
       surface: "console",
+      content: "allowed",
       target: "dashboard",
       dashboardId: null,
       words: "How busy and how broken?",

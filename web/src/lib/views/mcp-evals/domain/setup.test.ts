@@ -63,8 +63,16 @@ test("a failed step stays the present one, and a changed image setting asks for 
 
 test("a secret with no value or a refused host goes back to the settings", () => {
   assert.equal(at({ secrets: [{ name: "TOKEN", set: false }] }), "settings waiting");
-  const host = { host: "api.example.com", state: "refused" as const, permit: null };
-  assert.equal(at({ hosts: [host] }), "settings waiting");
+  const hosts = (state: Server["hosts"][number]["state"]) => [
+    { host: "api.example.com", state, permit: null, message: null },
+  ];
+  for (const state of ["refused", "alias", "unclear"] as const) {
+    assert.equal(at({ hosts: hosts(state) }), "settings waiting", state);
+  }
+  // Each run checks the aliases again, so an answer that is not there stops nothing.
+  for (const state of ["open", "checking", "unchecked"] as const) {
+    assert.equal(at({ hosts: hosts(state) }), "eval waiting", state);
+  }
   const problem = { reason: "missing", message: "Gone.", next: "Read again." };
   assert.equal(at({ problem }), "null waiting");
 });

@@ -360,6 +360,49 @@ test("a vendor's key is not sent to another address", () => {
   }
 });
 
+test("SAGE_BASE_URL is Sage's address, whether the settings or an organization's routing names it", () => {
+  const EU = "https://eu.sage.example";
+  const sage = { SAGE_API_KEY: "sage-key", SAGE_BASE_URL: EU };
+  const reached = (env: Record<string, string>, vendor?: "levanto" | "typesafe") => {
+    const engine = resolveDecisionEngine(cfg(env), vendor);
+    return engine && { apiKey: engine.apiKey, baseUrl: engine.baseUrl };
+  };
+  const named = { ...sage, DECISION_PROVIDER: "levanto" };
+  assert.deepEqual(reached(named), { apiKey: "sage-key", baseUrl: EU });
+  // Its own key for the configured vendor does not move the call to Sage's default address.
+  assert.deepEqual(reached({ ...named, DECISION_API_KEY: "own" }), { apiKey: "own", baseUrl: EU });
+  // Routed: the general address and key belong to the vendor the settings name.
+  const routed = { ...sage, DECISION_BASE_URL: "https://gw", DECISION_API_KEY: "own" };
+  assert.deepEqual(reached(routed, "levanto"), { apiKey: "sage-key", baseUrl: EU });
+  // It is no other vendor's address.
+  assert.deepEqual(reached({ ...sage, TYPESAFE_API_KEY: "ts" }, "typesafe"), {
+    apiKey: "ts",
+    baseUrl: "https://api.typesafe.ai",
+  });
+});
+
+test("DECISION_BASE_URL wins over SAGE_BASE_URL when the settings name Sage, and takes only its own key", () => {
+  const env = {
+    DECISION_PROVIDER: "levanto",
+    SAGE_API_KEY: "sage-key",
+    SAGE_BASE_URL: "https://eu.sage.example",
+    DECISION_BASE_URL: "https://gw",
+  };
+  assert.equal(resolveDecisionEngine(cfg(env)), null);
+  const engine = resolveDecisionEngine(cfg({ ...env, DECISION_API_KEY: "own" }));
+  assert.deepEqual([engine?.apiKey, engine?.baseUrl], ["own", "https://gw"]);
+});
+
+test("SAGE_BASE_URL: blank is unset, and a value that is not an http address stops the start", () => {
+  const env = { DECISION_PROVIDER: "levanto", SAGE_API_KEY: "k" };
+  assert.equal(
+    resolveDecisionEngine(cfg({ ...env, SAGE_BASE_URL: " " }))?.baseUrl,
+    "https://sage.levanto.ai",
+  );
+  for (const bad of ["eu.sage.levanto.ai", "ftp://eu.sage.levanto.ai"])
+    assert.throws(() => cfg({ ...env, SAGE_BASE_URL: bad }), /SAGE_BASE_URL/, bad);
+});
+
 test("a custom server needs its address and its model; the key is optional", () => {
   const env = {
     DECISION_PROVIDER: "custom",
