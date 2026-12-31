@@ -62,8 +62,9 @@ export interface QueryScope extends QueryWindow {
 }
 
 /**
- * The scope of a query that can be RQL text (kind sql): it also says what the reader may read of
- * captured text. Required, so that a new path cannot forget it.
+ * The scope of a query that a person or an agent wrote: it also says what the reader may read of
+ * captured text, in RQL text (kind sql) and in every other kind (`metrics/content-access.ts`).
+ * Required, so that a new path cannot forget it.
  */
 export interface SqlScope extends QueryScope {
   content: RqlContentAccess;

@@ -52,6 +52,7 @@ export function ratelCloudOperations(
       keywords: ["ratel cloud", "remote services", "sandbox provider", "connection"],
       scope: "organization",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute() {
         const status = await read();
@@ -87,6 +88,7 @@ export function ratelCloudSimulatedOperations(
       keywords: ["ratel cloud", "cloud simulated sandboxes", "consent", "builder", "simulator"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const view = await simulated.load(ctx.projectId);
@@ -102,6 +104,7 @@ export function ratelCloudSimulatedOperations(
       keywords: ["use ratel cloud", "cloud simulated sandboxes", "consent", "turn on"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         on: z.boolean().describe("true turns it on, false turns it off."),

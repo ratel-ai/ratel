@@ -36,6 +36,7 @@ export function improvementOperations(
       keywords: ["match quality", "search quality", "retrieval", "runs", "analysis"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, limit: limitParam }),
       async execute(ctx, params) {
         const rows = await deps.listMatchQualityRuns(ctx.projectId, params.limit);
@@ -78,6 +79,7 @@ export function improvementOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         runId: uuidParam().optional(),

@@ -427,6 +427,7 @@ async function run(
 ) {
   const d = deps(events, over);
   return dispatchOperation(id, params, {
+    contentOptIn: async () => true,
     registry: buildRegistry([...loopReadOperations(d), ...loopWriteOperations(d)]),
     auth,
   });

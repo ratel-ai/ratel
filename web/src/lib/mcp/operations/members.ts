@@ -53,6 +53,7 @@ export function memberOperations(deps: MembersDeps = defaultMembersDeps): McpOpe
       keywords: ["members", "team", "people", "who has access", "invites", "admins"],
       scope: "organization",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const result = await listMembers(membersCaller(ctx), deps);
@@ -73,6 +74,7 @@ export function memberOperations(deps: MembersDeps = defaultMembersDeps): McpOpe
       keywords: ["make admin", "role", "promote", "demote", "member role"],
       scope: "organization",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         memberId,
@@ -93,6 +95,7 @@ export function memberOperations(deps: MembersDeps = defaultMembersDeps): McpOpe
       keywords: ["remove member", "delete user", "revoke access", "offboard"],
       scope: "organization",
       mutates: true,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, memberId }),
       async execute(ctx, params) {
         const result = await removeMember(membersCaller(ctx), params, deps);
@@ -109,6 +112,7 @@ export function memberOperations(deps: MembersDeps = defaultMembersDeps): McpOpe
       keywords: ["revoke invite", "cancel invite", "invite link"],
       scope: "organization",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         inviteId: z.string().uuid().describe("The invite's id, as list_members returns it."),

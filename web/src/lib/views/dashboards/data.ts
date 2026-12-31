@@ -5,7 +5,7 @@ import {
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
-import type { QueryScope, SqlScope } from "@/lib/synthesis/metrics/catalog";
+import type { SqlScope } from "@/lib/synthesis/metrics/catalog";
 import { type GroupedResult, runGrouped, topGroupValues } from "@/lib/synthesis/metrics/groups";
 import { QueryError, runQuery } from "@/lib/synthesis/metrics/query";
 import { textToRun } from "@/lib/views/dashboards/metric-rql";
@@ -82,7 +82,7 @@ export const loadWidget = (
 export function runGroupedQuery(
   projectId: string,
   query: Query,
-  scope: QueryScope,
+  scope: SqlScope,
   {
     operation = "dashboard_widget",
     db,
@@ -102,12 +102,7 @@ export function runGroupedQuery(
         operation,
         distinctId: `project:${projectId}`,
         fallback: null,
-        load: () =>
-          withStatementTimeout(
-            // A query with a group-by is never RQL text: there is no captured text to allow.
-            (db) => runQuery(projectId, small, { ...scope, content: "withheld" }, db),
-            bounded,
-          ),
+        load: () => withStatementTimeout((db) => runQuery(projectId, small, scope, db), bounded),
       }),
   });
 }

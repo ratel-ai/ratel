@@ -23,6 +23,7 @@ const changeDashboard = defineOperation({
   description: "Change a dashboard's widgets.",
   scope: "project",
   mutates: true,
+  contentAccess: "none",
   params: z.object({ dashboardId: z.string(), token: z.string().optional() }),
   secretParams: ["token"],
   async execute() {
@@ -36,6 +37,7 @@ const deleteAlert = defineOperation({
   description: "Delete an alert rule.",
   scope: "project",
   mutates: true,
+  contentAccess: "none",
   params: z.object({ alertId: z.string() }),
   async execute() {
     return { data: { deleted: true } };

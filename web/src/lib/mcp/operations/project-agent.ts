@@ -74,6 +74,7 @@ export function projectAgentOperations(
       keywords: ["project agent", "ask the agent", "chat", "agent thread"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         text: z.string().min(1).max(8_000).describe("The message."),
@@ -106,6 +107,7 @@ export function projectAgentOperations(
       keywords: ["ask the agent", "background", "private card", "project agent"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         text: z.string().min(1).max(8_000).describe("The question."),
@@ -136,6 +138,7 @@ export function projectAgentOperations(
       keywords: ["work with the agent", "interactive mode", "direct answer"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         text: z.string().min(1).max(8_000).describe("The message."),
@@ -169,6 +172,7 @@ export function projectAgentOperations(
       keywords: ["agent threads", "conversations"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         status: z.enum(["open", "closed", "all"]).default("all"),
@@ -200,6 +204,7 @@ export function projectAgentOperations(
       keywords: ["agent cost", "agent tokens", "agent budget", "agent limit"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         windowDays: z.union([z.literal(7), z.literal(30)]).default(7),
@@ -252,6 +257,7 @@ export function projectAgentOperations(
       keywords: ["agent answer", "agent thread messages"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, threadId: threadIdParam }),
       async execute(ctx, params) {
         const read = await readAgentThread(

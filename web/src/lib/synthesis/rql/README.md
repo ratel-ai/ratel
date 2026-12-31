@@ -14,6 +14,7 @@ compileRql(text, { now, content, window?: { from, to, by? }, filter?, console?, 
   | { ok: true, query, columns: { name, type }[], table, window: { from, to }, limit, ownLimit, oneRow }
   | { ok: false, error: { code, message, fix, at?, property?, retryAfterMs? } }>
 describeRqlSchema(properties?): RqlSchemaDescription   // for describe_rql_schema
+rqlGuide(now?): string                                 // for the search of the Project Agent
 runRql(compiled, { projectId }, deps?):
   | { ok: true, columns: { name, type }[], rows: unknown[][], truncated: boolean }
   | { ok: false, error: { code, message, fix } }
@@ -36,6 +37,8 @@ runRql(compiled, { projectId }, deps?):
 | `domain/safe-keys.ts` | pure: `SAFE_ATTRIBUTE_KEYS`, the attribute keys that read with no content access |
 | `domain/content-access.ts` | pure: `RqlContentAccess` and `refuseWithheldContent(select, properties, access)`, the one check of what a query may read of captured text (section "Content access"). `tests/content-access.test.ts` |
 | `domain/window.ts`, `domain/compile.ts`, `domain/errors.ts` | the window rules; parse and check in one call; the error codes and `nearestName` (edit distance) |
+| `domain/corrections.ts` | pure: the start of a fix that a hint of the catalog cannot say: the text of an error (no column has it), a name that an attribute or another table has, a time function of ClickHouse or Postgres as `time_bucket`, and the RQL form of a text that does not parse |
+| `domain/guide.ts` | pure: `rqlGuide`, what a model needs before its first query in few tokens: the tables, columns, closed values and functions of the catalog, and what differs from SQL. The Project Agent gets it with `run_rql` (`McpOperation.guide`) |
 | `domain/describe.ts` | pure: the schema description (tables, columns, functions, operators, limits, rules, examples), and with the project's properties a `properties` part: the indexed names, apart the detected ones, and a note |
 | `domain/editor.ts` | pure: what the console's RQL field offers, from the same catalog: `rqlEditorData` (tables, columns, functions, `RQL_KEYWORDS`, the operators of the description) and `rqlCompletions` (tables after FROM, the columns of the table in FROM, else of every table; nothing in a string or a comment, except the project's keys inside `properties['` (the indexed ones, then the detected ones marked `needsIndex: "always"`) and inside `attributes['` (the span attribute keys, a custom one that is not indexed marked `needsIndex: "filter"`); `attributes` and `properties` only on a table with that column; a key's `apply` writes it, closes the quote and the bracket, and turns a `"` or a curly quote into `'`). The project's names are an input of `rqlEditorData(properties, attributeKeys)`, not part of the catalog. `rqlKeysToIndex(text, properties)` gives the keys of a text that the compiler refuses until they are indexed (a detected property anywhere; a custom attribute in WHERE, GROUP BY or HAVING, also through an alias or a position): the console names them under the field; `key-suggest.test.ts` checks it against the compiler. The list opens without a key press after a space, a comma, `(` or an operator, never in a string or a comment. `rankRqlCompletions(text, found, usage)` orders each kind by the project's usage (decision `completion-ranking`): data first, then use together with the names of the text, then use; no history keeps the catalog order. `editor.test.ts` fails when it and the catalog or `describe_rql_schema` differ, and compiles every keyword; `completion-rank.test.ts` covers the score |
 | `domain/usage.ts` | pure: `RqlCompletionUsage` (columns with data by table, properties with data, the uses and pairs of saved queries), `savedQueryUsage` over parsed queries, bounded (`MAX_NAMES_PER_QUERY`, `MAX_PAIRS`). `countRqlUsage(texts, project?)` in `compile.ts` parses the texts with the compiler's parser: a text that fails `passesGuard` is skipped, and the parse of all the texts takes at most `usageParseMs` and reads at most `usageParseChars` characters (the texts after that are skipped) |
@@ -100,6 +103,9 @@ says who reads. The check runs one time, after the parse and the types, on the w
     the same name. An organization admin decides what is indexed. The page filter reads the indexed names
     only, for each caller. A check with no project (the save of an alert) knows no indexed name, so an own
     key there reads as `properties['app.plan']`.
+- `withheld_in_rql` is `withheld` for RQL text. The other kinds of query run with it: the Project Agent
+  has it in a project with content reading off. `synthesis/metrics/content-access.ts` has their rule for
+  `withheld`.
 - The whole object (`select attributes`, `select *` from `events`, `attributes is null`) can hold
   captured text, so it reads only with `allowed`.
 - `get_span` is stricter for a caller with no content access: it gives no attribute.

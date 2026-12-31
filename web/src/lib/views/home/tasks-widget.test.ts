@@ -97,7 +97,7 @@ test("a failed read shows as failed, never as no tasks", async () => {
 
 test("get_overview returns it with get_task_economics's numbers", async () => {
   const tasks = await loadTasks(at([]));
-  const view = WIDGET_DATA.tasks({ tasks } as FocusedOverviewData) as {
+  const view = WIDGET_DATA.tasks({ tasks } as FocusedOverviewData, true) as {
     windowDays: number;
     totals: Record<string, unknown>;
     change: unknown;
@@ -106,8 +106,8 @@ test("get_overview returns it with get_task_economics's numbers", async () => {
   assert.equal(view.windowDays, 30);
   assert.deepEqual(view.totals, { ...numbersView(health.totals), unknown: health.totals.unknown });
   assert.deepEqual(view.change, health.change);
-  assert.equal(WIDGET_DATA.tasks({ tasks: null } as FocusedOverviewData), null);
-  assert.deepEqual(WIDGET_DATA.tasks({ tasks: "failed" } as FocusedOverviewData), {
+  assert.equal(WIDGET_DATA.tasks({ tasks: null } as FocusedOverviewData, true), null);
+  assert.deepEqual(WIDGET_DATA.tasks({ tasks: "failed" } as FocusedOverviewData, true), {
     failed: true,
   });
 });

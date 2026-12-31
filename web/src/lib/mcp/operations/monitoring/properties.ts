@@ -55,6 +55,7 @@ export function propertyReadOperations(
       keywords: ["trace properties", "custom properties", "attributes", "indexed keys"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const { projectId } = ctx;
@@ -90,6 +91,7 @@ export function propertyWriteOperations(
       keywords: ["index property", "stop indexing", "erase property values", "custom property"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         action: z.enum(["index", "stop", "erase"]),

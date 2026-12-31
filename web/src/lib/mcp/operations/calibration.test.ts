@@ -114,6 +114,7 @@ function run(
   overrides: Partial<CalibrationOperationDeps> = {},
 ) {
   return dispatchOperation(operationId, params, {
+    contentOptIn: async () => true,
     registry: buildRegistry(calibrationOperations(deps(overrides))),
     auth,
   });

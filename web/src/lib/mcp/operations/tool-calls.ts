@@ -48,6 +48,7 @@ export function toolCallOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         ...windowParams,

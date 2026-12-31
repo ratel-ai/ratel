@@ -33,6 +33,7 @@ export function agentSlackOperations(
       keywords: ["slack", "card channel", "channel"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const read = await readCardChannel(
@@ -57,6 +58,7 @@ export function agentSlackOperations(
       keywords: ["slack", "card channel", "channel", "post cards to slack"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         channelId: z

@@ -136,6 +136,7 @@ export function scorerReadOperations(deps: MonitoringDeps = defaultMonitoringDep
       keywords: ["scorers", "trace scores", "online evaluation", "llm judge"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, limit: limitParam }),
       async execute(ctx, params) {
         const { projectId } = ctx;
@@ -175,6 +176,7 @@ export function scorerReadOperations(deps: MonitoringDeps = defaultMonitoringDep
       keywords: ["scorer results", "pass rate over time", "scorer settings"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, scorerId: scorerIdParam, limit: limitParam }),
       async execute(ctx, params) {
         const { projectId } = ctx;
@@ -231,6 +233,7 @@ export function scorerWriteOperations(
       keywords: ["test scorer", "preview scorer", "try a judge"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         scorerId: scorerIdParam.optional(),
@@ -285,6 +288,7 @@ export function scorerWriteOperations(
       keywords: ["create scorer", "edit scorer", "attach scorer to task"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         action: z.enum(["create", "update", "enable", "disable", "delete", "attach", "detach"]),

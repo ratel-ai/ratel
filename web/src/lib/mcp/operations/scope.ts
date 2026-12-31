@@ -82,6 +82,7 @@ export function scopeOperations(deps: ScopeOperationDeps = defaultScopeDeps): Mc
       keywords: ["projects", "workspace", "which project", "scope"],
       scope: "none",
       mutates: false,
+      contentAccess: "none",
       params: z.object({}),
       async execute(ctx) {
         if (ctx.auth.kind === "oauth") {
@@ -135,6 +136,7 @@ export function scopeOperations(deps: ScopeOperationDeps = defaultScopeDeps): Mc
       keywords: ["how many skills", "counts", "inventory", "orient", "first hop"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, ...windowParams }),
       async execute(ctx, params) {
         const project = await deps.getProjectById(ctx.projectId);

@@ -341,6 +341,7 @@ export function qualityOperations(deps: QualityOperationDeps = defaultQualityDep
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         range: rangeParam,
@@ -454,6 +455,7 @@ export function qualityOperations(deps: QualityOperationDeps = defaultQualityDep
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         tool: z
@@ -573,6 +575,7 @@ export function qualityOperations(deps: QualityOperationDeps = defaultQualityDep
       ],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         action: z.enum(["apply", "dismiss", "revert", "apply_all"]),
@@ -659,6 +662,7 @@ export function qualityOperations(deps: QualityOperationDeps = defaultQualityDep
       ],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         windowDays: z
