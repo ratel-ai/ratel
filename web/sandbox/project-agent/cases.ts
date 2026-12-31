@@ -5,7 +5,7 @@ import { readSweepDigest, sweepCandidates } from "@/lib/agents/routines/system/s
 import type { SiteCall } from "@/lib/console/seed/site-copilot-turns";
 import { type ChSql, ch } from "@/lib/platform/clickhouse/read-sql";
 import { getDb } from "@/lib/platform/db/client";
-import type { ExpectedWrite, Fact } from "./checks";
+import type { CheckedQueries, ExpectedWrite, Fact } from "./checks";
 import { type EvalData, spans } from "./data";
 import {
   costBetween,
@@ -44,8 +44,8 @@ export type EvalCase = {
   systemRoutine?: SystemRoutineKey;
   /** Runs with one thing wrong, which the case adds to the data and takes away after. */
   incident?: Incident;
-  /** True: an RQL query that fails also fails the case (`checks.noFailedQuery`). */
-  checksQueries?: boolean;
+  /** The RQL queries that also fail the case when they fail (`checks.noFailedQuery`). None by default. */
+  checksQueries?: CheckedQueries;
   /** Rows that the case adds to the database before it starts. */
   setup?(owner: { projectId: string; organizationId: string }): Promise<void>;
   /** What must be true in the data for the case to be correct. Else the run fails and says so. */
@@ -813,9 +813,9 @@ const QUERIES = checkingQueries([
   },
   {
     id: "query-hour-with-the-most-output",
-    // The agent often asks `query_monitoring` for this, which gives no RQL guide: queries failed in about
-    // 4 of 10 runs. `rql` in the output has the number. Check them when that tool gives the guide too.
-    checksQueries: false,
+    // The agent often asks `query_monitoring` for this, which gives no RQL guide: its queries failed in
+    // 4 of 10 runs. `rql` in the output has the number. Use `true` when that tool gives the guide too.
+    checksQueries: "run_rql",
     message:
       "In which hour of yesterday (UTC) did the agent write the most output tokens, and how many were they?",
     facts: async (data) => {
@@ -825,7 +825,7 @@ const QUERIES = checkingQueries([
       );
       const [most] = hours;
       return [
-        { name: "hour", anyOf: namesOfHour(Number(most?.hour)) },
+        { name: "hour", hour: Number(most?.hour) },
         { name: "output tokens", number: Number(most?.tokens) },
       ];
     },
@@ -954,14 +954,6 @@ function namesOfDay(day: string): string[] {
       `${number} ${month(style)}`,
     ]),
   ];
-}
-
-/** The ways to write an hour of the day: 14:00, 14h, 2 PM, 2:00 pm. */
-function namesOfHour(hour: number): string[] {
-  const half = `${hour % 12 || 12}`;
-  const part = hour < 12 ? "am" : "pm";
-  const two = String(hour).padStart(2, "0");
-  return [`${two}:00`, `${two}h`, `${half} ${part}`, `${half}${part}`, `${half}:00 ${part}`];
 }
 
 /** The one value of an aggregate query over the spans of a window. */

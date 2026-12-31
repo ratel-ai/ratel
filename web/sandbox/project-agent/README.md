@@ -33,7 +33,7 @@ Postgres from libfaketime. TLS and ClickHouse keep the real time.
 | `routine` | 5 | One card, with the facts |
 | `quiet` | 6 | No card |
 | `write` | 5 | The one write that the member asks for |
-| `query` | 5 | The answer holds each fact, and no RQL query failed (not checked in `query-hour-with-the-most-output`) |
+| `query` | 5 | The answer holds each fact, and no RQL query failed |
 | `sweep` | 2 | One card, with the facts, and no RQL query failed |
 
 No figure is typed in a case. The image reads each expected fact from its database with SQL when the
@@ -54,7 +54,7 @@ budget. The agent does not get the `message` of such a case, which only says wha
 project is healthy in its last 24 hours, so the triage would end with no model call. So the case first
 adds an incident (`incidents.ts`) through the traces route: 240 healthy runs in the last 48 hours, as in a
 busy project, and 40 runs in the last 6 hours with one thing wrong. After the case, it takes them
-away. The case checks that the triage has the expected candidate. Two things are not as in
+away. So one container does one case at a time, as on Ratel. The case checks that the triage has the expected candidate. Two things are not as in
 production: the readings and the turns do not have the new runs, and a proposal is simulated as in the other
 cases. The cheap model of the triage can decide that a candidate is noise. Then the case fails.
 
@@ -64,7 +64,7 @@ cases. The cheap model of the triage can decide that a candidate is noise. Then 
 
 `rql` has the RQL queries of the run: `calls` and `failed` for `run_rql`, `monitoringCalls` and
 `monitoringFailed` for a query of kind `sql` in `query_monitoring`, and `errors`, the text, the window and
-the error code of each failed one. A call failed when the thread of the app shows it as an error.
+the error code of each failed one. For a call with no text, the text is its args. A call failed when the thread of the app shows it as an error.
 
 `stopReason` is `finished`, `triaged`, `budget`, `max_steps` or `stopped`. Each check is true or
 false:
@@ -75,7 +75,7 @@ false:
 | `checks.facts` | The answer (for a routine: the answer or its card) holds each fact, and no sentence has a wrong figure for the calls of a tool (`wrongFigures`, not on a sweep: it is about 24 hours) |
 | `checks.writes` | Each expected write is there |
 | `checks.noOtherWrites` | There is no other write |
-| `checks.noFailedQuery` | No RQL query of the run failed. Always true for a case that does not check it: the first four groups and `query-hour-with-the-most-output`. `rql` has their number |
+| `checks.noFailedQuery` | No RQL query of the run failed. Always true for the first four groups: `rql` has their number. In `query-hour-with-the-most-output`, only the queries of `run_rql` count: `query_monitoring` gives no RQL guide, and its queries failed in 4 of 10 runs |
 
 `referenceFacts` has what SQL reads from the data, for the judge: the facts of the case, the totals of
 the project, the calls of each tool that the text names, and the memory of the team. A call of a tool

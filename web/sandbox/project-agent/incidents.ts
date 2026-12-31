@@ -42,19 +42,22 @@ const WRONG = { runs: 40, hours: 6 };
 const PLANNED_TURNS = 1_200;
 const KEY_NAME = "eval-incident";
 
-/** Adds the runs of an incident, and gives their trace ids. */
+/** The runs of an incident as the traces route gets them. */
+export type RenderedIncident = { batches: readonly object[]; traceIds: readonly string[] };
+
+export function renderIncident(incident: Incident, now: Date): RenderedIncident {
+  const all = [render(HEALTHY, now), render({ ...incident, ...WRONG }, now)];
+  return {
+    batches: all.flatMap(({ batches }) => batches),
+    traceIds: [...new Set(all.flatMap(({ chatSpans }) => chatSpans.map(({ traceId }) => traceId)))],
+  };
+}
+
 export async function addIncident(
-  incident: Incident,
+  { batches, traceIds }: RenderedIncident,
   projectId: string,
-  now: Date,
-): Promise<string[]> {
+): Promise<void> {
   const db = getDb();
-  const healthy = render(HEALTHY, now);
-  const wrong = render({ ...incident, ...WRONG }, now);
-  const batches = [...healthy.batches, ...wrong.batches];
-  const traceIds = [
-    ...new Set([...healthy.chatSpans, ...wrong.chatSpans].map(({ traceId }) => traceId)),
-  ];
   await withClickHouseReady(async () => {
     const apiKey = await createSeedKey(projectId, db, KEY_NAME);
     try {
@@ -76,13 +79,12 @@ export async function addIncident(
       ),
     );
   });
-  return traceIds;
 }
 
-/** Takes the runs away again, so the next case reads only the data of the seed. */
+/** Takes the runs away again, also a part of them, so the next case reads only the data of the seed. */
 export async function removeIncident(
+  { traceIds }: RenderedIncident,
   projectId: string,
-  traceIds: readonly string[],
 ): Promise<void> {
   await getDb().execute(
     sql`delete from events where project_id = ${projectId} and trace_id in ${traceIds}`,

@@ -27,7 +27,7 @@ import {
 } from "./checks";
 import { type EvalData, evalData } from "./data";
 import { referenceFacts, toolFigures } from "./figures";
-import { addIncident, removeIncident } from "./incidents";
+import { addIncident, removeIncident, renderIncident } from "./incidents";
 import { assertPriced, RunFailure, type RunParams } from "./models";
 import { simulateWrites, textOf, WRITE_TOOLS, type Write } from "./writes";
 
@@ -59,7 +59,7 @@ export type CaseOutput = {
   /** The other accepted calls of tools that write. */
   otherWrites: Write[];
   steps: number;
-  /** The `run_rql` calls of the run. Absent on a replay of an output that does not have them. */
+  /** The RQL queries of the run. Absent on a replay of an output that does not have them. */
   rql?: RqlQueries;
   stopReason: StopReason;
   /** What the thread says about a run that did not finish. */
@@ -104,12 +104,13 @@ export async function runCase(input: unknown, deps: RunCaseDeps): Promise<CaseOu
   const owner = await ownerOf();
   await theCase.setup?.(owner);
   if (!theCase.incident) return await runOn(theCase, input, data, owner, deps);
-  const traceIds = await addIncident(theCase.incident, owner.projectId, data.now);
+  const incident = renderIncident(theCase.incident, data.now);
   try {
+    await addIncident(incident, owner.projectId);
     return await runOn(theCase, input, data, owner, deps);
   } finally {
     // The next case of the container gets the data of the seed again.
-    await removeIncident(owner.projectId, traceIds);
+    await removeIncident(incident, owner.projectId);
   }
 }
 
@@ -155,7 +156,7 @@ async function checked(
     finished: stopReason === "finished" || stopReason === "triaged",
     facts: missing.length === 0 && wrong.length === 0,
     ...checkWrites(writes, theCase.writes ?? []),
-    noFailedQuery: checkQueries(rql, theCase.checksQueries === true),
+    noFailedQuery: checkQueries(rql, theCase.checksQueries ?? false),
   };
   return {
     case: theCase.id,
