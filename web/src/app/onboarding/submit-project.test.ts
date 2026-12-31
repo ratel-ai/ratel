@@ -44,3 +44,9 @@ test("a refusal opens nothing", async () => {
   assert.deepEqual(await submit(), refusal);
   assert.deepEqual(did, []);
 });
+
+test("a network failure is an error of the form, as in the other actions of the setup", async () => {
+  const { did, submit } = page(() => Promise.reject(new TypeError("Failed to fetch")));
+  assert.deepEqual(await submit(), { ok: false, error: "The network failed. Try again." });
+  assert.deepEqual(did, []);
+});

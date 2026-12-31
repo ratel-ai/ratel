@@ -13,7 +13,10 @@ export async function submitProject(
     open(projectId: string): void;
   },
 ): Promise<CreateProjectState> {
-  const state = await deps.create(data);
+  const state = await deps.create(data).catch(() => ({
+    ok: false as const,
+    error: "The network failed. Try again.",
+  }));
   if (state?.ok) {
     deps.keep(state.id, { apiKey: state.apiKey, keyRevealable: state.keyRevealable });
     if (deps.isHere()) deps.open(state.id);
