@@ -98,6 +98,7 @@ export function taskEconomicsOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         windowDays: windowDaysParam,

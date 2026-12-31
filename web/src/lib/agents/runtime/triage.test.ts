@@ -38,6 +38,7 @@ const changeScorer = defineOperation({
   description: "Create or change a scorer of the project.",
   scope: "project",
   mutates: true,
+  contentAccess: "none",
   params: z.object({ name: z.string() }),
   async execute() {
     return { data: { ok: true } };

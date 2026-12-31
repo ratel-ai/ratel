@@ -179,7 +179,13 @@ async function orNull<T>(
   }
 }
 
-function summarizeEvent(row: RuntimeEventRow, tracker: TruncationTracker, content: boolean) {
+function summarizeEvent(
+  row: RuntimeEventRow,
+  tracker: TruncationTracker,
+  content: boolean,
+  /** An error message can quote the text of the call: a key with no content access gets none. */
+  errorWithheld: boolean,
+) {
   // The trace root only builds console links, which an agent cannot follow; the ids are kept instead.
   const view = toSdkEventView(row, "");
   // A search event's subject is its query: an end user's words.
@@ -194,7 +200,7 @@ function summarizeEvent(row: RuntimeEventRow, tracker: TruncationTracker, conten
     at: view.at,
     receivedAt: view.receivedAt,
     durationMs: view.durationMs,
-    error: view.error === null ? null : tracker.text(view.error, ERROR_CHARS),
+    error: view.error === null || errorWithheld ? null : tracker.text(view.error, ERROR_CHARS),
     traceId: view.ids.trace,
     spanId: view.ids.span,
     invocationId: view.ids.invocation,
@@ -227,9 +233,9 @@ function summarizeReject(row: RuntimeEventRejectRow) {
   return view;
 }
 
-function summarizeDrop(group: RuntimeEventClientDropGroup) {
+function summarizeDrop(group: RuntimeEventClientDropGroup, reasonWithheld: boolean) {
   const { key: _key, ...view } = toDropView(group);
-  return view;
+  return reasonWithheld ? { ...view, reason: null } : view;
 }
 
 function summarizeFacets(facets: RuntimeEventFacets | null, tracker: TruncationTracker) {
@@ -269,6 +275,7 @@ export function developerOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         range: z
@@ -358,16 +365,20 @@ export function developerOperations(
           sources: activeSources ?? 0,
         });
 
+        const isKey = ctx.auth.kind === "api-key";
         const content =
-          "events" in rows && rows.events.some((row) => row.query)
+          ("events" in rows &&
+            rows.events.some((row) => row.query || (isKey && row.errorMessage))) ||
+          ("drops" in rows && isKey && rows.drops.length > 0)
             ? await mayReadContent(ctx, deps)
             : true;
+        const errorWithheld = !content && isKey;
         const list =
           "events" in rows
             ? {
                 events: tracker
                   .take(capRows(rows.events, params.limit))
-                  .map((row) => summarizeEvent(row, tracker, content)),
+                  .map((row) => summarizeEvent(row, tracker, content, errorWithheld)),
               }
             : "counts" in rows
               ? { counts: tracker.take(capRows(rows.counts, params.limit)).map(summarizeCount) }
@@ -375,7 +386,11 @@ export function developerOperations(
                 ? {
                     rejects: tracker.take(capRows(rows.rejects, params.limit)).map(summarizeReject),
                   }
-                : { drops: tracker.take(capRows(rows.drops, params.limit)).map(summarizeDrop) };
+                : {
+                    drops: tracker
+                      .take(capRows(rows.drops, params.limit))
+                      .map((group) => summarizeDrop(group, errorWithheld)),
+                  };
 
         return {
           data: {
@@ -402,6 +417,7 @@ export function developerOperations(
       keywords: ["sdk event", "payload", "runtime event", "event detail"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         identifier: z
@@ -421,7 +437,7 @@ export function developerOperations(
         const json = JSON.stringify(row.payload ?? {});
         return {
           data: {
-            event: summarizeEvent(row, tracker, content),
+            event: summarizeEvent(row, tracker, content, !content && ctx.auth.kind === "api-key"),
             // The payload is the SDK's as sent: queries, arguments and results included.
             payload: content ? tracker.text(json, SDK_EVENT_PAYLOAD_CHARS) : null,
             payloadChars: json.length,
@@ -446,6 +462,7 @@ export function developerOperations(
       keywords: ["api keys", "keys", "credentials", "expired key", "last used", "rtl_"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const now = deps.now();
@@ -497,6 +514,7 @@ export function developerOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         captureContent: z

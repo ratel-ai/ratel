@@ -119,6 +119,7 @@ export function archiveOperations(deps: ArchiveOperationDeps = defaultArchiveDep
       keywords: ["archive issue", "put back issue", "hide issue", "restore issue", "no benefit"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         issueId: z
@@ -163,6 +164,7 @@ export function archiveOperations(deps: ArchiveOperationDeps = defaultArchiveDep
       keywords: ["archive fix", "put back fix", "dismiss fix", "restore fix", "no benefit"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         fixId: z

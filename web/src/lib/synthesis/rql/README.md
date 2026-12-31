@@ -103,6 +103,9 @@ says who reads. The check runs one time, after the parse and the types, on the w
     the same name. An organization admin decides what is indexed. The page filter reads the indexed names
     only, for each caller. A check with no project (the save of an alert) knows no indexed name, so an own
     key there reads as `properties['app.plan']`.
+- `withheld_in_rql` is `withheld` for RQL text. The other kinds of query run with it: the Project Agent
+  has it in a project with content reading off. `synthesis/metrics/content-access.ts` has their rule for
+  `withheld`.
 - The whole object (`select attributes`, `select *` from `events`, `attributes is null`) can hold
   captured text, so it reads only with `allowed`.
 - `get_span` is stricter for a caller with no content access: it gives no attribute.

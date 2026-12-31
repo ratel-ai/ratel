@@ -6,7 +6,7 @@ import {
   type Query,
 } from "@/lib/contracts/query";
 import { telemetryReadClient } from "@/lib/platform/clickhouse/read-store";
-import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
+import type { SqlScope } from "@/lib/synthesis/metrics/catalog";
 import { topGroupValuesCh } from "@/lib/synthesis/metrics/clickhouse";
 import { groupQuery } from "@/lib/synthesis/metrics/group-query";
 import { type MetricsDb, type QueryResult, runnableQuery } from "@/lib/synthesis/metrics/query";
@@ -102,7 +102,7 @@ export async function runGrouped(
 export async function topGroupValues(
   projectId: string,
   query: Query,
-  scope: QueryScope,
+  scope: SqlScope,
   db: MetricsDb,
 ): Promise<GroupValues> {
   const checked = await runnableQuery(projectId, query, scope, db);

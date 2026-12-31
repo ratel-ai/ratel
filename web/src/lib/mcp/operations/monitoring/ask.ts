@@ -43,6 +43,7 @@ export function askOperations(
       keywords: ["ask in words", "draft widgets", "widgets from a sentence", "build dashboard"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         words: z
@@ -126,6 +127,7 @@ export function askOperations(
       keywords: ["suggested prompts", "what to ask", "widget ideas"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         target: z

@@ -52,6 +52,7 @@ export function agentMemoryOperations(
       keywords: ["agent memory", "what the agent remembers", "feedback", "preferences"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         query: z.string().trim().max(500).optional().describe("Only the items relevant to this."),
@@ -92,6 +93,7 @@ export function agentMemoryOperations(
       keywords: ["remember", "teach the agent", "agent preference"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, ...memoryFieldsSchema.shape }),
       async execute(ctx, params) {
         const saved = await saveAgentMemory(
@@ -111,6 +113,7 @@ export function agentMemoryOperations(
       keywords: ["edit memory", "correct the agent"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, itemId: itemIdParam, ...memoryPatchSchema.shape }),
       async execute(ctx, params) {
         const changed = await changeAgentMemory(
@@ -130,6 +133,7 @@ export function agentMemoryOperations(
       keywords: ["forget", "remove memory"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, itemId: itemIdParam }),
       async execute(ctx, params) {
         const deleted = await deleteAgentMemory(

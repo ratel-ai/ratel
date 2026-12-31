@@ -56,6 +56,7 @@ export function overviewSetupOperations(
       ],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         text: z.string().min(1).max(8_000).describe("What to ask or change."),

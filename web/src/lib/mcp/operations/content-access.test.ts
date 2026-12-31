@@ -74,8 +74,14 @@ test("the marker, the hint and the experiment query follow the decision", () => 
   assert.equal(contentHint(false, undefined), CONTENT_WITHHELD_HINT);
 
   const attrs = { "ratel.experiment.query": "refund my order", "ratel.experiment.arm": "ratel" };
-  assert.equal(experimentAttributesFor(attrs, true), attrs);
-  assert.deepEqual(experimentAttributesFor(attrs, false), { "ratel.experiment.arm": "ratel" });
+  assert.equal(experimentAttributesFor(attrs, true, apiKey), attrs);
+  assert.deepEqual(experimentAttributesFor(attrs, false, apiKey), {
+    "ratel.experiment.arm": "ratel",
+  });
+  const result = { ...attrs, "ratel.experiment.result_attrs": "a result" };
+  assert.deepEqual(experimentAttributesFor(result, false, apiKey), {
+    "ratel.experiment.arm": "ratel",
+  });
 });
 
 test("an API key without the content scope never reads captured text, even with the opt-in on (RC-585)", async () => {

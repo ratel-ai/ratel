@@ -81,6 +81,11 @@ export type EditionMcpOperation<Params extends z.ZodObject = z.ZodObject> = {
   stage: McpToolStage;
   /** Its answer can hold the words of Ratel's agents (a card): its call then exports no text. */
   agentText?: boolean;
+  /**
+   * `none`: no answer holds captured text (the words of a customer's traffic, or text a model wrote
+   * from them). Absent it is `required`: the core refuses an API key with no content access.
+   */
+  contentAccess?: "none" | "required";
   /** The core tool this one is listed after; absent lists it last. */
   after?: string;
   /** The tool's own params, without `projectId`. */

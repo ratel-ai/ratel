@@ -153,6 +153,7 @@ export function calibrationOperations(
       keywords: ["calibration", "experiment", "shadow", "arms", "which experiment"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, ...windowParams, limit: limitParam }),
       async execute(ctx, params) {
         const window = resolveWindow(params, WINDOW_PRESETS.entities);
@@ -223,6 +224,7 @@ export function calibrationOperations(
       keywords: ["calibration", "agreement", "arms", "top1", "parity", "experiment"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         ...windowParams,
@@ -291,6 +293,7 @@ export function calibrationOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         ...windowParams,

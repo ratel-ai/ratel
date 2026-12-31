@@ -572,6 +572,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       keywords: ["run", "what happened", "conversation", "steps", "ask", "answer", "run summary"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         traceId: traceIdParam,
@@ -662,6 +663,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         traceId: traceIdParam,
@@ -703,7 +705,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
         );
         const attributeTotal = content ? attributes.total : Object.keys(span.attributes).length;
         const experimentAttributes = previewAttributes(
-          experimentAttributesFor(span.experimentAttrs, content),
+          experimentAttributesFor(span.experimentAttrs, content, ctx.auth),
           { cap: SPAN_ATTRIBUTE_CAP, chars: ATTRIBUTE_VALUE_CHARS },
           tracker,
         );
@@ -781,6 +783,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         traceId: traceIdParam,
@@ -873,6 +876,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       keywords: ["spans", "slowest calls", "every model call", "tool calls", "span list"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         ...windowParams,
@@ -951,6 +955,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       keywords: ["logs", "events", "sdk logs", "experiment records", "otel logs"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         ...windowParams,
@@ -1005,7 +1010,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
               ).attributes
             : null,
           experimentAttributes: previewAttributes(
-            experimentAttributesFor(log.experimentAttrs, content),
+            experimentAttributesFor(log.experimentAttrs, content, ctx.auth),
             { cap: LOG_ATTRIBUTE_CAP, chars: LOG_VALUE_CHARS },
             tracker,
           ).attributes,
@@ -1041,6 +1046,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       keywords: ["compare", "diff", "side by side", "two runs", "a vs b"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         traceIdA: traceIdParam,
@@ -1100,6 +1106,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         traceId: traceIdParam,
@@ -1136,7 +1143,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
                 experimentArm: event.experimentArm,
                 experimentRole: event.experimentRole,
                 attributes: salientAttributes(
-                  experimentAttributesFor(event.experimentAttrs, content),
+                  experimentAttributesFor(event.experimentAttrs, content, ctx.auth),
                   RANKING_ATTRIBUTE_CAP,
                 ).map((attribute) => ({
                   key: attribute.key,
@@ -1166,6 +1173,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       keywords: ["turn", "one turn", "calls", "search then invoke", "session", "turn detail"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         turnId: z.string().min(1).max(64).describe("The turn id (a UUID)."),
@@ -1263,7 +1271,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
                     tookMs: call.tookMs,
                     offeredRank: call.offeredRank,
                     errorMessage:
-                      call.errorMessage === null
+                      call.errorMessage === null || (!content && ctx.auth.kind === "api-key")
                         ? null
                         : tracker.text(call.errorMessage, ATTRIBUTE_VALUE_CHARS),
                     traceId: call.traceId,
@@ -1296,6 +1304,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         ...windowParams,

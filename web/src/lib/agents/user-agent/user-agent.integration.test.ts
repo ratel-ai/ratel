@@ -109,6 +109,7 @@ const peek = defineOperation({
   description: "Read one project's error count.",
   scope: "project",
   mutates: false,
+  contentAccess: "none",
   params: z.object({ projectId: z.string().optional(), note: z.string().optional() }),
   async execute(ctx) {
     return { data: { projectId: ctx.projectId, errors: 3 } };
@@ -287,7 +288,7 @@ test("a project agent that was asked by a user's agent exports no text, now or i
     dispatchOperation(
       "get_agent_thread",
       { threadId: asked.targetThreadId },
-      { registry, auth: member },
+      { contentOptIn: async () => true, registry, auth: member },
     );
   assert.deepEqual(await exportedText(read, editionRule), { spans: 1, text: false });
   assert.deepEqual(await exportedText(read, undefined), { spans: 1, text: true });

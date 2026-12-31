@@ -190,7 +190,11 @@ test("the MCP calibration operations", async () => {
   };
   const window = { since: WINDOW.since.toISOString(), until: WINDOW.until.toISOString() };
   const run = (id: string, params: Record<string, unknown>) =>
-    dispatchOperation(id, { ...window, ...params }, { registry: buildRegistry(operations), auth });
+    dispatchOperation(
+      id,
+      { ...window, ...params },
+      { contentOptIn: async () => true, registry: buildRegistry(operations), auth },
+    );
 
   const list = await run("list_calibrations", {});
   assert.match(JSON.stringify(list), /ranker-v2/);

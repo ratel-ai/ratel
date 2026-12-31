@@ -270,6 +270,7 @@ function fakes(keysActAsAdmin = true) {
       id,
       { projectId: PROJECT, ...params },
       {
+        contentOptIn: async () => true,
         registry: buildRegistry(repositoryOperations(deps)),
         auth: caller,
       },

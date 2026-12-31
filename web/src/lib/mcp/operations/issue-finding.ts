@@ -72,6 +72,7 @@ export function issueFindingOperations(
       keywords: ["investigation", "issue finding", "root cause", "session issue"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         threadId: z
@@ -162,6 +163,7 @@ export function issueFindingOperations(
       keywords: ["propose issue", "new issue", "sweep", "session issue"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         title: z.string().trim().min(1).max(120).describe("Three to six plain words."),

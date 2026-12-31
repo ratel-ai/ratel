@@ -376,6 +376,7 @@ const readSession = defineOperation({
   description: "Read one session's steps.",
   scope: "project",
   mutates: false,
+  contentAccess: "none",
   params: z.object({ sessionId: z.string() }),
   async execute() {
     return { data: { steps: 3 } };

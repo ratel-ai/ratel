@@ -96,6 +96,7 @@ function stubs(
       description: `${id}, a stand-in with the real id.`,
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       ...(scopes[id] ? { apiKeyScope: scopes[id] } : {}),
       params: z.object({ projectId: z.string().optional() }).passthrough(),
       async execute(ctx, params) {

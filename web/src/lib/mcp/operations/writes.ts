@@ -68,6 +68,7 @@ export function writeOperations(deps: WriteOperationDeps = defaultWriteDeps): Mc
       keywords: ["create", "add", "new skill", "author"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, skill: createSkillInput }),
       async execute(ctx, params) {
         const organization = await deps.getOrganizationByProjectId(ctx.projectId);
@@ -113,6 +114,7 @@ export function writeOperations(deps: WriteOperationDeps = defaultWriteDeps): Mc
       keywords: ["update", "edit skill description", "change", "modify", "rewrite"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         skillId: uuidParam(),
@@ -138,6 +140,7 @@ export function writeOperations(deps: WriteOperationDeps = defaultWriteDeps): Mc
       keywords: ["publish", "release", "activate", "live"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         skillId: uuidParam(),
@@ -159,6 +162,7 @@ export function writeOperations(deps: WriteOperationDeps = defaultWriteDeps): Mc
       keywords: ["archive", "retire", "unpublish", "remove"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         skillId: uuidParam(),
@@ -180,6 +184,7 @@ export function writeOperations(deps: WriteOperationDeps = defaultWriteDeps): Mc
       keywords: ["import", "bulk", "upsert", "onboard", "migrate", "batch"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         skills: z.array(createSkillInput).min(1).max(100),

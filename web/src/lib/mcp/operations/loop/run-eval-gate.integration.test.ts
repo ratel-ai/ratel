@@ -170,6 +170,7 @@ async function runEval(
     "run_eval",
     { fixId: `issue:${INSIGHT}` },
     {
+      contentOptIn: async () => true,
       registry: buildRegistry(loopWriteOperations(deps)),
       auth,
       projectOwner: async () => ({ organizationId: ORG }),

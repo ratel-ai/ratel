@@ -350,6 +350,7 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
       keywords: ["shipped changes", "what went live", "ship page", "releases"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         shipmentId: z
@@ -405,6 +406,7 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
       keywords: ["lineage", "where did this come from", "source chain", "provenance"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         kind: z.enum(LINEAGE_KIND_VALUES).describe("The object's kind."),
@@ -456,6 +458,7 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
       keywords: ["freshness", "last updated", "analysis running", "import progress"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         section: z
@@ -499,6 +502,7 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
       keywords: ["session replay", "session timeline", "context at each model call", "tool choice"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         sessionId: z.string().min(1).max(256).describe("The session id, as traces carry it."),
@@ -557,6 +561,8 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
         tracker.mark(params.offset + window.length < view.rows.length);
         const texts =
           loaded.readContent && credentialText && params.includeText ? loaded.texts : {};
+        // A fix's title can quote an ask, and a tool's text in effect can be a rewrite made from asks.
+        const withheld = ctx.auth.kind === "api-key" && !(credentialText && loaded.readContent);
         return {
           data: {
             sessionId: view.sessionId,
@@ -564,16 +570,18 @@ export function shipOperations(deps: ShipOperationDeps = defaultShipDeps): McpOp
             coverage: { counts: view.coverage.counts, text: view.coverage.text },
             gaps: view.gaps,
             contentOptIn: loaded.readContent,
-            ...(params.includeText && !credentialText ? withheldMarker(false) : {}),
+            ...(withheld ? withheldMarker(false) : {}),
             stepCount: view.rows.length,
             offset: params.offset,
             steps: window.map((row) => sessionRow(row, texts[row.index], tracker)),
             whatIf: {
               forkableCalls: loaded.forkableCalls,
-              fixes: tracker.take(capRows(options.fixes, WHAT_IF_FIXES)),
+              fixes: tracker
+                .take(capRows(options.fixes, WHAT_IF_FIXES))
+                .map((fix) => (withheld ? { ...fix, title: null } : fix)),
               tools: tracker.take(capRows(options.tools, WHAT_IF_TOOLS)).map((tool) => ({
                 name: tool.name,
-                searchable: tracker.text(tool.searchable, 160),
+                searchable: withheld ? null : tracker.text(tool.searchable, 160),
               })),
               runs: tracker.take(capRows(loaded.runs, WHAT_IF_RUNS)),
             },

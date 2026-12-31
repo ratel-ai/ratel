@@ -199,6 +199,7 @@ test("where show is listed, the instructions name it and a reader show draws poi
       auth,
       registry: small,
       describeCaller: async () => ({ projectId: PROJECT }),
+      contentOptIn: async () => true,
       apps: withShow,
       clientRendersViews,
     });
@@ -276,12 +277,14 @@ test("a pinned card: show and update_pinned_card in its chat change it, its pane
     };
   };
   const outcomes: string[] = [];
+  let readContent = true;
   const ask = async (message: Record<string, unknown>, caller: McpAuthContext = auth) => {
     const server = createRatelMcpServer({
       auth: caller,
       registry: small,
       describeCaller: async () => ({ projectId: PROJECT }),
       projectOwner: async () => ({ organizationId: ORG }),
+      contentOptIn: async () => readContent,
       onOutcome: ({ operationId, code }) => outcomes.push(`${operationId} ${code}`),
       apps: withShow,
       clientRendersViews: true,
@@ -364,6 +367,13 @@ test("a pinned card: show and update_pinned_card in its chat change it, its pane
   const foreign = await call("stage_get", { stageId: id, shownAs: "fullscreen" }, someoneElse);
   assert.equal(foreign.isError, true);
   assert.equal((await call("update_pinned_card", blocks, someoneElse)).isError, true);
+
+  // A card keeps what its blocks read: a key with no content access does not reach it.
+  const noContent: McpAuthContext = { ...auth, scopes: ["mcp:read", "mcp:write"] };
+  assert.equal((await call("stage_get", { stageId: id }, noContent)).isError, true);
+  readContent = false;
+  assert.equal((await call("stage_get", { stageId: id })).isError, true);
+  readContent = true;
 
   // A panel that stopped reading no longer counts as pinned; back in the chat, at once.
   now += SHOW_CARD_PINNED_MS + 1;

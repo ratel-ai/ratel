@@ -73,7 +73,12 @@ async function send(server: ReturnType<typeof createRatelMcpServer>, message: JS
 test("flag off: every registered tool runs without forView and answers exactly as on main", async () => {
   const { registry, operations, seen } = spiedRegistry();
   const make = () =>
-    createRatelMcpServer({ auth, registry, describeCaller: async () => ({ projectId: PROJECT }) });
+    createRatelMcpServer({
+      auth,
+      registry,
+      describeCaller: async () => ({ projectId: PROJECT }),
+      contentOptIn: async () => true,
+    });
 
   const listed = (
     await send(make(), { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} })

@@ -54,6 +54,7 @@ const deleteAlert = defineOperation({
   description: "Delete an alert rule.",
   scope: "project",
   mutates: true,
+  contentAccess: "none",
   params: z.object({ alertId: z.string() }),
   async execute(_ctx, params) {
     return { data: { deleted: alerts.delete(params.alertId) } };
