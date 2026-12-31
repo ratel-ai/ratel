@@ -203,7 +203,7 @@ test("the Overview offers no Edit until it knows the project has telemetry, and 
   assert.doesNotMatch(emptyGrid(false), edit, "none without telemetry");
 });
 
-test("loaded without telemetry, the Overview's header and setup guide offer no Edit", () => {
+test("loaded without telemetry, the Overview's header offers no Edit", () => {
   const data = {
     project: PROJECT,
     root: `/project/${PROJECT_ID}`,
@@ -222,11 +222,9 @@ test("loaded without telemetry, the Overview's header and setup guide offer no E
       linked: true,
       saved: { revision: "0.0", undo: null },
       layoutActions: ACTIONS,
-      setup: "SETUP GUIDE",
     }),
     { pathname: `/project/${PROJECT_ID}` },
   );
-  assert.match(visibleText(html), /SETUP GUIDE/);
   assert.match(visibleText(html), /No data yet/);
   assert.doesNotMatch(html, /id="overview-edit/);
 });

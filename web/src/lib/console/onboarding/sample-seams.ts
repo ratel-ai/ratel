@@ -1,7 +1,7 @@
 /**
  * What the onboarding needs from the project agent's side of the sample project (Site Copilot).
  * The agents sit above the console (ADR-0004), so they fill these when `lib/agents/demo/sample.ts`
- * loads; the pages that walk the flow import that module. Unfilled, the sample has no agent rows
+ * loads; what reads or seeds the sample imports that module. Unfilled, the sample has no agent rows
  * and the flow has no sample step: nothing fails.
  */
 

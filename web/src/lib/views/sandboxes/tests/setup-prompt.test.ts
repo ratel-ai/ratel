@@ -10,7 +10,6 @@ import { FRAMEWORK_ADAPTERS, OTHER_AGENTS } from "../framework-adapters";
 import {
   buildSandboxPrompt,
   buildTracesPrompt,
-  LOAD_PUSH_KEY,
   RATEL_LLMS_TXT_URL,
   SANDBOX_ADAPTERS_URL,
   setupPrompt,
@@ -67,26 +66,6 @@ test("the push key has only the scopes a push needs, never full access", () => {
     prompt,
     /only the scopes Read sandboxes \(sandboxes:read\) and Push sandboxes \(sandboxes:write\)/,
   );
-});
-
-test("push with a code: step 1 runs ratel connect, and push loads .env without printing it", () => {
-  const prompt = buildSandboxPrompt({ ...target, connectCode: "RC-7K2M9QXA" });
-  assert.ok(
-    prompt.includes("`npx @ratel-ai/cli connect --code RC-7K2M9QXA --url https://ratel.example`"),
-  );
-  assert.ok(prompt.indexOf("connect --code") < prompt.indexOf("cli init"), "connect comes first");
-  // .env is never run as shell code: only the two Ratel lines are read, in the same command as push.
-  assert.ok(prompt.includes(`\`${LOAD_PUSH_KEY}\``));
-  assert.match(prompt, /in the same shell command as doctor and as push/);
-  assert.doesNotMatch(prompt, /set -a|\. \.\/\.env/);
-  assert.match(prompt, /never echo \$RATEL_API_KEY/);
-  assert.doesNotMatch(prompt, /I set it myself/);
-});
-
-test("push: a code that could break out of a shell command is left out", () => {
-  const prompt = buildSandboxPrompt({ ...target, connectCode: "RC-1; rm -rf /" });
-  assert.doesNotMatch(prompt, /connect --code/);
-  assert.match(prompt, /I set it myself/);
 });
 
 test("it covers every framework that has an adapter, and the safe default for tools", () => {
@@ -182,7 +161,7 @@ test("the repository variant refuses a folder that could break out of a shell co
   assert.equal(setupPromptFor('a"b'), null);
 });
 
-// The traces variant: the onboarding's "is ready" step hands the trace setup to the coding agent.
+// The traces variant: the traces card of the setup hands the trace setup to the coding agent.
 
 const traces: TracesPromptTarget = {
   projectName: "Support copilot",

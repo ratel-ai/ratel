@@ -3,7 +3,7 @@ import Link from "next/link";
 import { TRACES_DOCS } from "@/lib/console/docs-links";
 
 /**
- * The API-key link of every "nothing sent yet" surface (the setup guide, the
+ * The API-key link of every "nothing sent yet" surface (the
  * Traces empty state, Agent health's states). Onboarding issues a key, so a
  * project that has one (`hasUsableApiKey`) is sent to view it, not asked to
  * create another. `className` is the button look of the surface around it.

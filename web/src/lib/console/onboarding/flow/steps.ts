@@ -1,16 +1,9 @@
 /**
- * The onboarding flow: the steps a new project goes through, in order, and the state of each.
- * A state is read from data that exists for other reasons (a linked repository, a first event, a
- * scorer...); only a skip is stored (`store.ts`). The console's /onboarding and the MCP operations
- * (`onboarding_status`) read the same model.
- *
- * The first run explains before it asks, and never ends on a dead end. A person who just signed
- * up does not know yet what Ratel is, so the sample comes right after the name: what Ratel does
- * in three parts (find, fix, guard) on an example agent, to look at and click through. Then the one thing Ratel
- * cannot work without, the person's own runs: a first trace, by the way that fits where the
- * agent is today, and an import of the runs traced elsewhere where the edition has one. Then a
- * dashboard, and an alert once a run is in (an alert watches runs: before there is one it has
- * nothing to watch). The rest is for later (`LATER_STEPS`), from the Overview's checklist.
+ * The steps that `onboarding_status` lists, and the state of each. A state is read from data that
+ * exists for other reasons (a linked repository, a first event, a scorer...); only a skip is stored
+ * (`skip.ts`). The cards of the setup settle some of them (`plan/core.ts`, ADR-0040), and the rest
+ * is for later. The order here is the usual one; `statusOrder` puts the steps of the cards first,
+ * in the order of the plan.
  */
 
 export const ONBOARDING_STEPS = [
@@ -28,24 +21,6 @@ export const ONBOARDING_STEPS = [
 ] as const;
 
 export type OnboardingStepId = (typeof ONBOARDING_STEPS)[number];
-
-/**
- * The steps that are never part of the first run: a scorer asks for a judgment a new person
- * cannot make yet, and Slack, GitHub, the sandbox and evals each need a setup of their own. The
- * console's /onboarding ends before them; the Overview's checklist and `onboarding_status` still
- * list them, and each opens in the flow by its address.
- */
-export const LATER_STEPS: ReadonlySet<OnboardingStepId> = new Set([
-  "scorer",
-  "slack",
-  "github",
-  "sandbox",
-  "evals",
-]);
-
-export function laterStep(step: OnboardingStepId): boolean {
-  return LATER_STEPS.has(step);
-}
 
 /** done: the data is there. running: background work will finish it. todo: nothing yet. */
 export type StepFact = "done" | "running" | "todo";
@@ -87,15 +62,6 @@ function stateOf(
   return skipped.has(step) && skippable(step) ? "skipped" : "todo";
 }
 
-/** A flow of these steps, with its own next step and its own end. */
-export function flowOfSteps(steps: OnboardingStep[]): OnboardingFlow {
-  return {
-    steps,
-    next: steps.find((step) => step.state === "todo")?.id ?? null,
-    complete: steps.every((step) => step.state === "done" || step.state === "skipped"),
-  };
-}
-
 export function deriveFlow(
   facts: OnboardingFacts,
   skipped: ReadonlySet<OnboardingStepId>,
@@ -106,26 +72,16 @@ export function deriveFlow(
     const fact = facts[id];
     return fact ? [{ id, state: stateOf(id, fact, skipped) }] : [];
   });
-  return flowOfSteps(steps);
+  return {
+    steps,
+    next: steps.find((step) => step.state === "todo")?.id ?? null,
+    complete: steps.every((step) => step.state === "done" || step.state === "skipped"),
+  };
 }
 
 /**
- * The first run of a flow: its steps without the ones for later, with its own next step and its
- * own end. The alert step is in it only once the first trace is in. The console's /onboarding
- * walks this.
- */
-export function firstRun(flow: OnboardingFlow): OnboardingFlow {
-  const tracesIn = flow.steps.some((step) => step.id === "traces" && step.state === "done");
-  const steps = flow.steps.filter(
-    (step) => !laterStep(step.id) && (step.id !== "alert" || tracesIn),
-  );
-  return flowOfSteps(steps);
-}
-
-/**
- * The sample step, from the proposal card of the organization's sample project. The step shows
- * what Ratel does on an example and asks for nothing, so with a sample it is done from the start:
- * it never sits on a list of things left to do. With no card (no sample project, or one seeded
+ * The sample step of `onboarding_status`, from the proposal card of the organization's sample
+ * project. It asks for nothing, so with a sample it is done from the start. With no card (no sample project, or one seeded
  * before the cards) the step is hidden.
  */
 export function sampleFact(card: "open" | "decided" | null): StepFact | undefined {

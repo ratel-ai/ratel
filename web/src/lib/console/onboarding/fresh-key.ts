@@ -1,7 +1,6 @@
 /**
- * The key `createProjectAction` just made, kept in the browser tab's memory from the naming step
- * to the traces step of the flow, so it shows there once more as it did on the "is ready" card.
- * Nothing stores it: a reload loses it, as it lost the reveal before. Never kept on the server,
+ * The key `createProjectAction` just made, kept in the browser tab's memory from the welcome
+ * card to the traces card, which shows it. Nothing stores it: a reload loses it. Never kept on the server,
  * where one module serves every request.
  */
 

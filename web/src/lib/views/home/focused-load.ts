@@ -216,7 +216,7 @@ export interface FocusedOverviewData {
   lastEventAt: Date | null;
   /** Whether both telemetry reads came back: without them, "no data yet" is not known. */
   telemetryRead: boolean;
-  /** False only when nothing has ever arrived: the page is the setup guide. */
+  /** False only when nothing has ever arrived: the page is the setup card. */
   hasTelemetry: boolean;
   /** Null when it could not be read. */
   tracesSeen: TracesSeen | null;

@@ -1,27 +1,31 @@
 import { createDrizzleSlackCardStore } from "@/lib/agents/slack/store";
 import { loadAlertBaseline } from "@/lib/console/onboarding/flow/alert-baseline";
-import { loadScorerFacts } from "@/lib/console/onboarding/flow/scorer-facts";
 import { type WatchSignal, watchSignals } from "@/lib/console/onboarding/plan/watch";
 import { getDb } from "@/lib/platform/db/client";
 import { providersForProject } from "@/lib/platform/provider-routing";
 import { decisionEngineConfigured } from "@/lib/readings/decisions/engine";
+import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import { listDestinations } from "@/lib/views/alerts/destinations";
 import { getSlackConnection } from "@/lib/views/slack/store";
 
 /** What the watch card reads of the project: its signals, and where its alerts go. */
 
-const NO_NUMBERS = { errorRate: null, dailyCost: null, p95Ms: null };
-
 /** The signals to suggest. A read that fails leaves its part at the usual line. */
 export async function readWatchSignals(projectId: string): Promise<WatchSignal[]> {
-  const [baseline, scorer, judge] = await Promise.all([
-    loadAlertBaseline(projectId).catch(() => NO_NUMBERS),
-    loadScorerFacts(projectId).catch(() => ({ content: false, p95Ms: null })),
+  const [baseline, content, judge] = await Promise.all([
+    loadAlertBaseline(projectId).catch(() => ({ errors: null, latency: null })),
+    projectProfileFor(projectId)
+      .then((profile) => profile?.content)
+      .catch(() => null),
     providersForProject(projectId)
       .then(({ decisions }) => decisionEngineConfigured(undefined, decisions))
       .catch(() => false),
   ]);
-  return watchSignals({ baseline, scorer, judge });
+  return watchSignals({
+    baseline,
+    content: content === "text" || content === "partial",
+    judge,
+  });
 }
 
 /** Where the alerts of a project go: its destinations, else the Slack channel of the agent's cards. */
