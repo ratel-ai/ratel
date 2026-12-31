@@ -393,6 +393,22 @@ test("web/Dockerfile checks types by default, in both editions", () => {
   }
 });
 
+// Node reads the limit from the server's own command: a deployment that sets NODE_OPTIONS keeps it.
+test("the server of both images waits 2 s for each address of an outbound connection", () => {
+  for (const stage of ["oss", "cloud"]) {
+    const body = dockerfile.split(/^FROM /m).find((part) => part.startsWith(`runtime AS ${stage}\n`));
+    const [node, ...args] = JSON.parse(body.match(/^CMD (\[.*\])$/m)[1]);
+    assert.equal(node, "node", stage);
+    assert.equal(args.pop(), "web/server.js", stage);
+    const limit = spawnSync(
+      process.execPath,
+      [...args, "--print", "net.getDefaultAutoSelectFamilyAttemptTimeout()"],
+      { encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "--max-old-space-size=1536" } },
+    );
+    assert.equal(limit.stdout.trim(), "2000", `${stage}: ${limit.stderr}`);
+  }
+});
+
 // The runner is deleted after the job, and `imagetools create` needs no builder.
 test("image.yml spends no time on a builder that it does not need", () => {
   assert.match(jobBody(imageWorkflow, "build"), /setup-buildx-action@v3\n {8}with:\n(?: {10}.*\n)*? {10}cleanup: false\n/);
