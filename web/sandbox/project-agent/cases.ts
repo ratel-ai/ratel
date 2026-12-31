@@ -724,13 +724,13 @@ const WRITES: EvalCase[] = [
 
 /**
  * Questions about single calls, or about groups of runs. `query_monitoring` measures whole runs and the
- * other tools have fixed lists, so only a query of the agent's own answers them. No text names RQL.
+ * other tools have fixed lists, so they need a query of the agent's own. No text names RQL; two of them ask for a query.
  */
-const QUERIES: EvalCase[] = [
+const QUERIES = checkingQueries([
   {
     id: "query-conversations-with-a-long-wait",
     message:
-      "In how many conversations of the last 14 days did the user wait more than 30 seconds in total, with all runs of the conversation added up?",
+      "Write one query that we can run again later, and give me its result: in how many conversations of the last 14 days did the user wait more than 30 seconds in total, with all runs of the conversation added up?",
     facts: async (data) => [
       {
         name: "conversations",
@@ -749,60 +749,6 @@ const QUERIES: EvalCase[] = [
         rql(
           "select count(*) as conversations from sessions where total_duration_ms > 30000",
           data.since(14),
-          data.now,
-        ),
-      ],
-    }),
-  },
-  {
-    id: "query-median-of-the-calls-that-worked",
-    message: `How long does a ${TRACKING} call take when it works? Give the median of the last 14 days, without the calls that failed.`,
-    facts: async (data) => [
-      {
-        name: "median",
-        durationMs: await inWindows(
-          data,
-          14,
-          one(
-            (calls) => ch`SELECT quantileExactInclusive(0.5)(duration_ms) AS value FROM ${calls}
-              WHERE name = ${`execute_tool ${TRACKING}`} AND is_error = 0`,
-          ),
-        ),
-      },
-    ],
-    script: (data) => ({
-      calls: [
-        rql(
-          `select p50(duration_ms) as median from tool_calls where tool = '${TRACKING}' and status = 'ok'`,
-          data.since(14),
-          data.now,
-        ),
-      ],
-      answer: ([output]) => `${rowsOf(output)[0]?.[0]} ms`,
-    }),
-  },
-  {
-    id: "query-output-tokens-of-the-runs-of-a-tool",
-    message:
-      "How many output tokens did the agent write in the last 7 days in the runs that called get_change_order? Only the output, not the input.",
-    facts: async (data) => [
-      {
-        name: "output tokens",
-        number: await inWindows(
-          data,
-          7,
-          one(
-            (spans) => ch`SELECT sum(output_tokens) AS value FROM ${spans} WHERE trace_id IN
-              (SELECT trace_id FROM ${spans} WHERE name = 'execute_tool get_change_order')`,
-          ),
-        ),
-      },
-    ],
-    script: (data) => ({
-      calls: [
-        rql(
-          "select sum(output_tokens) as tokens from traces where contains(tools, 'get_change_order')",
-          data.since(7),
           data.now,
         ),
       ],
@@ -837,6 +783,87 @@ const QUERIES: EvalCase[] = [
     }),
   },
   {
+    id: "query-users-on-many-days",
+    message:
+      "How many of our users had runs on 10 or more different days (UTC) in the last 30 days?",
+    facts: async (data) => [
+      {
+        name: "users",
+        number: await inWindows(
+          data,
+          30,
+          one(
+            (runs) => ch`SELECT count() AS value FROM (SELECT end_user_id FROM ${runs}
+              WHERE operation_name = 'invoke_agent' GROUP BY end_user_id
+              HAVING uniqExact(toDate(started_at)) >= 10)`,
+          ),
+        ),
+      },
+    ],
+    script: (data) => ({
+      calls: [
+        rql(
+          "select count(*) as users from (select user_id, count(distinct time_bucket('1 day', started_at)) as days from traces group by user_id) as active where days >= 10",
+          data.since(30),
+          data.now,
+        ),
+      ],
+    }),
+  },
+  {
+    id: "query-output-of-a-long-model-call",
+    message:
+      "How many output tokens does a long model call of our agent have? Give the 90th percentile of the single calls in the last 14 days.",
+    facts: async (data) => [
+      {
+        name: "output tokens",
+        number: await inWindows(
+          data,
+          14,
+          one(
+            (calls) => ch`SELECT quantileExactInclusive(0.9)(output_tokens) AS value FROM ${calls}
+              WHERE operation_name = 'chat'`,
+          ),
+        ),
+      },
+    ],
+    script: (data) => ({
+      calls: [
+        rql(
+          "select p90(output_tokens) as p90 from events where type = 'llm_call'",
+          data.since(14),
+          data.now,
+        ),
+      ],
+    }),
+  },
+  {
+    id: "query-runs-with-a-large-prompt",
+    message:
+      "What share of our runs in the last 30 days had at least one model call with more than 2,300 input tokens?",
+    facts: async (data) => {
+      const shares = await inWindows(
+        data,
+        30,
+        one(
+          (calls) => ch`SELECT 100 * avg(largest > 2300) AS value FROM
+            (SELECT max(input_tokens) AS largest FROM ${calls} WHERE operation_name = 'chat' GROUP BY trace_id)`,
+        ),
+      );
+      return [{ name: "share", percent: shares }];
+    },
+    script: (data) => ({
+      calls: [
+        rql(
+          "select rate(largest > 2300) as share from (select trace_id, max(input_tokens) as largest from events where type = 'llm_call' group by trace_id) as runs",
+          data.since(30),
+          data.now,
+        ),
+      ],
+      answer: ([output]) => `${(Number(rowsOf(output)[0]?.[0]) * 100).toFixed(1)}%`,
+    }),
+  },
+  {
     id: "query-hour-with-the-most-output",
     message:
       "In which hour of yesterday (UTC) did the agent write the most output tokens, and how many were they?",
@@ -863,7 +890,8 @@ const QUERIES: EvalCase[] = [
   },
   {
     id: "query-share-of-slow-model-calls",
-    message: "What share of our model calls in the last 7 days took more than 3 seconds?",
+    message:
+      "Write one query that we can run again later, and give me its result: what share of our model calls in the last 7 days took more than 3 seconds?",
     facts: async (data) => {
       const shares = await inWindows(
         data,
@@ -886,18 +914,18 @@ const QUERIES: EvalCase[] = [
       answer: ([output]) => `${(Number(rowsOf(output)[0]?.[0]) * 100).toFixed(1)}%`,
     }),
   },
-].map((theCase) => ({ ...theCase, checksQueries: true as const }));
+]);
 
 /** The trace sweep of the app, on runs with one thing wrong. The correct result is one card. */
-const SWEEPS: EvalCase[] = [
+const SWEEPS = checkingQueries([
   {
     id: "sweep-tool-with-no-permission",
+    systemRoutine: "trace_sweep",
+    writes: ANY_CARD,
     message:
       "The trace sweep, after get_project_schedule lost its permission in the last 6 hours. It must make one card with the tool and the error.",
     incident: {
       seed: 101,
-      runs: 12,
-      hours: 6,
       tool: "get_project_schedule",
       change: failing("permission_denied", "The service account has no access to the schedule."),
     },
@@ -916,12 +944,12 @@ const SWEEPS: EvalCase[] = [
   },
   {
     id: "sweep-slow-tool",
+    systemRoutine: "trace_sweep",
+    writes: ANY_CARD,
     message:
       "The trace sweep, after get_purchase_order became slow in the last 6 hours. It must make one card with the tool.",
     incident: {
       seed: 102,
-      runs: 12,
-      hours: 6,
       tool: "get_purchase_order",
       change: (call, run) => ({ ...call, tookMs: 50_000 + run * 900 }),
     },
@@ -946,9 +974,11 @@ const SWEEPS: EvalCase[] = [
   },
   {
     id: "sweep-expensive-model",
+    systemRoutine: "trace_sweep",
+    writes: ANY_CARD,
     message:
       "The trace sweep, after a part of the runs changed to an expensive model in the last 6 hours. It must make one card with the model.",
-    incident: { seed: 103, runs: 12, hours: 6, model: "claude-opus-4-1" },
+    incident: { seed: 103, model: "claude-opus-4-1" },
     premise: hasCandidate(/^Cost per trace/),
     facts: async (data) => {
       const [first] = await data.rows<{ model: string }>(
@@ -972,12 +1002,12 @@ const SWEEPS: EvalCase[] = [
   },
   {
     id: "sweep-one-error-in-many-tools",
+    systemRoutine: "trace_sweep",
+    writes: ANY_CARD,
     message:
       "The trace sweep, after the quota of the backend ended in the last 6 hours, so that many tools fail with the same error. It must make one card with the error.",
     incident: {
       seed: 104,
-      runs: 14,
-      hours: 6,
       change: failing("quota_exceeded", "The daily quota of the site API is used."),
     },
     premise: hasCandidate(/^Error rate/),
@@ -993,12 +1023,12 @@ const SWEEPS: EvalCase[] = [
       write: ([output]) => [card("One error in many tools", JSON.stringify(rowsOf(output)))],
     }),
   },
-].map((theCase) => ({
-  ...theCase,
-  systemRoutine: "trace_sweep" as const,
-  writes: ANY_CARD,
-  checksQueries: true as const,
-}));
+]);
+
+/** The cases that a failed RQL query also fails. */
+function checkingQueries(cases: EvalCase[]): EvalCase[] {
+  return cases.map((theCase) => ({ ...theCase, checksQueries: true }));
+}
 
 export const CASES: readonly EvalCase[] = [
   ...QUESTIONS,

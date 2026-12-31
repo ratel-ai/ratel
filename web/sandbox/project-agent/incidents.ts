@@ -19,26 +19,27 @@ import { recomputeTraceSummaries } from "@/lib/synthesis/traces/summary-refresh"
 
 /**
  * The seeded project is healthy in its last 24 hours, so the triage of a trace sweep ends with no
- * model call. An incident is more runs of the same synthetic agent in the last hours, with one thing
- * wrong. They come in through the traces route, as the seed does, and go away after the case.
+ * model call. It is also small: with 30 runs a day, an agent reads them one by one. An incident is more
+ * runs of the same synthetic agent: healthy ones in the last two days, as in a busy project, and
+ * wrong ones in the last hours. They come in through the traces route, as the seed does, and go away
+ * after the case.
  */
 
 export type Incident = {
   /** Another seed than the project's, so each run and its ids are new. */
   seed: number;
-  runs: number;
-  /** The runs are in the last hours before the case. */
-  hours: number;
-  /** Only runs that call this tool; any run with a call by default. */
+  /** The wrong runs call this tool. By default they call any tool. */
   tool?: SiteToolId;
-  /** What is wrong with a call of `tool`, or with the first call of a run. */
+  /** What is wrong with each call of `tool`, or with the first call of a run. */
   change?(call: SiteCall, run: number): SiteCall;
-  /** The model that the runs use in place of the usual one. */
+  /** The model that the wrong runs use in place of the usual one. */
   model?: string;
 };
 
+const HEALTHY = { seed: 100, runs: 240, hours: 48 };
+const WRONG = { runs: 40, hours: 6 };
 /** Turns to choose the runs from. */
-const PLANNED_TURNS = 600;
+const PLANNED_TURNS = 1_200;
 const KEY_NAME = "eval-incident";
 
 /** Adds the runs of an incident, and gives their trace ids. */
@@ -48,18 +49,19 @@ export async function addIncident(
   now: Date,
 ): Promise<string[]> {
   const db = getDb();
-  const conversations = conversationsOf(incident);
-  const rendered = renderSiteCopilotOtlp(
-    { ...planSiteCopilot({ seed: incident.seed, turns: 1 }), conversations },
-    { anchorMs: now.getTime(), days: incident.hours / 24 },
-  );
-  const traceIds = [...new Set(rendered.chatSpans.map(({ traceId }) => traceId))];
+  const healthy = render(HEALTHY, now);
+  const wrong = render({ ...incident, ...WRONG }, now);
+  const batches = [
+    ...healthy.batches,
+    ...wrong.batches.map((batch) => withModel(batch, incident.model)),
+  ];
+  const traceIds = [
+    ...new Set([...healthy.chatSpans, ...wrong.chatSpans].map(({ traceId }) => traceId)),
+  ];
   await withClickHouseReady(async () => {
     const apiKey = await createSeedKey(projectId, db, KEY_NAME);
     try {
-      for (const batch of rendered.batches) {
-        await sendSeedTraces(apiKey, withModel(batch, incident.model), db);
-      }
+      for (const batch of batches) await sendSeedTraces(apiKey, batch, db);
     } finally {
       await db.execute(
         sql`delete from api_keys where project_id = ${projectId} and name = ${KEY_NAME}`,
@@ -104,8 +106,17 @@ export async function removeIncident(
   }
 }
 
-/** One run for each conversation, spread over the hours of the incident. */
-function conversationsOf({ seed, runs, tool, change }: Incident): SiteConversation[] {
+type Runs = Incident & { runs: number; hours: number };
+
+function render(runs: Runs, now: Date) {
+  return renderSiteCopilotOtlp(
+    { ...planSiteCopilot({ seed: runs.seed, turns: 1 }), conversations: conversationsOf(runs) },
+    { anchorMs: now.getTime(), days: runs.hours / 24 },
+  );
+}
+
+/** One run for each conversation, spread over the hours. */
+function conversationsOf({ seed, runs, tool, change }: Runs): SiteConversation[] {
   const found = planSiteCopilot({ seed, turns: PLANNED_TURNS })
     .conversations.flatMap(({ userId, turns }) => turns.map((turn) => ({ userId, turn })))
     .filter(({ turn }) => turn.calls.every(({ outcome }) => outcome === "ok"))

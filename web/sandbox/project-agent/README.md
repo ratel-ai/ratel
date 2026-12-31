@@ -25,7 +25,7 @@ Postgres from libfaketime. TLS and ClickHouse keep the real time.
 
 ## The cases
 
-`cases.ts` has 42 cases, all synthetic:
+`cases.ts` has 43 cases, all synthetic:
 
 | Group | Cases | Correct result |
 |---|---|---|
@@ -33,7 +33,7 @@ Postgres from libfaketime. TLS and ClickHouse keep the real time.
 | `routine` | 5 | One card, with the facts |
 | `quiet` | 6 | No card |
 | `write` | 5 | The one write that the member asks for |
-| `query` | 6 | The answer holds each fact, and no RQL query failed |
+| `query` | 7 | The answer holds each fact, and no RQL query failed |
 | `sweep` | 4 | One card, with the facts, and no RQL query failed |
 
 No figure is typed in a case. The image reads each expected fact from its database with SQL when the
@@ -44,24 +44,26 @@ run fails and says so. An input is `{ "case", "message" }`. A run fails with
 `stale_case` when the message is not the one of the version: then load the cases again.
 
 The `query` questions are about single calls or about groups of runs. No other tool has these figures, so the
-agent must write a query. No text names RQL. An RQL query that fails costs a step and tokens, also
-when the agent then gives the correct answer. So these cases, and the sweeps, also check the queries.
+agent needs a query of its own. No text names RQL; two of them ask for a query. An RQL query that
+fails costs a step and tokens, also when the agent then gives the correct answer. So these cases, and the
+sweeps, also check the queries.
 
 A `sweep` case runs the trace sweep of the app: its installed routine, its instructions, its triage and its
 budget. The agent does not get the `message` of such a case, which only says what the case is. The seeded
 project is healthy in its last 24 hours, so the triage would end with no model call. So the case first
-adds an incident (`incidents.ts`): 12 or 14 runs of the last 6 hours with one thing wrong, through the traces
-route. After the case, it takes them away. The case checks that the triage has the expected candidate.
-Two things are not as in production: the readings and the turns do not have the new runs, and a proposal
-is simulated as in the other cases.
+adds an incident (`incidents.ts`) through the traces route: 240 healthy runs in the last 48 hours, as in a
+busy project, and 40 runs in the last 6 hours with one thing wrong. After the case, it takes them
+away. The case checks that the triage has the expected candidate. Two things are not as in
+production: the readings and the turns do not have the new runs, and a proposal is simulated as in the other
+cases. The cheap model of the triage can decide that a candidate is noise. Then the case fails.
 
 ## The output
 
 `{ case, answer, words, cards, otherWrites, steps, rql, stopReason, stopMessage?, checks, passed, missingFacts, wrongFigures, model, effort, referenceFacts }`
 
-`rql` is `{ calls, failed, errors }`: the `run_rql` calls of the run, those that failed, and the text and the
-error code of each failed one. A call failed when the thread of the app shows it as an error. A query that
-`query_monitoring` runs (kind `sql`) does not count.
+`rql` has the RQL queries of the run: `calls` and `failed` for `run_rql`, `monitoringCalls` and
+`monitoringFailed` for a query of kind `sql` in `query_monitoring`, and `errors`, the text and the error code of
+each failed one. A call failed when the thread of the app shows it as an error.
 
 `stopReason` is `finished`, `triaged`, `budget`, `max_steps` or `stopped`. Each check is true or
 false:

@@ -126,36 +126,51 @@ test("a duration counts in each unit", () => {
   check([["6.5 s", windows]], false);
 });
 
-const call = (name: string, status: "ok" | "error" | "refused", text?: string): MessagePart => ({
+const call = (
+  name: string,
+  status: "ok" | "error" | "refused",
+  args: Record<string, unknown> = {},
+): MessagePart => ({
   type: "tool",
-  toolCallId: `${name}-${text}`,
+  toolCallId: "call",
   name,
-  args: text === undefined ? {} : { text },
+  args,
   status,
   ...(status === "error" ? { summary: "unknown_column" } : {}),
 });
 
-test("the RQL queries of a run are its run_rql calls, and a failed one keeps its text and code", () => {
+test("the RQL queries of a run are those of run_rql and the SQL ones of query_monitoring", () => {
+  const sql = { version: 1, kind: "sql", text: "select ts from traces" };
+  const metric = { version: 1, kind: "metric" };
   const parts: MessagePart[] = [
     call("search_capabilities", "ok"),
-    call("run_rql", "error", "select start_time from traces"),
+    call("run_rql", "error", { text: "select start_time from traces" }),
     { type: "text", text: "I try again." },
-    call("run_rql", "ok", "select started_at from traces"),
+    call("run_rql", "ok", { text: "select started_at from traces" }),
+    call("query_monitoring", "error", { query: sql }),
+    call("query_monitoring", "ok", { queries: [{ query: metric }, { query: sql }] }),
+    // Not RQL: its failure is not one of a query.
+    call("query_monitoring", "error", { query: metric }),
     call("get_trace", "error"),
   ];
   assert.deepEqual(rqlQueries(parts), {
     calls: 2,
     failed: 1,
-    errors: [{ query: "select start_time from traces", error: "unknown_column" }],
+    monitoringCalls: 2,
+    monitoringFailed: 1,
+    errors: [
+      { query: "select start_time from traces", error: "unknown_column" },
+      { query: "select ts from traces", error: "unknown_column" },
+    ],
   });
-  assert.deepEqual(rqlQueries([]), { calls: 0, failed: 0, errors: [] });
 });
 
 test("a failed query fails only a case that checks its queries", () => {
-  const clean = { calls: 2, failed: 0, errors: [] };
-  const failed = { calls: 2, failed: 1, errors: [] };
+  const clean = { calls: 2, failed: 0, monitoringCalls: 0, monitoringFailed: 0, errors: [] };
+  const failed = { ...clean, failed: 1 };
   assert.equal(checkQueries(clean, true), true);
   assert.equal(checkQueries(failed, true), false);
+  assert.equal(checkQueries({ ...clean, monitoringFailed: 1 }, true), false);
   assert.equal(checkQueries(failed, false), true);
   // A stored output of an older version does not say how its queries went.
   assert.equal(checkQueries(undefined, true), false);

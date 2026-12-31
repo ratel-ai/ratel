@@ -1,4 +1,4 @@
-import type { MessagePart } from "@/lib/agents/threads/types";
+import type { MessagePart, ToolCallPart } from "@/lib/agents/threads/types";
 import type { Write, WriteTool } from "./writes";
 
 /**
@@ -44,10 +44,14 @@ export type Checks = {
   noFailedQuery: boolean;
 };
 
-/** The `run_rql` calls of a run. */
+/** The RQL queries of a run, by the tool that ran them. */
 export type RqlQueries = {
+  /** The `run_rql` calls. */
   calls: number;
   failed: number;
+  /** The `query_monitoring` calls with a query of kind `sql`: RQL too. */
+  monitoringCalls: number;
+  monitoringFailed: number;
   /** Each failed query and its error code. */
   errors: { query: string; error: string }[];
 };
@@ -118,15 +122,19 @@ export function checkWrites(
  * says so on its part of the thread (`status`), so the eval and the product count the same.
  */
 export function rqlQueries(parts: readonly MessagePart[]): RqlQueries {
-  const calls = parts
-    .filter((part) => part.type === "tool")
-    .filter(({ name }) => name === "run_rql");
-  const failed = calls.filter(({ status }) => status === "error");
+  const tools = parts.filter((part) => part.type === "tool");
+  const runRql = tools.filter(({ name }) => name === "run_rql");
+  const monitoring = tools.filter(
+    ({ name, args }) => name === "query_monitoring" && sqlTextOf(args) !== undefined,
+  );
+  const failed = ({ status }: ToolCallPart) => status === "error";
   return {
-    calls: calls.length,
-    failed: failed.length,
-    errors: failed.map(({ args, summary }) => ({
-      query: String(args.text ?? ""),
+    calls: runRql.length,
+    failed: runRql.filter(failed).length,
+    monitoringCalls: monitoring.length,
+    monitoringFailed: monitoring.filter(failed).length,
+    errors: [...runRql, ...monitoring].filter(failed).map(({ args, summary }) => ({
+      query: String(args.text ?? sqlTextOf(args) ?? ""),
       error: summary ?? "error",
     })),
   };
@@ -134,7 +142,14 @@ export function rqlQueries(parts: readonly MessagePart[]): RqlQueries {
 
 /** `queries` is absent on a stored output of a version that did not count them. */
 export function checkQueries(queries: RqlQueries | undefined, checked: boolean): boolean {
-  return !checked || queries?.failed === 0;
+  return !checked || (queries?.failed === 0 && queries.monitoringFailed === 0);
+}
+
+/** The text of the first query of kind `sql` in the args of `query_monitoring`. */
+function sqlTextOf({ query, queries }: Record<string, unknown>): string | undefined {
+  const panels = Array.isArray(queries) ? queries.map((panel) => panel?.query) : [];
+  const sql = [query, ...panels].find((one) => one?.kind === "sql");
+  return sql && String(sql.text ?? "");
 }
 
 function holdsFact(text: string, fact: Fact): boolean {
