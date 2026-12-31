@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createDrizzleRunStore } from "../adapters/drizzle-run-store";
 import { createDrizzleSandboxIndex } from "../adapters/drizzle-sandbox-index";
-import { createDrizzleSecretStore } from "../adapters/drizzle-secret-store";
+import {
+  createDrizzleDeclaredSecrets,
+  createDrizzleSecretStore,
+} from "../adapters/drizzle-secret-store";
 import { createDrizzleVersionStore } from "../adapters/drizzle-version-store";
 import type { VersionOrigin } from "../domain/origin";
 import { EVAL_TRIAL_PREFIX, type RunRequest } from "../domain/run";
@@ -70,7 +73,7 @@ async function setup() {
     runs,
     secrets,
   };
-  return { client, secrets, push, run, deps };
+  return { db, client, secrets, push, run, deps };
 }
 
 test("the list has one row a sandbox, the newest push first, with its newest version, push count and last run", async () => {
@@ -116,6 +119,27 @@ test("the project secrets list each value and each declared name, with the sandb
     ],
   );
   assert.ok(!JSON.stringify(projectSecrets).includes("sealed"), "no value");
+});
+
+test("a newer version of a pull request hides no secret of the version that runs by name", async () => {
+  const t = await setup();
+  await t.push("support", ["MAIN_KEY", "SHARED_KEY"]);
+  await t.push("support", ["SHARED_KEY", "NEW_KEY"], PROJECT_ID, {
+    branch: "fix/refund",
+    pullRequest: 12,
+    pullRequestTitle: null,
+  });
+  const names = ["MAIN_KEY", "SHARED_KEY", "NEW_KEY"];
+  await t.secrets.set(PROJECT_ID, "MAIN_KEY", "sealed", "user_1", "support");
+  const model = await loadSandboxDetail(PROJECT_ID, "support", true, t.deps);
+  assert.deepEqual(
+    model?.secrets.map(({ name }) => name),
+    names,
+  );
+  assert.deepEqual(model?.undeclared, []);
+  const { projectSecrets } = await loadSandboxList(PROJECT_ID, true, t.deps);
+  assert.deepEqual(projectSecrets.map(({ name }) => name).sort(), [...names].sort());
+  assert.deepEqual(await createDrizzleDeclaredSecrets(t.db)(PROJECT_ID, "support"), names);
 });
 
 test("one sandbox has its own versions, its own runs and the source of each declared secret", async () => {

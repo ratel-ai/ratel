@@ -36,6 +36,9 @@ const logger = getLogger("agents/card-evidence");
 /** A chart of a card covers the days that a new dashboard opens on. */
 const CHART_RANGE = "7d";
 
+/** Only a signed-in member reads this: captured text shows, as on the trace pages. */
+const CONTENT = "allowed";
+
 const definitionSchema = z.object({ title: z.unknown(), query: z.unknown(), chart: z.unknown() });
 
 export const cardEvidenceReads: CardEvidenceReads = {
@@ -45,7 +48,12 @@ export const cardEvidenceReads: CardEvidenceReads = {
     const parsed = drawn.success ? parseWidget(drawn.data) : null;
     if (!parsed?.ok) return null;
     const { since, until, ...range } = resolveWidgetRange({ range: CHART_RANGE }, new Date());
-    const result = await loadWidget(projectId, parsed.widget, { since, until, filter: {} });
+    const result = await loadWidget(projectId, parsed.widget, {
+      since,
+      until,
+      filter: {},
+      content: CONTENT,
+    });
     if (!result || result.kind === "refused") return null;
     return { kind: "chart", widget: parsed.widget, result, range };
   },
@@ -131,13 +139,13 @@ export const cardEvidenceReads: CardEvidenceReads = {
   },
 
   async alert(projectId, alert) {
-    const parsed = await parseRule(alert, { project: projectId });
+    const parsed = await parseRule(alert, { project: projectId, content: CONTENT });
     if (!parsed.ok) return null;
     const { name, query, windowMinutes, threshold } = parsed.draft;
     const now = new Date();
     const { since, until } = previewWindow(now);
     const preview = query.form
-      ? await loadAlertPreview(projectId, query, windowMinutes, now)
+      ? await loadAlertPreview(projectId, query, windowMinutes, CONTENT, now)
       : null;
     return {
       kind: "alert",

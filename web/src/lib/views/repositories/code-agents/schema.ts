@@ -1,7 +1,7 @@
 import { bigint, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { projects } from "@/lib/platform/projects/schema";
 import type { ImageSource } from "../source-build/image-source";
-import type { CodeAgentPrompt, CodeAgentTool } from "./domain/facts";
+import type { CodeAgentPrompt, CodeAgentTool, ModelFacts } from "./domain/facts";
 import type { ManualFields } from "./domain/merge";
 
 /**
@@ -49,6 +49,12 @@ export const codeAgents = pgTable(
     /** `detected`, `static` (no model facts) or `missing`. */
     status: text("status").notNull(),
     manual: jsonb("manual").$type<ManualFields>().notNull().default({}),
+    /**
+     * The model's own facts and the fingerprint of the input they answer, without the fixes and the
+     * static facts of the columns above. A detection with an equal input reuses them and makes no
+     * model call. Null: the last call failed, or none was made.
+     */
+    modelFacts: jsonb("model_facts").$type<ModelFacts>(),
     detectedAt: timestamp("detected_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

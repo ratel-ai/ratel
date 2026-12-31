@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { UsageSubject } from "@/lib/contracts/usage-limits";
 import { getLogger } from "@/lib/platform/logger";
 import type { SandboxVersionSummary } from "@/lib/views/sandboxes";
+import { newestByName } from "@/lib/views/sandboxes/domain/by-name";
 import { refusedParam } from "@/lib/views/sandboxes/run-form";
 import { resolveDataset } from "./datasets";
 import type { EvalCase } from "./domain/case";
@@ -294,17 +295,17 @@ async function findRuntime(
   const { projectId } = subject;
   if (isMcpTarget(version.target)) {
     return (
-      (await mcpServers?.runtime(subject, version.target, asked)) ??
-      refused("not_ready", "Evals of MCP servers are not available here.")
+      (await mcpServers?.runtime(subject, version.target, asked)) ?? {
+        ...refused("not_ready", "Evals of MCP servers are not available here."),
+        server: { id: version.target.serverId, personStep: null },
+      }
     );
   }
   const wanted = asked ?? version.sandboxVersionId ?? "latest";
   const sandboxName = version.sandboxName ?? sandbox ?? null;
   if (wanted === "latest") {
     const versions = await sandboxes.listVersions(projectId, LATEST_OF);
-    const found = versions.find(
-      ({ status, name }) => status === "ready" && (sandboxName === null || name === sandboxName),
-    );
+    const found = newestByName(versions, sandboxName);
     if (found) return { ok: true, version: found };
     return notReady(projectId, sandboxName, versions, { sandboxes });
   }

@@ -450,3 +450,98 @@ test("feature tools ask the API-key scope of their REST route", () => {
   );
   assert.deepEqual(actual, EXPECTED_API_KEY_SCOPES);
 });
+
+/**
+ * The tools whose call is an agent's text in the self-telemetry export. A new tool that returns
+ * what an agent wrote belongs here: without the mark, its text can leave for the wrong region.
+ */
+const AGENT_TEXT_TOOLS: readonly string[] = [
+  "approve_agent_action",
+  "ask_agent_in_background",
+  "ask_agent_interactively",
+  "ask_overview",
+  "change_agent_card_settings",
+  "change_agent_memory",
+  "change_agent_routine",
+  "change_fix_eval_set",
+  "change_overview_layout",
+  "change_task_eval_set",
+  "change_task_scorer",
+  "change_task_simulation",
+  "create_agent_routine",
+  "create_experiment",
+  "decide_fix_request",
+  "delete_agent_memory",
+  "deny_agent_action",
+  "disable_agent_routine",
+  "dismiss_fix",
+  "draft_task_test",
+  "draft_widgets",
+  "enable_agent_routine",
+  "get_agent_card",
+  "get_agent_slack_channel",
+  "get_agent_thread",
+  "get_agent_usage",
+  "get_analysis_freshness",
+  "get_eval",
+  "get_experiment",
+  "get_fix",
+  "get_fix_eval_set",
+  "get_incident",
+  "get_lineage",
+  "get_overview",
+  "get_selection",
+  "get_session",
+  "get_session_issues",
+  "get_task",
+  "get_task_economics",
+  "get_user_agent_thread",
+  "list_agent_cards",
+  "list_agent_memory",
+  "list_agent_routine_runs",
+  "list_agent_routines",
+  "list_agent_threads",
+  "list_fix_requests",
+  "list_fixes",
+  "list_incidents",
+  "list_insights",
+  "list_overview_changes",
+  "list_shipments",
+  "list_task_simulations",
+  "list_tasks",
+  "list_user_agent_threads",
+  "mark_fix_shipped",
+  "open_prompt_edit_pull_request",
+  "propose_prompt_edits",
+  "propose_session_issue",
+  "record_issue_finding",
+  "resolve_agent_card",
+  "restore_overview_layout",
+  "run_agent_routine",
+  "run_eval",
+  "save_agent_memory",
+  "send_agent_message",
+  "send_user_agent_message",
+  "set_agent_slack_channel",
+  "set_fix_archived",
+  "set_issue_archived",
+  "show",
+  "suggest_prompts",
+  "test_fix",
+  "undo_overview_change",
+];
+
+test("the tools that can hold an agent's words are marked, and only they", () => {
+  const all = [
+    ...assembleOperations({
+      evals: true,
+      sessionIssues: true,
+      issueArchive: true,
+      fixRequests: true,
+      clickhouse: true,
+    }),
+    ...assembleOperations({ projectAgentToolset: true, sessionIssueAgent: true }),
+  ];
+  const marked = new Set(all.filter(({ agentText }) => agentText).map(({ id }) => id));
+  assert.deepEqual([...marked].sort(), [...AGENT_TEXT_TOOLS].sort());
+});

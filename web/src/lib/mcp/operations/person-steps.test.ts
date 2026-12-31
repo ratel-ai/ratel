@@ -77,3 +77,12 @@ test("a named or pinned version that is building or unusable is no push: the age
     /`ratel push`/,
   );
 });
+
+test("only versions of pull requests are ready: no step says a plain push, which would run by name", () => {
+  const refusal = { reason: "not_ready", onlyById: true };
+  assert.equal(
+    personStepOf(refusal, "p1", () => null),
+    null,
+  );
+  assert.ok(personStepOf({ reason: "not_ready" }, "p1", () => null));
+});

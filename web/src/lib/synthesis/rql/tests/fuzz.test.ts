@@ -60,6 +60,7 @@ const CODES: Record<RqlErrorCode, true> = {
   property_not_indexed: true,
   property_is_column: true,
   attribute_is_property: true,
+  no_content_access: true,
   parser_unavailable: true,
 };
 
@@ -156,7 +157,12 @@ function makeCase(seed: number, index: number): Case {
   return {
     text: written ? query : change(query, random),
     written,
-    options: { now: NOW, properties: "any", ...(random.chance(0.3) ? { console: true } : {}) },
+    options: {
+      now: NOW,
+      content: "allowed",
+      properties: "any",
+      ...(random.chance(0.3) ? { console: true } : {}),
+    },
   };
 }
 
