@@ -1868,7 +1868,7 @@
   {
     "name": "get_span",
     "title": "Get span",
-    "description": "One span in full, as the step inspector and Details tab show it: identity, timing, status, model, tokens, cost, search query and hits, error type, tool arguments and result, and its attributes and experiment attributes, each value previewed. Use get_trace to find span ids.",
+    "description": "One span in full, as the step inspector and Details tab show it: identity, timing, status, model, tokens, cost, search query and hits, error type, message and stack trace, tool arguments and result, and its attributes and experiment attributes, each value previewed. Use get_trace to find span ids.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
