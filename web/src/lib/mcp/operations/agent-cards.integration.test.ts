@@ -4,9 +4,10 @@ import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { z } from "zod";
 import { type AuditStore, createDrizzleAuditStore } from "@/lib/agents/audit/store";
-import { connectGitHubCard } from "@/lib/agents/cards/connect-github";
 import { approverRefusal } from "@/lib/agents/cards/rights";
+import { setupCards } from "@/lib/agents/cards/setup";
 import { type CardStore, createDrizzleCardStore } from "@/lib/agents/cards/store";
+import { NO_SETUP } from "@/lib/console/onboarding/plan/setup";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { McpOperationError } from "@/lib/mcp/errors";
 import { buildRegistry, defineOperation, type OperationContext } from "@/lib/mcp/registry";
@@ -88,7 +89,10 @@ function operations(withSetup = false) {
       store,
       ...(withSetup
         ? {
-            setup: connectGitHubCard(drizzle(client) as unknown as ReturnType<typeof getDb>, {
+            setup: setupCards(drizzle(client) as unknown as ReturnType<typeof getDb>, {
+              setup: async () => ({ ...NO_SETUP, established: true }),
+              steps: () => ["github"],
+              skipSteps: async () => assert.fail("the offer is dismissed, not skipped"),
               rights: approver,
               restricted: access.isRestricted,
               appReady: async () => true,

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { readAgentThreadAction } from "@/app/(console)/project/[projectId]/agent/actions";
 import { askOverviewAction } from "@/app/(console)/project/[projectId]/agent/overview-actions";
 import type { MessageDto } from "@/lib/agents/threads/dto";
+import { failureWords } from "@/lib/agents/threads/refused-ask";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 
 /** How often a card's next version is looked for while the agent makes it. */
@@ -80,7 +81,9 @@ export function useCardRevisions(
             tone: "danger",
             source: "agent",
             title: "The card did not change",
-            description: read.thread.lastError ?? "The agent ended without an answer. Try again.",
+            description:
+              failureWords(read.messages, read.thread.lastError) ??
+              "The agent ended without an answer. Try again.",
           });
         }
       }

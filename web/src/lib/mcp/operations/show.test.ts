@@ -456,6 +456,34 @@ test("a cards block shows the open cards that ask for the person, and names the 
   assert.match(JSON.parse(none.content[0].text).data.summary, /No card needs the person now\./);
 });
 
+test("a cards block names the setup step in front, which is not one of the cards", async () => {
+  const progress = { index: 2, total: 4, states: ["done", "todo", "todo", "todo"] };
+  const setup = { id: "traces", label: "Open on Overview", href: "/project/p1", progress };
+  const { make } = server({
+    list_agent_cards: () => ({
+      data: {
+        count: 0,
+        cards: [
+          { id: "s1", status: "open", title: "Send your first trace", actions: ["skip"], setup },
+        ],
+      },
+    }),
+  });
+  const result = await show(make, { blocks: [{ kind: "cards" }] });
+  const [block] = viewOf(result).blocks;
+  assert.deepEqual(block.cards, []);
+  assert.deepEqual(block.setup, {
+    title: "Send your first trace",
+    index: 2,
+    total: 4,
+    href: "/project/p1",
+  });
+  assert.match(
+    JSON.parse(result.content[0].text).data.summary,
+    /The setup is at step 2 of 4: Send your first trace\. A person does it at \/project\/p1\./,
+  );
+});
+
 test("a dashboard block shows its first number widgets with their units and keeps the console's view", async () => {
   // A metric widget is kept as RQL with its form, as get_dashboard gives it.
   const cost = formWidget(

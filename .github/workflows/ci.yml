@@ -695,7 +695,7 @@ jobs:
           test "$target" = "/onboarding"
           # Read the whole page before matching: the console streams, and grep --quiet stops
           # reading at the first match, which fails curl's next write under pipefail.
-          grep --quiet 'What does your agent do?' <<<"$(curl --fail --silent --show-error --location --cookie "$jar" "http://127.0.0.1:3000$target")"
+          grep --quiet 'Name your project' <<<"$(curl --fail --silent --show-error --location --cookie "$jar" "http://127.0.0.1:3000$target")"
           # The organization is a constant and the accounts are the login's own `local_*`
           # tables: the open-source schema has none of Cloud's identity tables. The visit to the
           # onboarding makes the sample project after its response (one project, one seed mark),

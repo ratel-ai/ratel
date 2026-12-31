@@ -53,7 +53,7 @@ export function agentCardOperations(
       domain: "observability",
       title: "List the Needs you cards",
       description:
-        "The project agent's cards for the caller, in the order of the Overview's Needs you: open proposals, then notifications and cards others resolved; severity, then recency. Each has its title, summary, evidence, the proposal's operation call, who resolved it, and the actions that apply. fix: a fix's stage, metric and evals. setup: Ratel's own offer, last and not in count; a person opens its href.",
+        "The project agent's cards for the caller, in the order of the Overview's Needs you: open proposals, then notifications and cards others resolved; severity, then recency. Each has its text, evidence, the proposal's operation call, who resolved it, and its actions. fix: a fix's stage, metric and evals. setup: Ratel's own card, not in count: a setup step (progress) or an offer, which a person opens.",
       keywords: ["needs you", "agent cards", "agent proposals", "notifications", "inbox"],
       scope: "project",
       mutates: false,
@@ -80,7 +80,7 @@ export function agentCardOperations(
       domain: "observability",
       title: "Read a Needs you card",
       description:
-        "One card of the project agent: its content, its state, who resolved it, the result or the failure of an accepted operation, and the caller's own state of it (skipped, acked, deferred until). cardId accepts the full card id or the short id. A card with setup takes skip only: it dismisses the card for you in the whole organization.",
+        "One card of the project agent: its content, its state, who resolved it, the result or the failure of an accepted operation, and the caller's own state of it (skipped, acked, deferred until). cardId: the full card id or the short id. A card with setup takes skip only: a step for the project, as onboarding_skip_step does, the GitHub offer for you in the whole organization.",
       keywords: ["agent card", "proposal"],
       scope: "project",
       mutates: false,

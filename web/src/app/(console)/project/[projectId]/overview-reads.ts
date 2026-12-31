@@ -1,13 +1,13 @@
 import { cookies } from "next/headers";
 import { cache } from "react";
+import { readProjectSetup } from "@/lib/agents/cards/setup-wiring";
 import { composition } from "@/lib/composition/ports";
 import { TOUR_STATUS_COOKIE } from "@/lib/console/onboarding/tour-cookie";
-import { shouldOfferTour } from "@/lib/console/onboarding/tour-state";
+import { offersTour } from "@/lib/console/onboarding/tour-offer";
 import { readTourStatus } from "@/lib/console/onboarding/tour-status";
-import { requireProjectScope } from "@/lib/console/scope/project-scope";
+import { findProjectScope, requireProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
-import { readFirstData } from "@/lib/views/home/first-data";
 
 /**
  * The Overview page's reads, once per request (React `cache`): the header's title, status and tour
@@ -24,25 +24,38 @@ export const readOverviewScope = cache(async (projectId: string) => {
   return { project, organization, inSupportSession };
 });
 
-/**
- * Whether the tour starts on its own. Only for somebody who has never finished it; everyone else
- * keeps the button and decides for themselves. Inside an admin support session the operator came
- * to look at the data, not to be onboarded: no auto-start. The tour points at numbers, issues and
- * cards: on a project with no run yet it would cover the one thing the page asks for, the first run.
- * How a person left the tour is the edition's to keep (`SessionPort.tourStatus`), or a cookie.
- */
+/** The setup of the project for the signed-in member; null when they are not a member of it. */
+export const readOverviewSetup = cache(async (projectId: string) => {
+  const scope = await findProjectScope(projectId);
+  if (!scope) return null;
+  const setup = await readProjectSetup({
+    projectId: scope.project.id,
+    organizationId: scope.organization.id,
+    member: { externalId: scope.user.externalId, role: scope.role },
+    restricted: await isRestrictedBySupportSession(),
+  });
+  return setup && { scope, setup };
+});
+
+/** Whether the tour opens by itself (`offersTour`), from how the person left it before. */
 export async function readTourOffer(
   scope: NonNullable<Awaited<ReturnType<typeof readOverviewScope>>>,
 ): Promise<boolean> {
-  if (scope.inSupportSession) return false;
-  const cookieStore = await cookies();
-  const tourStatus = await readTourStatus({
-    edition: composition.session.tourStatus,
-    cookie: () => cookieStore.get(TOUR_STATUS_COOKIE)?.value,
-  });
-  if (!shouldOfferTour(tourStatus)) return false;
   const { project } = scope;
-  return (
-    project.isDemo || (await readFirstData(project.id).catch(() => ({ arrived: true }))).arrived
+  const cookieStore = await cookies();
+  return offersTour(
+    {
+      supportSession: scope.inSupportSession,
+      stored: () =>
+        readTourStatus({
+          edition: composition.session.tourStatus,
+          cookie: () => cookieStore.get(TOUR_STATUS_COOKIE)?.value,
+        }),
+    },
+    {
+      isDemo: project.isDemo,
+      setupOver: async () =>
+        (await readOverviewSetup(project.id).catch(() => null))?.setup.over === true,
+    },
   );
 }

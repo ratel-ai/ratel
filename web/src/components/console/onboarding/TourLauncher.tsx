@@ -5,6 +5,7 @@ import { Compass } from "lucide-react";
 import { useEffect, useState } from "react";
 import { finishOnboardingTourAction } from "@/app/(console)/tour-actions";
 import { GuidedTour } from "@/components/console/onboarding/GuidedTour";
+import { TOUR_EVENT } from "@/lib/console/onboarding/tour-request";
 import type { OnboardingTourStatus } from "@/lib/console/onboarding/tour-state";
 import { requestAgentAsk } from "@/lib/views/agent-widget/ask-request";
 
@@ -47,6 +48,17 @@ export function TourLauncher({
   const [runId, setRunId] = useState(autoStart ? 1 : 0);
   const [running, setRunning] = useState(autoStart);
   const [agentPrompt, setAgentPrompt] = useState<string | null>(null);
+
+  // The setup's last card offers the tour. It never starts by itself there: `autoStart` counts at
+  // the first draw only, and a setup that ends on this page comes after it.
+  useEffect(() => {
+    const onRequest = () => {
+      setRunId((current) => current + 1);
+      setRunning(true);
+    };
+    window.addEventListener(TOUR_EVENT, onRequest);
+    return () => window.removeEventListener(TOUR_EVENT, onRequest);
+  }, []);
 
   // After the tour unmounts, in the same commit: its focus hand-back has run.
   useEffect(() => {

@@ -25,7 +25,7 @@ export function pileWords(input: {
       cards === 0
         ? "All quiet"
         : waiting === 0
-          ? "Suggested setup"
+          ? "A suggestion for you"
           : `${waiting} ${waiting === 1 ? "card" : "cards"} for you`,
     notes: [
       ...(working > 0 ? [`${working} in progress`] : []),

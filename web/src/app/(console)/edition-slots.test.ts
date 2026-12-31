@@ -11,6 +11,7 @@ import { DatabaseUnavailable } from "@/components/console/shell/DatabaseUnavaila
 import { ShellSkeleton } from "@/components/console/shell/ShellSkeleton";
 import { assertComposition } from "@/instrumentation-node";
 import { composition } from "@/lib/composition";
+import { readBefore } from "@/lib/console/onboarding/plan/setup";
 import type { CoreServices, EditionUi } from "@/lib/contracts/composition";
 
 const editionUi = composition.ui;
@@ -104,7 +105,18 @@ test("an edition's RootPage replaces /", async () => {
 });
 
 test("the access gate wraps the first-run screen too", async () => {
-  const form = { total: 1, workspaceName: null };
+  const { step, index, total } = await readBefore(
+    { organization: { id: "o1", name: "Acme", slug: "acme" }, member: null },
+    [],
+    { report: assert.fail },
+  );
+  const form = {
+    step,
+    place: index,
+    total,
+    organization: { id: "o1", name: "Acme", slug: "acme", isFirstProject: true },
+    workspaceName: null,
+  };
   composition.ui = undefined;
   assert.equal(((await onboardingScreen(form)) as ReactElement).type, "main");
   useEdition({ ConsoleAccessGate: Gate });

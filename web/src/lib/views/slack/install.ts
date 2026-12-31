@@ -1,4 +1,4 @@
-import { flowStepHref } from "@/lib/console/onboarding/flow/walk";
+import { projectRoot } from "@/lib/console/navigation";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import type { OrgRole } from "@/lib/contracts/session";
 import type { SlackAppCredentials } from "@/lib/contracts/slack-app";
@@ -57,7 +57,7 @@ export type Finished = {
   projectId: string;
   notice: InstallNotice;
   code?: string;
-  /** The install started from the onboarding flow. */
+  /** The install started from a setup card on the Overview. */
   returnTo?: InstallReturn;
 };
 export type FinishResult = Finished | Refused;
@@ -69,7 +69,7 @@ const BAD_STATE =
 
 /**
  * Where to send the person who clicked Add to Slack. `returnTo: "onboarding"` brings them back to
- * the onboarding flow; any other value is dropped.
+ * the project's Overview; any other value is dropped.
  */
 export async function startInstall(
   rawProjectId: unknown,
@@ -132,15 +132,15 @@ export async function finishInstall(
 }
 
 /**
- * Where the callback sends the person, with how the install ended: the onboarding flow's Slack
- * step when it started there, else the project's Notifications page. Relative: behind a proxy the
+ * Where the callback sends the person, with how the install ended: the project's Overview when
+ * it started on a setup card there, else the project's Notifications page. Relative: behind a proxy the
  * request's own address is the container's.
  */
 export function installLanding(result: Finished): string {
   const answer = new URLSearchParams({ slack: result.notice });
   if (result.code) answer.set("reason", result.code);
   return result.returnTo === "onboarding"
-    ? `${flowStepHref(result.projectId, "slack")}&${answer}`
+    ? `${projectRoot(result.projectId)}?${answer}`
     : `${projectSettingsRoot(result.projectId)}/notifications?${answer}`;
 }
 

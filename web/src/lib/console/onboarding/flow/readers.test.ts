@@ -27,25 +27,25 @@ function fresh(overrides: Partial<OnboardingReadDeps> = {}): OnboardingReadDeps 
   };
 }
 
-test("a new project has its name and the sample, which asks for nothing; next is the traces", async () => {
+test("a new project has its steps in the order of the plan, then the ones that no card has", async () => {
   const flow = await readOnboardingFlow(PROJECT, fresh());
   assert.deepEqual(
     flow.steps.map(({ id, state }) => [id, state]),
     [
       ["name", "done"],
-      ["sample", "done"],
+      ["github", "todo"],
       ["traces", "todo"],
-      ["backfill", "todo"],
       ["dashboards", "todo"],
       ["alert", "todo"],
       ["scorer", "todo"],
+      ["sample", "done"],
+      ["backfill", "todo"],
       ["slack", "todo"],
-      ["github", "todo"],
       ["sandbox", "todo"],
       ["evals", "todo"],
     ],
   );
-  assert.equal(flow.next, "traces");
+  assert.equal(flow.next, "github");
 });
 
 test("sample: read for the project's organization; hidden with no card, done with one", async () => {
@@ -89,14 +89,14 @@ test("each step reads its own data", async () => {
     flow.steps.map(({ id, state }) => [id, state]),
     [
       ["name", "done"],
-      ["sample", "done"],
+      ["github", "running"],
       ["traces", "done"],
-      ["backfill", "running"],
       ["dashboards", "done"],
       ["alert", "done"],
       ["scorer", "done"],
+      ["sample", "done"],
+      ["backfill", "running"],
       ["slack", "done"],
-      ["github", "running"],
       ["sandbox", "done"],
       ["evals", "running"],
     ],
@@ -120,7 +120,7 @@ test("sandbox and evals are hidden with evals off; github shows for every projec
   assert.deepEqual(asked, ["evals:o-1/p-1"]);
   assert.deepEqual(
     flow.steps.map((step) => step.id),
-    ["name", "sample", "traces", "backfill", "dashboards", "alert", "scorer", "slack", "github"],
+    ["name", "github", "traces", "dashboards", "alert", "scorer", "sample", "backfill", "slack"],
   );
 });
 
@@ -140,9 +140,12 @@ test("a stored skip shows as skipped; an unknown stored step is ignored", async 
     PROJECT,
     fresh({ skipped: async () => ["traces", "backfill", "retired-step"] }),
   );
-  assert.equal(flow.steps[2]?.state, "skipped");
-  assert.equal(flow.steps[3]?.state, "skipped");
-  assert.equal(flow.next, "dashboards");
+  const skipped = flow.steps.filter(({ state }) => state === "skipped");
+  assert.deepEqual(
+    skipped.map(({ id }) => id),
+    ["traces", "backfill"],
+  );
+  assert.equal(flow.next, "github");
 });
 
 test("before a project exists, the naming page's flow has every step to do, name next", async () => {

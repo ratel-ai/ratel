@@ -30,7 +30,7 @@ import {
 import { askOverviewAction } from "@/app/(console)/project/[projectId]/agent/overview-actions";
 import { readStoredFlag, writeStoredFlag } from "@/components/console/health/use-stored-flag";
 import type { ApprovalDto, MessageDto } from "@/lib/agents/threads/dto";
-import { refusedAsk } from "@/lib/agents/threads/refused-ask";
+import { failureWords, refusedAsk } from "@/lib/agents/threads/refused-ask";
 import { backgroundRead, orUnreachable, UNREACHABLE } from "@/lib/console/background-read";
 import { type ConsoleHookOrganization, runConsoleHook } from "@/lib/contracts/console-hooks";
 import { tuckedKey } from "@/lib/views/agent-widget/edge";
@@ -455,7 +455,10 @@ function AgentAsksEngine({
         await end(
           threadId,
           replied && read.thread.lastError
-            ? { title: "The agent could not finish its work", description: read.thread.lastError }
+            ? {
+                title: "The agent could not finish its work",
+                description: failureWords(read.messages, read.thread.lastError) ?? undefined,
+              }
             : null,
         );
       }

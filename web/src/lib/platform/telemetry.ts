@@ -48,6 +48,7 @@ export const SERVER_EVENT_NAMES = [
   "onboarding_tour_finished",
   "onboarding_step_viewed",
   "onboarding_step_skipped",
+  "onboarding_step_action",
   "mcp_operation_executed",
   "mcp_operation_denied",
   "what_if_submitted",
@@ -298,8 +299,17 @@ export type ProductEventProperties = {
   onboarding_tour_finished: { outcome: string; last_step_id: string; steps_viewed: number };
   // The onboarding flow's funnel (`console/onboarding/flow/step-events.ts`): a step shown in a
   // state, once per tab, and a step skipped. `project_age_s`: seconds since the project was made.
-  onboarding_step_viewed: { step: string; state: string; project_age_s: number | null };
-  onboarding_step_skipped: { step: string; project_age_s: number | null };
+  // `place` and `total`: where the card is in the plan's count; null for one that is not in it.
+  // `onboarding_step_action`: the person used the card's own action.
+  onboarding_step_viewed: {
+    step: string;
+    state: string;
+    place: number | null;
+    total: number | null;
+    project_age_s: number | null;
+  };
+  onboarding_step_skipped: OnboardingStepAct;
+  onboarding_step_action: OnboardingStepAct;
   mcp_servers_viewed: { view: "list" | "detail"; servers: number; environment_filtered: boolean };
   agents_viewed: {
     view: "list" | "detail";
@@ -309,6 +319,13 @@ export type ProductEventProperties = {
   };
 };
 export type ProductEventName = keyof ProductEventProperties;
+
+type OnboardingStepAct = {
+  step: string;
+  place: number | null;
+  total: number | null;
+  project_age_s: number | null;
+};
 
 export type ProductEventTracker = (
   event: ServerEventName,

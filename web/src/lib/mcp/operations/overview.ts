@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { cardDtos } from "@/lib/agents/cards/dto";
 import { memberCards } from "@/lib/agents/cards/list";
+import { memberSetupCards } from "@/lib/agents/cards/setup-wiring";
 import { createDrizzleCardStore } from "@/lib/agents/cards/store";
-import { memberSetupCard } from "@/lib/agents/cards/wiring";
 import { GRID_COLUMNS } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
 import { isProjectBound, type McpAuthContext, membershipFor } from "@/lib/mcp/auth";
@@ -404,16 +404,18 @@ function mcpNeedsYou(
 ): NeedsYouLoader {
   return async () => {
     const actor = mcpActor(auth, projectId);
-    const setup = memberSetupCard(
+    const setup = memberSetupCards(
       async () => {
         const role = auth.kind === "oauth" ? membershipFor(auth, organizationId)?.role : null;
-        return role ? { kind: "member", role } : null;
+        if (role) return { kind: "member", role };
+        // A key has no person: it reads the setup as an admin sees it.
+        return auth.kind === "api-key" ? { kind: "api-key", scopes: auth.scopes } : null;
       },
       async () => false,
     );
     const [listed, organization] = await Promise.all([
       memberCards(createDrizzleCardStore(getDb()), projectId, actor, new Date(), () =>
-        setup.read({ projectId, organizationId, actor, name: actor }),
+        setup.list({ projectId, organizationId, actor, name: actor }),
       ),
       getOrganizationByProjectId(projectId),
     ]);

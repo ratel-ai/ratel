@@ -8,8 +8,9 @@ import { signSetupState } from "./setup-state";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 
-test("returnTo accepts the repositories settings page and the sandbox wizard of the same project", () => {
+test("returnTo accepts the Overview, the repositories settings page and the sandbox wizard of the same project", () => {
   for (const path of [
+    `/project/${PROJECT}`,
     `/project/${PROJECT}/settings/repositories`,
     `/project/${PROJECT}/settings/repositories?tab=builds`,
     `/project/${PROJECT}/sandbox-builds/new`,
@@ -50,6 +51,8 @@ test("returnTo refuses an absolute URL, another project, a path with // or a bac
     `/project/${PROJECT}/sandbox-builds/new//evil.example`,
     `/project/${PROJECT}/sandbox-builds/new\\evil`,
     `/\\evil.example`,
+    `/project/${OTHER}`,
+    `/project/${PROJECT}?next=/x`,
     `/project/${OTHER}/sandbox-builds/new`,
     `/project/${OTHER}/settings/repositories`,
     `/project/${PROJECT}/sandbox-builds/new/../../settings/api-keys`,

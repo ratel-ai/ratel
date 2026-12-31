@@ -28,10 +28,10 @@ const GATED_GROUPS = [
     redirectOnly: [],
   },
   {
-    // The layout keeps the card mounted across steps; each step is gated in the page too.
+    // The addresses of the pages before the setup cards: they only redirect into the console.
     root: "onboarding/[projectId]",
     gate: "withConsoleAccessGate",
-    redirectOnly: [],
+    redirectOnly: [""],
   },
 ];
 

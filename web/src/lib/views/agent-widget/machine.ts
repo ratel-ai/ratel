@@ -398,6 +398,14 @@ export type PillFacts = {
   cards: number;
   /** The card on top of the pile: its title, and whether it waits for a decision. */
   card?: { title: string; decide: boolean } | null;
+  /** The step of the project's setup that is to do: nothing of the agent waits, but not all is done. */
+  setup?: {
+    title: string;
+    index: number;
+    total: number;
+    /** Its card is on this page: the pill does not say it again. */
+    here: boolean;
+  } | null;
   /** Which of `IDLE_LINES` an idle pill says: the pill takes turns between them. */
   idle: number;
 };
@@ -411,7 +419,7 @@ export const IDLE_LINES = [
 
 /**
  * The pill's words: the agent blocked on the member, then its work, then what just ended, then a
- * chat, then the cards, then something to tell it on this page.
+ * chat, then the cards, then the step of the setup, then something to tell it on this page.
  */
 export function pillText(facts: PillFacts): string {
   if (facts.approval !== null) {
@@ -427,6 +435,10 @@ export function pillText(facts: PillFacts): string {
   if (facts.cards > 0) {
     if (!facts.card) return facts.cards === 1 ? "A card waits" : `${facts.cards} cards wait`;
     return `${facts.card.decide ? "Decide" : "Read"}: ${facts.card.title}`;
+  }
+  if (facts.setup) {
+    if (facts.setup.here) return "Ask the agent";
+    return `Setup ${facts.setup.index} of ${facts.setup.total} · ${facts.setup.title}`;
   }
   return IDLE_LINES[facts.idle % IDLE_LINES.length] ?? IDLE_LINES[0];
 }

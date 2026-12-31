@@ -1,4 +1,5 @@
-import type { AgentThread } from "@/lib/agents/threads/types";
+import type { AgentThread, LimitPart } from "@/lib/agents/threads/types";
+import { budgetUsedLine } from "@/lib/agents/usage/meter";
 import type { CardStore, FindingInput } from "./store";
 
 /**
@@ -40,6 +41,8 @@ export type AskOutcome = {
   status: "idle" | "failed" | "stopped";
   answer: string | null;
   error?: string;
+  /** The budget that is used, when that stopped the run. */
+  limit?: Omit<LimitPart, "type">;
 };
 
 /** When the run made no card, wrap its last answer (or why it stopped) in a private card. */
@@ -62,7 +65,9 @@ export function answerFinding(thread: AgentThread, outcome: AskOutcome): Finding
     ? clip(answer)
     : outcome.status === "idle"
       ? "The agent finished without an answer. Reply to ask again."
-      : `The agent could not answer: ${outcome.error ?? "the run stopped."} Reply to try again.`;
+      : outcome.limit
+        ? budgetUsedLine(outcome.limit)
+        : `The agent could not answer: ${outcome.error ?? "the run stopped."} Reply to try again.`;
   return {
     projectId: thread.projectId,
     organizationId: thread.organizationId,

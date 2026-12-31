@@ -3,7 +3,7 @@
 import { Button } from "@ratel/design-system/button";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { skipOnboardingStepAction } from "@/app/onboarding/actions";
+import { skipOnboardingStepsAction } from "@/app/onboarding/actions";
 import type { OnboardingStepId } from "@/lib/console/onboarding/flow/steps";
 
 /**
@@ -24,14 +24,8 @@ export function ChecklistDismiss({
   function dismiss() {
     setError(null);
     startTransition(async () => {
-      for (const step of steps) {
-        const result = await skipOnboardingStepAction(projectId, step, true);
-        if (!result.ok) {
-          setError(result.error);
-          router.refresh();
-          return;
-        }
-      }
+      const result = await skipOnboardingStepsAction(projectId, steps, true);
+      if (!result.ok) setError(result.error);
       router.refresh();
     });
   }

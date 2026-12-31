@@ -58,3 +58,31 @@ export async function readFirstData(projectId: string): Promise<FirstData> {
   ]);
   return firstDataFrom({ diagnostics, sdkLatestAt, hasModelCalls: modelCalls });
 }
+
+/** The attribute of the console's test span (`console/onboarding/test-trace.ts`). */
+const TEST_TRACE_ATTRIBUTE = "ratel.test_trace";
+
+/**
+ * Whether the project has data of its own agent: anything that arrived, but for the console's test
+ * trace, which proves the address and the key only.
+ */
+export async function ownDataArrived(projectId: string): Promise<boolean> {
+  const first = await readFirstData(projectId);
+  if (!first.arrived || !first.hasSpans) return first.arrived;
+  const [traceId, sdkLatestAt] = await Promise.all([
+    firstOwnTraceId(projectId),
+    latestSdkEventAt(projectId),
+  ]);
+  return traceId !== null || sdkLatestAt !== null;
+}
+
+/** The project's oldest trace that is not a test of the console; null with none. */
+export async function firstOwnTraceId(projectId: string): Promise<string | null> {
+  const [row] = await chRows<{ trace_id: string }>(
+    await telemetryReadClient(),
+    ch`SELECT trace_id FROM spans FINAL
+      WHERE project_id = ${projectId} AND NOT mapContains(attributes, ${TEST_TRACE_ATTRIBUTE})
+      ORDER BY toDate(started_at), started_at LIMIT 1`,
+  );
+  return row?.trace_id ?? null;
+}

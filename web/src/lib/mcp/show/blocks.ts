@@ -29,6 +29,7 @@ import { rangeWindow } from "@/lib/views/dashboards/links";
 import { formAsMetric } from "@/lib/views/dashboards/sql-chart";
 import { metricOfForm } from "@/lib/views/dashboards/widget";
 import { mcpServerHref } from "@/lib/views/evals/paths";
+import type { NeedsYouSetup } from "@/lib/views/home/needs-you";
 import { percentChange, pointChange } from "@/lib/views/home/overview-model";
 import { stopsRun } from "@/lib/views/mcp-evals/domain/hosts";
 import type { ServerEvalView } from "@/lib/views/mcp-evals/service";
@@ -263,6 +264,8 @@ export interface ShownCards {
   kind: "cards";
   cards: Record<string, unknown>[];
   more: number;
+  /** The step of the project's setup that the Overview has in front; null once the setup is over. */
+  setup: { title: string; index: number; total: number; href: string } | null;
   href: string;
   source: string;
 }
@@ -819,7 +822,7 @@ async function resolveDashboard(
 
 /**
  * The cards that ask for the person: open, with an action left (list_agent_cards orders them), and
- * not Ratel's own (`setup`), which waits for no decision.
+ * not Ratel's own (`setup`), which waits for no decision. The step of the setup is a line of its own.
  */
 async function resolveCards(
   index: number,
@@ -836,10 +839,12 @@ async function resolveCards(
       !card.setup,
   );
   const limit = block.limit ?? 3;
+  const setup = setupStep((data.cards as Data[] | undefined) ?? []);
   const shown: ShownCards = {
     kind: "cards",
     cards: open.slice(0, limit),
     more: Math.max(0, open.length - limit),
+    setup,
     href: `/project/${encodeURIComponent(projectId)}`,
     source: "Ratel · Needs you",
   };
@@ -848,7 +853,22 @@ async function resolveCards(
     open.length === 0
       ? "No card needs the person now."
       : `${open.length} ${open.length === 1 ? "card needs" : "cards need"} the person: ${titles.join("; ")}${shown.more ? `; and ${shown.more} more` : ""}. They can accept, dismiss or defer each one in the card.`;
-  return { block: shown, line };
+  return {
+    block: shown,
+    line: setup
+      ? `${line} The setup is at step ${setup.index} of ${setup.total}: ${setup.title}. A person does it at ${setup.href}.`
+      : line,
+  };
+}
+
+function setupStep(cards: readonly Data[]): ShownCards["setup"] {
+  for (const card of cards) {
+    const setup = card.setup as NeedsYouSetup | null | undefined;
+    if (!setup?.progress) continue;
+    const { index, total } = setup.progress;
+    return { title: String(card.title ?? ""), index, total, href: setup.href };
+  }
+  return null;
 }
 
 /** The next step of a server, as its page names it. */

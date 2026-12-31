@@ -13,7 +13,7 @@ import type { NeedsYouCard } from "./needs-you";
  * - `answer`: a notification that answers a question the member asked in the background.
  * - `notification`: any other notification, information only.
  * - `decision`: any other proposal.
- * - `setup`: Ratel's own card, an offer to set something up.
+ * - `setup`: Ratel's own card, a step to set the project up or an offer; it names itself.
  *
  * A proposal is named by what it changes, whatever led to it. Whether a card needs a decision is
  * not a topic: the card's primary button says so (`cardFace`).
@@ -82,6 +82,10 @@ export function cardTopic(card: CardTopicInput): CardTopic {
 export function topicWords(
   card: CardTopicInput & Partial<Pick<NeedsYouCard, "fix">>,
 ): [string] | [string, string] {
+  if (card.setup) {
+    const [first = TOPICS.setup.label, second] = card.setup.topic;
+    return second ? [first, second] : [first];
+  }
   if (card.fix) {
     return card.fix.task ? [card.fix.kindLabel, card.fix.task] : [card.fix.kindLabel];
   }

@@ -2,11 +2,9 @@ import { newProjectHref, projectRoot } from "@/lib/console/navigation";
 import { evalsHref } from "@/lib/views/evals/paths";
 import { sandboxesHref } from "@/lib/views/sandboxes/paths";
 import type { OnboardingStepId } from "./steps";
-import { flowStepHref } from "./walk";
 
 /**
- * What each onboarding step asks, and of whom: the console's /onboarding shows it to a person,
- * and `onboarding_status` gives it to an agent (`personStep` for a person's step). A key never
+ * What each onboarding step asks, and of whom: `onboarding_status` gives it to an agent (`personStep` for a person's step). A key never
  * passes through MCP: an agent gets the project's key with `ratel connect`.
  */
 
@@ -110,7 +108,7 @@ export const STEP_GUIDANCE: Readonly<Record<OnboardingStepId, StepGuidance>> = {
   },
 };
 
-/** The console page where a step is done. */
+/** The console page where a step is done, also once the setup is over. */
 export function stepHref(
   step: OnboardingStepId,
   ids: { projectId: string; organizationSlug: string },
@@ -126,10 +124,10 @@ export function stepHref(
     case "traces":
       return `${root}/traces`;
     case "backfill":
-      return root;
+      return `${root}/health`;
     case "sample":
-      // The sample has no page of its own in the project: it is a step of the flow.
-      return flowStepHref(ids.projectId, "sample");
+      // It has no page of its own in the project: the welcome card shows it.
+      return root;
     case "scorer":
       return `${root}/scorers`;
     case "alert":
@@ -166,6 +164,7 @@ Call \`onboarding_status\` with the project. Do the step it names as \`next\`:
 - A step with \`command\` or \`tools\` is yours.
 - A \`running\` step waits on background work (an import, a detection, a build, a run): go on, and look again later.
 - The \`sample\` step is a person's look at the sample project. It never blocks you: go on with the next step.
+- \`card\` is the setup card that the person has in front of them on the project's Overview now. When it is about a step you just did, tell them that it is done.
 - A step the person does not want: \`onboarding_skip_step\`. \`skipped: false\` brings it back.
 
 Call \`onboarding_status\` again after each step, until \`complete\` is true.

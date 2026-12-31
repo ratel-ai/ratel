@@ -12,7 +12,7 @@ test("the header counts the cards for the member, and one card reads as one", ()
 
 test("Ratel's own offer is not counted, and alone it names itself", () => {
   assert.equal(words({ waiting: 1, cards: 2 }).title, "1 card for you");
-  assert.equal(words({ waiting: 0, cards: 1 }).title, "Suggested setup");
+  assert.equal(words({ waiting: 0, cards: 1 }).title, "A suggestion for you");
 });
 
 test("no card is all quiet", () => {
