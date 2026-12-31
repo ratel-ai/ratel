@@ -135,6 +135,8 @@ const FLAG_ENV = {
   fixRequests: "FF_FIX_REQUESTS",
   /** The agent investigates each alert that fires, and writes its finding on the incident and in the alert's Slack thread. */
   alertInvestigation: "FF_ALERT_INVESTIGATION",
+  /** A run whose parent span was not received takes its end from the agent's own span, and its duration from all its spans. */
+  missingParentRuns: "FF_MISSING_PARENT_RUNS",
 } as const satisfies Record<CoreFlag, string>;
 
 /** Detector floors that are shares in (0, 1]; every other floor is a number above 0. */

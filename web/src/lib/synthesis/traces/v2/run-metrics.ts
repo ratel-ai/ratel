@@ -154,7 +154,11 @@ const WAIT_OUTCOME_LABEL: Readonly<Record<string, string>> = {
 const REFUSED: ReadonlySet<string> = new Set(["declined", "skipped", "timeout"]);
 const HOOK_TROUBLE: ReadonlySet<string> = new Set(["blocked", "error", "cancelled"]);
 
-export function buildRunMetrics(spans: readonly RunMetricsSpan[]): RunMetrics {
+export function buildRunMetrics(
+  spans: readonly RunMetricsSpan[],
+  /** `missingParentRuns`: a run without a top-level span lasts from its first start to its last end. */
+  options: { missingParentRuns?: boolean } = {},
+): RunMetrics {
   const root = spans.find((span) => span.parentSpanId === null) ?? spans[0];
   const modelCalls = spans.filter((span) => span.spanClass === "llm_call").sort(byStart);
   const toolCalls = spans.filter((span) => span.spanClass === "tool");
@@ -164,10 +168,18 @@ export function buildRunMetrics(spans: readonly RunMetricsSpan[]): RunMetrics {
   const requests = runRequests(modelCalls, root);
   const mainRequests = requests.filter((request) => request.mainAgent);
   const events = runEvents(spans, startMs);
+  const timed =
+    root && options.missingParentRuns && root.parentSpanId !== null
+      ? {
+          ...root,
+          startedAt: new Date(startMs),
+          durationMs: Math.max(...spans.map((span) => startOf(span) + span.durationMs)) - startMs,
+        }
+      : root;
   return {
     context,
     counters,
-    timeSplit: root ? timeSplit(root, spans, modelCalls, toolCalls) : null,
+    timeSplit: timed ? timeSplit(timed, spans, modelCalls, toolCalls) : null,
     requests,
     contextWindow: mainRequests.reduce<number | null>(
       (max, request) => maxOf(max, request.contextWindow),

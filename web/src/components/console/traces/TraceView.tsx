@@ -27,6 +27,7 @@ import {
 } from "@/lib/ingest/otlp/content-view";
 import type { RawSpanView, TraceRawRouteResponse } from "@/lib/ingest/otlp-raw/trace-raw-route";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { MissingParent } from "@/lib/synthesis/traces/top-span";
 import type { AgentSubtree } from "@/lib/synthesis/traces/v2/agent-rollup";
 import { costLabel } from "@/lib/synthesis/traces/v2/cost-label";
 import { formatDuration, formatInteger, formatTimestamp } from "@/lib/synthesis/traces/v2/format";
@@ -57,6 +58,7 @@ import { readsAsRuns } from "@/lib/views/project-profile/copy";
 import type { TraceSession } from "@/lib/views/session-chat/trace-session";
 import { buildRunTimeline } from "@/lib/views/traces/run-timeline";
 import { KIND_ORDER } from "./kind";
+import { MissingParentNotice } from "./MissingParentNotice";
 import { RunTimeline } from "./RunTimeline";
 import { SpanDetails, SpanInspector } from "./SpanInspector";
 import { type RawState, SpanIOPanel } from "./SpanIOPanel";
@@ -79,6 +81,8 @@ export interface TraceViewProps {
   service: string | null;
   startedAt: string;
   status: RunStatus;
+  /** The parent span that was not received; absent when the run's top-level span arrived. */
+  missingParent?: MissingParent;
   totals: RunTotals;
   waterfall: TraceWaterfallView;
   /** The run's agents with each subtree's totals (AOBS-5); empty without a sub-agent. */
@@ -280,6 +284,9 @@ export function TraceView(props: TraceViewProps) {
         <Callout tone="warning" title={`This ${noun.lower} is longer than 5,000 spans`}>
           The timeline shows its first 5,000 spans.
         </Callout>
+      ) : null}
+      {props.missingParent ? (
+        <MissingParentNotice missing={props.missingParent} traceId={props.traceId} />
       ) : null}
 
       <StatRow

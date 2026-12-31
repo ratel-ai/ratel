@@ -46,6 +46,10 @@ export const CORE_FLAGS = [
   // triage run is tied to the incident, its finding is stored on the incident and posted in the
   // Slack thread of the alert message. Remove once it is on for every organization.
   "alertInvestigation",
+  // Owner: marcelloghiozzi (ratel#799). A run whose parent span was not received: the agent's own span
+  // says how it ended, and its listed duration covers all its spans. Runs page, trace page,
+  // list_traces, get_run_stats and get_run_summary. Remove once it is on for every organization.
+  "missingParentRuns",
 ] as const;
 
 export type CoreFlag = (typeof CORE_FLAGS)[number];

@@ -343,6 +343,7 @@ test("a chart, a run and a health block, each from its own operation", async () 
           },
         ],
         hiddenStepCount: 3,
+        missingParent: { spanId: "aa", firstSpanName: "ai.streamText" },
       },
     }),
     get_agent_health: () => ({
@@ -386,6 +387,7 @@ test("a chart, a run and a health block, each from its own operation", async () 
   assert.equal(summary.runError, "payments-api answered 502");
   assert.equal(summary.ask, "Refund order 48213");
   assert.equal(summary.hiddenStepCount, 3);
+  assert.deepEqual(summary.missingParent, { spanId: "aa", firstSpanName: "ai.streamText" });
   assert.equal((summary.totals as { tokens: number }).tokens, 36_623);
   assert.deepEqual((summary.steps as Record<string, unknown>[])[1], {
     id: "a2",
@@ -401,7 +403,7 @@ test("a chart, a run and a health block, each from its own operation", async () 
   assert.match(String(run.href), new RegExp(`${PROJECT}.*${TRACE}`));
   assert.match(
     JSON.parse(result.content[0].text).data.summary,
-    /Run Refund an order .*failed, 5 steps, 1 failed/,
+    /Run Refund an order .*failed, 5 steps, 1 failed.*parent span not received/,
   );
 
   const health = await show(make, { blocks: [{ kind: "health", windowDays: 30 }] });

@@ -21,6 +21,7 @@ import {
   runStatusOf,
 } from "@/lib/readings/trace-signals/signals/run-outcome";
 import type { PayloadContent } from "@/lib/synthesis/traces/payload-content";
+import { type MissingParent, missingParentOf, topAgentSpan } from "@/lib/synthesis/traces/top-span";
 import { isUnpricedCall } from "./cost-label";
 import type { RunStatus } from "./runs";
 import { STEP_KIND_LABEL, type StepKind, stepKind, stepTitle, stringAttribute } from "./span-kind";
@@ -95,6 +96,8 @@ export interface RunSummary {
   hiddenStepCount: number;
   /** The root span failed with this error type (no step carries it). */
   runError: string | null;
+  /** The parent span that was not received; absent when the run's top-level span arrived. */
+  missingParent?: MissingParent;
   totals: RunTotals;
 }
 
@@ -108,6 +111,8 @@ const STEP_KINDS: ReadonlySet<StepKind> = new Set(["model", "tool", "search", "d
 export interface RunSummaryOptions {
   /** The `unifiedRunStatus` switch: the status follows the shared failed-run rule ({@link summaryStatus}). */
   unifiedRunStatus?: boolean;
+  /** The `missingParentRuns` switch: the agent's own span ends a run whose parent was not received. */
+  missingParentRuns?: boolean;
 }
 
 export function buildRunSummary(
@@ -117,7 +122,10 @@ export function buildRunSummary(
   options: RunSummaryOptions = {},
 ): RunSummary {
   const ordered = [...spans].sort(compareSpans);
-  const topLevel = ordered.find((span) => span.parentSpanId === null);
+  const topLevel =
+    ordered.find((span) => span.parentSpanId === null) ??
+    (options.missingParentRuns ? topAgentSpan(ordered) : undefined);
+  const missingParent = missingParentOf(ordered);
   const root = topLevel ?? ordered[0];
   const startMs = ordered.reduce(
     (min, span) => Math.min(min, time(span.startedAt)),
@@ -181,6 +189,7 @@ export function buildRunSummary(
       rootFailed && !stepFailed
         ? (stringAttribute(root.attributes, "error.type") ?? "Failed")
         : null,
+    ...(missingParent ? { missingParent } : {}),
     totals: {
       durationMs:
         Number.isFinite(startMs) && Number.isFinite(endMs) ? Math.max(0, endMs - startMs) : 0,

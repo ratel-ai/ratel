@@ -5,6 +5,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { setRequestLogContext, withRequestLog } from "@/lib/platform/request-log";
 import { getSessionContext } from "@/lib/platform/session";
 import { reportServerException } from "@/lib/platform/telemetry";
+import { readMissingParentRuns } from "@/lib/readings/trace-signals/missing-parent-gate";
 import { readUnifiedRunStatus } from "@/lib/readings/trace-signals/run-status-gate";
 import { loadPayloadContent } from "@/lib/synthesis/traces/payload-content";
 import { getTraceSpansWithTruncation } from "@/lib/synthesis/traces/queries";
@@ -37,6 +38,7 @@ async function handleGet(
         operation: "trace_run_summary",
       }),
     unifiedRunStatus: readUnifiedRunStatus,
+    missingParentRuns: readMissingParentRuns,
     loadPayload: (projectId, traceId) =>
       withStatementTimeout((db) => loadPayloadContent(projectId, traceId, db), {
         operation: "trace_run_payload",

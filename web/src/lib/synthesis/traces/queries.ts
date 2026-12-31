@@ -127,6 +127,11 @@ export interface RunRuleOptions {
    * failed (`runStatusOf`). Off: when its root span reports an error status.
    */
   unifiedRunStatus?: boolean;
+  /**
+   * The `missingParentRuns` switch: a run without a top-level span takes its end from the agent's
+   * own span (`topAgentSpan`), and its duration from its first span's start to its last span's end.
+   */
+  missingParentRuns?: boolean;
 }
 
 export interface TraceAggregateSummary {
@@ -266,6 +271,11 @@ export interface TraceSummary {
   rootFailed?: boolean;
   /** The run's last model call ended with an error status (`lastModelCallFailedSql`). */
   lastModelCallFailed?: boolean;
+  /**
+   * With `missingParentRuns` only: the run's top-level span arrived, or the agent's own span did in
+   * its place (`topAgentSpan`).
+   */
+  topSpanReceived?: boolean;
 }
 
 export interface TracePage {

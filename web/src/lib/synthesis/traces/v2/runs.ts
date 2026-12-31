@@ -58,7 +58,7 @@ export function toRunRow(
   unified = false,
 ): RunRow {
   const ask = details?.prompt?.replace(/\s+/g, " ").trim() || null;
-  const hasRoot = details?.hasRoot ?? true;
+  const hasRoot = summary.topSpanReceived ?? details?.hasRoot ?? true;
   return {
     id: summary.traceId,
     status: unified
@@ -122,7 +122,7 @@ export const RUN_STATUS_TONE: Readonly<Record<RunStatus, "success" | "danger" | 
 };
 
 /** What "Incomplete" means, where there is room to say it. */
-export const INCOMPLETE_HINT = "Still running, or its end was never sent";
+export const INCOMPLETE_HINT = "Parent span was not received";
 
 /** The first `max` tools and how many more there are. */
 export function visibleTools(tools: readonly string[], max = 3): { shown: string[]; more: number } {

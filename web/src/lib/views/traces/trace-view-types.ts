@@ -1,5 +1,6 @@
 import type { TraceContentView } from "@/lib/ingest/otlp/content-view";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
+import type { MissingParent } from "@/lib/synthesis/traces/top-span";
 import type { AgentSubtree } from "@/lib/synthesis/traces/v2/agent-rollup";
 import type { RunMetrics } from "@/lib/synthesis/traces/v2/run-metrics";
 import type { RunTotals } from "@/lib/synthesis/traces/v2/run-summary";
@@ -38,6 +39,8 @@ export interface TraceViewProps {
   service: string | null;
   startedAt: string;
   status: RunStatus;
+  /** The parent span that was not received; absent when the run's top-level span arrived. */
+  missingParent?: MissingParent;
   totals: RunTotals;
   waterfall: TraceWaterfallView;
   /** The run's agents with each subtree's totals (AOBS-5); empty without a sub-agent. */

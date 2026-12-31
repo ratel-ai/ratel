@@ -16,6 +16,7 @@ import type { OtelSpan } from "@/lib/ingest/otlp/schema";
 import { EMPTY_TRACE_AGGREGATE, EMPTY_TRACE_FACETS } from "@/lib/synthesis/traces/queries";
 import { buildTraceWaterfall } from "@/lib/synthesis/traces/waterfall";
 import type { TraceViewProps } from "@/lib/views/traces/trace-view-types";
+import { missingParentPrompt } from "./missing-parent-prompt";
 import { buildRunSummary } from "./run-summary";
 import { type RunRow, runStats } from "./runs";
 import { buildVolumeModel } from "./volume";
@@ -527,15 +528,38 @@ test("Details shows raw names; Ranking appears only with records; a long run say
   assert.match(cut, /role="note"[^>]*>(?:(?!<\/div>).)*longer than 5,000 spans/);
 });
 
-test("a run still going reads as incomplete on its own page too", () => {
+test("a run whose parent span was not received says so on its page and in the panel", () => {
+  const missingParent = { spanId: "00f067aa0ba902b7", firstSpanName: "ai.streamText" };
   const html = renderTrace({
     status: "incomplete",
+    missingParent,
     totals: { ...buildRunSummary(SPANS, 0).totals, failedSpans: 0 },
   });
   const stats = html.slice(html.indexOf("<dl"), html.indexOf("</dl>"));
   assert.match(stats, /bg-fg-subtle"><\/span>Incomplete</);
-  assert.match(stats, /Still running, or its end was never sent/);
+  assert.match(stats, /Parent span was not received/);
   assert.doesNotMatch(stats, /Completed|Every span succeeded/);
+
+  const panel = (traceId?: string) =>
+    renderToStaticMarkup(
+      createElement(RunSummaryBody, {
+        summary: { ...buildRunSummary(SPANS), missingParent },
+        truncated: false,
+        fullTraceHref: "/t",
+        traceId,
+      }),
+    );
+  for (const drawn of [html, panel(TRACE_A)]) {
+    assert.match(drawn, /The duration covers only the spans that Ratel received/);
+    assert.match(drawn, /Copy prompt/);
+  }
+  assert.doesNotMatch(panel(), /Copy prompt/, "an MCP card has no copy button");
+  assert.match(
+    missingParentPrompt(TRACE_A, missingParent),
+    new RegExp(
+      `Parent span ID: 00f067aa0ba902b7. Trace ID: ${TRACE_A}. First received span: ai.streamText.`,
+    ),
+  );
 });
 
 test("Conversation says plainly when content isn't captured", () => {

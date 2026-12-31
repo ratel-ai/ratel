@@ -654,6 +654,9 @@ async function resolveRun(
     steps,
     hiddenStepCount: Number(data.hiddenStepCount ?? 0),
     runError: (data.runError as string | null | undefined) ?? null,
+    ...(data.missingParent
+      ? { missingParent: data.missingParent as RunSummary["missingParent"] }
+      : {}),
     totals: {
       durationMs: totals.durationMs ?? 0,
       spanCount: totals.spanCount ?? 0,
@@ -676,7 +679,7 @@ async function resolveRun(
   const failed = steps.filter((step) => step.failed).length;
   return {
     block: shown,
-    line: `Run ${summary.title} (${traceId}): ${summary.status}, ${steps.length + summary.hiddenStepCount} steps${failed ? `, ${failed} failed` : ""}${summary.runError ? `, error: ${summary.runError}` : ""}.`,
+    line: `Run ${summary.title} (${traceId}): ${summary.status}, ${steps.length + summary.hiddenStepCount} steps${failed ? `, ${failed} failed` : ""}${summary.runError ? `, error: ${summary.runError}` : ""}${summary.missingParent ? ", parent span not received" : ""}.`,
   };
 }
 

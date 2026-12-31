@@ -31,6 +31,7 @@ import type {
   TraceVolumeOptions,
   TraceWindow,
 } from "../queries";
+import { AI_SDK_RUN_SPANS } from "../top-span";
 import { isUnpricedCall } from "../v2/cost-label";
 import {
   agentDimensionExpression,
@@ -56,7 +57,10 @@ import { type CommitTraces, traceFilterCondition } from "./trace-filter-sql";
  */
 
 type Db = ClickHouseClient;
-type Window = Pick<ListTracesOptions, "since" | "until" | "summaryWindow" | "traceIds">;
+type Window = Pick<
+  ListTracesOptions,
+  "since" | "until" | "summaryWindow" | "traceIds" | "missingParentRuns"
+>;
 
 /**
  * The spans of a window: those that start in it, or all of the traces whose rollup does. Of the
@@ -101,32 +105,82 @@ function tracesWith(projectId: string, condition: ChSql | undefined): ChSql {
   return ch`trace_id IN (SELECT trace_id FROM spans FINAL WHERE project_id = ${projectId} AND ${all(condition)})`;
 }
 
-/**
- * One representative span per trace of the window (`listTraces`): the earliest in-window root, or
- * for a trace with no root anywhere, its earliest in-window span. A trace whose root is outside the
- * window is left out. Columns are `rep_*`.
- */
-function representatives(projectId: string, window: Window): ChSql {
-  const columns = ch`span_id, name, started_at, ended_at, duration_ms, status_code, service_name,
-    experiment_name, experiment_arm, ${rootFailed()}`;
-  return ch`SELECT trace_id,
-      tupleElement(r, 1) AS rep_span_id, tupleElement(r, 2) AS rep_name,
+/** The representative's columns, in the order of `REP_COLUMNS`. */
+function representativeTuple(): ChSql {
+  return ch`tuple(span_id, name, started_at, ended_at, duration_ms, status_code, service_name,
+    experiment_name, experiment_arm, ${rootFailed()})`;
+}
+
+/** The `rep_*` columns, from the tuple `r`. */
+const REP_COLUMNS = raw(`tupleElement(r, 1) AS rep_span_id, tupleElement(r, 2) AS rep_name,
       tupleElement(r, 3) AS rep_started_at, tupleElement(r, 4) AS rep_ended_at,
       tupleElement(r, 5) AS rep_duration_ms, tupleElement(r, 6) AS rep_status_code,
       tupleElement(r, 7) AS rep_service_name, tupleElement(r, 8) AS rep_experiment_name,
-      tupleElement(r, 9) AS rep_experiment_arm, toBool(tupleElement(r, 10)) AS rep_root_failed
+      tupleElement(r, 9) AS rep_experiment_arm, toBool(tupleElement(r, 10)) AS rep_root_failed`);
+
+/**
+ * One representative span per trace of the window (`listTraces`): the earliest in-window root, or
+ * for a trace with no root anywhere, its earliest in-window span. A trace whose root is outside the
+ * window is left out. Columns are `rep_*`. With `missingParentRuns`, a trace with no root reads as
+ * `rootlessRepresentatives` says, and `rep_top_received` is there too.
+ */
+function representatives(projectId: string, window: Window): ChSql {
+  const tuple = representativeTuple();
+  const inWindow = all(spanWindow(projectId, window));
+  const rooted = ch`SELECT trace_id FROM spans FINAL WHERE project_id = ${projectId} AND parent_span_id IS NULL
+        AND ${all(namedTraces(window.traceIds))}`;
+  if (window.missingParentRuns) {
+    return ch`SELECT trace_id, ${REP_COLUMNS}, true AS rep_top_received
+    FROM (
+      SELECT trace_id, argMin(${tuple}, tuple(started_at, span_id)) AS r
+      FROM spans FINAL
+      WHERE project_id = ${projectId} AND parent_span_id IS NULL AND ${inWindow}
+      GROUP BY trace_id
+    )
+    UNION ALL ${rootlessRepresentatives(projectId, inWindow, rooted)}`;
+  }
+  return ch`SELECT trace_id, ${REP_COLUMNS}
     FROM (
       SELECT trace_id, countIf(parent_span_id IS NULL) AS roots,
         if(roots > 0,
-          argMinIf(tuple(${columns}), tuple(started_at, span_id), parent_span_id IS NULL),
-          argMin(tuple(${columns}), tuple(started_at, span_id))) AS r
+          argMinIf(${tuple}, tuple(started_at, span_id), parent_span_id IS NULL),
+          argMin(${tuple}, tuple(started_at, span_id))) AS r
       FROM spans FINAL
-      WHERE project_id = ${projectId} AND ${all(spanWindow(projectId, window))}
+      WHERE project_id = ${projectId} AND ${inWindow}
       GROUP BY trace_id
     )
-    WHERE roots > 0 OR trace_id NOT IN (
-      SELECT trace_id FROM spans FINAL WHERE project_id = ${projectId} AND parent_span_id IS NULL
-        AND ${all(namedTraces(window.traceIds))})`;
+    WHERE roots > 0 OR trace_id NOT IN (${rooted})`;
+}
+
+/**
+ * The representatives of the traces with no root: `topAgentSpan` in SQL, else the first span. The
+ * start, the end and the duration are those of all the trace's spans, as on the run page.
+ */
+function rootlessRepresentatives(projectId: string, inWindow: ChSql, rooted: ChSql): ChSql {
+  const agent = ch`(name IN ${[...AI_SDK_RUN_SPANS]} OR startsWith(coalesce(${attr(GEN_AI.operationName)}, ''), 'invoke_'))`;
+  return ch`SELECT trace_id, ${REP_COLUMNS}, top_received AS rep_top_received
+    FROM (
+      SELECT trace_id,
+        arrayFilter(parent -> NOT has(ids, parent), parents) AS missing,
+        arrayFilter(a -> has(missing, tupleElement(a, 3)), agents) AS tops,
+        length(missing) = 1 AND notEmpty(tops) AS top_received,
+        if(top_received, tupleElement(tops[1], 4), first_span) AS f,
+        tuple(tupleElement(f, 1), tupleElement(f, 2), first_at, last_at,
+          dateDiff('microsecond', first_at, last_at) / 1000, tupleElement(f, 6), tupleElement(f, 7),
+          tupleElement(f, 8), tupleElement(f, 9), tupleElement(f, 10)) AS r
+      FROM (
+        SELECT trace_id, groupUniqArray(span_id) AS ids,
+          groupUniqArray(assumeNotNull(parent_span_id)) AS parents,
+          min(started_at) AS first_at, max(ended_at) AS last_at,
+          argMin(${representativeTuple()}, tuple(started_at, span_id)) AS first_span,
+          arraySort(a -> tuple(tupleElement(a, 1), tupleElement(a, 2)), groupArrayIf(
+            tuple(started_at, span_id, assumeNotNull(parent_span_id), ${representativeTuple()}),
+            ${agent})) AS agents
+        FROM spans FINAL
+        WHERE project_id = ${projectId} AND ${inWindow} AND trace_id NOT IN (${rooted})
+        GROUP BY trace_id
+      )
+    )`;
 }
 
 /** The membership conditions of `traceMembershipSubqueries` and `runMemberships`, on `trace_id`. */
@@ -212,6 +266,7 @@ function traceMemberships(projectId: string, options: ListTracesOptions): ChSql[
 
 type RunMembershipFilters = Omit<TraceFacetOptions, "scope" | "name" | keyof RunRuleOptions> & {
   spanName?: string;
+  missingParentRuns?: boolean;
 };
 
 /** `runMemberships`: one trace-id condition per filter, so the filters meet on the run. */
@@ -238,13 +293,25 @@ function runMemberships(projectId: string, filters: RunMembershipFilters): ChSql
     tracesWith(projectId, and(window, condition)),
   );
 
-  const duration = representative(raw("duration_ms"));
-  const tokens = raw("sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0))");
-  const cost = raw("toFloat64(coalesce(sum(cost_usd), 0))");
-  const failed = ch`(coalesce(${representative(rootFailed())}, false) OR ${lastModelCallFailed()})`;
-  const runConditions = and(
+  // With `missingParentRuns`, the duration and the failure are those the list shows.
+  const listed = (condition: ChSql) =>
+    ch`trace_id IN (SELECT trace_id FROM (${representatives(projectId, filters)}) WHERE ${condition})`;
+  const duration = filters.missingParentRuns
+    ? raw("rep_duration_ms")
+    : representative(raw("duration_ms"));
+  const durationCondition = and(
     filters.minDurationMs !== undefined && ch`${duration} >= ${filters.minDurationMs}`,
     filters.maxDurationMs !== undefined && ch`${duration} <= ${filters.maxDurationMs}`,
+  );
+  const topFailed = filters.missingParentRuns
+    ? listed(raw("rep_root_failed"))
+    : ch`coalesce(${representative(rootFailed())}, false)`;
+  const tokens = raw("sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0))");
+  const cost = raw("toFloat64(coalesce(sum(cost_usd), 0))");
+  const failed = ch`(${topFailed} OR ${lastModelCallFailed()})`;
+  const runConditions = and(
+    durationCondition &&
+      (filters.missingParentRuns ? listed(durationCondition) : durationCondition),
     filters.minTokens !== undefined && ch`${tokens} >= ${filters.minTokens}`,
     filters.maxTokens !== undefined && ch`${tokens} <= ${filters.maxTokens}`,
     filters.minCostUsd !== undefined && ch`${cost} >= ${filters.minCostUsd}`,
@@ -341,6 +408,7 @@ function runFacetFilter(
     maxTokens: options.maxTokens,
     minCostUsd: options.minCostUsd,
     maxCostUsd: options.maxCostUsd,
+    missingParentRuns: options.missingParentRuns,
   });
   return and(
     timeWindow(options),
@@ -403,6 +471,7 @@ type RootRow = {
   rep_experiment_name: string | null;
   rep_experiment_arm: string | null;
   rep_root_failed: boolean;
+  rep_top_received?: boolean;
 };
 
 type TraceRoot = Pick<
@@ -418,6 +487,7 @@ type TraceRoot = Pick<
   | "experimentName"
   | "experimentArm"
   | "rootFailed"
+  | "topSpanReceived"
 >;
 
 /** The roots of one page of `listTraces` (`limit + 1` of them), in its order. */
@@ -462,7 +532,7 @@ export async function listTraceRoots(
   const rows = await chRows<RootRow>(
     db,
     ch`SELECT trace_id, rep_span_id, rep_name, rep_started_at, rep_ended_at, rep_duration_ms,
-        rep_status_code, rep_service_name, rep_experiment_name, rep_experiment_arm, rep_root_failed
+        rep_status_code, rep_service_name, rep_experiment_name, rep_experiment_arm, rep_root_failed${options.missingParentRuns ? raw(", rep_top_received") : raw("")}
       FROM (${representatives(projectId, options)}) AS reps ${totals}
       WHERE ${all(traceFilter(projectId, options), cursorFilter)}
       ORDER BY ${sortColumn} ${raw(direction)}, trace_id ${raw(direction)}
@@ -480,6 +550,7 @@ export async function listTraceRoots(
     experimentName: row.rep_experiment_name,
     experimentArm: row.rep_experiment_arm,
     rootFailed: row.rep_root_failed,
+    ...(options.missingParentRuns ? { topSpanReceived: row.rep_top_received } : {}),
   }));
 }
 

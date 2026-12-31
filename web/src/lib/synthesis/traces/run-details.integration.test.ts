@@ -7,7 +7,7 @@ import { events } from "@/lib/ingest/otlp/schema";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { clearTraceData } from "./clickhouse/test-support";
-import { getTraceAggregates, type TraceQueriesDb } from "./queries";
+import { getTraceAggregates, listTraces, type TraceQueriesDb } from "./queries";
 import { listRunAsks, listRunTools } from "./run-details";
 
 const ORGANIZATION_ID = "22222222-2222-4222-8222-222222222222";
@@ -270,6 +270,99 @@ test("trace aggregates can count volume per UTC hour, and stay daily by default"
     { day: "2026-10-09", count: 3, errorCount: 1 },
     { day: "2026-10-10", count: 1, errorCount: 0 },
   ]);
+  await client.close();
+});
+
+test("with missingParentRuns, a run without its parent takes its end from the agent's span and its duration from all its spans", async () => {
+  const { client, db } = await setup();
+  const t0 = Date.parse("2026-10-09T12:00:00.000Z");
+  const http = "00000000000000aa";
+  const lasting = (ms: number, at: number) => ({ at, endedAt: new Date(at + ms), durationMs: ms });
+  await insertOtelSpans(
+    PROJECT_ID,
+    [
+      // 1: a search, then the agent, both under an HTTP span that was not received.
+      span(1, {
+        traceId: traceId(1),
+        parentSpanId: http,
+        name: "ratel.search",
+        ...lasting(20, t0),
+      }),
+      span(2, {
+        traceId: traceId(1),
+        parentSpanId: http,
+        name: "ai.streamText",
+        ...lasting(900, t0 + 100),
+        attributes: { "ratel.run.outcome": "error" },
+      }),
+      span(3, {
+        traceId: traceId(1),
+        parentSpanId: spanId(2),
+        spanClass: "llm_call",
+        at: t0 + 110,
+      }),
+      // 2: only children, from an SDK that does not send the agent's span.
+      span(4, { traceId: traceId(2), parentSpanId: http, spanClass: "llm_call", at: t0 }),
+      span(5, {
+        traceId: traceId(2),
+        parentSpanId: http,
+        spanClass: "tool",
+        ...lasting(200, t0 + 300),
+      }),
+      // 3: a sub-agent ended, the tool that called it and the run above have not.
+      span(6, { traceId: traceId(3), parentSpanId: http, spanClass: "llm_call", at: t0 }),
+      span(7, {
+        traceId: traceId(3),
+        parentSpanId: "00000000000000bb",
+        name: "invoke_agent helper",
+        ...lasting(50, t0 + 150),
+        attributes: { "gen_ai.operation.name": "invoke_agent" },
+      }),
+      // 4: a run with its top-level span reads as before.
+      span(8, { traceId: traceId(4), ...lasting(400, t0) }),
+      span(9, { traceId: traceId(4), parentSpanId: spanId(8), ...lasting(500, t0 + 50) }),
+    ],
+    db,
+  );
+  const window = { since: new Date(t0 - 1000), until: new Date(t0 + 60_000) };
+  const read = async (options: Parameters<typeof listTraces>[1]) =>
+    (await listTraces(PROJECT_ID, { ...window, ...options }, db)).items
+      .map((run) => [
+        [1, 2, 3, 4].find((index) => traceId(index) === run.traceId),
+        run.rootName,
+        run.durationMs,
+        run.topSpanReceived,
+        run.rootFailed,
+      ])
+      .sort((a, b) => Number(a[0]) - Number(b[0]));
+
+  assert.deepEqual(await read({ missingParentRuns: true }), [
+    [1, "ai.streamText", 1000, true, true],
+    [2, "agent.run", 500, false, false],
+    [3, "agent.run", 200, false, false],
+    [4, "agent.run", 400, true, false],
+  ]);
+  assert.deepEqual(await read({}), [
+    [1, "ratel.search", 20, undefined, false],
+    [2, "agent.run", 100, undefined, false],
+    [3, "agent.run", 100, undefined, false],
+    [4, "agent.run", 400, undefined, false],
+  ]);
+
+  // The filters, the order and the totals read the same duration and the same failure.
+  const on = { missingParentRuns: true, unifiedRunStatus: true };
+  const ids = async (options: Parameters<typeof listTraces>[1]) =>
+    (await read({ ...on, ...options })).map(([id]) => id);
+  assert.deepEqual(await ids({ minDurationMs: 450 }), [1, 2]);
+  assert.deepEqual(await ids({ maxDurationMs: 250 }), [3]);
+  assert.deepEqual(await ids({ errorOnly: true }), [1]);
+  const page = await listTraces(PROJECT_ID, { ...window, ...on, sort: "duration" }, db);
+  assert.deepEqual(
+    page.items.map((run) => run.durationMs),
+    [1000, 500, 400, 200],
+  );
+  const totals = await getTraceAggregates(PROJECT_ID, { ...window, ...on }, db);
+  assert.deepEqual([totals.count, totals.errorCount, totals.p50DurationMs], [4, 1, 450]);
   await client.close();
 });
 

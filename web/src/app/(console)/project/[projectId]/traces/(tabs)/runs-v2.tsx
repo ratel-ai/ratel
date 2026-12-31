@@ -10,6 +10,7 @@ import {
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { missingParentRunsEnabled } from "@/lib/readings/trace-signals/missing-parent-gate";
 import { unifiedRunStatusEnabled } from "@/lib/readings/trace-signals/run-status-gate";
 import { RANGE_PRESETS } from "@/lib/synthesis/dashboard";
 import { createExperimentService } from "@/lib/synthesis/experiments/service";
@@ -112,23 +113,20 @@ export async function RunsPageV2({
   const timeoutMs = supplementaryReadTimeoutMs();
   const hourly = needsHourlyVolume(view.range.days.length);
   // RP-1797: the shared failed-run rule, for the project's organization.
-  const unified = await unifiedRunStatusEnabled({
-    organizationId: organization.id,
-    projectId: project.id,
-  });
+  const subject = { organizationId: organization.id, projectId: project.id };
+  const [unified, missingParentRuns] = await Promise.all([
+    unifiedRunStatusEnabled(subject),
+    missingParentRunsEnabled(subject),
+  ]);
+  const rule = {
+    ...(unified ? { unifiedRunStatus: true } : {}),
+    ...(missingParentRuns ? { missingParentRuns: true } : {}),
+  };
 
   const [page, facets, aggregate, experiments, profile] = await Promise.all([
-    withStatementTimeout(
-      (db) =>
-        listTraces(
-          project.id,
-          { ...view.queryOptions, ...(unified ? { unifiedRunStatus: true } : {}) },
-          db,
-        ),
-      {
-        operation: "trace_list",
-      },
-    ),
+    withStatementTimeout((db) => listTraces(project.id, { ...view.queryOptions, ...rule }, db), {
+      operation: "trace_list",
+    }),
     loadOrFallback({
       operation: "trace_facets",
       distinctId,
@@ -163,7 +161,7 @@ export async function RunsPageV2({
                 since: view.range.since,
                 until: view.range.until,
                 volumeBucket: hourly ? "hour" : "day",
-                ...(unified ? { unifiedRunStatus: true } : {}),
+                ...rule,
               },
               db,
             ),

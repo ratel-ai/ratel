@@ -8,6 +8,7 @@ import { getProjectScope } from "@/lib/console/scope/project-scope";
 import { dbConfigured } from "@/lib/platform/db/request";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
+import { missingParentRunsEnabled } from "@/lib/readings/trace-signals/missing-parent-gate";
 import { unifiedRunStatusEnabled } from "@/lib/readings/trace-signals/run-status-gate";
 import { firstParam, searchFromParams } from "@/lib/synthesis/traces/v2/filters";
 import { runsListPath } from "@/lib/synthesis/traces/v2/run-noun";
@@ -45,6 +46,10 @@ export const readTracePage = cache(async (projectId: string, traceId: string, qu
   const props = await loadTraceViewProps(project.id, id, {
     profile,
     unifiedRunStatus: await unifiedRunStatusEnabled({
+      organizationId: organization.id,
+      projectId: project.id,
+    }),
+    missingParentRuns: await missingParentRunsEnabled({
       organizationId: organization.id,
       projectId: project.id,
     }),

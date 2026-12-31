@@ -34,6 +34,11 @@ import { consoleUrl } from "@/lib/mcp/public-origin";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
 import { capRows, limitParam, round, TruncationTracker } from "@/lib/mcp/serialize";
 import { resolveWindow, WINDOW_PRESETS, windowParams } from "@/lib/mcp/windows";
+import {
+  type MissingParentRunsRead,
+  missingParentRunsFor,
+  readMissingParentRuns,
+} from "@/lib/readings/trace-signals/missing-parent-gate";
 import { projectProfileFor } from "@/lib/readings/trace-signals/profile-store";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import {
@@ -56,6 +61,7 @@ import {
   type TraceFacets,
 } from "@/lib/synthesis/traces/queries";
 import { listRunAsks, listRunTools } from "@/lib/synthesis/traces/run-details";
+import { missingParentOf } from "@/lib/synthesis/traces/top-span";
 import { runStatus, unifiedRunStatus } from "@/lib/synthesis/traces/v2/runs";
 import { parseTraceCursor, serializeTraceCursor } from "@/lib/synthesis/traces/view";
 import { askCopy } from "@/lib/views/project-profile/copy";
@@ -129,6 +135,8 @@ export interface ObservabilityOperationDeps extends ContentAccessDeps {
   listRunAsks: typeof listRunAsks;
   /** The `unifiedRunStatus` switch for the project; absent reads as off. */
   unifiedRunStatus?: UnifiedRunStatusRead;
+  /** The `missingParentRuns` switch for the project; absent reads as off. */
+  missingParentRuns?: MissingParentRunsRead;
   /** An absolute console link for a path (`public-origin.ts`); the default is this deployment's. */
   consoleUrl?: (path: string) => string | null;
   /**
@@ -182,6 +190,7 @@ export const defaultObservabilityDeps: ObservabilityOperationDeps = {
   listRunTools,
   listRunAsks,
   unifiedRunStatus: readUnifiedRunStatus,
+  missingParentRuns: readMissingParentRuns,
   projectProfile: (projectId) => projectProfileFor(projectId),
   contentOptIn: readContentOptIn,
 };
@@ -281,8 +290,14 @@ export function observabilityOperations(
         const query = resolveRunListQuery(ctx.projectId, params, window);
         const cursor = requireCursor(token, (raw) => parseTraceCursor(raw, query.filters));
         // RP-1797/RP-1798: with the switch, filters match on the run and facets count runs.
-        const unified = await unifiedRunStatusFor(ctx, deps);
-        const rule = unified ? { unifiedRunStatus: true } : {};
+        const [unified, missingParentRuns] = await Promise.all([
+          unifiedRunStatusFor(ctx, deps),
+          missingParentRunsFor(ctx, deps),
+        ]);
+        const rule = {
+          ...(unified ? { unifiedRunStatus: true } : {}),
+          ...(missingParentRuns ? { missingParentRuns: true } : {}),
+        };
         const [page, facets, profile] = await Promise.all([
           deps.listTraces(ctx.projectId, {
             ...query.queryOptions,
@@ -312,7 +327,7 @@ export function observabilityOperations(
         const runDetails = (trace: (typeof page.items)[number]) => {
           if (!params.includeDetails) return {};
           const ask = asks?.get(trace.traceId);
-          const hasRoot = ask?.hasRoot ?? true;
+          const hasRoot = trace.topSpanReceived ?? ask?.hasRoot ?? true;
           return {
             status: unified
               ? unifiedRunStatus(trace, hasRoot)
@@ -372,7 +387,7 @@ export function observabilityOperations(
       domain: "observability",
       title: "Get trace",
       description:
-        "The span breakdown for one trace: each span's name, kind, status, duration, tokens, and where they apply its step kind, model, tool, cost, error type and search. Payload bodies are not returned: get_span opens one span in full, get_trace_conversation shows the messages.",
+        "The span breakdown for one trace: each span's name, kind, status, duration, tokens, and where they apply its step kind, model, tool, cost, error type and search. Payload bodies are not returned: get_span opens one span in full, get_trace_conversation shows the messages. missingParentSpanId names a parent span that Ratel did not receive.",
       keywords: ["trace", "one trace", "span tree", "waterfall", "single request", "timeline"],
       scope: "project",
       mutates: false,
@@ -392,11 +407,14 @@ export function observabilityOperations(
         const tracker = new TruncationTracker();
         tracker.mark(load.truncated);
         const spans = tracker.take(capRows(load.spans, params.limit));
+        const missingParent = missingParentOf(load.spans);
 
         return {
           data: {
             traceId,
             spanCount: load.spans.length,
+            // The parent that was not received: the durations cover only the spans below it.
+            ...(missingParent ? { missingParentSpanId: missingParent.spanId } : {}),
             spans: spans.map((span) => ({
               spanId: span.spanId,
               parentSpanId: span.parentSpanId,
