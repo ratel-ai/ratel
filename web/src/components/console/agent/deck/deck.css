@@ -43,13 +43,9 @@
   display: block;
   height: var(--deck-room);
 }
-/*
- * In one column the evidence gives the deck its height, so no widget shows before it is there. The
- * quiet state has no evidence, and fills that room.
- */
+/* In one column the evidence gives the deck its height, so no widget shows before it is there. */
 @container deck (max-width: 899px) {
-  .card-deck-space::before,
-  .card-deck-kept .deck-quiet {
+  .card-deck-space::before {
     min-height: calc(100svh - 150px);
   }
 }
