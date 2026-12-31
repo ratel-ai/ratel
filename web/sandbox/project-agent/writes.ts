@@ -52,12 +52,14 @@ export function simulateWrites(
   toolset: AgentToolset,
   thread: AgentThread,
   writes: Write[],
+  { requireVisual = false }: { requireVisual?: boolean } = {},
 ): AgentToolset {
   const cardWrites = new Map<string, Write>();
   const cards = withCardTools(toolset, {
     thread,
     store: memoryCardStore(),
     limits: cardLimits(getConfig().agents, { asked: false }),
+    requireVisual,
     memory: createDrizzleMemoryStore(getDb()),
   }).tools;
   const answers: Record<WriteTool, (input: Record<string, unknown>, options: never) => unknown> = {

@@ -112,6 +112,16 @@ test("failures are marked on their step with the error type, and any failure fai
   assert.equal(summary.runError, null, "a step carries the failure");
 });
 
+test("a failure without error.type takes its type from the exception event", () => {
+  const events = [{ name: "exception", timeUnixMs: 1, attributes: { "exception.type": "Boom" } }];
+  const step = buildRunSummary([
+    root,
+    { ...span({ spanId: "s2", spanClass: "llm_call", name: "chat", statusCode: 2 }), events },
+  ]);
+  assert.equal(step.steps[0].errorType, "Boom");
+  assert.equal(buildRunSummary([{ ...root, statusCode: 2, events }]).runError, "Boom");
+});
+
 test("a run whose top-level span has not arrived is incomplete, never completed", () => {
   const inFlight = buildRunSummary([
     span({ spanId: "s2", spanClass: "llm_call", name: "chat", model: "gpt-5" }),

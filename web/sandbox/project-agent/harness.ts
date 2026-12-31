@@ -8,7 +8,8 @@ import { scriptedModel } from "./scripted-model";
 /**
  * The check of the harness, with no network: a model that does each case as its script says must
  * pass every case, and a model that says nothing must pass only the cases where silence is correct.
- * Each output, sent again as a replay, must get the same result. Each case goes through the HTTP contract of Ratel, with the tool modes of `ratel.yaml`.
+ * Each output, sent again as a replay, must get the same result. The runs of each day must be the same
+ * before the first case and after the last one: an incident goes away with its case. Each case goes through the HTTP contract of Ratel, with the tool modes of `ratel.yaml`.
  */
 
 const PARAMS: RunCaseDeps["params"] = { model: "claude-sonnet-5-5", effort: "default" };
@@ -36,6 +37,7 @@ export async function checkHarness(port: number): Promise<boolean> {
         port,
       },
     );
+    const before = await runsOfDays(port);
     for (const theCase of CASES) {
       const { output, error, calls } = await post(port, theCase);
       const expected = passes(theCase);
@@ -50,12 +52,24 @@ export async function checkHarness(port: number): Promise<boolean> {
         `${ok ? "ok   " : "WRONG"} ${name.padEnd(8)} ${theCase.id.padEnd(38)} ${output?.passed ? "pass" : "fail"} ${calls.join(" ")}${why}`,
       );
     }
+    const after = await runsOfDays(port);
+    if (after !== before) {
+      wrong += 1;
+      console.log(`WRONG ${name.padEnd(8)} The cases changed the data: ${before} -> ${after}`);
+    }
     await server.close();
   }
   console.log(
     wrong === 0 ? `The harness is correct on ${CASES.length} cases.` : `${wrong} wrong results.`,
   );
   return wrong === 0;
+}
+
+/** The reference facts about single days, of a case that changes nothing. */
+async function runsOfDays(port: number): Promise<string> {
+  const { output, error } = await post(port, CASES[0] as EvalCase);
+  if (!output) throw new Error(`The first case gave no output:${error}`);
+  return output.referenceFacts.filter((line) => line.startsWith("On ")).join(" ");
 }
 
 async function post(

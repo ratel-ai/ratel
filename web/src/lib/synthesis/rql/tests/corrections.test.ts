@@ -44,7 +44,7 @@ test("the text of an error has no column: the fix says so, names get_span and ke
       assert.equal(code, "unknown_column");
       assert.match(
         fix,
-        /^RQL has no column for the text of an error\. .*attributes\['error\.type'\].*get_span/,
+        /^RQL has no column for the text of an error\. .*attributes\['error\.type'\].*get_span.*message and stack trace/,
       );
       assert.doesNotMatch(fix, /Did you mean/);
       assert.ok(fix.endsWith(`${table.columns.map((column) => column.name).join(", ")}.`), fix);

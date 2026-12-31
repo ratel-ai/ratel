@@ -345,6 +345,24 @@ test("a key with no content access gets no captured text from an open tool", {
   assert.deepEqual(problems, []);
 });
 
+test("the stored error text of a failed span is in get_span, only with content access", {
+  skip: CLICKHOUSE_SKIP,
+}, async () => {
+  const errorText = async (auth: McpAuthContext) => {
+    const result = await call("get_span", { traceId: TRACE, spanId: TOOL_SPAN }, auth);
+    assert.ok(result.ok);
+    return markersIn(result)
+      .filter((marker) => /status_message|exception/.test(marker))
+      .sort();
+  };
+  assert.deepEqual(await errorText(full), [
+    "zqmark.spans.exception_message",
+    "zqmark.spans.exception_stacktrace",
+    "zqmark.spans.status_message",
+  ]);
+  assert.deepEqual(await errorText(withoutScope()), []);
+});
+
 test("an open tool that changes something answers with no captured text", {
   skip: CLICKHOUSE_SKIP,
 }, async () => {

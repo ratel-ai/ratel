@@ -1,6 +1,6 @@
 import type { OtelSpan } from "@/lib/ingest/otlp/schema";
 import { appendPath, buildSpanTree, type SpanTreeNode } from "./tree";
-import { type TraceSpanView, toTraceSpanView } from "./view";
+import { type SpanViewOptions, type TraceSpanView, toTraceSpanView } from "./view";
 
 const MAX_WATERFALL_PATH_SEGMENTS = 16;
 
@@ -19,7 +19,10 @@ export interface TraceWaterfallView {
   rows: TraceWaterfallRow[];
 }
 
-export function buildTraceWaterfall(spans: readonly OtelSpan[]): TraceWaterfallView {
+export function buildTraceWaterfall(
+  spans: readonly OtelSpan[],
+  options: SpanViewOptions = {},
+): TraceWaterfallView {
   if (spans.length === 0) {
     return {
       startedAt: null,
@@ -38,7 +41,7 @@ export function buildTraceWaterfall(spans: readonly OtelSpan[]): TraceWaterfallV
 
   while (pending.length > 0) {
     const node = pending.pop()!;
-    rows.push(waterfallRow(node, envelope.startedAtMs, envelope.durationMs));
+    rows.push(waterfallRow(node, envelope.startedAtMs, envelope.durationMs, options));
     for (let index = node.children.length - 1; index >= 0; index -= 1) {
       pending.push(node.children[index]);
     }
@@ -99,6 +102,7 @@ function waterfallRow(
   node: SpanTreeNode,
   traceStartedAtMs: number,
   traceDurationMs: number,
+  options: SpanViewOptions,
 ): TraceWaterfallRow {
   const offsetMs = node.span.startedAt.getTime() - traceStartedAtMs;
   const durationMs = finiteDuration(node.span.durationMs);
@@ -107,7 +111,7 @@ function waterfallRow(
     traceDurationMs === 0 ? 0 : clamp(durationMs / traceDurationMs, 0, 1 - offsetRatio);
 
   return {
-    span: toTraceSpanView(node.span),
+    span: toTraceSpanView(node.span, options),
     depth: node.depth,
     orphaned: node.orphaned,
     offsetRatio,

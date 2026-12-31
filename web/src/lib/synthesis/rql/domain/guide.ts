@@ -16,7 +16,7 @@ const SYNTAX = [
   "Test a text_list with contains(tools, 'name'), and group by its values with each(tools).",
   "On events, read a span attribute with attributes['key']: the tool of a tool_call span is attributes['gen_ai.tool.name'], and the type of an error is attributes['error.type']. With content access, a select also reads a key of the project's own, but WHERE and GROUP BY do not.",
   "With no content access, events reads only the keys in safeAttributeKeys of describe_rql_schema and the indexed trace properties. Name the columns: select * from events is refused.",
-  "No column has the text of an error. Select trace_id and span_id: get_span shows the error type of one span and, when the project permits content, its attributes and its tool result.",
+  "No column has the text of an error. Select trace_id and span_id: get_span shows the error type of one span and, when the project permits content, its message, stack trace, attributes and tool result.",
   "This is enough to write a query. Call describe_rql_schema only for the meaning of a column or for the names that properties['name'] reads.",
 ];
 

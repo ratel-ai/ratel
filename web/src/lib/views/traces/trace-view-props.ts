@@ -1,4 +1,8 @@
-import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import {
+  supplementaryReadTimeoutMs,
+  withStatementTimeout,
+} from "@/lib/platform/db/statement-timeout";
+import { loadOrFallback } from "@/lib/platform/resilient-read";
 import type { ReadProfile } from "@/lib/readings/trace-signals/project-profile";
 import { unifiedRunStatusEnabled } from "@/lib/readings/trace-signals/run-status-gate";
 import { loadPayloadContentSafely } from "@/lib/synthesis/traces/payload-content";
@@ -14,6 +18,7 @@ import {
 import { buildRunMetrics, type RunMetrics } from "@/lib/synthesis/traces/v2/run-metrics";
 import { buildRunSummary } from "@/lib/synthesis/traces/v2/run-summary";
 import { buildTraceWaterfall } from "@/lib/synthesis/traces/waterfall";
+import { contentOptIn } from "@/lib/views/session-replay/runs";
 import type { TraceTab, TraceViewProps } from "@/lib/views/traces/trace-view-types";
 
 const TABS: ReadonlySet<string> = new Set([
@@ -24,12 +29,38 @@ const TABS: ReadonlySet<string> = new Set([
   "ranking",
 ]);
 
+export interface TraceViewPropsDeps {
+  spans: (projectId: string, traceId: string) => ReturnType<typeof getTraceSpansWithTruncation>;
+  lifecycle: (projectId: string, traceId: string) => ReturnType<typeof listTraceLifecycleEvents>;
+  payload: (projectId: string, traceId: string) => ReturnType<typeof loadPayloadContentSafely>;
+  /** The project's content setting (`session_replay_settings.read_content`). */
+  readContent: (projectId: string) => Promise<boolean>;
+}
+
+const defaultDeps: TraceViewPropsDeps = {
+  spans: (projectId, traceId) =>
+    withStatementTimeout((db) => getTraceSpansWithTruncation(projectId, traceId, db), {
+      operation: "trace_detail",
+    }),
+  lifecycle: (projectId, traceId) =>
+    withStatementTimeout((db) => listTraceLifecycleEvents(projectId, traceId, db), {
+      operation: "trace_lifecycle",
+    }),
+  payload: (projectId, traceId) => loadPayloadContentSafely(projectId, traceId, "trace_payload"),
+  readContent: (projectId) =>
+    withStatementTimeout((db) => contentOptIn(projectId, db), {
+      operation: "trace_content_opt_in",
+      timeoutMs: supplementaryReadTimeoutMs(),
+    }),
+};
+
 /**
  * One run's full-trace props: its spans and lifecycle records, read under
  * the page's statement timeouts. Null when the project has no span of it.
  * The trace page (app/(app)/project/[projectId]/traces/[traceId]), the session
  * replay's Trace view and get_trace's MCP view read a run through this. The
- * run's `events.payload` content fills in what the spans do not carry (RC-393).
+ * run's `events.payload` content fills in what the spans do not carry (RC-393). A failed step's
+ * message and stack trace are left out when the project's content setting is off or unreadable.
  */
 export async function loadTraceViewProps(
   projectId: string,
@@ -47,17 +78,20 @@ export async function loadTraceViewProps(
      */
     unifiedRunStatus?: boolean;
   },
+  deps: TraceViewPropsDeps = defaultDeps,
 ): Promise<TraceViewProps | null> {
   const id = traceId.toLowerCase();
-  const [load, lifecycle, payload, unified] = await Promise.all([
-    withStatementTimeout((db) => getTraceSpansWithTruncation(projectId, id, db), {
-      operation: "trace_detail",
-    }),
-    withStatementTimeout((db) => listTraceLifecycleEvents(projectId, id, db), {
-      operation: "trace_lifecycle",
-    }),
-    loadPayloadContentSafely(projectId, id, "trace_payload"),
+  const [load, lifecycle, payload, unified, readContent] = await Promise.all([
+    deps.spans(projectId, id),
+    deps.lifecycle(projectId, id),
+    deps.payload(projectId, id),
     options.unifiedRunStatus ?? unifiedRunStatusEnabled({ projectId }),
+    loadOrFallback({
+      operation: "trace_content_opt_in",
+      distinctId: `project:${projectId}`,
+      fallback: false,
+      load: () => deps.readContent(projectId),
+    }),
   ]);
   if (load.spans.length === 0) return null;
   const runtimeEventsEnabled = true;
@@ -71,7 +105,7 @@ export async function loadTraceViewProps(
     startedAt: summary.startedAt,
     status: summary.status,
     totals: summary.totals,
-    waterfall: buildTraceWaterfall(load.spans),
+    waterfall: buildTraceWaterfall(load.spans, { readContent }),
     // AOBS-5: the run's agents with each subtree's totals, when it handed work to a sub-agent.
     agents: subAgentRows(agentSubtrees(load.spans)),
     // AOBS-7: how the run ran.

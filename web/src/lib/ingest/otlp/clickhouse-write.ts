@@ -70,6 +70,7 @@ export function buildSpanRow(
     duration_ms: row.durationMs,
     ttft_ms: nullable(row.ttftMs),
     status_code: row.statusCode,
+    status_message: nullable(row.statusMessage),
     service_name: nullable(row.serviceName),
     scope_name: nullable(row.scopeName),
     operation_name: nullable(row.operationName),
