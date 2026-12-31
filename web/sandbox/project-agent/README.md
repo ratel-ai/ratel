@@ -38,10 +38,11 @@ Postgres from libfaketime. TLS and ClickHouse keep the real time.
 
 No figure is typed in a case. The image reads each expected fact from its database with SQL when the
 case runs. The agent never gets the facts. A window such as "the last 7 days" has more than one
-correct reading (7 times 24 hours, or whole UTC days), and each of them counts. The Overview of the product reads the
-week before only until the same time of day. That count is correct only with the one that the Overview gives for the last 7 days. Some cases also need
-something of the data, for example a cost under the limit of a quiet routine. When it is not true, the
-run fails and says so. An input is `{ "case", "message" }`. A run fails with
+correct reading (7 times 24 hours, or whole UTC days), and each of them counts. The Overview of the
+product reads the week before only until the same time of day. That count is correct only next to the
+count of the Overview for the last 7 days. Some cases also need something of the data, for example a
+cost under the limit of a quiet routine. When it is not true, the run fails and says so. An input is
+`{ "case", "message" }`. A run fails with
 `stale_case` when the message is not the one of the version: then load the cases again.
 
 The `query` questions are about single calls or about groups of runs. The other tools measure whole runs or
