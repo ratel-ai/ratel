@@ -10,6 +10,7 @@ import { createDrizzleRunStore } from "../adapters/drizzle-run-store";
 import { createDrizzleSecretStore } from "../adapters/drizzle-secret-store";
 import { createDrizzleVersionStore } from "../adapters/drizzle-version-store";
 import { createDrizzleVmStore } from "../adapters/drizzle-vm-store";
+import type { VersionOrigin } from "../domain/origin";
 import { EVAL_TRIAL_PREFIX, sandboxRunSchema } from "../domain/run";
 import { sandboxesEnabledForProject, sandboxesOffForAll } from "../gate";
 import { ProviderRefused } from "../ports/sandbox-provider";
@@ -72,7 +73,7 @@ async function setup() {
   scriptAgent(provider);
   const builds = createDrizzleBuildStore(db);
   /** A version of the sandbox, ready unless `ready` is false. */
-  const push = async (ready = true) => {
+  const push = async (ready = true, origin: VersionOrigin | null = null) => {
     const bundle = tarGz([{ name: "a", body: "x" }]);
     const created = await versions.create(
       {
@@ -81,6 +82,7 @@ async function setup() {
         config: CONFIG,
         image: IMAGE,
         git: { commit: COMMIT, dirty: false },
+        origin,
         bundle: bundleInfo(bundle),
       },
       async () => ({ ok: true }),
@@ -157,6 +159,28 @@ async function setup() {
   };
   return { push, start, get, settle, provider, runDeps: () => deps().runDeps() };
 }
+
+test("a name never runs a version of a pull request: it says which ids to give, and starts nothing", async () => {
+  const t = await setup();
+  const origin = { branch: "fix/refund", pullRequest: 12, pullRequestTitle: null };
+  const pullRequest = await t.push(true, origin);
+  const refused = await t.start({ name: CONFIG.name, input: {} });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error, "not_ready");
+  assert.equal(
+    refused.body.message,
+    `The sandbox ${CONFIG.name} has no ready version of the default branch, and a run by name uses no other code. Push from the default branch, or run one of these versions by its id: ${pullRequest} (pull request #12).`,
+  );
+  assert.equal(t.provider.starts.length, 0);
+  const byId = await t.start({ versionId: pullRequest, input: {} });
+  assert.equal(byId.status, 202);
+
+  const main = await t.push();
+  await t.push(true, origin);
+  const byName = await t.start({ name: CONFIG.name, input: {} });
+  assert.equal(byName.body.versionId, main);
+  await t.settle();
+});
 
 test("POST /api/v1/sandbox-runs runs the newest ready version of a name; GET answers the sandbox-run", async () => {
   const t = await setup();

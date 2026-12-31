@@ -157,7 +157,7 @@ test("widgets load in order, a few at a time, and a failed one leaves the rest",
   const results = await loadWidgets(
     "p1",
     widgets,
-    { since: new Date(0), until: new Date(1) },
+    { since: new Date(0), until: new Date(1), content: "allowed" },
     async (_, widget) => {
       running += 1;
       most = Math.max(most, running);

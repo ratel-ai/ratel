@@ -220,15 +220,19 @@ export function cpf(text: string): boolean {
   return check(9) === Number(d[9]) && check(10) === Number(d[10]);
 }
 
+/**
+ * Its first 12 places can be capital letters since July 2026 (Instrução Normativa RFB 2.229/2024).
+ * A character counts as its ASCII code minus 48: a digit keeps its value and "A" is 17.
+ */
 export function cnpj(text: string): boolean {
-  const d = digits(text);
+  const d = [...text.replace(/[^0-9A-Z]/g, "")].map((ch) => ch.charCodeAt(0) - 48);
   const check = (n: number) => {
     const weights =
       n === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-    const rem = weights.reduce((total, weight, i) => total + weight * Number(d[i]), 0) % 11;
+    const rem = weights.reduce((total, weight, i) => total + weight * d[i], 0) % 11;
     return rem < 2 ? 0 : 11 - rem;
   };
-  return check(12) === Number(d[12]) && check(13) === Number(d[13]);
+  return check(12) === d[12] && check(13) === d[13];
 }
 
 export function nhs(text: string): boolean {

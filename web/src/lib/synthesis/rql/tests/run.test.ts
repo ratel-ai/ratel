@@ -16,7 +16,7 @@ const NOW = new Date("2026-11-25T12:00:00.000Z");
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 
 async function compiled(text: string): Promise<RqlCompiled> {
-  const result = await compileRql(text, { now: NOW });
+  const result = await compileRql(text, { now: NOW, content: "allowed" });
   assert.ok(result.ok, JSON.stringify(result));
   return result;
 }

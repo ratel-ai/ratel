@@ -1,5 +1,5 @@
 import type { RangePreset } from "@/lib/synthesis/dashboard";
-import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
+import type { SqlScope } from "@/lib/synthesis/metrics/catalog";
 import { loadWidget, loadWidgets } from "@/lib/views/dashboards/data";
 import { dashboardHref } from "@/lib/views/dashboards/links";
 import { getDashboards } from "@/lib/views/dashboards/store";
@@ -82,8 +82,8 @@ export async function readDashboardItems(
   const results = await loadWidgets(
     at.projectId,
     found.map(({ widget }) => widget),
-    at.current,
-    (projectId, widget, scope: QueryScope) =>
+    { ...at.current, content: at.content },
+    (projectId, widget, scope: SqlScope) =>
       reads.widget(projectId, widget, { ...scope, filter: filterOf.get(widget as Widget) }, at.db),
   );
   for (const [index, { id, dashboard, widget }] of found.entries())

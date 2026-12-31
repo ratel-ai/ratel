@@ -29,6 +29,7 @@ const version = (over: Partial<VersionRow> = {}): VersionRow => ({
   commit: COMMIT,
   dirty: false,
   origin: null,
+  onlyById: false,
   createdAt: NOW,
   buildLog: "> install command 1 (npm install)\n",
   smoke: null,
@@ -585,6 +586,31 @@ test("the rail shows Sandboxes with the flag on only, at the list address", asyn
   const entry = items.find((item) => item.id === "sandboxes");
   assert.equal(entry?.label, "Sandboxes");
   assert.equal(entry?.href, "/project/p1/sandboxes");
+});
+
+test("Versions marks each version of a pull request or another branch, also an older push", () => {
+  const origin = { branch: "fix/refund", pullRequest: 123, pullRequestTitle: null };
+  const id = (n: number) => `66666666-6666-4666-8666-66666666666${n}`;
+  const versions = [
+    version({ id: id(1), origin, onlyById: true }),
+    version({ id: id(2), origin, onlyById: true }),
+    version({
+      id: id(3),
+      origin: { ...origin, branch: "feat/x", pullRequest: null },
+      onlyById: true,
+    }),
+    version({
+      id: id(4),
+      commit: "f".repeat(40),
+      origin: { ...origin, branch: "main", pullRequest: null },
+    }),
+  ];
+  const text = visibleText(html({ versions }, "versions"));
+  assert.equal(text.match(/Pull request #123/g)?.length, 2);
+  assert.equal(text.match(/Other branch/g)?.length, 1);
+  // The Playground starts on the version that a run by name takes.
+  const playground = visibleText(html({ versions }));
+  assert.ok(playground.includes("fffffff"), playground);
 });
 
 test("Versions names a branch once, on its newest push: an older push is named by its commit", () => {

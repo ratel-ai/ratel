@@ -9,6 +9,12 @@ export const RQL_LIMITS = Object.freeze({
   /** The longest window a query of an agent (`run_rql`) can ask for. */
   maxWindowDays: 30,
   /**
+   * How much longer than `maxWindowDays` the window of an agent can be, in minutes. An agent works
+   * out "30 days ago" before it sends the query, so the window grows until the call arrives. The
+   * query reads the whole window: a cut would change the figures.
+   */
+  agentWindowToleranceMinutes: 10,
+  /**
    * The longest window of a console run: a dashboard, Explore or an alert rule reads the range of
    * its page, as the metric form does. The timeout still bounds its cost.
    */

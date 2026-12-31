@@ -53,7 +53,7 @@ the first card, which is the order of the core.
 - Each address of the old flow still works: `/onboarding/<project>?step=<id>` goes to the Overview,
   or to the page of the console that does the step.
 - A project whose runs Ratel read before this change (`trace_turns_built_through`) does not get the
-  setup. The migration 0170 marks it. It keeps the one offer that it had: connect GitHub. A project
+  setup. The migration 0171 marks it. It keeps the one offer that it had: connect GitHub. A project
   that sent SDK events only gets the cards that it still has to do.
 - The setup of a member who is not an admin has no GitHub card. For them the setup can be over
   while an admin still has one card.

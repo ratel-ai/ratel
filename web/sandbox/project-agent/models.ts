@@ -6,6 +6,11 @@ import { costFor } from "@/lib/ingest/pricing";
 
 /** The params of `ratel.yaml`, and the model of a run for them. */
 
+/**
+ * The default of the param `model`: the strong model of the code in the image. So the runs of two
+ * images compare the models of their two commits.
+ */
+export const PRODUCTION = "production";
 export const MODELS = [
   "claude-sonnet-5-5",
   "claude-sonnet-5-6",
@@ -16,6 +21,7 @@ export const MODELS = [
 export const EFFORTS = ["default", "low", "medium", "high"] as const;
 type Effort = (typeof EFFORTS)[number];
 
+/** The params as a run uses them: `model` is a real model id. */
 export type RunParams = { model: string; effort: Effort };
 
 /** A run that failed. `code` is the error code that Ratel shows. */
@@ -29,11 +35,14 @@ export class RunFailure extends Error {
 }
 
 export function readParams(params: Record<string, unknown>): RunParams {
-  const { model = AGENT_MODEL_DEFAULTS.strong, effort = "default" } = params;
+  const { model = PRODUCTION, effort = "default" } = params;
   if (typeof model !== "string" || !EFFORTS.includes(effort as Effort)) {
     throw new RunFailure("invalid_params", `Not a model and an effort: ${model}, ${effort}.`);
   }
-  return { model, effort: effort as Effort };
+  return {
+    model: model === PRODUCTION ? AGENT_MODEL_DEFAULTS.strong : model,
+    effort: effort as Effort,
+  };
 }
 
 /** A model with no price would cost 0 USD, never meet its budget and pass each check on the cost. */

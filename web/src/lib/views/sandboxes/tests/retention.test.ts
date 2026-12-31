@@ -19,6 +19,18 @@ describe("versionsToRetire", () => {
     assert.deepEqual(ids(versionsToRetire(versions, 2, new Set())), ["a1", "a2"]);
   });
 
+  test("keeps the version that a run by name takes, behind any number of pull requests", () => {
+    const pullRequest = (id: string, day: number) => ({ ...ready(id, day), onlyById: true });
+    const versions = [
+      ready("main1", 1),
+      ready("main2", 2),
+      pullRequest("pr3", 3),
+      pullRequest("pr4", 4),
+      pullRequest("pr5", 5),
+    ];
+    assert.deepEqual(ids(versionsToRetire(versions, 2, new Set())), ["main1", "pr3"]);
+  });
+
   test("counts each sandbox name and each project apart", () => {
     const versions = [
       ready("a1", 1),

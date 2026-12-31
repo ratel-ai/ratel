@@ -110,7 +110,8 @@ functions belong to the language, not to Postgres, so a later engine can run the
 the checked tree. Each name in the SQL is a catalog name, each output column is `c1`, `c2`... (the
 result names come back in `columns`), and each literal is a bound parameter (`$1`, `$2`...). No
 text of the query reaches the database, comments included. The window is always `$1` and `$2`:
-the caller gives it (by default the last 24 hours, at most 30 days for an agent's `run_rql`, at
+the caller gives it (by default the last 24 hours, at most 30 days for an agent's `run_rql`,
+with 10 minutes of tolerance for the time between its plan and its call, at
 most 372 days for a console run of a dashboard, Explore or an alert: decision `rql-console-window`),
 never the query text, and a time filter in `WHERE` can only narrow it. A window `by: "known"` (an
 alert rule) applies to when a row became known to Ratel: `traces.known_at` (the summary's last
