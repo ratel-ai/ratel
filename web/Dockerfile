@@ -140,7 +140,9 @@ ENV RATEL_COMPOSITION=oss
 # The cloud target leaves APP_ENV to its deployment.
 ENV APP_ENV=production
 USER ratel
-CMD ["node", "web/server.js"]
+# Node gives each address of a host 250 ms to connect, and a slow network then fails with ETIMEDOUT.
+# Here and not in NODE_OPTIONS, which a deployment sets for its heap.
+CMD ["node", "--network-family-autoselection-attempt-timeout=2000", "web/server.js"]
 
 FROM runtime AS cloud
 COPY --from=build-cloud --chown=ratel:ratel /app/web/.next/standalone ./
@@ -158,7 +160,8 @@ RUN --mount=type=bind,from=build-cloud,source=/app/web/scripts/check-chart-rende
   node /tmp/check-chart-renderer.mjs /app/web
 ENV RATEL_COMPOSITION=cloud
 USER ratel
-CMD ["node", "web/server.js"]
+# The connect limit: see the oss target.
+CMD ["node", "--network-family-autoselection-attempt-timeout=2000", "web/server.js"]
 
 # --- evals: Ratel's own MCP server for its evals (scripts/mcp-eval-image/) --
 # One container with its databases and synthetic data, because an eval runs one container with no
