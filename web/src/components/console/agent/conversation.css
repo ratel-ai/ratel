@@ -54,25 +54,38 @@
   --ds-lift-tint: 0%;
   --ds-lift-tint-strong: 0%;
 }
-/* The cards under the open one: plain edges, which follow the deck. */
+/* The cards under the open one: edges, which follow the deck. With papers, in their color. */
 [data-deck] > [data-pile] {
   transition:
     transform var(--deck-ms, 220ms) cubic-bezier(0.32, 0.72, 0, 1),
-    border-color 150ms ease-out;
+    border-color 150ms ease-out,
+    filter 150ms ease-out;
 }
-[data-deck] > [data-pile]:hover {
+[data-deck][data-card-look="plain"] > [data-pile]:hover {
   border-color: var(--ds-line-strong);
+}
+[data-deck][data-card-look="deck"] > [data-pile]:hover {
+  filter: brightness(1.08);
+}
+/*
+ * The focus on an edge of a pile is a ring around that card: an outline of its button would be cut.
+ * A line of the page stands between the ring and the paper, whatever its color.
+ */
+[data-deck] > [data-pile]:has(> button:focus-visible) {
+  box-shadow:
+    0 0 0 2px var(--ds-app),
+    0 0 0 4px var(--ds-focus);
 }
 /*
  * The next card's words in the first card of the pile: hidden while it is only an edge, they show
- * as the deck lifts it to the open place. The card inside is only its words: the pile is its surface.
+ * as the deck lifts it to the open place. The card inside has no frame of its own: the pile is it.
  */
 [data-deck] [data-pile-face] {
   opacity: calc(var(--p, 0) * 2);
   transition: opacity var(--deck-ms, 220ms) ease-out;
   pointer-events: none;
 }
-[data-deck] [data-pile-face] > [data-card] {
+[data-deck] [data-pile-face] > :is([data-card], [data-setup-face]) {
   background: none;
   box-shadow: none;
   border-color: transparent;
@@ -82,7 +95,7 @@
  * step higher and smaller for each place back, as the toasts that join it in front. A new place
  * moves it from where it is, so presses as fast as they come keep the pile moving. Only the front
  * card shows its words; the open card behind toasts shows them dimmed; the others are bare
- * surfaces, darker further back.
+ * surfaces, in the color of their paper, or darker further back in the `plain` look.
  */
 [data-hud-deck] > [data-hud-card] {
   /* Where it stands now: its place, less what a drag of the front card has lifted the pile. */
@@ -106,7 +119,7 @@
 [data-hud-deck][data-dragging] > [data-hud-card] [data-card] > * {
   transition: none;
 }
-[data-hud-deck] > [data-hud-card]::after {
+[data-hud-deck]:where([data-card-look="plain"]) > [data-hud-card]::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -125,6 +138,10 @@
 }
 [data-hud-deck] > [data-hud-card][data-open]:not([data-front]) [data-card] > * {
   opacity: 0.3;
+}
+/* Behind, a card on night paper is an edge: a step off the page (`paperEdge`). */
+[data-hud-deck] > [data-hud-card]:not([data-front]) [data-ground="night"] {
+  background-color: var(--ds-night-edge) !important;
 }
 /* A card that left (accepted, put off, dismissed) sinks and fades while the others step forward. */
 [data-hud-deck] > [data-leaving] {
@@ -146,7 +163,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   [data-hud-deck] > [data-hud-card],
-  [data-hud-deck] > [data-hud-card]::after,
+  [data-hud-deck]:where([data-card-look="plain"]) > [data-hud-card]::after,
   [data-hud-deck] > [data-hud-card] [data-card] > * {
     transition: opacity 150ms ease-out;
   }
@@ -274,12 +291,20 @@
 }
 
 /* A card's row of actions, or the Not now presets in its place: a quick fade, nothing moves. */
+@keyframes card-picture-in {
+  from {
+    opacity: 0;
+  }
+}
 @keyframes card-bar-in {
   from {
     opacity: 0;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .card-picture-in {
+    animation: card-picture-in 200ms ease-out;
+  }
   .card-bar-in {
     animation: card-bar-in 120ms ease-out;
   }

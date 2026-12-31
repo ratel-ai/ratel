@@ -28,15 +28,10 @@ import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { traceHref } from "@/lib/views/scorers/paths";
 import { AgentCardDetails, hasMore } from "../AgentCardDetails";
+import { useCardLook } from "../CardLook";
 import { FixCardFace } from "../FixCardFace";
-import {
-  CHANGE_HEIGHT,
-  ChangedLines,
-  EVIDENCE_HEIGHT,
-  FactRows,
-  HELD_HEIGHT,
-  PreviewLine,
-} from "./parts";
+import { FixCases } from "./FixCases";
+import { ChangedLines, FactRows, PreviewLine, useEvidenceRoom } from "./parts";
 import { type EvidenceRead, useCardEvidence } from "./reader";
 
 /**
@@ -45,6 +40,9 @@ import { type EvidenceRead, useCardEvidence } from "./reader";
  * project comes after the message: a skeleton of the same height holds its place, and a read that
  * fails leaves what the card says itself.
  */
+
+/** The facts under the rule of an alert with no chart. */
+const FACTS_IN_PLACE = 3;
 
 const FOOTER_ACTION =
   "shrink-0 rounded-sm font-medium text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus";
@@ -85,7 +83,8 @@ export function useEvidenceView(
     preview: boolean;
   },
 ): CardEvidenceView | null {
-  const first = cardEvidence(card);
+  const look = useCardLook();
+  const first = cardEvidence(card, { look });
   const reads = first?.reads ?? false;
   const found = useCardEvidence(card.id, card.updatedAt, wanted && reads && !preview);
   const reader = preview ? null : found;
@@ -95,7 +94,7 @@ export function useEvidenceView(
   const failed = reader === null || reader.read.state === "failed";
   // A fix whose text could not be read still has its figures on the card.
   if (failed && !(first.body.kind === "fix" && card.fix)) {
-    const plan = cardEvidence(card, { read: "failed" });
+    const plan = cardEvidence(card, { read: "failed", look });
     return plan
       ? { plan, read: null, reader: null, elsewhere: reader === null, held: reader !== null }
       : null;
@@ -132,6 +131,7 @@ export function CardEvidence({
   titleCut?: boolean;
 }) {
   const { plan, read } = view;
+  const room = useEvidenceRoom();
   const data = read?.state === "read" ? read.data : null;
   const Icon = ICON[plan.body.kind];
   const line = acceptLine(card);
@@ -180,7 +180,7 @@ export function CardEvidence({
           className={cn(
             // It scrolls: a finger or a mouse in it never drags the card.
             "touch-auto overflow-y-auto rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-focus",
-            EVIDENCE_HEIGHT,
+            room.body,
           )}
         >
           <AgentCardDetails
@@ -207,8 +207,10 @@ export function CardEvidencePreview({
   card: NeedsYouCard;
   view: CardEvidenceView;
 }) {
+  const look = useCardLook();
   const fix = card.fix?.eval;
-  if (plan.body.kind === "fix" && fix) {
+  // In the deck the picture of the message says it.
+  if (look === "plain" && plan.body.kind === "fix" && fix) {
     return (
       <PreviewLine
         label={`${fix.caption} · Cases passed`}
@@ -261,20 +263,25 @@ function Body({
   view: CardEvidenceView;
   data: CardEvidenceData | null;
 }) {
+  const plain = useCardLook() === "plain";
+  const room = useEvidenceRoom();
   const { body } = plan;
   if (body.kind === "fix") {
     return (
-      <div className="flex flex-col gap-5">
+      // In the deck the change takes the room over the test, which keeps its place as the change comes.
+      <div className={cn("flex flex-col", plain ? "gap-5" : ["justify-between gap-3", room.held])}>
         {data?.kind === "fix" ? (
           <ChangedLines change={data} />
         ) : read?.state === "reading" ? (
-          <Skeleton className={cn("w-full", CHANGE_HEIGHT)} />
+          <Skeleton className={cn("w-full", room.change)} />
         ) : (
-          <p className={cn("flex items-center text-ui text-fg-subtle", CHANGE_HEIGHT)}>
+          <p className={cn("flex items-center text-ui text-fg-subtle", room.change)}>
             The change cannot be read now. The fix page has it.
           </p>
         )}
-        {card.fix ? (
+        {!plain && card.fix?.eval && card.fix.eval.cells.length > 0 ? (
+          <FixCases fix={card.fix} result={card.fix.eval} />
+        ) : card.fix ? (
           <FixCardFace fix={card.fix} fixPage={fixHref(projectId, { peek: card.fix.fixId })} />
         ) : null}
         {card.fix ? null : <FactsLine plan={plan} />}
@@ -283,17 +290,35 @@ function Body({
   }
   if (plan.reads && reader) {
     const Read = reader.reader.Body;
-    return (
-      <div className="flex flex-col gap-4">
-        <div className={EVIDENCE_HEIGHT}>
-          {data ? <Read projectId={projectId} data={data} /> : <Skeleton className="size-full" />}
+    const drawn = data ? (
+      <Read projectId={projectId} data={data} />
+    ) : (
+      <Skeleton className="size-full" />
+    );
+    if (plain) {
+      return (
+        <div className="flex flex-col gap-4">
+          <div className={room.body}>{drawn}</div>
+          <FactsLine plan={plan} />
         </div>
-        <FactsLine plan={plan} />
+      );
+    }
+    // An alert with no reading yet has room: what the card found takes the place of the chart.
+    const quiet =
+      data?.kind === "alert" && !data.chart?.result.series.some(({ samples }) => samples > 0);
+    return (
+      <div className={cn("flex flex-col gap-3", room.body)}>
+        <div className={cn("min-h-0", !quiet && "flex-1")}>{drawn}</div>
+        {quiet ? (
+          <FactRows rows={card.evidence.slice(0, FACTS_IN_PLACE).map(factRow)} />
+        ) : (
+          <FactsLine plan={plan} />
+        )}
       </div>
     );
   }
   const own = <OwnWords card={card} plan={plan} elsewhere={elsewhere} />;
-  return held ? <div className={cn("flex flex-col justify-center", HELD_HEIGHT)}>{own}</div> : own;
+  return held ? <div className={cn("flex flex-col", room.held)}>{own}</div> : own;
 }
 
 /** What the card says itself, for a body with nothing to read. */
@@ -309,15 +334,7 @@ function OwnWords({
   const { body } = plan;
   switch (body.kind) {
     case "facts":
-      return (
-        <FactRows
-          rows={plan.facts.map((fact) => ({
-            key: JSON.stringify(fact),
-            label: fact.label,
-            value: fact.value,
-          }))}
-        />
-      );
+      return <FactRows rows={plan.facts.map(factRow)} />;
     case "change":
       return <FactRows rows={body.rows.map((row) => ({ key: row.label, ...row }))} />;
     case "reason":
@@ -336,6 +353,12 @@ function OwnWords({
       );
   }
 }
+
+const factRow = (fact: EvidencePlan["facts"][number]) => ({
+  key: JSON.stringify(fact),
+  label: fact.label,
+  value: fact.value,
+});
 
 /** Two facts at most, on one line under a body that has its own drawing. */
 function FactsLine({ plan }: { plan: EvidencePlan }): ReactNode {

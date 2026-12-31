@@ -3,7 +3,8 @@ import type { ReactNode } from "react";
 
 /**
  * A flat evergreen strip with a disc in it, and one badger that stands on its lower edge: the art of
- * the setup cards and of "All quiet" (DESIGN.md, Illustrations). Cream at night, before the first
+ * "All quiet" and, in the `plain` look, of the setup cards (DESIGN.md, Illustrations; in the deck a
+ * setup card has `BadgerScene`). Cream at night, before the first
  * run; coral at sunrise, once it arrived. The ground is the same in both themes. All of it is
  * decoration: no part of it is read aloud, and no card of the agent has it.
  */
@@ -17,7 +18,7 @@ export type BadgerPose =
   | "sleeping";
 
 /** `public/badgers/<pose>-small.webp`: trimmed to the badger, under 60 KB each. */
-const SIZE: Record<BadgerPose, { width: number; height: number }> = {
+export const POSE_SIZE: Record<BadgerPose, { width: number; height: number }> = {
   waving: { width: 255, height: 400 },
   searching: { width: 360, height: 285 },
   tangled: { width: 360, height: 254 },
@@ -57,7 +58,7 @@ export function BadgerStrip({
         <img
           src={`/badgers/${pose}-small.webp`}
           alt=""
-          {...SIZE[pose]}
+          {...POSE_SIZE[pose]}
           decoding="async"
           className={cn(
             "pointer-events-none absolute bottom-0 h-[82%] w-auto select-none @max-[440px]/split:h-[62%]",

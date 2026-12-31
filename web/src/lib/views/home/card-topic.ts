@@ -1,3 +1,4 @@
+import type { CardLook } from "@/lib/contracts/card-look";
 import type { NeedsYouCard } from "./needs-you";
 
 /**
@@ -78,9 +79,13 @@ export function cardTopic(card: CardTopicInput): CardTopic {
   return TOPICS[fromGithub(card.origin) ? "code" : "notification"];
 }
 
-/** What a card is about in one or two short words, for the line over its title: "Edit a prompt", "Refunds". */
+/**
+ * What a card is about in one or two short words, for the line over its title: "Edit a prompt",
+ * "Refunds". The `deck` names an alert or a dashboard: "Alert", "Slow answers".
+ */
 export function topicWords(
   card: CardTopicInput & Partial<Pick<NeedsYouCard, "fix">>,
+  look: CardLook = "plain",
 ): [string] | [string, string] {
   if (card.setup) {
     const [first = TOPICS.setup.label, second] = card.setup.topic;
@@ -91,9 +96,21 @@ export function topicWords(
   }
   const { id, label } = cardTopic(card);
   const thing = card.action ? operationThing(card.action.operationId) : null;
+  // What a person knows by its own word: the alert or the dashboard, then its name.
+  if (look === "deck" && card.action && (thing === "Alert" || thing === "Dashboard")) {
+    const name = nameIn(card.action.params);
+    return name ? [thing, name] : [thing];
+  }
   if (thing) return [label, thing];
   if (id !== "answer" && card.origin?.kind === "routine") return [label, card.origin.name];
   return [label];
+}
+
+/** The name that a call gives to what it makes. */
+function nameIn(params: Record<string, unknown>): string | null {
+  const inner = Object.values(params).find((value) => typeof value === "object" && value !== null);
+  const name = params.name ?? (inner as { name?: unknown } | undefined)?.name;
+  return typeof name === "string" && name.trim() ? name.trim() : null;
 }
 
 /** The thing that a call changes, as a word: `change_alert` is about an alert. "Code" is its own topic. */

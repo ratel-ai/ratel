@@ -2,6 +2,7 @@
 
 import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
+import { PAPERS, type Paper, paperEdge } from "@ratel/design-system/paper";
 import { SPLIT_CARD_NARROW } from "@ratel/design-system/split-card";
 import { EmptyState } from "@ratel/design-system/states";
 import { ChevronLeft, ChevronRight, Inbox } from "lucide-react";
@@ -21,6 +22,7 @@ import {
 import { flushSync } from "react-dom";
 import { pileWords } from "@/lib/views/home/agent-recap";
 import { cardEvidence } from "@/lib/views/home/card-evidence";
+import { cardPaper } from "@/lib/views/home/card-paper";
 import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import {
   AgentCard,
@@ -30,11 +32,13 @@ import {
   type CardRevision,
   type StackSize,
 } from "./AgentCard";
+import { useCardLook } from "./CardLook";
 import { PileHeader } from "./PileHeader";
 
 /**
  * The cards of Needs you as a pile: a header row (`PileHeader`) with how many cards wait and the
- * arrows, the open card on top, and the edges of up to two more under it. A click on an edge, the
+ * arrows, the open card on top, and the edges of up to two more under it, each in the
+ * color of its paper when the cards have one. A click on an edge, the
  * Previous and Next buttons, or the arrow keys while the stack itself has the focus bring a card
  * forward. The open card is tracked by its id: it stays open while the list changes around it (a
  * new card, a poll). A card that leaves (accepted, acked, put off, dismissed) goes down, toward
@@ -76,7 +80,7 @@ const THROW = "hud-throw";
 /** Card edges drawn behind the top card. */
 const EDGES_BEHIND = 2;
 /** How much lower each card under the top one sits, in px. */
-const EDGE_STEP_PX = 10;
+const EDGE_STEP_PX = { deck: 12, plain: 10 };
 /** How long a card that left the page's pile takes to go, and the next one to come. */
 const GONE_MS = 260;
 /** Where the focus goes when the last card leaves: the stack's heading, or what stands for it. */
@@ -161,10 +165,16 @@ export function NeedsYouCards({
   onShowCard?: () => void;
   /** The coral dot of the header row; when a card of the agent waits, by default. */
   live?: boolean;
-  /** A card that the page draws itself (a card of the setup); null for a card of the agent. */
-  ownCard?: (card: NeedsYouCard) => { node: ReactNode; wide: boolean } | null;
+  /**
+   * A card that the page draws itself (a card of the setup); null for a card of the agent. Behind
+   * the open card only its `face` is drawn: the card itself would listen and count twice.
+   */
+  ownCard?: (
+    card: NeedsYouCard,
+  ) => { node: ReactNode; face: ReactNode; wide: boolean; paper: Paper } | null;
 }) {
   // The open card by id, and its place: when it leaves the list, its place holds the next one.
+  const look = useCardLook();
   const [shown, setShown] = useState<{ id: string | null; index: number }>(() => ({
     id: front ?? null,
     index: 0,
@@ -207,7 +217,7 @@ export function NeedsYouCards({
     lift: (p: number, ms: number | null) => void;
   } | null>(null);
   const pile = useRef<HTMLDivElement>(null);
-  usePileMotion(pile, bare, cards, frontNow);
+  usePileMotion(pile, bare, cards, frontNow, EDGE_STEP_PX[look]);
   if (cards.length === 0) {
     return (
       <div
@@ -486,7 +496,7 @@ export function NeedsYouCards({
     else return;
     event.preventDefault();
   };
-  const stepPx = EDGE_STEP_PX;
+  const stepPx = EDGE_STEP_PX[look];
   const isNarrow = (card: NeedsYouCard) => {
     const own = ownCard?.(card);
     return own ? !own.wide : narrow(card);
@@ -587,6 +597,7 @@ export function NeedsYouCards({
           className={cn("relative isolate w-full touch-pan-x", isNarrow(open) && SPLIT_CARD_NARROW)}
           style={{ marginBottom: behind.length * stepPx }}
           data-deck=""
+          data-card-look={look}
           onPointerDown={onPointerDown}
           onClickCapture={onClickCapture}
         >
@@ -636,12 +647,13 @@ export function NeedsYouCards({
               className="surface-split absolute inset-0 origin-bottom overflow-hidden motion-reduce:transition-none"
               style={{
                 zIndex: -step,
+                ...(look === "deck" ? edgeOf(ownCard?.(card)?.paper ?? cardPaper(card)) : {}),
                 // On the page the deck's lift (`--p`) brings each card a step up.
                 transform: `translateY(calc((${step} - var(--p, 0)) * ${stepPx}px)) scale(calc(1 - (${step} - var(--p, 0)) * 0.045))`,
               }}
             >
-              {/* A setup card behind the open one is its edge alone: drawn, it would listen and count twice. */}
-              {step === 1 && !ownCard?.(card) ? (
+              {/* In the `plain` look a setup card behind the open one is its edge alone. */}
+              {step === 1 && (look === "deck" || !ownCard?.(card)) ? (
                 // The next card's words, there already as the open card goes off: they show as the
                 // deck lifts. Only a picture of it: the card itself takes the open place.
                 <div
@@ -651,25 +663,27 @@ export function NeedsYouCards({
                   // Its own width, whatever the open card's is.
                   className={cn("w-[100cqw]", isNarrow(card) && SPLIT_CARD_NARROW)}
                 >
-                  {/* With the open card's own actions, so nothing changes when it takes its place. */}
-                  <AgentCard
-                    projectId={projectId}
-                    card={card}
-                    size={size}
-                    onAct={onAct}
-                    onDismiss={onDismiss}
-                    onReply={onReply}
-                    onSetup={onSetup}
-                    dismissError={dismissErrors?.[card.id]}
-                    revision={revisionFor?.(card)}
-                  />
+                  {ownCard?.(card)?.face ?? (
+                    // With the open card's own actions, so nothing changes when it takes its place.
+                    <AgentCard
+                      projectId={projectId}
+                      card={card}
+                      size={size}
+                      onAct={onAct}
+                      onDismiss={onDismiss}
+                      onReply={onReply}
+                      onSetup={onSetup}
+                      dismissError={dismissErrors?.[card.id]}
+                      revision={revisionFor?.(card)}
+                    />
+                  )}
                 </div>
               ) : null}
               <button
                 type="button"
                 onClick={() => (position === (at + 1) % count ? next() : go(position))}
                 aria-label={`Show the card ${card.title}`}
-                className="absolute inset-0 rounded-[inherit] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                className="absolute inset-0 rounded-[inherit] outline-none"
               />
             </div>
           ))}
@@ -689,6 +703,7 @@ function usePileMotion(
   off: boolean,
   cards: readonly NeedsYouCard[],
   front: string | undefined,
+  stepPx: number,
 ) {
   const seen = useRef<{ id: string; node: HTMLElement; size: Size } | null>(null);
   useLayoutEffect(() => {
@@ -705,7 +720,8 @@ function usePileMotion(
     // Nothing that looks for the card or its parts finds the copy.
     delete copy.dataset.top;
     for (const part of copy.querySelectorAll("[data-card]")) part.removeAttribute("data-card");
-    for (const part of copy.querySelectorAll("[id]")) part.removeAttribute("id");
+    // A picture keeps the shapes that it uses by id: the copy can outlive the card they came from.
+    for (const part of copy.querySelectorAll("[id]:not(defs *)")) part.removeAttribute("id");
     Object.assign(copy.style, {
       position: "absolute",
       inset: "0 auto auto 0",
@@ -724,13 +740,10 @@ function usePileMotion(
     );
     const done = () => copy.remove();
     gone.finished.then(done, done);
-    node.animate(
-      [{ transform: `translateY(${EDGE_STEP_PX}px) scale(0.955)` }, { transform: "none" }],
-      {
-        duration: GONE_MS,
-        easing: DECK_EASE,
-      },
-    );
+    node.animate([{ transform: `translateY(${stepPx}px) scale(0.955)` }, { transform: "none" }], {
+      duration: GONE_MS,
+      easing: DECK_EASE,
+    });
   });
 }
 
@@ -738,6 +751,11 @@ type Size = { width: number; height: number };
 
 function sizeOf(node: HTMLElement | null): Size {
   return { width: node?.offsetWidth ?? 0, height: node?.offsetHeight ?? 0 };
+}
+
+/** The edge of a card behind the front one, in the color of its paper. */
+function edgeOf(paper: Paper): CSSProperties {
+  return { backgroundColor: paperEdge(paper), borderColor: PAPERS[paper].edge };
 }
 
 /** Whether a card is only its message. */
@@ -784,6 +802,7 @@ function HudDeck({
   onNext: () => void;
   onShowCard?: () => void;
 }) {
+  const look = useCardLook();
   const count = cards.length;
   // The drawn cards in the list's order, so a change of places never moves one in the page.
   const drawn = Array.from({ length: Math.min(count, HUD_CARDS) }, (_, index) => {
@@ -915,6 +934,7 @@ function HudDeck({
         } as CSSProperties
       }
       data-hud-deck=""
+      data-card-look={look}
     >
       {drawn.map(({ index, position, card }) => {
         const place = index + shift;
@@ -948,7 +968,7 @@ function HudDeck({
                 aria-label={
                   index === 0 ? `Back to the card ${card.title}` : `Show the card ${card.title}`
                 }
-                className="absolute inset-0 z-10 cursor-pointer rounded-2xl outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                className="absolute inset-0 z-10 cursor-pointer rounded-2xl outline-none"
                 onClick={(event) => {
                   if (shift > 0) onShowCard?.();
                   else onGo(position);

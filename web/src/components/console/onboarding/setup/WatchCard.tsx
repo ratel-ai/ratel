@@ -26,7 +26,7 @@ import { useOnboardingCard } from "@/lib/contracts/onboarding-card";
 import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
 import { INSTALL_NOTICES } from "@/lib/views/slack/types";
 import { useKept, useSetupHold } from "./hold";
-import { SETUP_BODY, SetupRow, SetupRows, SetupSkeleton, Switch } from "./parts";
+import { SetupRow, SetupRows, SetupSkeleton, Switch, useSetupBody } from "./parts";
 import {
   QuietButton,
   SetupCardActions,
@@ -70,6 +70,7 @@ export function WatchCard({
   /** Null while it loads. */
   setup: WatchSetup | null;
 }) {
+  const room = useSetupBody();
   const { hold, setHold } = useSetupHold();
   const complete = hold === "complete";
   const [off, setOff] = useKept<ReadonlySet<string>>("watch.off", NO_SIGNALS);
@@ -129,7 +130,7 @@ export function WatchCard({
           }
         >
           {setup ? (
-            <div className={cn("flex flex-col justify-center", SETUP_BODY)}>
+            <div className={cn("flex flex-col", room.centered)}>
               <SetupRows label="Signals to watch">
                 {(complete ? signals.filter(({ id }) => made.has(id)) : signals).map(
                   ({ id, kind, name, detail }) => (

@@ -101,6 +101,8 @@ export function CardFrame({
         className={cn(
           "@container flex min-h-0 min-w-0 flex-1 flex-col rounded-[inherit]",
           titleRow === undefined ? "overflow-hidden" : "gap-3 p-4",
+          // The agent's block cuts what it scrolls by itself, with room for a card's shadow.
+          !edit && "has-[>[data-agent-block]]:overflow-visible",
         )}
       >
         {titleRow === undefined ? (

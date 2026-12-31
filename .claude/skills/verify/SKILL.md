@@ -106,7 +106,7 @@ The script does these steps. Each step waits for a condition, never for a fixed 
 | 4 | `mint-key.mts`: a project API key for the seeded project | a key that starts with `rtl_` |
 | 5 | `pnpm dev --port <free>`, then a wait for the summary sweep (it reads a span once it is 60 s old) | `GET /api/health` answers 200, and ClickHouse holds a trace summary |
 | 6 | `POST /api/mcp` `tools/call` of `get_cost_by_day` and `run_rql`; prints both results | `ok: true`, at least one day and one row |
-| 7 | `agent-browser`: the first-run login, then `/project/<id>/health?days=30` and `/project/<id>/traces/<traceId>` | an admin account after `/setup`, the text "Health score" and "Timeline", then a screenshot of each |
+| 7 | `agent-browser`: the first-run login, with Tab to its primary button in both themes, then `/project/<id>/health?days=30` and `/project/<id>/traces/<traceId>` | the focus ring of the button, an admin account after `/setup`, the text "Health score" and "Timeline", then a screenshot of each |
 | 8 | stops the app; checks the six Postgres trace tables (`otel_spans`, `otel_logs`, `otel_trace_summaries`, `trace_scores`, `trace_events`, `trace_event_hits`) and the project's ClickHouse `spans`, `traces` and `trace_events` (`table-counts.txt`) | each Postgres table holds 0 rows or is dropped (a later release drops them), and ClickHouse holds rows of each |
 
 ### The first-run login (step 7)
@@ -151,7 +151,8 @@ starts. To check a health figure, compare it with the same page in the same run.
   evidence (`chart`, `fix`, `trace`, `runs`, `eval`, `alert`, `facts`, `why`, `text`), on the runs of the seed. It takes
   the project's slug, `--clear` to remove its earlier cards, and the kinds. It prints the card ids.
   `cd web && pnpm exec tsx ../.claude/skills/verify/seed-cards.mts site-copilot --clear`, with the
-  `DATABASE_URL` of the run. The `eval` card needs `FF_EVALS=true` on the app.
+  `DATABASE_URL` of the run. The `eval` card needs `FF_EVALS=true` on the app. With `FF_CARD_DECK=1` on
+  the app, the cards have the `deck` look (a paper and a picture); without it, the `plain` look.
 
 ## Local sandboxes (`--sandboxes`)
 

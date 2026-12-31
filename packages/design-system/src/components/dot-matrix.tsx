@@ -39,6 +39,34 @@ export function DotEmblem({ className }: { className?: string }) {
   );
 }
 
+/** The part of a pixel's cell that has ink; the rest is the gap of the dot matrix. */
+const INK = 0.86;
+
+/**
+ * A small sign of 5×5 pixels beside a word, in the text's color: the shape of a type. Five rows of
+ * five characters, `#` for ink. The word has the meaning, so the sign is decoration.
+ */
+export function Pictogram({
+  rows,
+  className,
+}: {
+  rows: readonly string[];
+  /** Its size; 18 px by default. */
+  className?: string;
+}) {
+  const inset = (1 - INK) / 2;
+  const pixels = rows.flatMap((row, y) =>
+    [...row].flatMap((cell, x) =>
+      cell === "#" ? [`M${x + inset} ${y + inset}h${INK}v${INK}h-${INK}z`] : [],
+    ),
+  );
+  return (
+    <svg aria-hidden viewBox="0 0 5 5" className={cn("size-4.5 shrink-0", className)}>
+      <path d={pixels.join("")} fill="currentColor" />
+    </svg>
+  );
+}
+
 /** The loader's dot and gap at each size: `md` for a page or section, `sm` beside a sentence. */
 const LOADER_SIZE = {
   sm: { dot: "size-0.5", gap: "gap-px" },

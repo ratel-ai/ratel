@@ -1,7 +1,9 @@
 /**
  * Seeds one card of the project agent for each kind of evidence, on the seeded project of a verify
  * run: a chart, a fix (a prompt edit with its sandbox test), one run, more runs, an eval, an alert
- * proposal, a list of facts, only a reason, and only text. All synthetic. Prints one JSON line
+ * proposal, the alerts that real projects get (a rate that falls, with no reading, or with long words;
+ * a query with no chart), a change of the code with the run behind it, a decision with its facts, a list of facts,
+ * only a reason, and only text. All synthetic. Prints one JSON line
  * with the card ids by kind. Refuses a database that is not on this machine.
  *
  *   cd web && pnpm exec tsx ../.claude/skills/verify/seed-cards.mts <project-slug> [--clear] [kind ...]
@@ -16,7 +18,7 @@ import { promptVersions } from "@/lib/catalog/agent-config/schema";
 import { assertLocalDatabase } from "@/lib/console/seed/local-database";
 import { stableProjectId } from "@/lib/console/seed/replace-project";
 import type { AgentCardInput } from "@/lib/contracts/agent-cards";
-import { metricQuery } from "@/lib/contracts/query";
+import { metricQuery, QUERY_VERSION } from "@/lib/contracts/query";
 import { getDb } from "@/lib/platform/db/client";
 import { listTraces } from "@/lib/synthesis/traces/queries";
 import {
@@ -158,6 +160,84 @@ async function cardsOf(projectId: string): Promise<Record<string, Card>> {
         },
       },
     },
+    // A pass rate with no result yet, as most alerts of a new scorer: long words, and a chart too.
+    rate: {
+      kind: "proposal",
+      severity: "low",
+      title: "Watch the tone of kQ7mZx2LpV9rTb4W after its new greeting",
+      summary:
+        "The agent greets each person in a new way since Monday. The scorer reads the greeting and says if it is polite. No run has a result yet, so I cannot say how it goes. An alert tells you when fewer than 9 of 10 greetings pass.",
+      evidence: [
+        { label: "Greetings that the scorer read", value: "0" },
+        { label: "The change went live", value: "Monday" },
+      ],
+      visual: [{ type: "widget", definition: LATENCY }],
+      action: alertCall("The greeting of the night shift agent is polite", metricQuery("scorer_pass_rate", "rate"), "below", 0.9),
+    },
+    below: {
+      kind: "proposal",
+      severity: "low",
+      title: "Know when answers get too short",
+      summary: "A short answer often leaves a question open. I can watch the tokens of each answer.",
+      evidence: [],
+      action: alertCall("Short answers", metricQuery("tokens", "avg"), "below", 4_500),
+    },
+    failures: {
+      kind: "proposal",
+      severity: "medium",
+      title: "Tell you when runs fail",
+      summary: "No run failed this week, and nobody watches it. I can tell you when more than 5% of them fail.",
+      evidence: [],
+      action: alertCall("Failed runs", metricQuery("error_rate", "rate"), "above", 0.05),
+    },
+    query_alert: {
+      kind: "proposal",
+      severity: "low",
+      title: "A tool is slow three times in a row",
+      summary: "These three runs waited for the same tool. The alert counts such runs in one hour.",
+      evidence: [],
+      visual: [{ type: "traces", traceIds: slow.slice(0, 3).map((trace) => trace.traceId) }],
+      action: alertCall("Slow tool", COUNT, "above", 3),
+    },
+    number_alert: {
+      kind: "proposal",
+      severity: "low",
+      title: "Count the runs of each day",
+      summary: "A day with few runs can mean that the agent is not reachable.",
+      evidence: [],
+      visual: [{ type: "widget", definition: { title: "Runs", query: COUNT, chart: "number" } }],
+      action: alertCall("Few runs", COUNT, "below", 1),
+    },
+    many: {
+      kind: "notification",
+      severity: "low",
+      title: "Ten runs of this week",
+      summary: "I read them one by one. The long ones wait for a delivery date.",
+      evidence: [],
+      visual: [{ type: "traces", traceIds: traces.slice(0, 10).map((trace) => trace.traceId) }],
+    },
+    code: {
+      kind: "proposal",
+      severity: "medium",
+      title: "Stop asking the same tool again",
+      summary: "The tool timed out and the agent called it one more time. The change belongs in the code of the agent.",
+      evidence: [],
+      visual: [{ type: "traces", traceIds: [failed[0]?.traceId ?? ""] }],
+      action: { operationId: "code_agent_update", params: { codeAgentId: randomUUID(), changes: { name: "Site Copilot" } } },
+    },
+    question: {
+      kind: "proposal",
+      severity: "medium",
+      title: "Is a late delivery an issue?",
+      summary: "People ask for the date of a delivery that is late. The agent answers them well.",
+      evidence: [
+        { label: "Asks in 7 days", value: "18" },
+        { label: "Answered", value: "18" },
+        { label: "Asked again", value: "2" },
+        { label: "Gave a wrong date", value: "0" },
+      ],
+      action: { operationId: "set_issue_archived", params: { issueId: "late-delivery", archived: true } },
+    },
     facts: {
       kind: "notification",
       severity: "info",
@@ -186,6 +266,19 @@ async function cardsOf(projectId: string): Promise<Record<string, Card>> {
       title: "I read the runs of this week",
       summary: "Nothing new to decide. The agent answers as it did last week.",
       evidence: [],
+    },
+  };
+}
+
+/** An RQL text by hand: it gives one number, and no chart. */
+const COUNT = { version: QUERY_VERSION, kind: "sql", rqlVersion: 1, text: "select count(*) as traces from traces" } as const;
+
+function alertCall(name: string, query: object, operator: "above" | "below", threshold: number) {
+  return {
+    operationId: "change_alert",
+    params: {
+      action: "create",
+      alert: { name, query, operator, threshold, windowMinutes: 60, destinationIds: [] },
     },
   };
 }

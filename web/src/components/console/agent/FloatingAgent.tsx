@@ -48,6 +48,7 @@ import { AgentComposer, useIsMac, useModKey } from "./AgentComposer";
 import { AgentEdge } from "./AgentEdge";
 import { CardToast, ContextHint } from "./AgentEdgeNotes";
 import { AgentSmallChat } from "./AgentSmallChat";
+import { useCardLook, usePaperOf } from "./CardLook";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { useToastDock } from "./toast-dock";
 import { useEdgeNotes } from "./useEdgeNotes";
@@ -73,6 +74,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const modKey = useModKey();
   const pathname = usePathname();
   const asks = useAgentAsks();
+  const look = useCardLook();
+  const paperOf = usePaperOf();
   const root = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLButtonElement>(null);
   const view = asks?.state.view ?? "closed";
@@ -248,7 +251,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     replyTo: asks.replyTo
       ? {
           // The words of the card it answers.
-          topic: { ...cardTopic(asks.replyTo), label: topicWords(asks.replyTo)[0] },
+          topic: { ...cardTopic(asks.replyTo), label: topicWords(asks.replyTo, look)[0] },
+          paper: paperOf(asks.replyTo),
           title: asks.replyTo.title,
         }
       : null,
@@ -506,6 +510,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             <CardToast
               ref={notes.toast.ref}
               card={notes.toast.title}
+              paper={notes.toast.paper}
               heading={notes.toast.heading}
               modKey={modKey}
               onOpen={() => {

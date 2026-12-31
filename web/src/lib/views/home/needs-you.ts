@@ -51,6 +51,8 @@ export type NeedsYouSetup = {
   step: string;
   /** The line over the title. */
   topic: string[];
+  /** The project has its first run: each surface draws the card for the day, not for the night. */
+  hasRun: boolean;
   /** Its place among the setup's cards; absent on a card that is not in the count. */
   progress?: {
     index: number;

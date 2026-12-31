@@ -7,6 +7,7 @@ import type { CardTopic } from "@/lib/views/home/card-topic";
 import { cardTopic } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { TOPIC_TINT, TopicTag } from "./AgentCardTopic";
+import { useCardLook, usePaperOf } from "./CardLook";
 
 /**
  * What the agent works on in the background, in the Overview's panel: a tray that belongs to the
@@ -41,6 +42,7 @@ export const MINI_CARD_ROW = "flex h-9 min-w-0 items-center gap-2 pr-3.5 pl-2.5"
 
 /** A question asked in the background: no card, so no topic of its own. */
 const QUESTION: CardTopic = { id: "answer", label: "Question", icon: "message", tone: "accent" };
+const QUESTION_PAPER = "cream";
 
 export function AgentWorkingArea({
   items,
@@ -107,9 +109,14 @@ export function AgentWorkingArea({
 
 /** What a mini card says: the card's tag and title, then the first words of the reply. */
 export function MiniCardContent({ card, text }: { card: NeedsYouCard | null; text: string }) {
+  const deck = useCardLook() === "deck";
+  const paperOf = usePaperOf();
   return (
     <>
-      <TopicTag topic={card ? cardTopic(card) : QUESTION} />
+      <TopicTag
+        topic={card ? cardTopic(card) : QUESTION}
+        paper={card ? paperOf(card) : deck ? QUESTION_PAPER : undefined}
+      />
       {card ? (
         <span className="max-w-64 min-w-0 truncate text-ui font-medium text-fg" data-mini-title>
           {card.title}

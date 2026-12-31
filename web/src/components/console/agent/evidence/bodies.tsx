@@ -3,11 +3,8 @@
 import { cn } from "@ratel/design-system/cn";
 import { Check, CircleAlert } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { MetricChart } from "@/components/console/dashboards/MetricChart";
 import { WidgetBody } from "@/components/console/dashboards/WidgetBody";
-import { Trend } from "@/components/console/health/primitives/Sparkline";
-import { KIND_DOT } from "@/components/console/traces/kind";
 import { niceCeil } from "@/lib/platform/chart";
 import { getMetric } from "@/lib/synthesis/metrics/catalog";
 import { formatDuration, formatMoney } from "@/lib/synthesis/traces/v2/format";
@@ -17,24 +14,27 @@ import {
   formatMetric,
   isEmptyResult,
 } from "@/lib/views/dashboards/chart-model";
-import { rangeWindow } from "@/lib/views/dashboards/links";
-import { formAsMetric } from "@/lib/views/dashboards/sql-chart";
 import { aggregationLabel } from "@/lib/views/dashboards/widget";
-import type { CardEvidenceData, EvidenceRun, EvidenceStep } from "@/lib/views/home/card-evidence";
+import type { CardEvidenceData, EvidenceRun } from "@/lib/views/home/card-evidence";
+import { overTime } from "@/lib/views/home/pictures/choose";
 import { traceHref } from "@/lib/views/scorers/paths";
-import { ChangedLines, EVIDENCE_HEIGHT, PreviewLine } from "./parts";
+import { useCardLook } from "../CardLook";
+import { Bar, ChangedLines, PreviewLine } from "./parts";
+import { PlainEval, PlainPreview } from "./plain";
 
 /**
  * The evidence that is read from the project, as a card draws it: one clear picture on the card's
- * own surface, with no frame around it. Each body has the height of its skeleton
- * (`EVIDENCE_HEIGHT`), so nothing moves when it lands.
+ * own surface, with no frame around it. Each body fills the room of its skeleton
+ * (`useEvidenceRoom`), so nothing moves when it lands.
  */
 
 const RUNS_SHOWN = 5;
+const SCORERS_SHOWN = 4;
 
 type Data<K extends CardEvidenceData["kind"]> = Extract<CardEvidenceData, { kind: K }>;
 
 export function EvidenceBody({ projectId, data }: { projectId: string; data: CardEvidenceData }) {
+  const plain = useCardLook() === "plain";
   switch (data.kind) {
     case "chart":
       return <ChartBody projectId={projectId} data={data} />;
@@ -45,64 +45,22 @@ export function EvidenceBody({ projectId, data }: { projectId: string; data: Car
     case "runs":
       return <RunsBody projectId={projectId} runs={data.runs} />;
     case "eval":
-      return <EvalBody data={data} />;
+      return plain ? <PlainEval data={data} /> : <EvalBody data={data} />;
     case "fix":
       return <ChangedLines change={data} />;
   }
 }
 
-/** The same evidence as one small line, for a card in one column: a label, a figure, a picture. */
+/** Evidence with no picture on the card as one small line, for a card in one column. */
 export function EvidencePreview({ data }: { data: CardEvidenceData }) {
+  const plain = useCardLook() === "plain";
+  if (plain) return <PlainPreview data={data} />;
   switch (data.kind) {
-    case "chart": {
-      const values = trendOf(data);
-      return (
-        <PreviewLine label={data.widget.title || "Last 7 days"} wide>
-          {values ? (
-            <Trend
-              data={values}
-              // From zero, and a day with no reading is a gap: never a zero.
-              domain={{ min: 0, max: Math.max(...values.map((value) => value ?? 0)) }}
-              accent="var(--ds-chart-1)"
-              height={32}
-            />
-          ) : (
-            <p className="text-ui text-fg-muted">Open it to see the numbers.</p>
-          )}
-        </PreviewLine>
-      );
-    }
-    case "alert":
-      return <PreviewLine label="The rule" text={data.rule} />;
-    case "run":
-      return (
-        <PreviewLine label="The run" figure={formatDuration(data.run.durationMs)}>
-          <div aria-hidden className="flex flex-col gap-1">
-            {data.steps.slice(0, 4).map((step) => (
-              <Bar key={step.id} step={step} className="h-1.5" />
-            ))}
-          </div>
-        </PreviewLine>
-      );
-    case "runs": {
-      const failed = data.runs.filter((run) => run.failed).length;
+    case "chart":
       return (
         <PreviewLine
-          label={failed > 0 ? `${failed} of them failed` : "None of them failed"}
-          figure={`${data.runs.length} ${data.runs.length === 1 ? "run" : "runs"}`}
-        />
-      );
-    }
-    case "eval":
-      return (
-        <PreviewLine
-          label={passedOf(data)}
-          figure={
-            <>
-              {data.counts.pass}
-              <Total>{totalOf(data)}</Total>
-            </>
-          }
+          label={data.widget.title || "Last 7 days"}
+          text="Open it to see the numbers."
         />
       );
     case "fix":
@@ -112,6 +70,8 @@ export function EvidencePreview({ data }: { data: CardEvidenceData }) {
           text={data.lines?.find(({ type }) => type === "add")?.text ?? data.changes[0] ?? ""}
         />
       );
+    default:
+      return null;
   }
 }
 
@@ -119,7 +79,7 @@ export function EvidencePreview({ data }: { data: CardEvidenceData }) {
 function ChartBody({ projectId, data }: { projectId: string; data: Data<"chart"> }) {
   const latest = latestOf(data);
   return (
-    <div className={cn("flex flex-col gap-3 [&_.bg-app]:bg-raised", EVIDENCE_HEIGHT)}>
+    <div className="h-full flex flex-col gap-3 [&_.bg-app]:bg-raised">
       {latest ? (
         <p className="flex shrink-0 items-baseline gap-3">
           <span className="numeral text-fg">{latest.value}</span>
@@ -143,18 +103,21 @@ function ChartBody({ projectId, data }: { projectId: string; data: Data<"chart">
 /** What the alert watches, as a sentence, over its metric with the threshold as a line. */
 function AlertBody({ data }: { data: Data<"alert"> }) {
   const { chart, rule, threshold } = data;
+  const plain = useCardLook() === "plain";
   const [first] = chart?.form.measures ?? [];
-  const drawn = chart && first && !isEmptyResult(chart.result) ? { chart, first } : null;
+  const drawn = chart && first && !isEmptyResult(chart.result) ? { chart } : null;
   return (
-    <div className={cn("flex flex-col justify-center gap-4", EVIDENCE_HEIGHT)}>
-      <p className="text-[17px] leading-6 text-pretty text-fg">{rule}</p>
+    <div className="flex h-full flex-col gap-4">
+      <p className={cn("text-[17px] leading-6 text-pretty text-fg", !plain && "pt-1")}>{rule}</p>
       {drawn ? (
         // The chart's labels stand on the page's ground: here, on the card's.
         <div className="min-h-0 flex-1 [&_.bg-app]:bg-raised">
           <ThresholdChart chart={drawn.chart} threshold={threshold} />
         </div>
       ) : chart ? (
-        <p className="text-ui text-fg-subtle">No data for it in the last 7 days.</p>
+        <p className={cn("text-ui text-fg-subtle", !plain && "-mt-2")}>
+          No data for it in the last 7 days.
+        </p>
       ) : null}
     </div>
   );
@@ -189,7 +152,7 @@ function RunBody({ data }: { data: Data<"run"> }) {
   const { run, steps, slowest } = data;
   const share = slowest && run.durationMs > 0 ? slowest.durationMs / run.durationMs : 0;
   return (
-    <div className={cn("flex flex-col justify-center gap-4", EVIDENCE_HEIGHT)}>
+    <div className="flex h-full flex-col gap-4">
       <div className="flex flex-wrap items-end gap-x-4 gap-y-1">
         <p className="numeral text-fg">{formatDuration(run.durationMs)}</p>
         {slowest && share > 0 && share <= 1 ? (
@@ -227,7 +190,7 @@ function RunBody({ data }: { data: Data<"run"> }) {
 
 function RunsBody({ projectId, runs }: { projectId: string; runs: readonly EvidenceRun[] }) {
   return (
-    <div className={cn("flex flex-col justify-center", EVIDENCE_HEIGHT)}>
+    <div className="flex h-full flex-col">
       <ul aria-label="Runs" className="flex flex-col divide-y divide-line">
         {runs.slice(0, RUNS_SHOWN).map((run) => (
           <li key={run.traceId}>
@@ -256,37 +219,41 @@ function RunsBody({ projectId, runs }: { projectId: string; runs: readonly Evide
   );
 }
 
+/** What each scorer said of the cases. How many of them pass is the picture of the message. */
 function EvalBody({ data }: { data: Data<"eval"> }) {
-  const total = totalOf(data);
-  const { pass, invalid } = data.counts;
+  const { pass, fail, invalid } = data.counts;
+  const total = pass + fail;
+  const shown = data.scorers.slice(0, SCORERS_SHOWN);
   return (
-    <div className={cn("flex flex-col justify-center gap-5", EVIDENCE_HEIGHT)}>
-      <div className="flex flex-col gap-2.5">
-        <p className="text-xs text-fg-subtle">
-          {passedOf(data)}
+    <div className="flex h-full flex-col gap-5">
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-4 text-ui">
+        <p className="text-fg-subtle">
+          {total} {data.unit}
+          {total === 1 ? "" : "s"}
           {data.running ? " so far" : ""}
+          {invalid > 0 ? `, ${invalid} more gave no valid result` : ""}
         </p>
-        <p className="numeral-lg text-fg">
-          {pass}
-          <Total>{total}</Total>
+        <p className="font-medium text-fg tabular-nums">
+          {pass} passed, {fail} failed
         </p>
-        <span aria-hidden className="flex h-1.5 overflow-clip rounded-full bg-mark-track">
-          <span
-            className="rounded-full bg-success"
-            style={{ width: `${total > 0 ? (pass / total) * 100 : 0}%` }}
-          />
-        </span>
-        {invalid > 0 ? (
-          <p className="text-xs text-fg-subtle">{invalid} more gave no valid result</p>
-        ) : null}
       </div>
-      {data.scorers.length > 0 ? (
-        <ul aria-label="Scorers" className="flex flex-col divide-y divide-line">
-          {data.scorers.slice(0, invalid > 0 ? 2 : 3).map((scorer) => (
-            <li key={scorer.name} className="flex h-9 items-center gap-3 text-ui">
-              <span className="min-w-0 flex-1 truncate text-fg-muted">{scorer.name}</span>
-              <span className="shrink-0 text-fg tabular-nums">
-                {scorer.rated > 0 ? `${scorer.pass} of ${scorer.rated}` : "Not scored"}
+      {shown.length > 0 ? (
+        <ul aria-label="Scorers" className="flex flex-col gap-5">
+          {shown.map((scorer) => (
+            <li key={scorer.name} className="flex flex-col gap-2">
+              <span className="flex items-center gap-3 text-ui">
+                <span className="min-w-0 flex-1 truncate text-fg">{scorer.name}</span>
+                <span className="shrink-0 text-fg-muted tabular-nums">
+                  {scorer.rated > 0 ? `${scorer.pass} of ${scorer.rated}` : "Not scored"}
+                </span>
+              </span>
+              <span aria-hidden className="flex h-1.5 overflow-clip rounded-full bg-mark-track">
+                <span
+                  className="rounded-full bg-success"
+                  style={{
+                    width: `${scorer.rated > 0 ? (scorer.pass / scorer.rated) * 100 : 0}%`,
+                  }}
+                />
               </span>
             </li>
           ))}
@@ -318,41 +285,6 @@ function RunState({ run, className }: { run: EvidenceRun; className?: string }) 
   );
 }
 
-function Bar({ step, className }: { step: EvidenceStep; className?: string }) {
-  const left = Math.min(100, Math.max(0, step.offsetRatio * 100));
-  const width = Math.min(100 - left, Math.max(0, step.durationRatio * 100));
-  return (
-    <span aria-hidden className={cn("relative block rounded-[2px] bg-mark-track/50", className)}>
-      <span
-        className={cn(
-          "absolute inset-y-0 rounded-[2px]",
-          step.failed ? "bg-danger" : KIND_DOT[step.kind],
-        )}
-        style={{ left: `${left}%`, width: `max(3px, ${width}%)` }}
-      />
-    </span>
-  );
-}
-
-function Total({ children }: { children: ReactNode }) {
-  return <span className="font-sans text-sm text-fg-subtle"> / {children}</span>;
-}
-
-function totalOf({ counts }: Data<"eval">): number {
-  return counts.pass + counts.fail;
-}
-
-/** What the counts are of: an eval can try each case more than once. */
-function passedOf({ unit }: Data<"eval">): string {
-  return unit === "trial" ? "Trials passed" : "Cases passed";
-}
-
-/** The first series of a chart over time, for the small picture; null for any other chart. */
-function trendOf(data: Data<"chart">): (number | null)[] | null {
-  const values = overTime(data)?.result.series[0]?.values ?? [];
-  return values.length > 1 && values.some((value) => (value ?? 0) > 0) ? values : null;
-}
-
 /** The last reading of a chart with one line, and its day; null for any other chart. */
 function latestOf(data: Data<"chart">): { value: string; when: string } | null {
   const drawn = overTime(data);
@@ -363,14 +295,4 @@ function latestOf(data: Data<"chart">): { value: string; when: string } | null {
   const [value, start] = [values[index], result.buckets[index]];
   if (value === undefined || !start) return null;
   return { value: formatMetric(value, unit), when: bucketName(start, result.bucket) };
-}
-
-/** A line or bar chart of one measure as its series over time. */
-function overTime({ widget, result, range }: Data<"chart">) {
-  const { query, chart } = widget;
-  if (chart !== "line" && chart !== "bar") return null;
-  if (result.kind !== "sql" || query.kind !== "sql" || !query.form) return null;
-  const unit = getMetric(query.form.measures[0].measure)?.unit;
-  if (!unit) return null;
-  return { unit, result: formAsMetric(result, query.form, chart, rangeWindow(range)) };
 }

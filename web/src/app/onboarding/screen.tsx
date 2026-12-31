@@ -1,10 +1,12 @@
 import { BadgerMark } from "@ratel/design-system/badger-mark";
 import type { ComponentProps, ReactElement } from "react";
+import { CardLookProvider } from "@/components/console/agent/CardLook";
 import { OnboardingBackground } from "@/components/console/onboarding/OnboardingBackground";
 import { EditionCard } from "@/components/console/onboarding/setup/EditionCard";
 import { setupCardId } from "@/lib/agents/cards/setup";
 import { composition } from "@/lib/composition";
 import type { SetupStep } from "@/lib/console/onboarding/plan/setup";
+import type { CardLook } from "@/lib/contracts/card-look";
 import { WelcomeCard } from "./WelcomeCard";
 
 /**
@@ -17,6 +19,7 @@ export async function onboardingScreen({
   place,
   total,
   organization,
+  look,
   ...form
 }: {
   step: SetupStep;
@@ -25,6 +28,8 @@ export async function onboardingScreen({
   total: number;
   organization: NonNullable<ComponentProps<typeof WelcomeCard>["organization"]>;
   workspaceName: string | null;
+  /** The look of the cards; `plain` when absent. */
+  look?: CardLook;
 }): Promise<ReactElement> {
   const ui = await composition.ui?.();
   const ConsoleAccessGate = ui?.ConsoleAccessGate;
@@ -39,40 +44,42 @@ export async function onboardingScreen({
         Ratel
       </p>
       <div className="relative flex w-full flex-1 flex-col justify-center px-4 py-8 sm:px-8">
-        {step.edition ? (
-          <div className="mx-auto w-full max-w-[1120px]">
-            <EditionCard
-              parts={ui?.OnboardingCards?.[step.id]}
-              props={{
-                stepId: step.id,
-                place: "before",
-                organization: { id, slug },
-                project: null,
-                hasRun: false,
-              }}
-              card={{
-                step: step.id,
-                cardId: setupCardId(step.id),
-                words: step.words,
-                covers: step.covers,
-                place,
-                total,
-                mood: "night",
-              }}
+        <CardLookProvider look={look}>
+          {step.edition ? (
+            <div className="mx-auto w-full max-w-[1120px]">
+              <EditionCard
+                parts={ui?.OnboardingCards?.[step.id]}
+                props={{
+                  stepId: step.id,
+                  place: "before",
+                  organization: { id, slug },
+                  project: null,
+                  hasRun: false,
+                }}
+                card={{
+                  step: step.id,
+                  cardId: setupCardId(step.id),
+                  words: step.words,
+                  covers: step.covers,
+                  place,
+                  total,
+                  mood: "night",
+                }}
+              />
+            </div>
+          ) : (
+            <WelcomeCard
+              {...form}
+              words={step.words}
+              organization={organization}
+              fields={
+                Fields ? (
+                  <Fields organization={{ id, slug, name }} firstProject={isFirstProject} />
+                ) : undefined
+              }
             />
-          </div>
-        ) : (
-          <WelcomeCard
-            {...form}
-            words={step.words}
-            organization={organization}
-            fields={
-              Fields ? (
-                <Fields organization={{ id, slug, name }} firstProject={isFirstProject} />
-              ) : undefined
-            }
-          />
-        )}
+          )}
+        </CardLookProvider>
       </div>
     </main>
   );

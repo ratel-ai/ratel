@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { CardLook } from "@/lib/contracts/card-look";
 import { acceptLine, type CardEvidenceInput, cardEvidence, runSteps } from "./card-evidence";
 
 const card = (over: Partial<CardEvidenceInput> = {}): CardEvidenceInput => ({
@@ -42,6 +43,28 @@ test("the first thing of the order is the body, whatever order the card holds th
     });
     assert.equal(cardEvidence(input)?.body.kind, body);
   });
+});
+
+test("in the deck an alert whose query can give a chart shows its rule first, else it keeps its place", () => {
+  const measures = [{ measure: "scorer_pass_rate", aggregation: "avg" }];
+  const body = (query: unknown, look: CardLook = "deck") =>
+    cardEvidence(
+      card({
+        kind: "proposal",
+        visual: [WIDGET, { type: "traces", traceIds: ["t1", "t2"] }] as never,
+        action: {
+          operationId: "change_alert",
+          params: { action: "create", alert: { name: "Polite", query } },
+        },
+      }),
+      { look },
+    )?.body.kind;
+  assert.equal(body({ kind: "metric", measures }), "alert");
+  assert.equal(body({ kind: "metric", measures }, "plain"), "chart");
+  assert.equal(body({ kind: "sql", text: "select 1", form: { measures } }), "alert");
+  // A text with no form gives one number, not a chart; and a change can leave the query out.
+  assert.equal(body({ kind: "sql", text: "select 1" }), "chart");
+  assert.equal(body(undefined), "chart");
 });
 
 test("a card with only text has no evidence", () => {

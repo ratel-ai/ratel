@@ -3,6 +3,7 @@
 import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
 import { Kbd } from "@ratel/design-system/kbd";
+import type { Paper } from "@ratel/design-system/paper";
 import { Spinner } from "@ratel/design-system/spinner";
 import { Activity, ArrowUp, CalendarClock, Inbox, type LucideIcon, Wrench, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -12,7 +13,7 @@ import type { CardTopic } from "@/lib/views/home/card-topic";
 import { TopicTag } from "./AgentCardTopic";
 
 /** The card the text box answers: its topic's tag and its title, shown above the text. */
-export type ReplyLink = { topic: CardTopic; title: string };
+export type ReplyLink = { topic: CardTopic; paper?: Paper; title: string };
 
 /** A prompt the composer offers on an empty thread: a short title and the question it sends. */
 export type SuggestedPrompt = { title: string; prompt: string; icon: LucideIcon };
@@ -151,7 +152,7 @@ export function AgentComposer({
         {linked ? (
           <p className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted" data-reply-link>
             <span className="shrink-0">{replyLabel}</span>
-            <TopicTag topic={linked.topic} />
+            <TopicTag topic={linked.topic} paper={linked.paper} />
             <span className="min-w-0 truncate font-medium text-fg" title={linked.title}>
               {linked.title}
             </span>

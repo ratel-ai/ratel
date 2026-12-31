@@ -429,7 +429,10 @@ test("a cards block shows the open cards that ask for the person, and names the 
     card("c5", "open", "Add a cost widget", ["accept", "reject"]),
   ];
   const { seen, make } = server({
-    list_agent_cards: () => ({ data: { count: cards.length, cards } }),
+    list_agent_cards: () => ({
+      data: { count: cards.length, cards },
+      view: { look: "deck" },
+    }),
   });
   const result = await show(make, { blocks: [{ kind: "cards", limit: 2 }] });
   assert.equal(result.isError, undefined, JSON.stringify(result.structuredContent));
@@ -444,6 +447,7 @@ test("a cards block shows the open cards that ask for the person, and names the 
     ["c1", "c3"],
   );
   assert.equal(block.more, 2);
+  assert.equal(block.look, "deck", "the view draws the cards in the look of the console");
   assert.equal(block.href, `/project/${PROJECT}`);
   assert.match(
     JSON.parse(result.content[0].text).data.summary,

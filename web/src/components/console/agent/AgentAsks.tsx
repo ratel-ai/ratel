@@ -32,6 +32,7 @@ import { readStoredFlag, writeStoredFlag } from "@/components/console/health/use
 import type { ApprovalDto, MessageDto } from "@/lib/agents/threads/dto";
 import { failureWords, refusedAsk } from "@/lib/agents/threads/refused-ask";
 import { backgroundRead, orUnreachable, UNREACHABLE } from "@/lib/console/background-read";
+import type { CardLook } from "@/lib/contracts/card-look";
 import { type ConsoleHookOrganization, runConsoleHook } from "@/lib/contracts/console-hooks";
 import { tuckedKey } from "@/lib/views/agent-widget/edge";
 import {
@@ -47,6 +48,7 @@ import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { createDismissQueue, type DismissSnapshot } from "@/lib/views/home/pending-dismiss";
 import { AgentCardMinimize, type CardMinimizePath, workSpot } from "./AgentCardMinimize";
 import type { WorkItem } from "./AgentWorkingArea";
+import { CardLookProvider } from "./CardLook";
 import { CardEvidenceProvider } from "./evidence/reader";
 import type { CardActInput, CardActResult, CardDismissAction } from "./NeedsYouCards";
 import { useAgentPageContext, usePageCommandRunner } from "./PageContext";
@@ -88,6 +90,8 @@ export type AgentAsks = {
   waiting: NeedsYouCard[];
   /** The cards were read once: before, the page shows what the server read. */
   loaded: boolean;
+  /** The look of the cards, which comes with them. */
+  look: CardLook;
   sending: boolean;
   error: string | null;
   /**
@@ -205,18 +209,20 @@ export function AgentAsksProvider({
   const [value, setValue] = useState<AgentAsks | null>(null);
   return (
     <Context.Provider value={enabled ? value : null}>
-      <CardEvidenceProvider projectId={projectId}>{children}</CardEvidenceProvider>
-      {enabled ? (
-        <AgentAsksEngine
-          // Another project or member: its own cards, work and dismissals, from the start.
-          key={`${projectId}:${userId ?? ""}`}
-          projectId={projectId}
-          userId={userId}
-          authorId={authorId}
-          organization={organization}
-          onValue={setValue}
-        />
-      ) : null}
+      <CardLookProvider look={value?.look}>
+        <CardEvidenceProvider projectId={projectId}>{children}</CardEvidenceProvider>
+        {enabled ? (
+          <AgentAsksEngine
+            // Another project or member: its own cards, work and dismissals, from the start.
+            key={`${projectId}:${userId ?? ""}`}
+            projectId={projectId}
+            userId={userId}
+            authorId={authorId}
+            organization={organization}
+            onValue={setValue}
+          />
+        ) : null}
+      </CardLookProvider>
     </Context.Provider>
   );
 }
@@ -242,6 +248,7 @@ function AgentAsksEngine({
   useTuckedPreference(tuckedKey(userId), state.tucked, dispatch);
   const [session, setSession] = useState<SessionThread | null>(null);
   const [cards, setCards] = useState<NeedsYouCard[] | null>(null);
+  const [look, setLook] = useState<CardLook>("plain");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dismissal, setDismissal] = useState(NO_DISMISSAL);
@@ -258,6 +265,8 @@ function AgentAsksEngine({
     const listed = await backgroundRead(() => listAgentCardsAction({ projectId }));
     if (!listed?.ok) return [];
     setCards(listed.cards);
+    // One failed read of the switch does not change the look of a page that is open.
+    setLook((now) => (now === "deck" ? now : listed.look));
     return listed.cards;
   }, [projectId]);
   const organizationId = organization?.id;
@@ -677,6 +686,7 @@ function AgentAsksEngine({
       dispatch,
       waiting,
       loaded: cards !== null,
+      look,
       sending,
       error,
       ask,
@@ -706,6 +716,7 @@ function AgentAsksEngine({
       state,
       waiting,
       cards,
+      look,
       sending,
       error,
       ask,

@@ -43,12 +43,14 @@ import { agentModelConfig } from "@/lib/agents/config";
 import { budgetMeter } from "@/lib/agents/usage/meter";
 import { composition } from "@/lib/composition";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
+import type { CardLook } from "@/lib/contracts/card-look";
 import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
 import { timed } from "@/lib/contracts/timing-spans";
 import { getDb } from "@/lib/platform/db/client";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
+import { memberCardLook } from "@/lib/views/home/card-look-gate";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import { hasModelCall } from "@/lib/views/home/first-data";
 import {
@@ -280,6 +282,7 @@ async function readAgentPanel({
       setupOver={setup?.over ?? false}
       unread={setup === null}
       recent={recent}
+      look={loaded.look}
       notice={agentBudgetNotice(loaded.limit, Upsell, organizationId)}
     />
   );
@@ -395,7 +398,7 @@ async function spansCarryNoModelCall(
 
 /**
  * The project agent on the Overview for the signed-in member: their cards and their limit state
- * (the Free budget). Undefined when they are not a member of the project.
+ * (the Free budget), with the look of the cards. Undefined when they are not a member of the project.
  */
 async function agentOnOverview(
   projectId: string,
@@ -404,6 +407,7 @@ async function agentOnOverview(
   | {
       load: NeedsYouLoader;
       limit: AgentBudgetAnswer;
+      look: CardLook;
       recent: () => Promise<RecentWorkRow[]>;
     }
   | undefined
@@ -411,10 +415,15 @@ async function agentOnOverview(
   const scope = await findProjectScope(projectId);
   if (!scope) return undefined;
   const actor = scope.user.externalId;
-  const limit = await checkAgentBudget({ organizationId: scope.organization.id, userId: actor });
+  const organizationId = scope.organization.id;
+  const [limit, look] = await Promise.all([
+    checkAgentBudget({ organizationId, userId: actor }),
+    memberCardLook(projectId, scope),
+  ]);
   const store = createDrizzleCardStore(getDb());
   return {
     limit,
+    look,
     // What the agent's cards came to lately: the finished ones the member can see.
     recent: async () =>
       recentWork(

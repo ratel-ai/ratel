@@ -1,3 +1,4 @@
+import type { Paper } from "@ratel/design-system/paper";
 import { type ReactNode, Suspense } from "react";
 import { ApiKeyCta } from "@/components/console/settings/ApiKeyCta";
 import { setupCardId } from "@/lib/agents/cards/setup";
@@ -18,6 +19,7 @@ import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
 import { secretBoxConfigured } from "@/lib/platform/secret-box";
 import { windowOptionsForPlan } from "@/lib/readings/trace-signals/view";
+import { setupPaper } from "@/lib/views/home/card-paper";
 import { readFirstData } from "@/lib/views/home/first-data";
 import {
   gitHubAppReady,
@@ -30,7 +32,7 @@ import { EditionCard } from "./EditionCard";
 import { type FirstRun, FirstRunCard } from "./FirstRunCard";
 import { GitHubCard, type GitHubSetup } from "./GitHubCard";
 import { HelpPair } from "./HelpPair";
-import type { SetupCardView } from "./SetupCardFrame";
+import { SetupCardFace, type SetupCardView } from "./SetupCardFrame";
 import { TracesCard } from "./TracesCard";
 import { WatchCard, type WatchSetup, type WatchTarget } from "./WatchCard";
 
@@ -38,8 +40,12 @@ import { WatchCard, type WatchSetup, type WatchTarget } from "./WatchCard";
 export type SetupNode = {
   id: string;
   node: ReactNode;
+  /** What shows of it while it comes up from the pile. */
+  face: ReactNode;
   /** It has evidence, so it is as wide as the page. */
   wide: boolean;
+  /** Of its message, and of its edge in the pile. */
+  paper: Paper;
 };
 
 /**
@@ -84,7 +90,7 @@ async function coreNode(
 ): Promise<SetupNode> {
   const projectId = scope.project.id;
   const at = { projectId, card };
-  const node = (node: ReactNode, wide = true): SetupNode => ({ id: card.cardId, node, wide });
+  const node = (node: ReactNode, wide = true) => nodeOf(card, node, wide);
   const end = {
     projectName: scope.project.name,
     last: !setup.unread && setup.cards.every(({ id, state }) => id === step.id || state !== "todo"),
@@ -164,10 +170,20 @@ function editionNode(
     project: { id: project.id, name: project.name },
     hasRun: setup.hasRun,
   };
+  return nodeOf(
+    card,
+    <EditionCard parts={parts} props={props} card={card} help={help} />,
+    Boolean(parts?.Evidence),
+  );
+}
+
+function nodeOf(card: SetupCardView, node: ReactNode, wide: boolean): SetupNode {
   return {
     id: card.cardId,
-    node: <EditionCard parts={parts} props={props} card={card} help={help} />,
-    wide: Boolean(parts?.Evidence),
+    node,
+    face: <SetupCardFace card={card} wide={wide} />,
+    wide,
+    paper: setupPaper(card.mood),
   };
 }
 

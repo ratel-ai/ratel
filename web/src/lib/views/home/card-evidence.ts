@@ -1,3 +1,4 @@
+import type { CardLook } from "@/lib/contracts/card-look";
 import type { MetricForm } from "@/lib/contracts/query";
 import type { MetricResult } from "@/lib/synthesis/metrics/query";
 import type { StepKind } from "@/lib/synthesis/traces/v2/span-kind";
@@ -126,9 +127,16 @@ const RULES = new Set(["change_scorer", "change_dashboard"]);
 
 export function cardEvidence(
   card: CardEvidenceInput,
-  { read = "wanted" }: { read?: "wanted" | "failed" } = {},
+  {
+    read = "wanted",
+    look = "plain",
+  }: {
+    read?: "wanted" | "failed";
+    /** In the `deck`, an alert whose query can give a chart comes before all the others. */
+    look?: CardLook;
+  } = {},
 ): EvidencePlan | null {
-  const wanted = readBody(card);
+  const wanted = readBody(card, look);
   if (wanted && read === "wanted") return plan(card, wanted.body, wanted.title, true);
   if (card.action && RULES.has(card.action.operationId)) return change(card, card.action);
   if (card.evidence.length > 0) return plan(card, { kind: "facts" }, "What I found");
@@ -177,7 +185,41 @@ export function runSteps(
   };
 }
 
-function readBody(card: CardEvidenceInput): { body: EvidenceBody; title: string } | null {
+/** The selection of the metric form in a query that a card holds; null for a text alone. */
+export function formOf(query: unknown): { measures: unknown[]; dimensions: unknown[] } | null {
+  const form = isRecord(query) ? (query.kind === "metric" ? query : query.form) : null;
+  if (!isRecord(form) || !Array.isArray(form.measures)) return null;
+  const { measures, dimensions } = form;
+  return { measures, dimensions: Array.isArray(dimensions) ? dimensions : [] };
+}
+
+/** What an alert's call watches, as the card holds it: the measure of its query, and its limit. */
+export function alertOf({ action }: Pick<CardEvidenceInput, "action">): {
+  name: string | null;
+  /** Null for a query with no selection of the metric form: it gives one number, and no chart. */
+  measure: string | null;
+  threshold: number | null;
+  below: boolean;
+} | null {
+  // An alert that goes away has no rule to show.
+  if (action?.operationId !== "change_alert" || !isRecord(action.params.alert)) return null;
+  const { name, query, threshold, operator } = action.params.alert;
+  const [first] = formOf(query)?.measures ?? [];
+  return {
+    name: typeof name === "string" && name ? name : null,
+    measure: isRecord(first) && typeof first.measure === "string" ? first.measure : null,
+    threshold: typeof threshold === "number" ? threshold : null,
+    below: operator === "below",
+  };
+}
+
+function readBody(
+  card: CardEvidenceInput,
+  look: CardLook,
+): { body: EvidenceBody; title: string } | null {
+  const alert = alertOf(card);
+  const rule = { body: { kind: "alert" }, title: alert?.name ?? "Alert" } as const;
+  if (look === "deck" && alert?.measure) return rule;
   const of = <T extends NonNullable<NeedsYouCard["visual"]>[number]["type"]>(type: T) =>
     card.visual?.find(
       (item): item is Extract<NonNullable<NeedsYouCard["visual"]>[number], { type: T }> =>
@@ -205,12 +247,7 @@ function readBody(card: CardEvidenceInput): { body: EvidenceBody; title: string 
       title: "Eval result",
     };
   }
-  // An alert that goes away has no rule to show.
-  if (card.action?.operationId === "change_alert" && isRecord(card.action.params.alert)) {
-    const { name } = card.action.params.alert;
-    return { body: { kind: "alert" }, title: typeof name === "string" && name ? name : "Alert" };
-  }
-  return null;
+  return alert ? rule : null;
 }
 
 function change(card: CardEvidenceInput, action: NonNullable<CardEvidenceInput["action"]>) {
