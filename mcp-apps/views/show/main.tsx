@@ -11,6 +11,9 @@
  * Each card can be pinned in the side panel (Pin, MCP fullscreen). Pinned, it reads the
  * app-only stage_get (useStagePoll) and morphs when a later show changed it. A show that went to the pinned card draws one line in the chat that points to it.
  */
+import "@ratel/design-system/deck-card.css";
+import "@/components/console/agent/hud/hud-pile.css";
+import "@/components/console/agent/hud/hud-card.css";
 import { StatusDot } from "@ratel/design-system/badge";
 import { Button } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
@@ -1274,31 +1277,52 @@ function Cards({
     return { ok: true, card: next };
   }
   // The Overview's deck: the open card in front, the others behind it, its own empty state.
+  const inline = ratel.displayMode === "inline";
+  // In the look `deck` a view has the card of the floating agent at each size, and inline its pile
+  // too: the arrows are in the card, which is short, so its actions fit the frame.
+  const isDeck = block.look === "deck";
+  // The foot of the frame says it (`waitsBeside`).
+  const isInFoot = inline && Boolean(heading) && waitsBeside(block) !== "";
   return (
     <CardLookProvider look={block.look}>
-      <NeedsYouCards
-        projectId={projectId}
-        cards={cards}
-        onAct={act}
-        emptyDescription="Ratel's agent puts what it proposes and finds here."
-        title={heading || undefined}
-        // Inline the frame is short: the compact card keeps its actions in view.
-        size={ratel.displayMode === "inline" ? "compact" : "large"}
-        footer={
-          block.more > 0 || block.setup ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {block.setup ? <SetupStep setup={block.setup} open={ratel.openInConsole} /> : null}
-              {block.more > 0 ? (
-                <Button variant="ghost" size="sm" onClick={() => ratel.openInConsole(block.href)}>
-                  {block.more} more in Ratel
-                </Button>
-              ) : null}
-            </div>
-          ) : undefined
-        }
-      />
+      <div data-short-cards={isDeck && inline ? "" : undefined}>
+        <NeedsYouCards
+          bare={isDeck && inline}
+          projectId={projectId}
+          cards={cards}
+          onAct={act}
+          emptyDescription="Ratel's agent puts what it proposes and finds here."
+          title={heading || undefined}
+          // Inline the frame is short: the compact card keeps its actions in view.
+          size={isDeck || inline ? "compact" : "large"}
+          footer={
+            !isInFoot && (block.more > 0 || block.setup) ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {block.setup ? <SetupStep setup={block.setup} open={ratel.openInConsole} /> : null}
+                {block.more > 0 ? (
+                  <Button variant="ghost" size="sm" onClick={() => ratel.openInConsole(block.href)}>
+                    {block.more} more in Ratel
+                  </Button>
+                ) : null}
+              </div>
+            ) : undefined
+          }
+        />
+      </div>
     </CardLookProvider>
   );
+}
+
+/**
+ * What waits in Ratel beside the cards of a pile in the look `deck`. The pile fills the frame in the
+ * chat, so a line under it would be cut: the foot has it, and its link goes to the same page.
+ */
+function waitsBeside({ look, cards, more, setup }: ShownCards): string {
+  if (look !== "deck" || cards.length === 0) return "";
+  return [
+    more > 0 ? ` · ${more} more` : "",
+    setup ? ` · Setup ${setup.index} of ${setup.total}` : "",
+  ].join("");
 }
 
 /** The setup is a person's to do, in the console: its step, its place and the way there. */
@@ -1716,7 +1740,8 @@ function Card() {
   // Under the budget with its footer, else stopped at it: the footer, and its Pin, always show.
   const clipped = model !== undefined && natural + FOOTER_PX > INLINE_BUDGET;
   const href = footer.length === 1 ? footer[0].href : undefined;
-  const sources = sourcesOf(footer);
+  const pile = inlineHeading && model.blocks[0].kind === "cards" ? model.blocks[0] : null;
+  const sources = sourcesOf(footer) + (pile ? waitsBeside(pile) : "");
 
   return (
     <main className="@container bg-app text-sm text-fg antialiased">

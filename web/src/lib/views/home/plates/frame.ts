@@ -15,6 +15,8 @@ export type PlateFrame = {
   height: number;
   place: PlatePlace;
   words: { top: number; bottom: number };
+  /** Places with a word of the page on the picture: no star stands there. */
+  clear?: readonly Window[];
 };
 
 export type Window = { x: number; y: number; w: number; h: number };

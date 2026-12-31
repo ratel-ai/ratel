@@ -39,7 +39,7 @@ const loadPress = () => {
 /** Two pixels for one CSS px, at each screen: a hairline needs them, and more cost time and show nothing. */
 const DENSITY = 2;
 
-export type CardPlateProps = Pick<PlateFrame, "place" | "words"> & {
+export type CardPlateProps = Pick<PlateFrame, "place" | "words" | "clear"> & {
   picture: PlatePicture;
   paper: Paper;
   /** The place in the ring of the case that a person points at: `moonOfCase` gives it. */
@@ -54,6 +54,7 @@ export function CardPlate({
   paper,
   place,
   words,
+  clear,
   pointed = null,
   still = false,
   className,
@@ -62,10 +63,10 @@ export function CardPlate({
   const size = useSize(canvas);
   const engine = usePress();
   // The same data and the same place are the same picture, also in a new object.
-  const key = JSON.stringify([picture, place, words.top, words.bottom, size]);
+  const key = JSON.stringify([picture, place, words.top, words.bottom, size, clear]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for all that the plate reads.
   const plate = useMemo(
-    () => (engine && size ? engine.plateOf(picture, { ...size, place, words }) : null),
+    () => (engine && size ? engine.plateOf(picture, { ...size, place, words, clear }) : null),
     [engine, key],
   );
   /** What the canvas shows, for a change of only a part of it. */

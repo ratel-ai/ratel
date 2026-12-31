@@ -11,6 +11,7 @@ import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { cardPicture, overTime } from "@/lib/views/home/pictures/choose";
 import { moonOfCase } from "@/lib/views/home/pictures/fix-ring";
 import { isSea } from "@/lib/views/home/plates/forms";
+import type { PlateFrame, PlatePlace } from "@/lib/views/home/plates/frame";
 import { type PlatePicture, platePoints } from "@/lib/views/home/plates/points";
 import { useCardPointer } from "../CardPointer";
 import type { CardEvidenceView } from "../evidence/CardEvidence";
@@ -26,6 +27,12 @@ type PictureProps = {
   card: NeedsYouCard;
   view: CardEvidenceView | null;
   room: DeckCardRoom;
+  /** Where it stands: over the full card, as in the deck, or beside or over the words. */
+  place?: PlatePlace;
+  /** Where other words stand on the picture. */
+  clear?: PlateFrame["clear"];
+  /** The person saw it already, in another form: it stands there at once. */
+  isSeen?: boolean;
 };
 
 export function DeckPicture({ still, ...props }: PictureProps & { still: boolean }) {
@@ -38,10 +45,11 @@ export function DeckPicture({ still, ...props }: PictureProps & { still: boolean
     <CardPlate
       picture={drawn.picture}
       paper={cardPaper(props.card)}
-      place="card"
+      place={props.place ?? "card"}
       words={props.room}
+      clear={props.clear}
       pointed={pointed !== null && test ? moonOfCase(test, pointed) : null}
-      still={still}
+      still={still || props.isSeen}
     />
   );
 }
@@ -99,7 +107,7 @@ function partOf(view: CardEvidenceView | null, time: number): number | null {
 }
 
 /** Null until the data is there: the paper stands alone. */
-function usePicture({ card, view, room }: PictureProps) {
+function usePicture({ card, view, room, place = "card" }: PictureProps) {
   const read = view?.read;
   // The ring of a test needs only the card.
   const reading = read?.state === "reading" && !drawnFromCard(card);
@@ -110,9 +118,9 @@ function usePicture({ card, view, room }: PictureProps) {
       kind: "rosette",
       seed: card.id.charCodeAt(0),
     };
-    const points = platePoints(picture, { ...room, place: "card", words: room });
+    const points = platePoints(picture, { ...room, place, words: room });
     return { picture, points };
-  }, [card, data, reading, room]);
+  }, [card, data, reading, room, place]);
 }
 
 /** Shares of the width of the card: the free edge, a letter of the name, and the air around it. */

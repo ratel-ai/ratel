@@ -1,0 +1,421 @@
+/*
+ * A card of the floating agent in the deck (`HudCard`). Its actions and its marks are those of the
+ * deck card (`deck-card.css`), in their size here.
+ */
+.hud-card {
+  --hud-pad: 24px;
+  --hud-picture: 0px;
+  /* The size of the actions, as a share of the drawing of the deck card. */
+  --card-u: 0.92px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 238px;
+  overflow: hidden;
+  border-radius: 18px;
+  letter-spacing: -0.011em;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.4),
+    0 14px 30px -10px rgb(0 0 0 / 0.5);
+  outline: none;
+}
+[data-theme="light"] .hud-card {
+  box-shadow:
+    0 1px 2px rgb(20 24 22 / 0.16),
+    0 14px 30px -10px rgb(20 24 22 / 0.3);
+}
+/* The light on the top edge of the sheet, and the thin line around it. */
+.hud-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.24),
+    inset 0 0 0 1px rgb(255 255 255 / 0.1);
+}
+.hud-card[data-lifted="true"]::after {
+  box-shadow: inset 0 0 0 1px var(--ds-line-active);
+}
+.hud-card:focus-visible::after {
+  box-shadow: inset 0 0 0 2px var(--ds-focus);
+}
+.hud-card[data-form="rest"][data-picture] {
+  --hud-picture: 208px;
+  --hud-pad: 12px;
+}
+[data-agent-hud] .hud-card:is([data-card], [data-card-ghost]) {
+  overflow: hidden;
+}
+
+/* The first line ------------------------------------------------------------------------------- */
+.hud-card-head {
+  position: absolute;
+  left: calc(var(--hud-picture) + var(--hud-pad) - 8px);
+  right: 10px;
+  top: 8px;
+  z-index: 2;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  line-height: 18px;
+}
+.hud-card-end {
+  flex: none;
+  margin-left: auto;
+  padding-left: 8px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.hud-card-end time {
+  margin-right: 6px;
+}
+.hud-card-end [data-card-menu] {
+  margin-right: 0;
+}
+.hud-card-end button {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--ds-fg);
+}
+/* What scrolls goes under the first line. */
+.hud-card[data-scrolled] .hud-card-head {
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 48px;
+  padding: 0 10px 0 calc(var(--hud-pad) - 8px);
+  background: linear-gradient(var(--paper) 78%, transparent);
+}
+
+/* The picture ------------------------------------------------------------------------------------ */
+.hud-card-picture {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--hud-picture);
+  height: 100%;
+  pointer-events: none;
+}
+[data-hud-deck][data-sizing] .hud-card[data-form="rest"] .hud-card-picture {
+  top: auto;
+  bottom: 0;
+  height: 238px;
+}
+.hud-card:is([data-form="open"], [data-form="narrow"]) .hud-card-picture {
+  position: relative;
+  flex: none;
+  width: 100%;
+  height: 250px;
+}
+.hud-card[data-form="narrow"] .hud-card-picture {
+  height: 150px;
+}
+.hud-card-picture .deck-count {
+  --card-u: 0.55px;
+}
+.hud-card[data-form="open"] .hud-card-picture .deck-count {
+  --card-u: 0.68px;
+}
+.hud-card[data-form="narrow"] .hud-card-picture .deck-count {
+  --card-u: 0.42px;
+}
+.hud-card[data-form="open"][data-narrow] .hud-card-picture .deck-count {
+  --card-u: 0.55px;
+}
+.hud-card-picture .deck-count > span {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 14px;
+}
+.hud-card-picture .deck-limit,
+.hud-card-picture .deck-limit-name {
+  --card-u: 0.9px;
+}
+/* The edge of this card cuts what stands over it. */
+.hud-card-picture .deck-limit {
+  right: 10px;
+}
+/* Clear paper lies around the name, which stands free of the line under it. */
+.hud-card-picture .deck-limit-name {
+  transform: translateY(calc(-100% - 7px));
+  background: var(--paper);
+  /* Soft at its ends, and 4 px over the line of the limit. */
+  box-shadow: 0 -1px 4px 3px var(--paper);
+}
+/* Beside the words there is room for the value of the limit, and not for its name. */
+.hud-card:not([data-form="open"]) .deck-limit-name,
+.hud-card[data-form="narrow"] .deck-count > span {
+  display: none;
+}
+.hud-card-name {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transform: translateY(-50%);
+  font-size: 12.5px;
+  line-height: 18px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.hud-card-name[data-side="left"] {
+  flex-direction: row-reverse;
+}
+.hud-card-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hud-card-name > i {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--paper-light);
+  box-shadow: inset 0 0 0 1.6px var(--paper-accent);
+}
+/* The place of the sign stays empty, so the words stay in their column. */
+.hud-card-name[data-more] {
+  color: var(--ds-fg-muted);
+}
+.hud-card-name[data-more] > i {
+  visibility: hidden;
+}
+/* Paper around the letters cuts the lines behind them, as an engraver does it. */
+.hud-card-name > span,
+.hud-card:is([data-form="open"], [data-form="narrow"]) .deck-card-name {
+  -webkit-text-stroke: 5px var(--paper);
+  paint-order: stroke fill;
+}
+.hud-card-landscape {
+  position: absolute;
+  inset: 0;
+  mask: linear-gradient(90deg, #000 72%, transparent);
+}
+.hud-card-landscape img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 100%;
+}
+/*
+ * In a low band the land is small, so each badger is whole between the first line and the title, with
+ * its moon or its sun behind it. The ground goes out softly in the space over the title.
+ */
+.hud-card[data-form="narrow"] .hud-card-landscape {
+  bottom: -14px;
+  mask: linear-gradient(transparent 30px, #000 42px, #000 calc(100% - 12px), transparent);
+}
+.hud-card[data-form="narrow"] .hud-card-landscape img {
+  position: absolute;
+  left: calc(50% - 88px);
+  bottom: -2px;
+  width: 176px;
+  height: auto;
+  mask: linear-gradient(90deg, transparent, #000 16%, #000 84%, transparent);
+}
+
+/* A card that closes has its small form at its foot, and the sheet over it goes. */
+[data-hud-deck][data-sizing] .hud-card[data-form="rest"] .hud-card-head {
+  top: auto;
+  bottom: 198px;
+}
+[data-hud-deck][data-sizing] .hud-card[data-form="rest"] .hud-card-scroll {
+  flex: none;
+  height: 178px;
+  margin-top: auto;
+}
+
+/* The words ------------------------------------------------------------------------------------- */
+.hud-card-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.hud-card[data-form="open"] .hud-card-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 18px;
+  mask: linear-gradient(#000 calc(100% - 22px), transparent);
+}
+.hud-card-words {
+  padding: 48px 22px 0 calc(var(--hud-picture) + var(--hud-pad));
+}
+.hud-card:is([data-form="open"], [data-form="narrow"])[data-picture] .hud-card-words {
+  padding-top: 14px;
+}
+.hud-card-over {
+  margin-bottom: 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 18px;
+}
+.hud-card-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  /* The clip takes no letter that goes under its line. */
+  padding-bottom: 3px;
+  margin-bottom: -3px;
+  font-size: 22px;
+  line-height: 27px;
+  font-weight: 600;
+  letter-spacing: -0.034em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.hud-card-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin-top: 6px;
+  max-width: 480px;
+  font-size: 14px;
+  line-height: 21px;
+  color: var(--ds-fg-muted);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.hud-card[data-form="open"] :is(.hud-card-title, .hud-card-text) {
+  -webkit-line-clamp: none;
+}
+.hud-card-actions {
+  flex: none;
+  /* The row stands where the hand expects it: at the foot of the card. */
+  margin: 8px 18px 15px calc(var(--hud-picture) + var(--hud-pad));
+}
+/* Long actions take a second row in a narrow card. */
+.hud-card[data-narrow] .hud-card-actions {
+  height: auto;
+}
+.hud-card[data-narrow] .hud-card-actions > * {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+/* In the frame of an MCP App, which a host folds past 270 px: one line for the title and the text. */
+[data-short-cards] .hud-card[data-form="rest"] {
+  min-height: 188px;
+}
+[data-short-cards] .hud-card[data-form="rest"] .hud-card-title,
+[data-short-cards] .hud-card-over ~ .hud-card-text {
+  -webkit-line-clamp: 1;
+}
+/* Open, or in a narrow frame, it keeps that height: its words take the room of the picture and scroll. */
+[data-short-cards] .hud-card:is([data-form="open"], [data-form="narrow"]) {
+  min-height: 188px;
+  max-height: 188px;
+}
+[data-short-cards] .hud-card:is([data-form="open"], [data-form="narrow"]) .hud-card-picture {
+  display: none;
+}
+[data-short-cards] .hud-card:is([data-form="open"], [data-form="narrow"]) .hud-card-words {
+  padding-top: 42px;
+}
+[data-short-cards] .hud-card:is([data-form="open"], [data-form="narrow"]) .hud-card-title {
+  font-size: 16px;
+  line-height: 21px;
+  letter-spacing: -0.02em;
+}
+[data-short-cards] .hud-card:is([data-form="open"], [data-form="narrow"]) .hud-card-text {
+  margin-top: 2px;
+  max-width: none;
+}
+[data-short-cards] .hud-card[data-form="narrow"] .hud-card-scroll {
+  overflow-y: auto;
+}
+[data-short-cards] .hud-card[data-form="narrow"] :is(.hud-card-title, .hud-card-text) {
+  -webkit-line-clamp: 1;
+}
+[data-short-cards] .hud-card[data-form="open"] .hud-card-text {
+  -webkit-line-clamp: none;
+}
+/* The start of the evidence shows under the text, so a person sees that there is more. */
+[data-short-cards] .hud-card[data-form="open"] .hud-card-evidence {
+  margin-top: -20px;
+}
+/* Two rows of actions leave room for two lines: they are the title. */
+[data-short-cards] .hud-card[data-form="open"][data-narrow] .hud-card-over {
+  display: none;
+}
+
+/* The pile -------------------------------------------------------------------------------------- */
+[data-hud-deck][data-card-look="deck"] {
+  /* Its cards follow it while it goes from one height to the other. */
+  grid-template-rows: minmax(0, 1fr);
+}
+/* A card on its way to the back shows what is on it until the pile covers it. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-hud-deck][data-card-look="deck"] > [data-hud-card]:not([data-front], [data-open]) [data-card] > * {
+    transition: opacity 100ms ease-out 330ms;
+  }
+}
+/* Each card further back lies in the shade of the ones before it. */
+[data-hud-deck][data-card-look="deck"] > [data-hud-card]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: 18px;
+  background: #000;
+  opacity: calc(var(--shown) * 0.07);
+  pointer-events: none;
+  transition: opacity 300ms ease-out;
+}
+
+/* The closed form: the edges of the pile over the pill --------------------------------------- */
+.hud-pill-pile {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.hud-pill-pile > i {
+  position: absolute;
+  top: calc(-6px - var(--depth) * 4.5px);
+  left: calc(17px + var(--depth) * 10px);
+  right: calc(17px + var(--depth) * 10px);
+  /* It ends at the top of the pill, whose glass would show it. */
+  height: calc(7px + var(--depth) * 4.5px);
+  border: 1px solid;
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
+  filter: brightness(calc(1 - var(--depth) * 0.07));
+}
+
+/* Only on a phone: elsewhere a person works on the page beside the open agent. */
+.hud-page-dim {
+  display: none;
+}
+@media (max-width: 639px) {
+  .hud-page-dim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background: var(--ds-app);
+    opacity: 0.6;
+    pointer-events: none;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .hud-page-dim {
+      transition: opacity 200ms ease-out;
+      @starting-style {
+        opacity: 0;
+      }
+    }
+  }
+}

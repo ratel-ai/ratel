@@ -534,6 +534,17 @@ test("the pill says the one thing that matters most now, in this order", () => {
   );
 });
 
+test("a pill that holds the pile counts its cards, and names none", () => {
+  const idle = { approval: null, working: [], done: null, chat: false, cards: 0, idle: 0 };
+  const card = { title: "Add a fast error-rate alert", decide: true };
+  const pile = { ...idle, card, holdsPile: true };
+  assert.equal(pillText({ ...pile, cards: 5 }), "5 cards for you");
+  assert.equal(pillText({ ...pile, cards: 1 }), "1 card for you");
+  assert.equal(pillMore({ ...pile, cards: 5 }), 0, "the words have the count");
+  assert.equal(pillText({ ...pile, cards: 5, working: ["Listing alerts"] }), "Listing alerts");
+  assert.equal(pillText({ ...pile, card: null }), IDLE_LINES[0]);
+});
+
 test("a finished chat left with New stays answered for a while, and opens again in the small chat", () => {
   const chat = at("chat", {
     session: { threadId: "t1", question: "Propose alerts", working: false },

@@ -42,14 +42,9 @@ export function CardPicture({
   const waits = !drawnFromCard(card) && read?.state === "reading";
   // Only what the reader waited for fades in: a card of the pile comes up with its picture.
   const [waited] = useState(waits);
-  const test = card.fix?.eval;
   return (
     <>
-      {test ? (
-        <p className="sr-only">
-          {test.after} of {test.total} cases pass with the fix, {test.before} before it.
-        </p>
-      ) : null}
+      <TestInWords card={card} />
       <div
         ref={place}
         aria-hidden
@@ -69,6 +64,17 @@ export function CardPicture({
         ) : null}
       </div>
     </>
+  );
+}
+
+/** The count of a test, which only the ring shows, for a screen reader. */
+export function TestInWords({ card }: { card: NeedsYouCard }) {
+  const test = card.fix?.eval;
+  if (!test) return null;
+  return (
+    <p className="sr-only">
+      {test.after} of {test.total} cases pass with the fix, {test.before} before it.
+    </p>
   );
 }
 

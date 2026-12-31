@@ -49,6 +49,7 @@ import {
   useEvidenceView,
 } from "./evidence/CardEvidence";
 import { FIX_STAGE_TONE } from "./FixCardFace";
+import { type CardGrowth, HudCard } from "./hud/HudCard";
 import { CardPicture, showsPicture } from "./picture/CardPicture";
 
 /**
@@ -182,6 +183,8 @@ export function AgentCard({
   behind = false,
   preview = false,
   frame,
+  growth,
+  next = false,
 }: {
   projectId: string;
   card: NeedsYouCard;
@@ -217,6 +220,10 @@ export function AgentCard({
   preview?: boolean;
   /** Draws the card from its parts (the deck); absent, it is a `SplitCard`. */
   frame?: (parts: CardParts) => ReactNode;
+  /** A small card of the deck is open or closed with its pile; absent, on its own. */
+  growth?: CardGrowth;
+  /** Behind, but a press can bring it to the front now: it has its words and its picture. */
+  next?: boolean;
 }) {
   // Everything the card holds: in the place of the evidence, or under the text of a card with none.
   const [details, setDetails] = useState(false);
@@ -358,8 +365,8 @@ export function AgentCard({
     </>
   );
 
-  if (frame) {
-    return frame({
+  if (frame || (deck && !large)) {
+    const parts: CardParts = {
       card,
       article,
       title: { id: `${summaryId}-title`, ref: title },
@@ -375,7 +382,18 @@ export function AgentCard({
       view: evidence,
       evidence: proof,
       cut: { title: titleCut, summary: clamped },
-    });
+    };
+    if (frame) return frame(parts);
+    return (
+      <HudCard
+        projectId={projectId}
+        parts={parts}
+        nav={nav}
+        front={front}
+        bare={behind && !ghost && !next}
+        growth={growth}
+      />
+    );
   }
   const under = UNDER[deck ? "deck" : "plain"][size];
 

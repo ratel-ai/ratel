@@ -49,6 +49,7 @@ import { AgentEdge } from "./AgentEdge";
 import { CardToast, ContextHint } from "./AgentEdgeNotes";
 import { AgentSmallChat } from "./AgentSmallChat";
 import { useCardLook, usePaperOf } from "./CardLook";
+import { PillPile } from "./hud/PillPile";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { useToastDock } from "./toast-dock";
 import { useEdgeNotes } from "./useEdgeNotes";
@@ -178,7 +179,8 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [view, dispatch]);
 
-  const { words, more } = usePillWords(asks);
+  const holdsPile = look === "deck";
+  const { words, more } = usePillWords(asks, holdsPile);
   // The pile is the HUD's only while it has cards: the last one gone, the page shows that
   // nothing waits, in its own place, and the HUD keeps the box alone.
   const hudCards = view === "cards" && count > 0;
@@ -278,6 +280,10 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   const pillAway = boxShown || view === "chat";
   return (
     <>
+      {/* On a phone the open agent takes the page: the page steps back, and keeps its touches. */}
+      {holdsPile && !hidden && state.view !== "closed" ? (
+        <div aria-hidden className="hud-page-dim" />
+      ) : null}
       <div
         ref={root}
         className={cn(
@@ -417,8 +423,10 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
             // Shown from the edge: a second click of the same press does not open it.
             tuck.settling && "pointer-events-none",
             "motion-reduce:transition-none",
+            holdsPile && "isolate",
           )}
         >
+          {holdsPile && !pillAway ? <PillPile cards={waiting} front={asks.pileFront} /> : null}
           <button
             ref={pill}
             type="button"
@@ -439,6 +447,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
               // around it; the mark, lighter, gets a little more on the left. Under the pointer or
               // the keyboard's focus it is 4 px higher, up from its bottom; its words stay put.
               "pill-in surface-glass pointer-events-auto flex h-10 w-max max-w-full min-w-56 items-center gap-2.5 rounded-full pr-2.5 pl-3.5 text-sm text-fg outline-none [interpolate-size:allow-keywords] focus-visible:ring-2 focus-visible:ring-focus data-active:h-11",
+              holdsPile && "h-11 min-w-62 data-active:h-12",
               // It answers the pointer: down a little when pressed, on an ease-out. A new width or
               // height is a change of shape on the screen: it eases in and out.
               "[transition:translate_200ms_var(--ease-enter),scale_160ms_var(--ease-enter),width_220ms_cubic-bezier(0.77,0,0.175,1),height_240ms_var(--ease-enter)] active:scale-[0.97] motion-reduce:transition-none",
@@ -773,7 +782,7 @@ function useCardsFlight(
         zIndex,
         pointerEvents: "none",
       });
-      ghost.append(target.cloneNode(true));
+      ghost.append(copyOf(target));
       document.body.append(ghost);
       // Its place and its width change, not its scale: the words keep their size and wrap as
       // they will on the page, so the copy lands as the page's pile and gives way to it unseen.
@@ -902,7 +911,11 @@ const NOT_READ = { title: "", index: 0, total: 0, here: true };
  * chat, the cards, or that it is idle. The words change at most once in
  * `STEADY_MS`, so the pill does not flicker.
  */
-function usePillWords(asks: ReturnType<typeof useAgentAsks>): { words: string; more: number } {
+function usePillWords(
+  asks: ReturnType<typeof useAgentAsks>,
+  /** The pile shows on the pill (the look `deck`). */
+  holdsPile: boolean,
+): { words: string; more: number } {
   const state = asks?.state;
   const session = state?.session ?? null;
   const thread = asks?.session?.threadId === session?.threadId ? asks?.session : null;
@@ -959,7 +972,7 @@ function usePillWords(asks: ReturnType<typeof useAgentAsks>): { words: string; m
     }, IDLE_TURN_MS);
     return () => window.clearInterval(timer);
   }, [still]);
-  const facts = { approval, working, done, chat, cards, card, setup, idle };
+  const facts = { approval, working, done, chat, cards, card, holdsPile, setup, idle };
   const text = pillText(facts);
   const more = pillMore(facts);
 
@@ -1003,6 +1016,17 @@ function laidOutRect(node: HTMLElement, root: HTMLElement): DOMRect | null {
   return new DOMRect(frame.left + left, frame.top + top, node.offsetWidth, node.offsetHeight);
 }
 
+/** A copy of a node with what its canvases show: a clone of a canvas is empty. */
+function copyOf(node: HTMLElement): HTMLElement {
+  const copy = node.cloneNode(true) as HTMLElement;
+  const drawn = node.querySelectorAll("canvas");
+  copy.querySelectorAll("canvas").forEach((canvas, index) => {
+    const from = drawn[index];
+    if (from && from.width > 0 && from.height > 0) canvas.getContext("2d")?.drawImage(from, 0, 0);
+  });
+  return copy;
+}
+
 /** A copy of `nodes` where they were, over the page, which `motion` takes away. */
 function exitCopy(
   parts: readonly { node: HTMLElement; rect: DOMRect }[],
@@ -1031,7 +1055,7 @@ function exitCopy(
     transformOrigin: origin,
   });
   for (const { node, rect } of parts) {
-    const copy = node.cloneNode(true) as HTMLElement;
+    const copy = copyOf(node);
     // A copy has the text a field was drawn with, not what was typed in it.
     const typed = node.querySelectorAll("textarea");
     copy.querySelectorAll("textarea").forEach((field, index) => {

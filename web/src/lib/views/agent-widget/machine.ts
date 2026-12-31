@@ -398,6 +398,8 @@ export type PillFacts = {
   cards: number;
   /** The card on top of the pile: its title, and whether it waits for a decision. */
   card?: { title: string; decide: boolean } | null;
+  /** The pile shows on the pill itself: it counts the cards, and names none. */
+  holdsPile?: boolean;
   /** The step of the project's setup that is to do: nothing of the agent waits, but not all is done. */
   setup?: {
     title: string;
@@ -433,6 +435,8 @@ export function pillText(facts: PillFacts): string {
   if (facts.done !== null) return facts.done ? `Done · ${facts.done}` : "Done";
   if (facts.chat) return "Back to the chat";
   if (facts.cards > 0) {
+    if (facts.holdsPile)
+      return facts.cards === 1 ? "1 card for you" : `${facts.cards} cards for you`;
     if (!facts.card) return facts.cards === 1 ? "A card waits" : `${facts.cards} cards wait`;
     return `${facts.card.decide ? "Decide" : "Read"}: ${facts.card.title}`;
   }
@@ -450,6 +454,7 @@ export function pillMore(facts: PillFacts): number {
     facts.working.length === 0 &&
     facts.done === null &&
     !facts.chat &&
+    !facts.holdsPile &&
     Boolean(facts.card);
   return first ? Math.max(0, facts.cards - 1) : 0;
 }

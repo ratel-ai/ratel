@@ -35,6 +35,7 @@ import {
 } from "./AgentCard";
 import { useCardLook } from "./CardLook";
 import type { DoneLately } from "./deck/done-lately";
+import { usePileHeight } from "./hud/pile-height";
 import { PileHeader } from "./PileHeader";
 import { PileNav } from "./PileNav";
 import { focusAfterRemoval, HEADING, usePile } from "./pile";
@@ -66,10 +67,11 @@ export type {
  * place further back is a step higher and smaller, for a card as for a toast. It stands on the
  * bottom of the window, so it grows up, where there is room.
  */
-const PILE_STEP_PX = 10;
-const PILE_SCALE = 0.05;
-/** The places of the floating agent's pile that show: the front one and two behind it. */
-const PILE_SHOWN = 3;
+const HUD_PILE = {
+  plain: { step: 10, scale: 0.05, shown: 3 },
+  /** The papers of up to four cards show over the front one. */
+  deck: { step: 8, scale: 0.042, shown: 5 },
+};
 /** The cards of the floating agent's pile that are drawn (the pile is as tall as the tallest). */
 const HUD_CARDS = 12;
 /** How long a card that left the floating agent's pile is drawn, on its way out. */
@@ -201,6 +203,8 @@ function CardPile({
   const { at, open, count, waiting, go } = usePile(cards, { front, onFront });
   const headingId = useId();
   const stack = useRef<HTMLElement>(null);
+  // The floating agent: the front card is open, and so is the next one that comes to the front.
+  const [grown, setGrown] = useState(false);
   // The open card, moved by a drag; whether a card is on its way out; whether the last press was a drag.
   const top = useRef<HTMLDivElement>(null);
   const deck = useRef<HTMLDivElement>(null);
@@ -528,6 +532,8 @@ function CardPile({
       // The front card and the next one: the others read their evidence when they come forward.
       front={position === at}
       behind={(position - at + count) % count > 1}
+      growth={{ grown, onGrow: setGrown }}
+      next={(position + 1) % count === at}
     />
   );
   // In the floating agent Previous and Next are in the open card's first line. It stands on the
@@ -540,8 +546,8 @@ function CardPile({
         count={count}
         onPrevious={previous}
         onNext={next}
-        short
-        className="-my-1.5 -mr-1.5"
+        short={look === "plain"}
+        className={look === "plain" ? "-my-1.5 -mr-1.5" : undefined}
       />
     ) : undefined;
   const words = pileWords({ waiting, cards: count, working: 0, done: 0, doneCapped: false });
@@ -577,6 +583,7 @@ function CardPile({
           cards={cards}
           at={at}
           shift={toastsInFront}
+          grown={grown}
           renderCard={cardFor}
           onGo={go}
           onNext={next}
@@ -776,6 +783,7 @@ function HudDeck({
   cards,
   at,
   shift,
+  grown,
   renderCard,
   onGo,
   onNext,
@@ -784,12 +792,15 @@ function HudDeck({
   cards: readonly NeedsYouCard[];
   at: number;
   shift: number;
+  /** The front card is open (the look `deck`). */
+  grown: boolean;
   renderCard: (card: NeedsYouCard, position: number, ghost?: boolean) => ReactNode;
   onGo: (position: number) => void;
   onNext: () => void;
   onShowCard?: () => void;
 }) {
   const look = useCardLook();
+  const pile = HUD_PILE[look];
   const count = cards.length;
   // The drawn cards in the list's order, so a change of places never moves one in the page.
   const drawn = Array.from({ length: Math.min(count, HUD_CARDS) }, (_, index) => {
@@ -801,6 +812,7 @@ function HudDeck({
   const places = useRef(new Map<string, { card: NeedsYouCard; place: number }>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const deck = useRef<HTMLDivElement>(null);
+  usePileHeight(deck, look === "deck", `${grown} ${cards[at]?.id}`);
   // The places before this render, to tell a move to the next card or the last one from the rest.
   const before = useRef<{ at: number; key: string; shift: number } | null>(null);
   // A drag that sent its card away: where the card was let go.
@@ -822,7 +834,7 @@ function HudDeck({
       now.set(card.id, { card, place: index + shift });
     }
     const gone = [...places.current.values()].filter(
-      ({ card, place }) => !now.has(card.id) && place < PILE_SHOWN,
+      ({ card, place }) => !now.has(card.id) && place < pile.shown,
     );
     places.current = now;
     if (gone.length === 0) return;
@@ -832,7 +844,7 @@ function HudDeck({
       setLeaving((current) => current.filter((item) => !gone.includes(item)));
     }, LEAVE_MS);
     timers.current.add(timer);
-  }, [cards, at, shift]);
+  }, [cards, at, shift, pile.shown]);
   useEffect(() => {
     const pending = timers.current;
     return () => {
@@ -915,9 +927,10 @@ function HudDeck({
       className="relative isolate grid grid-cols-[minmax(0,1fr)]"
       style={
         {
-          marginTop: (Math.min(PILE_SHOWN, count) - 1) * PILE_STEP_PX,
-          "--pile-step": `${PILE_STEP_PX}px`,
-          "--pile-scale": PILE_SCALE,
+          marginTop: (Math.min(pile.shown, count) - 1) * pile.step,
+          "--pile-step": `${pile.step}px`,
+          "--pile-scale": pile.scale,
+          "--pile-last": pile.shown - 1,
         } as CSSProperties
       }
       data-hud-deck=""
@@ -948,7 +961,7 @@ function HudDeck({
             <div inert={!front} className="flex flex-col *:flex-1">
               {renderCard(card, position)}
             </div>
-            {!front && place < PILE_SHOWN ? (
+            {!front && place < pile.shown ? (
               // Behind the toasts the open card comes back with a press; another card comes forward.
               <button
                 type="button"

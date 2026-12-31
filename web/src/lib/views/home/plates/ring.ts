@@ -1,6 +1,6 @@
 import type { RingCase } from "../pictures/ring";
 import { type RingForm, type RingPicture, ringForm } from "./forms";
-import { fadeOf, type PlateFrame, quietOf } from "./frame";
+import { fadeOf, type PlateFrame, quietOf, type Window } from "./frame";
 import { engraveGlobe } from "./globe";
 import { Lines, POINT, rankOf } from "./lines";
 import { chance, clamp, createNoise, mix, smooth, twice } from "./noise";
@@ -42,7 +42,7 @@ const noise = createNoise(83);
 
 export function ringPlate(picture: RingPicture, frame: PlateFrame): Plate {
   const form = ringForm(picture, frame);
-  const sky = drawSky(form);
+  const sky = drawSky(form, frame.clear);
   const dial = drawDial(form);
   const orbit = drawOrbit(form);
   return {
@@ -105,7 +105,7 @@ type Sky = {
  * Each line keeps an equal distance from the moons, so it bends around each one, and further out it
  * becomes a circle. Inside the ring there are only the first lines.
  */
-function drawSky(form: RingForm): Sky {
+function drawSky(form: RingForm, clear: PlateFrame["clear"] = []): Sky {
   const { window, centre, radius, r, isTicks } = form;
   const count = form.marks.length;
   const outer = radius + r;
@@ -122,7 +122,9 @@ function drawSky(form: RingForm): Sky {
     const [left, right] = [window.x + EDGE, window.x + window.w - EDGE];
     // A star that is a little too far out comes in. One that is far out is not in the picture.
     if (x < left - 30 || x > right + 30 || y < window.y + EDGE) return [];
-    return y > window.y + window.h - EDGE ? [] : [{ x: clamp(x, left, right), y, size }];
+    if (y > window.y + window.h - EDGE) return [];
+    const star = { x: clamp(x, left, right), y, size };
+    return clear.some((place) => isNear(place, star)) ? [] : [star];
   });
   const apart = (Math.PI * 2) / count;
   // Ticks stand close together: each one gives less, so the light of all of them is the same.
@@ -194,6 +196,11 @@ function drawSky(form: RingForm): Sky {
   }
   return sky;
 }
+
+/** The arms of a star and a little air, in px. */
+const STAR = 7;
+const isNear = ({ x, y, w, h }: Window, star: { x: number; y: number }) =>
+  star.x > x - STAR && star.x < x + w + STAR && star.y > y - STAR && star.y < y + h + STAR;
 
 /** Puts the light of each moon on the lines of the sky. The lines never move. */
 function lightSky({ lines, base, first, shares }: Sky, phases: number[], pointed: number | null) {

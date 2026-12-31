@@ -306,6 +306,11 @@ on its paper (see Papers). The real evidence is on the right, on the neutral sur
 - Two columns from 870 px of its own width. Below that: message, actions, evidence, and a tall
   evidence opens with "Show the evidence". `compact` (the floating agent) has one column, with its
   picture or a small `preview` of the evidence over the actions. A button opens the evidence there.
+- With `cardDeck`, the floating agent has the print of the deck card in a wide form (`HudCard`, in the
+  console): the picture at the left, 208 px wide, and the words at the right. Open, the picture is
+  at the top, 250 px high, and the evidence stands under the words, on the paper. The first line and
+  the actions keep their places while the rest scrolls. Under 480 px the picture is over the words.
+  Up to four papers show over the front card, 8 px apart, and as thin edges over the closed pill.
 - When the evidence is the task itself (a form, a choice, a code to copy), it never folds
   (`foldable={false}`).
 - A card with no evidence is one narrow column (`SPLIT_CARD_NARROW`), never an empty half.

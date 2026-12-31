@@ -14,6 +14,10 @@ import { APP_NAME, appConfigScript, BASE_URL } from "@/lib/platform/app-config";
 import { defaultLinkPreview, siteMetadata } from "@/lib/platform/site-metadata";
 import "./globals.css";
 import "../components/console/agent/conversation.css";
+// The floating agent: a component that a test draws cannot import them.
+import "@ratel/design-system/deck-card.css";
+import "../components/console/agent/hud/hud-pile.css";
+import "../components/console/agent/hud/hud-card.css";
 
 // @next-codemod-ignore Cache Components adoption: this segment temporarily allows blocking.
 // Remove this opt-out after verifying the segment passes validation without it.

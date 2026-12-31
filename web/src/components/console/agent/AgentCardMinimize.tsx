@@ -75,6 +75,8 @@ const PAD = {
 };
 /** From the first line of a large card to its title, with a picture between them and without. */
 const TITLE_UNDER = { picture: 162, words: 28, plain: 8 };
+/** In the floating agent a picture stands beside the words of a card that is this wide (`HudCard`). */
+const BESIDE = { from: 480, words: 220 };
 /** The width of the message of a large card: the evidence beside it stays out of the copy. */
 const MESSAGE = 460;
 /** The mini card's own space around its tag, in px. */
@@ -192,7 +194,11 @@ export function AgentCardMinimize({
   }, [box, spot, back, look]);
 
   if (!box) return null;
-  const pad = PAD[look][compact ? "compact" : "large"];
+  const isBeside =
+    look === "deck" && compact && box.width >= BESIDE.from && (card.setup || hasPicture(card));
+  const pad = isBeside
+    ? { ...PAD.deck.compact, x: BESIDE.words }
+    : PAD[look][compact ? "compact" : "large"];
   const under = !paper
     ? TITLE_UNDER.plain
     : hasPicture(card)
@@ -211,7 +217,7 @@ export function AgentCardMinimize({
         top: box.top,
         width: box.width,
         height: box.height,
-        padding: `${pad.y}px ${pad.x}px`,
+        padding: `${pad.y}px ${PAD[look][compact ? "compact" : "large"].x}px ${pad.y}px ${pad.x}px`,
       }}
     >
       <div
