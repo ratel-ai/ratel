@@ -182,6 +182,8 @@ export async function bundleScript(entry: string): Promise<{ script: string; imp
       // compat layer, ~15 KB instead of react-dom's ~210 KB. Aliases resolve from mcp-apps, so the
       // console's components and motion import it too.
       ...(PREACT ? { react: "preact/compat", "react-dom": "preact/compat" } : {}),
+      // A card's short menu, without Base UI's menu.
+      "@ratel/design-system/menu": path.join(SHELL, "shims", "menu.tsx"),
       "node:crypto": path.join(SHELL, "shims", "node-crypto.ts"),
     },
     // Owned (ADR-0004): a view's frame has no `process`; code that reads NODE_ENV (a framework

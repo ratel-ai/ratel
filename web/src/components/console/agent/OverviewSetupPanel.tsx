@@ -1,7 +1,5 @@
 "use client";
 
-import { Button } from "@ratel/design-system/button";
-import { Kbd } from "@ratel/design-system/kbd";
 import { toast } from "@ratel/design-system/toast";
 import { useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
@@ -11,17 +9,17 @@ import {
 } from "@/app/(console)/project/[projectId]/overview-actions";
 import { RECENT_LIMIT, type RecentWorkRow } from "@/lib/agents/cards/recent-work";
 import { AGENT_LAYOUT_CLIENT } from "@/lib/agents/overview/source";
-import { agentRecap } from "@/lib/views/home/agent-recap";
+import { pileWords } from "@/lib/views/home/agent-recap";
 import { type DoneNote, doneNote } from "@/lib/views/home/done-note";
 import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import type { LayoutHistoryEntry } from "@/lib/views/overview-layout/actions";
 import { type OverviewLayout, touchedItems } from "@/lib/views/overview-layout/domain/layout";
 import { useAgentAsks } from "./AgentAsks";
-import { useModKey } from "./AgentComposer";
 import { AgentDoneLine } from "./AgentDoneLine";
-import { AgentRecap } from "./AgentRecap";
+import { AllQuiet } from "./AllQuiet";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { RecentWork } from "./OverviewBriefing";
+import { AskAgentButton } from "./PileHeader";
 
 /** While the agent works, how often the page looks for its changes of the layout. */
 const LIVE_POLL_MS = 2_000;
@@ -29,7 +27,7 @@ const LIVE_POLL_MS = 2_000;
 const TOUCHED_MS = 2_600;
 
 /**
- * The Overview's agent as a setup, not a chat: a recap and the cards. The
+ * The Overview's agent as a setup, not a chat: the cards under a row that counts them. The
  * page has no text box: the member talks to the agent in the HUD (the floating agent, Cmd+E),
  * whose asks on this page know the cards in view and come back as cards, new ones or new
  * versions of these. Reply on a card opens the HUD on it, and the HUD's box takes the reply: the
@@ -52,7 +50,6 @@ export function OverviewSetupPanel({
   notice?: ReactNode;
 }) {
   const asks = useAgentAsks();
-  const modKey = useModKey();
   const setSetup = asks?.setOverviewSetup;
   useEffect(() => {
     if (!setSetup) return;
@@ -99,32 +96,25 @@ export function OverviewSetupPanel({
     : listed;
   const counted = countedCards(cards).length;
   // What waits, what the agent works on now (asks and next versions), and what it finished.
-  // Then the way to the agent: the HUD, as Cmd+E opens it.
-  const recap = (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-      <AgentRecap
-        parts={agentRecap({
-          waiting: counted,
-          working: asks.state.asks.length + Object.keys(revisions.working).length,
-          done: recent.length + doneHere,
-          doneCapped: recent.length >= RECENT_LIMIT,
-        })}
-      />
-      <Button
-        variant="ghost"
-        size="sm"
-        className="-ml-2 h-7 gap-1.5 rounded-full px-2 text-fg-muted"
-        onClick={() => {
-          if (asks.state.view === "closed") {
-            asks.dispatch({ type: "click", cards: asks.waiting.length });
-          }
-          focusHudBox();
-        }}
-      >
-        Ask the agent
-        <Kbd className={modKey ? undefined : "invisible"}>{modKey ?? "⌘"}E</Kbd>
-      </Button>
-    </div>
+  const words = pileWords({
+    waiting: counted,
+    cards: cards.length,
+    working: asks.state.asks.length + Object.keys(revisions.working).length,
+    done: recent.length + doneHere,
+    doneCapped: recent.length >= RECENT_LIMIT,
+  });
+  const notes =
+    words.notes.length > 0 ? words.notes.map((text) => <span key={text}>{text}</span>) : undefined;
+  // The way to the agent: the HUD, as Cmd+E opens it.
+  const ask = (
+    <AskAgentButton
+      onClick={() => {
+        if (asks.state.view === "closed") {
+          asks.dispatch({ type: "click", cards: asks.waiting.length });
+        }
+        focusHudBox();
+      }}
+    />
   );
 
   return (
@@ -135,13 +125,12 @@ export function OverviewSetupPanel({
       data-overview-setup
     >
       {notice ? <div className="mb-4">{notice}</div> : null}
-      {cards.length === 0 ? <div className="mb-2">{recap}</div> : null}
       {note ? (
         <div className="mb-3">
           <AgentDoneLine key={note.title + note.word} note={note} onClose={closeNote} />
         </div>
       ) : null}
-      {/* With no card the stack says so: an empty space here reads as a page that did not load. */}
+      {/* With no card the stack says that all is quiet: an empty space reads as a page that did not load. */}
       {/* The tour's Needs you step lights up the cards, only while some wait (`tour-steps.ts`). */}
       <div className="mb-6" data-tour={counted > 0 ? "needs-you" : undefined}>
         <NeedsYouCards
@@ -155,8 +144,10 @@ export function OverviewSetupPanel({
           onDismiss={asks.dismiss}
           linkedId={null}
           dismissErrors={asks.dismissErrors}
-          title="Waiting for you"
-          leading={recap}
+          title={words.title}
+          notes={notes}
+          actions={ask}
+          empty={<AllQuiet>{ask}</AllQuiet>}
           // Reply opens the HUD on this card: its box takes the reply, and the agent makes the
           // card's next version.
           onReply={(card) => {
@@ -170,7 +161,6 @@ export function OverviewSetupPanel({
             revising: card.id in revisions.working,
             replaced: revisions.replaced.includes(card.id),
           })}
-          emptyDescription="When the agent finds something for you to decide, it lands here. Ask it anything with Ask the agent, at the bottom of the page."
         />
       </div>
       <RecentWork rows={recent} className="mb-8" />

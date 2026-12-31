@@ -62,7 +62,7 @@ Each project has a **Project Agent**, shared by its team, and each person has a 
 - **Chat.** Ask the Project Agent about the project on the **Agent** page, or from the Overview.
 - **Cards.** The agent reports a finding or proposes a change as a card. A person accepts, rejects, acks, skips or defers it. Each card has a prompt to copy into Claude Code.
 - **Routines.** A routine runs on a schedule or on events, and may make cards. Each project gets system routines: a trace sweep every 6 hours, a scorer watch, and a triage of fired alerts and bad trace windows. With GitHub repositories on, a code change watch also runs after a push to the default branch or a deployment.
-- **Approvals.** The agent changes nothing by itself. A change waits for a person: the Accept of a card, or an approval in the thread.
+- **Approvals.** The agent changes nothing by itself. A change waits for a person: the main button of a card, such as Create alert, or an approval in the thread.
 - **Slack.** The cards of a project post to one Slack channel, with their buttons. A person links their Slack account once to press them. The User Agent answers direct messages to the Slack app.
 - **MCP.** The agent's tools (threads, cards, approvals, memory, routines) are on the MCP server too.
 

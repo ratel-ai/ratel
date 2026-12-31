@@ -39,7 +39,7 @@ import {
   pillPhase,
   pillText,
 } from "@/lib/views/agent-widget/machine";
-import { cardTopic } from "@/lib/views/home/card-topic";
+import { cardTopic, topicWords } from "@/lib/views/home/card-topic";
 import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
 import { type SessionThread, useAgentAsks } from "./AgentAsks";
@@ -245,7 +245,13 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
   // The examples of the page wait while cards show above the box.
   const examples = state.view === "composer" ? pageExamples(pageId) : undefined;
   const replyProps = {
-    replyTo: asks.replyTo ? { topic: cardTopic(asks.replyTo), title: asks.replyTo.title } : null,
+    replyTo: asks.replyTo
+      ? {
+          // The words of the card it answers.
+          topic: { ...cardTopic(asks.replyTo), label: topicWords(asks.replyTo)[0] },
+          title: asks.replyTo.title,
+        }
+      : null,
     onReply: (text: string) => asks.sendReply(text),
     onClearReply: asks.unlinkReply,
     // A reply makes the card's next version, here, in its place.

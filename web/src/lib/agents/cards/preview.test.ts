@@ -31,7 +31,7 @@ test("a proposal preview is an open card of the agent, with the member's actions
     params: { name: "Check" },
   });
   assert.deepEqual(card.actions, ["accept", "reject", "skip", "defer"]);
-  assert.equal(cardFace(card).primary?.label, "Accept");
+  assert.equal(cardFace(card).primary?.label, "Create routine");
 });
 
 test("a notification preview has Ok and no action, also when one is given", () => {

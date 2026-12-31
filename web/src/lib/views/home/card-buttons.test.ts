@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { callText, cardFace, operationLabel, resolutionWord } from "./card-buttons";
+import { acceptWords, callText, cardFace, operationLabel, resolutionWord } from "./card-buttons";
 import type { NeedsYouCard } from "./needs-you";
 
 type Shape = Pick<
@@ -45,7 +45,7 @@ test("a tested Catalog prompt edit's card says that its approval publishes, and 
   const open = cardFace(
     card({ status: "open", actions: ["accept", "reject", "skip", "defer"], action }),
   );
-  assert.deepEqual(open.primary, { label: "Approve & publish", action: "accept" });
+  assert.deepEqual(open.primary, { label: "Apply fix", action: "accept" });
   assert.deepEqual(open.dismiss, { action: "reject" });
   assert.equal(callText(action).label, "Approve & publish the prompt edit");
   assert.equal(
@@ -79,7 +79,7 @@ test("a tested Catalog prompt edit's card says that its approval publishes, and 
   };
   assert.equal(
     cardFace(card({ status: "open", actions: ["accept", "reject"], action: plain })).primary?.label,
-    "Accept",
+    "Approve fix",
   );
 });
 
@@ -305,4 +305,94 @@ test("a call with no words of its own, or with params it cannot read, keeps its 
       label: "Change attribute mapping",
       effect: null,
     });
+});
+
+test("the button says what an accept does, and the line under the evidence where it goes", () => {
+  const words = (operationId: string, params: Record<string, unknown> = {}) =>
+    acceptWords({ operationId, params });
+  assert.deepEqual(words("change_alert", { action: "create" }), {
+    verb: "Create alert",
+    next: "You find it in Monitoring › Alerts.",
+  });
+  assert.equal(words("change_dashboard", { action: "create" }).verb, "Create dashboard");
+  assert.equal(words("change_scorer", { action: "create" }).verb, "Add scorer");
+  assert.deepEqual(words("change_alert", { action: "delete" }), {
+    verb: "Delete alert",
+    next: "It leaves Monitoring › Alerts.",
+  });
+  assert.equal(words("create_agent_routine").verb, "Create routine");
+  assert.deepEqual(words("delete_agent_memory"), {
+    verb: "Delete memory item",
+    next: "It leaves Agent › Memory.",
+  });
+  assert.deepEqual(words("run_quality_analysis"), { verb: "Run quality analysis", next: null });
+});
+
+test("a call that can change what the agent does now says so", () => {
+  const words = (operationId: string, params: Record<string, unknown> = {}) =>
+    acceptWords({ operationId, params });
+  assert.deepEqual(words("create_prompt", { status: "draft" }), {
+    verb: "Create prompt",
+    next: "You find it in Context › Prompts.",
+  });
+  assert.deepEqual(words("create_model", { status: "published" }), {
+    verb: "Publish model",
+    next: "Your agent gets it on its next check.",
+  });
+  assert.equal(words("publish_prompt").verb, "Publish prompt");
+  assert.equal(words("publish_prompt", { version: 2 }).verb, "Restore prompt");
+  assert.deepEqual(words("edit_prompt"), {
+    verb: "Update prompt",
+    next: "If it is published, your agent gets the change on its next check.",
+  });
+  assert.equal(words("create_skill", { skill: { status: "published" } }).verb, "Publish skill");
+  assert.equal(words("create_skill", { skill: { name: "a" } }).verb, "Create skill");
+  assert.deepEqual(words("import_skills", { skills: [{ name: "a" }, { status: "published" }] }), {
+    verb: "Import and publish skills",
+    next: "New ones go live. One that exists keeps its status, and a live one changes on the next check.",
+  });
+  assert.deepEqual(words("import_skills", { skills: [{ name: "a" }] }), {
+    verb: "Import skills",
+    next: "If one is published already, your agent gets the change on its next check.",
+  });
+  assert.equal(words("archive_skill").next, "Your agent no longer gets it from Ratel.");
+});
+
+test("a call with no short verb keeps Accept, and the line says what it runs", () => {
+  const words = (operationId: string, params: Record<string, unknown> = {}) =>
+    acceptWords({ operationId, params });
+  assert.deepEqual(words("set_catalog_override"), {
+    verb: null,
+    next: "Accept runs: set catalog override.",
+  });
+  assert.equal(words("change_scorer", { action: "attach" }).verb, null);
+  assert.equal(
+    words("change_attribute_mapping", { concept: "session", action: "remove" }).verb,
+    null,
+  );
+  assert.equal(
+    cardFace(
+      card({
+        status: "open",
+        actions: ["accept"],
+        action: { operationId: "set_catalog_override", params: {} },
+      }),
+    ).primary?.label,
+    "Accept",
+  );
+});
+
+test("the line under the evidence never repeats the button", () => {
+  const calls = [
+    ["change_alert", { action: "create" }],
+    ["change_dashboard", { action: "update" }],
+    ["create_skill", {}],
+    ["decide_fix_request", { outcome: "approved", publish: true }],
+    ["decide_fix_request", { outcome: "approved" }],
+  ] as const;
+  for (const [operationId, params] of calls) {
+    const { verb, next } = acceptWords({ operationId, params });
+    assert.ok(verb && next);
+    assert.ok(!next.toLowerCase().includes(verb.split(" ")[0]?.toLowerCase() ?? ""), next);
+  }
 });
