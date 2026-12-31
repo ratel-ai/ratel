@@ -34,12 +34,7 @@ import type { RunEvent, RunMetrics } from "@/lib/synthesis/traces/v2/run-metrics
 import { TURN_NOUN as noun } from "@/lib/synthesis/traces/v2/run-noun";
 import type { RunTotals } from "@/lib/synthesis/traces/v2/run-summary";
 import { INCOMPLETE_HINT, RUN_STATUS_LABEL, type RunStatus } from "@/lib/synthesis/traces/v2/runs";
-import {
-  STEP_KIND_LABEL,
-  type StepKind,
-  stepKind,
-  stringAttribute,
-} from "@/lib/synthesis/traces/v2/span-kind";
+import { STEP_KIND_LABEL, type StepKind, stepKind } from "@/lib/synthesis/traces/v2/span-kind";
 import {
   crowdedFolds,
   nearestVisible,
@@ -591,10 +586,7 @@ function summarizeKinds(kinds: readonly StepKind[]): string {
 function firstError(rows: readonly { span: TraceSpanView }[]): string | undefined {
   for (const { span } of rows) {
     if (span.statusCode !== 2) continue;
-    const said =
-      stringAttribute(span.attributes, "error.type") ??
-      stringAttribute(span.attributes, "error.message") ??
-      stringAttribute(span.attributes, "exception.message");
+    const said = span.errorDetail?.type ?? span.errorDetail?.message;
     if (said) return said;
   }
   return undefined;

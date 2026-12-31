@@ -88,6 +88,151 @@ test("the question asked in a wait for a person is content", () => {
   ]);
 });
 
+test("an exception event keeps its type, message and stack trace, and drops its content", () => {
+  const { value } = storedSpanEvents(
+    span({
+      statusCode: 2,
+      events: [
+        {
+          name: "exception",
+          timeUnixMs: 2,
+          attributes: {
+            "exception.type": "AI_APICallError",
+            "exception.message": "provider returned 503",
+            "exception.stacktrace": "Error: 503\n    at call",
+            "gen_ai.input.messages": "secret prompt",
+            "http.url": "https://provider.test/v1?token=x",
+          },
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(value, [
+    {
+      name: "exception",
+      timeUnixMs: 2,
+      attributes: {
+        "exception.type": "AI_APICallError",
+        "exception.message": "provider returned 503",
+        "exception.stacktrace": "Error: 503\n    at call",
+      },
+    },
+  ]);
+});
+
+test("a long exception is cut to size, so it and the events after it are kept", () => {
+  const exception = {
+    name: "exception",
+    timeUnixMs: 1_750_000_010_000,
+    attributes: {
+      "exception.type": "Boom",
+      // The worst case: JSON writes each of these characters as six bytes.
+      "exception.message": "\u0001".repeat(50_000),
+      "exception.stacktrace": "\u0001".repeat(50_000),
+    },
+  };
+  const { value, truncated } = storedSpanEvents(span({ events: [exception, COMPACTION] }));
+  assert.deepEqual(
+    value?.map((event) => event.name),
+    ["exception", "ratel.compaction"],
+  );
+  assert.equal(value?.[0].attributes["exception.type"], "Boom");
+  assert.equal(String(value?.[0].attributes["exception.message"]).length, 1_024);
+  assert.equal(String(value?.[0].attributes["exception.stacktrace"]).length, 4_096);
+  assert.equal(truncated, true);
+});
+
+test("the exceptions of one span share one stack trace budget", () => {
+  const exception = {
+    name: "exception",
+    timeUnixMs: 1_750_000_010_000,
+    attributes: { "exception.type": "Boom", "exception.stacktrace": "x".repeat(3_000) },
+  };
+  const { value, truncated } = storedSpanEvents(
+    span({ events: [...Array(20).fill(exception), COMPACTION] }),
+  );
+  assert.equal(value?.length, 21);
+  assert.deepEqual(
+    value
+      ?.slice(0, 3)
+      .map((event) => String(event.attributes["exception.stacktrace"] ?? "").length),
+    [3_000, 1_096, 0],
+  );
+  assert.equal(truncated, true);
+});
+
+test("exceptions never take the room of the other events of the span", () => {
+  const exception = {
+    name: "exception",
+    timeUnixMs: 1_750_000_010_000,
+    attributes: { "exception.type": "Boom", "exception.message": "x".repeat(1_024) },
+  };
+  const { value, truncated } = storedSpanEvents(
+    span({ events: [...Array(300).fill(exception), COMPACTION, exception] }),
+  );
+  assert.equal(value?.[0].name, "exception");
+  assert.deepEqual(value?.at(-1), COMPACTION, "in the order they arrived");
+  assert.equal(truncated, true);
+  assert.ok(Buffer.byteLength(JSON.stringify(value)) <= 32 * 1024);
+});
+
+test("an exception's text loses the credentials of its URLs, also where the cut falls", () => {
+  const url = "https://user:hunter2@api.test/v1?api_key=abc123&page=2";
+  const { value } = storedSpanEvents(
+    span({
+      events: [
+        {
+          name: "exception",
+          timeUnixMs: 1,
+          attributes: {
+            "exception.message": `GET ${url} failed`,
+            "exception.stacktrace": `${"x".repeat(4_075)} https://user:hunter2@api.test`,
+          },
+        },
+      ],
+    }),
+  );
+  const attributes = value?.[0].attributes;
+  assert.equal(
+    attributes?.["exception.message"],
+    "GET https://user:[REDACTED]@api.test/v1?api_key=[REDACTED]&page=2 failed",
+  );
+  assert.doesNotMatch(String(attributes?.["exception.stacktrace"]), /hunter/);
+});
+
+test("an exception value that is not text is not kept", () => {
+  const { value } = storedSpanEvents(
+    span({
+      events: [
+        {
+          name: "exception",
+          timeUnixMs: 1,
+          attributes: { "exception.type": "Boom", "exception.message": { nested: "text" } },
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(value?.[0].attributes, { "exception.type": "Boom" });
+});
+
+test("exception keys are not kept on another event", () => {
+  const { value } = storedSpanEvents(
+    span({
+      events: [
+        { name: "log", timeUnixMs: 1, attributes: { "exception.type": "Boom" } },
+        {
+          name: "ratel.hook",
+          timeUnixMs: 2,
+          attributes: { "ratel.hook.name": "PreToolUse", "exception.message": "not stored" },
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(value, [
+    { name: "ratel.hook", timeUnixMs: 2, attributes: { "ratel.hook.name": "PreToolUse" } },
+  ]);
+});
+
 test("a span with no event stores null", () => {
   assert.deepEqual(storedSpanEvents(span()), { value: null, truncated: false });
 });

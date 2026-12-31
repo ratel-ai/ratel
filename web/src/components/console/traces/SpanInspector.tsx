@@ -14,18 +14,18 @@ import {
 } from "@/lib/synthesis/traces/format";
 import { isUnpricedCall } from "@/lib/synthesis/traces/v2/cost-label";
 import {
+  ERROR_TEXT_WITHHELD,
+  hasErrorDetail,
+  NO_ERROR_DETAIL_TEXT,
+} from "@/lib/synthesis/traces/v2/error-detail";
+import {
   formatDuration,
   formatInteger,
   formatMoney,
   formatTimestamp,
 } from "@/lib/synthesis/traces/v2/format";
 import { isRoutineHook, type RunEvent, spanWait } from "@/lib/synthesis/traces/v2/run-metrics";
-import {
-  STEP_KIND_LABEL,
-  stepKind,
-  stepTitle,
-  stringAttribute,
-} from "@/lib/synthesis/traces/v2/span-kind";
+import { STEP_KIND_LABEL, stepKind, stepTitle } from "@/lib/synthesis/traces/v2/span-kind";
 import type { TraceSpanView } from "@/lib/synthesis/traces/view";
 
 /**
@@ -56,12 +56,11 @@ export function SpanInspector({
   const kind = stepKind(span);
   const failed = span.statusCode === 2;
   const tokens = (span.inputTokens ?? 0) + (span.outputTokens ?? 0);
-  const errorType = failed ? stringAttribute(span.attributes, "error.type") : null;
-  // What the error said, where the instrumentation recorded it: the box shows it beside the type.
-  const errorMessage = failed
-    ? (stringAttribute(span.attributes, "error.message") ??
-      stringAttribute(span.attributes, "exception.message"))
-    : null;
+  // Derived on the server, which leaves out the text that the project's content setting hides.
+  const error = span.errorDetail;
+  const errorType = error?.type ?? null;
+  const errorMessage = error?.message ?? null;
+  const errorStacktrace = error?.stacktrace ?? null;
   const wait = showWait ? spanWait(span.attributes) : null;
   // The routine hooks last: a compaction or a wait must not hide below them.
   const listedEvents = events
@@ -111,17 +110,42 @@ export function SpanInspector({
         <StatusDot tone={failed ? "danger" : "success"} label={failed ? "Failed" : "Completed"} />
       </header>
 
-      {errorType || errorMessage ? (
+      {failed ? (
         <div className="flex flex-col gap-1 rounded-md border border-danger/30 bg-danger-subtle px-3 py-2 text-ui text-fg">
-          <p>
-            Error{" "}
-            {errorType ? <code className="font-mono text-xs text-fg">{errorType}</code> : null}
-          </p>
-          {errorMessage ? (
-            <p className="break-words whitespace-pre-wrap text-fg" data-error-message>
-              {errorMessage}
+          {hasErrorDetail(error) ? (
+            <>
+              {errorType ? (
+                <p>
+                  Error{" "}
+                  <code className="font-mono text-xs text-fg" data-error-type>
+                    {errorType}
+                  </code>
+                </p>
+              ) : null}
+              {errorMessage ? (
+                <p className="break-words whitespace-pre-wrap text-fg" data-error-message>
+                  {errorMessage}
+                </p>
+              ) : null}
+              {errorStacktrace ? (
+                <pre
+                  className="max-h-40 overflow-auto break-words whitespace-pre-wrap font-mono text-xs text-fg-muted"
+                  data-error-stacktrace
+                >
+                  {errorStacktrace}
+                </pre>
+              ) : null}
+              {error?.withheld ? (
+                <p className="text-fg-muted" data-error-withheld>
+                  {ERROR_TEXT_WITHHELD}
+                </p>
+              ) : null}
+            </>
+          ) : (
+            <p className="text-fg-muted" data-no-error-detail>
+              {NO_ERROR_DETAIL_TEXT}
             </p>
-          ) : null}
+          )}
         </div>
       ) : null}
 

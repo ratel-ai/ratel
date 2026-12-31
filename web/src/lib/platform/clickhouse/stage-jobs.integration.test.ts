@@ -187,7 +187,13 @@ test("the property backfill of older traces gives the rows of the snapshot", {
   const on = await run(async (db, snap) => {
     await insertOtelSpans(
       P,
-      [span(1, "t1", { attributes: { "app.plan": "pro" } }), span(2, "t2")],
+      [
+        span(1, "t1", {
+          attributes: { "app.plan": "pro" },
+          statusMessage: "Provider returned 503",
+        }),
+        span(2, "t2"),
+      ],
       db,
     );
     await sweep(db);
@@ -198,6 +204,7 @@ test("the property backfill of older traces gives the rows of the snapshot", {
   });
   assert.deepEqual(on.slice(0, 2), [1, 1]);
   assert.match((on[2] as Snapshot).traces.join(), /"properties":\{"app.plan":"pro"\}/);
+  assert.match((on[2] as Snapshot).spans.join(), /"status_message":"Provider returned 503"/);
   assertSnapshot(t, on);
 });
 
