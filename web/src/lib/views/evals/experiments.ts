@@ -11,7 +11,6 @@ import { newestByName, onlyByIdRefusal } from "@/lib/views/sandboxes/domain/by-n
 import { EVAL_TRIAL_PREFIX } from "@/lib/views/sandboxes/domain/run";
 import type { VersionStatus } from "@/lib/views/sandboxes/domain/version";
 import { refusedParam } from "@/lib/views/sandboxes/run-form";
-import { MAX_RUNS_PER_VM } from "@/lib/views/sandboxes/runs";
 import { resolveDataset } from "./datasets";
 import { type CaseVersion, type EvalCase, runInputOf } from "./domain/case";
 import { isQueryKind } from "./domain/dataset";
@@ -165,11 +164,6 @@ export type StartRefusal =
 
 /** The open trials of one project at a time. The others wait. */
 export const OPEN_TRIALS = 20;
-/**
- * The open trials of a run while another run of its sandbox version waits: half of the places of
- * their VM. An equal share for each run is slower: a run that is not stepped leaves its part empty.
- */
-export const SHARED_TRIALS = MAX_RUNS_PER_VM / 2;
 /** A claim that is older than this was left by a process that ended. */
 export const CLAIM_STOPPED_MS = 10 * 60_000;
 /** The running experiments of one project. */
@@ -297,8 +291,9 @@ export async function startExperiment(
 }
 
 /**
- * One step of an experiment: scores the trials whose run ended, starts the next ones, and closes
- * the experiment when no trial is open. Two processes may do it at the same time. After the
+ * One step of an experiment: reads which trials ended, starts the next ones, scores the ended ones,
+ * and closes the experiment when no trial is open. The starts come first, so the places of the VM
+ * are not empty while the judges answer. Two processes may do it at the same time. After the
  * deadline it takes no more trials, and the next step goes on.
  */
 export function advanceExperiment(
@@ -328,21 +323,46 @@ export function advanceExperiment(
       );
       const late = () => deadline !== null && deps.now() > deadline;
       const vm: VmOfRun = { starts: false, upSince: null };
+      const each = <T extends { trial: Trial }>(items: T[], work: (item: T) => Promise<unknown>) =>
+        inParallel(items, async (item) => {
+          try {
+            await work(item);
+          } catch (error) {
+            // The claim ends after a time, and the next step tries again.
+            logger.error(
+              { project_id: experiment.projectId, trial_id: item.trial.id, err: error },
+              "eval trial not scored",
+            );
+          }
+        });
       const running = await experiments.listRunningTrials(experiment.id, OPEN_TRIALS);
-      await inParallel(running, async (trial) => {
-        if (late()) return;
-        try {
-          if (await finishTrial(experiment, trial, vm, deps)) finished += 1;
-        } catch (error) {
-          // The claim ends after a time, and the next step tries again.
-          logger.error(
-            { project_id: experiment.projectId, trial_id: trial.id, err: error },
-            "eval trial not scored",
-          );
-        }
+      const ended: EndedTrial[] = [];
+      await each(
+        running.map((trial) => ({ trial })),
+        async ({ trial }) => {
+          if (late()) return;
+          const read = await readRun(experiment, trial, deps);
+          if (goesOn(read, vm)) return;
+          if (!gotNoMachine(read)) ended.push({ trial, read });
+          // It has no judge, and the starts below must see its outage.
+          else if (await finishTrial(experiment, { trial, read }, deps)) finished += 1;
+        },
+      );
+      // A claimed trial is not open, so the project has room for the next one. Only the trials that
+      // get their judge right after the starts: a process that stops leaves no more claims.
+      await each(ended.slice(0, PARALLEL), async (one) => {
+        one.tries = await experiments.claimScoring(one.trial, deps.now());
       });
-      const mayStart = !late() && (await deps.sandboxes.enabled(experiment.projectId));
-      const started = mayStart ? await startTrials(experiment, vm, deps) : 0;
+      let started = 0;
+      try {
+        const mayStart = !late() && (await deps.sandboxes.enabled(experiment.projectId));
+        if (mayStart) started = await startTrials(experiment, vm, deps);
+      } finally {
+        await each(ended, async (one) => {
+          if (one.tries === undefined && late()) return;
+          if (await finishTrial(experiment, one, deps)) finished += 1;
+        });
+      }
       const closed = await experiments.close(experiment.id, deps.now());
       return { started, finished, closed };
     },
@@ -446,13 +466,7 @@ async function startTrials(
   let full = false;
   for (const limit of [1, OPEN_TRIALS]) {
     if (full) break;
-    const claimed = await experiments.claimStarts(
-      experiment,
-      OPEN_TRIALS,
-      SHARED_TRIALS,
-      deps.now(),
-      limit,
-    );
+    const claimed = await experiments.claimStarts(experiment, OPEN_TRIALS, deps.now(), limit);
     await inParallel(claimed, async (trial) => {
       tried.add(trial.id);
       if (full) return experiments.releaseStart(trial.id);
@@ -558,32 +572,50 @@ type VmOfRun = {
   upSince: Date | null;
 };
 
-/** Scores a trial whose run ended. False when the trial goes on, or another process has it. */
+type RunRead = { ok: true; run: SandboxRun | null } | { ok: false; error: unknown };
+
+/** A trial whose run does not go on, as the step read it. */
+type EndedTrial = {
+  trial: Trial;
+  read: RunRead;
+  /** The result of `claimScoring`. Absent: not claimed yet. */
+  tries?: number | null;
+};
+
+/** Whether the run waits or runs. Keeps what it shows of the VM. */
+function goesOn(read: RunRead, vm: VmOfRun): boolean {
+  if (!read.ok || !read.run) return false;
+  const { status, startedAt } = read.run;
+  if (status === "queued") {
+    vm.starts = true;
+    return true;
+  }
+  if (!gotNoMachine(read) && startedAt && (!vm.upSince || startedAt > vm.upSince)) {
+    vm.upSince = startedAt;
+  }
+  return status === "running";
+}
+
+function gotNoMachine(read: RunRead): boolean {
+  return read.ok && (read.run?.notStarted || read.run?.errorCode === "provider_refused") === true;
+}
+
+/** Scores a trial whose run ended. False when it starts again, or another process has it. */
 async function finishTrial(
   experiment: Experiment,
-  trial: Trial,
-  vm: VmOfRun,
+  { trial, read, tries: claimed }: EndedTrial,
   deps: ExperimentDeps,
 ): Promise<boolean> {
   const { projectId } = experiment;
-  const read = await readRun(experiment, trial, deps);
-  if (read.ok && read.run?.status === "queued") {
-    vm.starts = true;
-    return false;
-  }
-  if (read.ok && read.run?.status === "running") {
-    const { startedAt } = read.run;
-    if (startedAt && (!vm.upSince || startedAt > vm.upSince)) vm.upSince = startedAt;
-    return false;
-  }
-  const tries = await deps.experiments.claimScoring(trial, deps.now());
+  const tries =
+    claimed === undefined ? await deps.experiments.claimScoring(trial, deps.now()) : claimed;
   if (tries === null) return false;
   let outcome: TrialOutcome;
   try {
     if (!read.ok) throw read.error;
     if (tries > MAX_SCORING_TRIES) {
       outcome = unscored("invalid", `The scoring was interrupted ${MAX_SCORING_TRIES} times.`);
-    } else if (read.run?.notStarted || read.run?.errorCode === "provider_refused") {
+    } else if (read.run && gotNoMachine(read)) {
       const ended = await endOfUnstarted(experiment, trial, read.run, deps);
       if (!ended) return false;
       outcome = ended;
@@ -626,7 +658,7 @@ async function readRun(
   experiment: Experiment,
   trial: Trial,
   deps: ExperimentDeps,
-): Promise<{ ok: true; run: SandboxRun | null } | { ok: false; error: unknown }> {
+): Promise<RunRead> {
   if (!trial.sandboxRunId) return { ok: true, run: null };
   try {
     const run = await runsOf(experiment, deps).getRun(experiment.projectId, trial.sandboxRunId);

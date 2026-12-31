@@ -204,25 +204,14 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
       return row ? toVersion(row) : null;
     },
 
-    claimStarts(
-      { id: experimentId, projectId, sandboxVersionId },
-      open,
-      shared,
-      now,
-      limit = open,
-    ) {
+    claimStarts({ id: experimentId, projectId }, open, now, limit = open) {
       return db.transaction(async (tx) => {
         // One claim of a project at a time, so the count below is right.
         await tx.execute(
           sql`select pg_advisory_xact_lock(hashtextextended(${`eval_starts:${projectId}`}, 0))`,
         );
         const [row] = await tx
-          .select({
-            open: count(),
-            own: sql<number>`count(*) filter (where ${evalTrials.experimentId} = ${experimentId})`.mapWith(
-              Number,
-            ),
-          })
+          .select({ open: count() })
           .from(evalTrials)
           .innerJoin(evalExperiments, eq(evalExperiments.id, evalTrials.experimentId))
           .where(
@@ -232,25 +221,7 @@ export function createDrizzleExperimentStore(db: Db): ExperimentStore {
               inArray(evalTrials.state, ["starting", "running"]),
             ),
           );
-        let room = Math.min(open - (row?.open ?? 0), limit);
-        const left = shared - (row?.own ?? 0);
-        if (room > left) {
-          const [waiting] = await tx
-            .select({ id: evalTrials.id })
-            .from(evalTrials)
-            .innerJoin(evalExperiments, eq(evalExperiments.id, evalTrials.experimentId))
-            .where(
-              and(
-                eq(evalExperiments.projectId, projectId),
-                eq(evalExperiments.sandboxVersionId, sandboxVersionId),
-                eq(evalExperiments.state, "running"),
-                ne(evalExperiments.id, experimentId),
-                eq(evalTrials.state, "pending"),
-              ),
-            )
-            .limit(1);
-          if (waiting) room = left;
-        }
+        const room = Math.min(open - (row?.open ?? 0), limit);
         if (room <= 0) return [];
         const next = await tx
           .select({ id: evalTrials.id })
