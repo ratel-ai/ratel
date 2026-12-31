@@ -3,6 +3,7 @@ import {
   INVOKE_TOOL_ID,
   invokeToolTool,
   SEARCH_CAPABILITIES_ID,
+  type SearchCapabilitiesResult,
   searchCapabilitiesTool,
   ToolCatalog,
 } from "@ratel-ai/sdk";
@@ -145,7 +146,7 @@ export async function buildAgentToolset(
   return {
     catalog,
     tools: {
-      [SEARCH_CAPABILITIES_ID]: asAiTool(searchCapabilitiesTool(catalog)),
+      [SEARCH_CAPABILITIES_ID]: asAiTool(withGuides(searchCapabilitiesTool(catalog), registry)),
       [INVOKE_TOOL_ID]: asAiTool(invokeToolTool(catalog)),
     },
     registry,
@@ -232,6 +233,30 @@ function withoutSecrets(
   const secrets = operation.secretParams ?? [];
   if (secrets.length === 0) return args;
   return Object.fromEntries(Object.entries(args).filter(([key]) => !secrets.includes(key)));
+}
+
+/**
+ * The search tool, with the guide of each operation that has one (`McpOperation.guide`) beside its
+ * hit. A guide comes one time: the later steps of the run still have it in their messages.
+ */
+function withGuides(search: ExecutableTool, registry: Registry): ExecutableTool {
+  const given = new Set<string>();
+  return {
+    ...search,
+    execute: async (input: unknown) => {
+      const result = (await search.execute(input)) as SearchCapabilitiesResult;
+      const groups = result.tools.groups.map((group) => ({
+        ...group,
+        hits: group.hits.map((hit) => {
+          const guide = given.has(hit.toolId) ? undefined : registry.get(hit.toolId)?.guide?.();
+          if (guide === undefined) return hit;
+          given.add(hit.toolId);
+          return { ...hit, guide };
+        }),
+      }));
+      return { ...result, tools: { groups } };
+    },
+  };
 }
 
 /** A Ratel SDK capability tool as an AI SDK tool. */

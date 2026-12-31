@@ -9,7 +9,7 @@ const TO = "2026-11-25T12:00:00.000Z";
 
 /** The values the print binds after the window, before the LIMIT: each literal of the text. */
 async function selected(text: string): Promise<{ params: unknown[] }> {
-  const result = await compileRql(text, { now: NOW });
+  const result = await compileRql(text, { now: NOW, content: "allowed" });
   if (!result.ok) assert.fail(`${result.error.code}: ${result.error.message}`);
   const { params } = printed(result);
   assert.deepEqual(params.slice(0, 2), [chTime(FROM), chTime(TO)]);
@@ -30,7 +30,7 @@ test("count(*), count(x), count(distinct x) and count_distinct(x)", async () => 
 test("count_if(condition) counts the rows where the condition is true", async () => {
   const result = await compileRql(
     "select trace_id, count_if(status = 'error') as failed from events group by trace_id having failed >= 5",
-    { now: NOW },
+    { now: NOW, content: "allowed" },
   );
   if (!result.ok) assert.fail(`${result.error.code}: ${result.error.message}`);
   assert.deepEqual(result.columns.at(1), { name: "failed", type: "integer" });
@@ -43,13 +43,16 @@ test("count_if takes one condition, never a number or an aggregate", async () =>
     ["select count_if(count(*) > 1) from traces", "aggregate_misuse"],
     ["select trace_id from traces where count_if(has_error) > 0", "aggregate_misuse"],
   ] as const) {
-    const result = await compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW, content: "allowed" });
     assert.ok(!result.ok && result.error.code === code, `${text}: ${JSON.stringify(result)}`);
   }
 });
 
 test("countif is refused with count_if as the fix", async () => {
-  const result = await compileRql("select countif(has_error) from traces", { now: NOW });
+  const result = await compileRql("select countif(has_error) from traces", {
+    now: NOW,
+    content: "allowed",
+  });
   assert.ok(!result.ok);
   assert.equal(result.error.code, "unknown_function");
   assert.equal(result.error.fix, "Use count_if(condition).");
@@ -69,7 +72,7 @@ test("rate(condition) * count(*) is count_if(condition), in either order", async
 test("sum, avg, min and max", async () => {
   const result = await compileRql(
     "select sum(input_tokens), sum(cost_usd), avg(duration_ms), min(started_at), max(service_name) from traces",
-    { now: NOW },
+    { now: NOW, content: "allowed" },
   );
   assert.ok(result.ok);
   assert.deepEqual(
@@ -101,15 +104,19 @@ test("percentile(x, fraction) prints the checked fraction as a constant", async 
 test("time_bucket takes a canonical interval", async () => {
   const result = await compileRql(
     "select time_bucket('15 Minutes', started_at) as at, count(*) from traces group by at order by at",
-    { now: NOW },
+    { now: NOW, content: "allowed" },
   );
   assert.ok(result.ok);
   assert.deepEqual(printed(result).params, [chTime(FROM), chTime(TO), 100]);
   assert.deepEqual(result.columns[0], { name: "at", type: "timestamp" });
   for (const bucket of ["1 minute", "1 hour", "2 hours", "1 day", "1 week"]) {
     assert.ok(
-      (await compileRql(`select time_bucket('${bucket}', started_at) from traces`, { now: NOW }))
-        .ok,
+      (
+        await compileRql(`select time_bucket('${bucket}', started_at) from traces`, {
+          now: NOW,
+          content: "allowed",
+        })
+      ).ok,
     );
   }
 });
@@ -127,6 +134,7 @@ test("contains tests models, tools, agents and mcp_servers", async () => {
     "select trace_id from traces where contains(models, 'gpt-4o')",
     {
       now: NOW,
+      content: "allowed",
     },
   );
   assert.ok(filtered.ok);
@@ -144,6 +152,7 @@ test("attributes['key'] reads one attribute as text", async () => {
   );
   const result = await compileRql("select attributes['gen_ai.tool.name'] from events", {
     now: NOW,
+    content: "allowed",
   });
   assert.ok(result.ok);
   assert.deepEqual(result.columns, [{ name: "gen_ai.tool.name", type: "text" }]);
@@ -179,7 +188,7 @@ test("a function that is not RQL, or wrong arguments, are refused with a fix", a
     ["select count(sum(cost_usd)) from traces", "aggregate_misuse", /aggregate/],
   ];
   for (const [text, code, fix] of cases) {
-    const result = await compileRql(text, { now: NOW });
+    const result = await compileRql(text, { now: NOW, content: "allowed" });
     assert.ok(!result.ok, text);
     assert.equal(result.error.code, code, text);
     assert.match(result.error.fix, fix, text);
@@ -190,12 +199,12 @@ test("tasks is a list of the trace and of the score: contains filters it, each g
   for (const table of ["traces", "scores"]) {
     const filtered = await compileRql(
       `select each(tasks) as task, count(*) from ${table} where contains(tasks, 'checkout') group by task`,
-      { now: NOW },
+      { now: NOW, content: "allowed" },
     );
     assert.ok(filtered.ok, table);
     assert.ok(printed(filtered).params.includes("checkout"), table);
   }
-  const typed = await compileRql("select tasks from traces", { now: NOW });
+  const typed = await compileRql("select tasks from traces", { now: NOW, content: "allowed" });
   assert.ok(typed.ok);
   assert.deepEqual(typed.columns, [{ name: "tasks", type: "text_list" }]);
 });

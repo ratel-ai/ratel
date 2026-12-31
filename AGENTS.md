@@ -89,7 +89,7 @@ Fix a slow test first: use a smaller fixture, or share one database between the 
 
 ### The nightly lane and the time limits
 
-- The lane is the list in `web/scripts/test-shards/nightly.json`. A pull request does not run these files. The `nightly` workflow runs them each night with the main suite, and it opens a GitHub issue and tells `#alerts-cloud` in Slack when a test fails.
+- The lane is the list in `web/scripts/test-shards/nightly.json`. A pull request does not run these files. The `nightly` workflow runs them each night with the main suite, and it opens a GitHub issue when a test fails. It also sends a Slack notice when the webhook secret is set.
 - To move a file, add its path to the list, with the date and the reason.
 - Read each case of a file before you move the file. The path does not show a tenant isolation case in a page test.
 - Never move a high-risk test to the lane: ingest correctness, tenant isolation, billing, auth, migrations and RQL. Make it faster. If a file has one high-risk case, the file stays, or you split it.
@@ -224,6 +224,7 @@ A person uses the console. An agent uses MCP. Both must be able to do the same w
 3. Report each main view without a block of `show` as a finding.
 4. Report a feature module that the parity test does not cover as a finding.
 5. Report a proof without the MCP path as a finding.
+6. A PR that changes the model, the effort or the prompt of the project agent needs the result of the eval `project-agent`. Name this result in the review. Report a missing result as a finding. See `web/sandbox/project-agent/README.md`.
 
 ## Feature flags
 

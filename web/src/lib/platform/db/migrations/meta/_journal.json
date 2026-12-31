@@ -1195,8 +1195,15 @@
     {
       "idx": 170,
       "version": "7",
-      "when": 1798547724522,
-      "tag": "0170_onboarding_setup_established",
+      "when": 1798647793043,
+      "tag": "0170_code_agent_model_facts",
+      "breakpoints": true
+    },
+    {
+      "idx": 171,
+      "version": "7",
+      "when": 1798728724814,
+      "tag": "0171_onboarding_setup_established",
       "breakpoints": true
     }
   ]

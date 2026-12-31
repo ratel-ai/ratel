@@ -26,7 +26,8 @@ import { DECISION_VENDORS, type DecisionVendorName, decisionVendorNamed } from "
  * A call for an organization names its vendor (`vendor`, from the provider routing, ADR-0034):
  * `null` is none, and undefined is the vendor the settings name. `decisions.apiKey`,
  * `decisions.baseUrl` and `decisions.model` belong to the vendor the settings name, so another
- * vendor named for an organization is reached with its own key, address and model only.
+ * vendor named for an organization is reached with its own key, address and model only. Sage's own
+ * address is `vendors.sageBaseUrl` (SAGE_BASE_URL) in both cases.
  */
 
 export type DecisionEngineName = DecisionVendorName;
@@ -92,7 +93,7 @@ export function resolveDecisionEngine(
       ...(model ? { model } : {}),
     };
   }
-  const baseUrl = ownUrl ?? listed.baseUrl;
+  const baseUrl = ownUrl ?? listed.ownBaseUrl?.(config) ?? listed.baseUrl;
   const model = ownModel ?? listed.model;
   if (!baseUrl || !model) return null;
   // Only a server the deployment runs may ask for no key.

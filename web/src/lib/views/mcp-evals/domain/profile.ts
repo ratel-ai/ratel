@@ -99,6 +99,11 @@ export const profileSchema = z
     /** The secret that goes as `Authorization: Bearer` to a server that asks for a login. */
     tokenSecret: secretNameSchema.nullable().default(null),
     disposableData: z.boolean().default(false),
+    /**
+     * The date that the reference agent gets as today, for a server whose test data is from a fixed
+     * time. Null: the current UTC date.
+     */
+    agentDate: z.iso.date("Give a real date as YYYY-MM-DD.").nullable().default(null),
   })
   .refine(
     ({ tokenSecret, secretNames }) => tokenSecret === null || secretNames.includes(tokenSecret),

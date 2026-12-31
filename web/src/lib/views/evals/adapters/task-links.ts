@@ -2,7 +2,7 @@ import { and, eq, isNotNull } from "drizzle-orm";
 import { traceTurns } from "@/lib/ledger/schema";
 import { getDb } from "@/lib/platform/db/client";
 import { sandboxOfTask } from "@/lib/readings/trace-signals/workflows/sandbox-tasks";
-import { listSandboxVersions } from "@/lib/views/sandboxes";
+import { listSandboxVersions, newestByName } from "@/lib/views/sandboxes";
 import { scorersFor } from "@/lib/views/task-scorers/store";
 import { taskNames } from "@/lib/views/tasks/model";
 import { loadTasksInputs } from "@/lib/views/tasks/page-model";
@@ -58,7 +58,7 @@ export function createTaskLinks(db: Db = getDb()): TaskLinks {
     },
     async lastSandbox(projectId) {
       const versions = await listSandboxVersions(projectId, LATEST_OF);
-      return versions.find(({ status }) => status === "ready")?.name ?? null;
+      return newestByName(versions, null)?.name ?? null;
     },
   };
 }

@@ -22,6 +22,7 @@ import {
   type WindowDays,
 } from "@/lib/readings/trace-signals/view";
 import { matchQualityProposals } from "@/lib/synthesis/match-quality/schema";
+import type { RqlContentAccess } from "@/lib/synthesis/rql/compile";
 import {
   getTraceAggregates,
   getTraceDailyAggregatesFromSummaries,
@@ -58,6 +59,8 @@ import { createTopologyReads } from "@/lib/views/project-entities/topology-reads
  */
 
 export interface OverviewReadScope {
+  /** What the reader may read of captured text, in a dashboard widget. */
+  content: RqlContentAccess;
   projectId: string;
   organization: Parameters<typeof loadFixes>[0]["organization"];
   current: { since: Date; until: Date };

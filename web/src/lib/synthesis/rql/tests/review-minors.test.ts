@@ -9,7 +9,7 @@ import { printed } from "./test-support";
 const NOW = new Date("2026-11-25T12:00:00.000Z");
 
 async function refused(text: string) {
-  const result = await compileRql(text, { now: NOW });
+  const result = await compileRql(text, { now: NOW, content: "allowed" });
   assert.ok(!result.ok, `${text.slice(0, 80)} compiled`);
   return result.error;
 }
@@ -24,8 +24,12 @@ test("an expression deeper than maxExpressionDepth is a syntax_error, not a thro
   assert.equal(error.code, "syntax_error");
   assert.match(error.message, new RegExp(`${RQL_LIMITS.maxExpressionDepth}`));
   assert.ok(
-    (await compileRql(`select count(*) from traces where ${"not ".repeat(20)}true`, { now: NOW }))
-      .ok,
+    (
+      await compileRql(`select count(*) from traces where ${"not ".repeat(20)}true`, {
+        now: NOW,
+        content: "allowed",
+      })
+    ).ok,
   );
 });
 
@@ -41,7 +45,7 @@ test("a function named as an Object property gets a text fix, not a function", a
 test("a week of time_bucket starts on Monday", async () => {
   const result = await compileRql(
     "select time_bucket('1 week', started_at) as week, count(*) from traces group by week",
-    { now: NOW },
+    { now: NOW, content: "allowed" },
   );
   assert.ok(result.ok);
   // The origin of the buckets, in Unix milliseconds: a Monday at midnight UTC.
@@ -64,8 +68,12 @@ test("a timestamp that does not exist on the calendar is refused, not moved", as
     assert.equal(error.code, "invalid_literal", text);
   }
   assert.ok(
-    (await compileRql("select trace_id from traces where started_at > '2028-02-29'", { now: NOW }))
-      .ok,
+    (
+      await compileRql("select trace_id from traces where started_at > '2028-02-29'", {
+        now: NOW,
+        content: "allowed",
+      })
+    ).ok,
   );
 });
 
@@ -80,6 +88,7 @@ test("an aggregate over an alias of an aggregate is refused", async () => {
         "select service_name, count(*) as n from traces group by service_name having n > 1",
         {
           now: NOW,
+          content: "allowed",
         },
       )
     ).ok,
@@ -89,6 +98,7 @@ test("an aggregate over an alias of an aggregate is refused", async () => {
 test("each output column has a name no other column has", async () => {
   const result = await compileRql("select trace_id a, trace_id a, trace_id a_2 from traces", {
     now: NOW,
+    content: "allowed",
   });
   assert.ok(result.ok);
   const names = result.columns.map(({ name }) => name);
@@ -102,7 +112,7 @@ test("a RangeError that is not a stack overflow is not hidden as a syntax_error"
     throw new RangeError("Invalid time value");
   };
   await assert.rejects(
-    compileQuery("select trace_id from traces", throwing, { now: NOW }),
+    compileQuery("select trace_id from traces", throwing, { now: NOW, content: "allowed" }),
     /Invalid time value/,
   );
 });

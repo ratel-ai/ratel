@@ -17,14 +17,14 @@ const PER_RUN =
   "select avg(errors) as avg_errors, count(*) as runs from (select trace_id, count_if(status = 'error') as errors from events group by trace_id) as per_run";
 
 async function compiled(text: string) {
-  const result = await compileRql(text, { now: NOW });
+  const result = await compileRql(text, { now: NOW, content: "allowed" });
   if (!result.ok)
     assert.fail(`${text}: ${result.error.code}: ${result.error.message} ${result.error.fix}`);
   return result;
 }
 
 async function refusal(text: string): Promise<{ code: string; message: string; fix?: string }> {
-  const result = await compileRql(text, { now: NOW });
+  const result = await compileRql(text, { now: NOW, content: "allowed" });
   assert.ok(!result.ok, `${text} compiled: ${JSON.stringify(result)}`);
   return result.error;
 }

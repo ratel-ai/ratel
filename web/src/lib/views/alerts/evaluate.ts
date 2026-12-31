@@ -10,7 +10,7 @@ import {
 } from "@/lib/views/alerts/domain";
 import { storedQuery } from "@/lib/views/alerts/parse-rule";
 import { alertEvents, alertRules } from "@/lib/views/alerts/schema";
-import { measureSqlValue } from "@/lib/views/alerts/sql-value";
+import { measureSqlValue, ruleContent } from "@/lib/views/alerts/sql-value";
 import { ALERT_WINDOWS, type AlertNoticeKind, type AlertState } from "@/lib/views/alerts/types";
 import { openIncident, recordIncidentValue, resolveIncident } from "@/lib/views/incidents/store";
 // The scorer metrics read through the source this module registers.
@@ -169,7 +169,10 @@ async function readSqlFirst(db: Db, ruleId: string, now: Date): Promise<SqlRead 
     measured: await measureSqlValue(
       rule.projectId,
       query,
-      evaluationWindow(rule.windowMinutes, now),
+      {
+        ...evaluationWindow(rule.windowMinutes, now),
+        content: await ruleContent(rule.projectId, db),
+      },
       { reserved: true },
     ),
   };

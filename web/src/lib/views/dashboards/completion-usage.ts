@@ -183,7 +183,8 @@ function rqlSample(
     runner(
       projectId,
       { version: QUERY_VERSION, kind: "sql", text, rqlVersion: RQL_VERSION },
-      { since, until: now },
+      // `select *` holds the attributes: only the names of the columns with data leave this module.
+      { since, until: now, content: "allowed" },
       db,
     );
 }

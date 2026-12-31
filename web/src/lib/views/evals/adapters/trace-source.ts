@@ -68,7 +68,9 @@ export function createTraceSource(
         const result = await runQuery(
           projectId,
           { version: QUERY_VERSION, kind: "sql", text, rqlVersion: RQL_VERSION },
-          { since, until },
+          // A dataset copies its rows to a run: the project's content reading decides, for each
+          // caller. The callers check their own right to copy before this read.
+          { since, until, content: (await contentOptIn(projectId, db)) ? "allowed" : "withheld" },
         );
         return { ok: true, columns: result.columns, rows: result.rows };
       } catch (error) {
