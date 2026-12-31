@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createElement } from "react";
+import { type ComponentProps, createElement } from "react";
 import { AgentBudgetMeter } from "@/components/console/agent/AgentBudgetMeter";
+import { AgentCard, type CardParts } from "@/components/console/agent/AgentCard";
+import { CardLookProvider } from "@/components/console/agent/CardLook";
+import DeckBack from "@/components/console/agent/deck/DeckBack";
+import { DeckSeat } from "@/components/console/agent/deck/DeckSeat";
 import { OverviewSetupPanel } from "@/components/console/agent/OverviewSetupPanel";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import { render, visibleText } from "@/lib/views/tasks/test-support";
@@ -55,6 +59,42 @@ test("the page brings All quiet too, and says when the setup could not be read",
     createElement(OverviewSetupPanel, { ...PROJECT, initial: [], unread: true }),
   );
   assert.doesNotMatch(visibleText(unread), /All quiet/);
+});
+
+test("a card of the deck names its alert on the front and on the back", () => {
+  const action = {
+    operationId: "change_alert",
+    params: { action: "create", alert: { name: "Handoffs" } },
+  };
+  const nothing = () => {};
+  const sides = {
+    front: (parts: CardParts) =>
+      createElement(DeckSeat, {
+        ...PROJECT,
+        parts,
+        depth: 0,
+        stage: null,
+        moved: false,
+        backed: false,
+        onBack: nothing,
+        onTurn: nothing,
+        onShow: nothing,
+        onStageGone: nothing,
+      }),
+    back: (parts: CardParts) => createElement(DeckBack, { parts, onTurn: nothing }),
+  };
+  for (const [side, frame] of Object.entries(sides)) {
+    const card = createElement(AgentCard, {
+      ...PROJECT,
+      card: { ...CARD, action },
+      size: "large",
+      frame,
+    });
+    const inDeck = { look: "deck" } as ComponentProps<typeof CardLookProvider>;
+    const text = visibleText(render(createElement(CardLookProvider, inDeck, card)));
+    assert.match(text, /Alert\s*Handoffs/, side);
+    assert.doesNotMatch(text, /Monitoring/, side);
+  }
 });
 
 test("a note of the edition that draws nothing leaves no space under the meter", () => {

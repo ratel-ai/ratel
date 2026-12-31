@@ -7,7 +7,7 @@ import type { DashboardRange } from "@/lib/views/dashboards/links";
 import type { WidgetInput, WidgetResult } from "@/lib/views/dashboards/types";
 import type { FixExample } from "@/lib/views/fix-tests/example";
 import type { DiffRow } from "@/lib/views/prompt-edits/domain/edit";
-import { acceptWords, operationLabel } from "./card-buttons";
+import { acceptWords, operationLabel, saysOnlyPlace } from "./card-buttons";
 import type { NeedsYouCard } from "./needs-you";
 
 /**
@@ -172,13 +172,16 @@ export function cardEvidence(
 
 /**
  * The line under the evidence: where the result of an accept goes, or what happens next
- * (`acceptWords`, as the button's words); null when there is nothing to accept or to add.
+ * (`acceptWords`, as the button's words); null when there is nothing to accept or to add. The deck
+ * leaves out where the result goes: the page says it after the accept, with a link.
  */
-export function acceptLine({
-  status,
-  action,
-}: Pick<CardEvidenceInput, "status" | "action">): string | null {
-  return status === "open" && action ? acceptWords(action).next : null;
+export function acceptLine(
+  { status, action }: Pick<CardEvidenceInput, "status" | "action">,
+  look: CardLook = "plain",
+): string | null {
+  if (status !== "open" || !action) return null;
+  const words = acceptWords(action);
+  return look === "deck" && saysOnlyPlace(words) ? null : words.next;
 }
 
 /** The longest step that has none under it: a parent holds the time of its children. */

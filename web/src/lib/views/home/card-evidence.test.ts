@@ -151,6 +151,17 @@ test("the line under the evidence says what Accept does, only while the card is 
   );
 });
 
+test("a card of the deck does not say where the result goes, but still what an accept does", () => {
+  const inDeck = (operationId: string, params: Record<string, unknown> = {}) =>
+    acceptLine({ status: "open", action: { operationId, params } }, "deck");
+  assert.equal(acceptLine({ status: "open", action: alert }, "deck"), null);
+  assert.equal(inDeck("change_alert", { action: "update" }), null);
+  assert.equal(inDeck("set_catalog_override"), "Accept runs: set catalog override.");
+  const prompt = { status: "open", action: { operationId: "publish_prompt", params: {} } } as const;
+  assert.notEqual(acceptLine(prompt), null);
+  assert.equal(acceptLine(prompt, "deck"), acceptLine(prompt), "it changes what the agent gets");
+});
+
 test("a run keeps its root and its longest steps, in the order they ran", () => {
   const step = (name: string, durationMs: number, depth = 1) => ({
     id: name,

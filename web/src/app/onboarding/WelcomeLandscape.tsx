@@ -39,9 +39,6 @@ export function WelcomeLandscape({
       </p>
       {action}
       {children}
-      <p className="welcome-caption welcome-calm">
-        Ratel, also called honey badger. Digs for a living.
-      </p>
     </main>
   );
 }

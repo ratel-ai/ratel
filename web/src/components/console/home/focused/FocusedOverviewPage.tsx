@@ -114,6 +114,7 @@ export async function FocusedOverviewPage({
   const agentRead = readAgent(project.id, now);
   // The read is awaited by a section; it may not reject unseen before its section runs.
   agentRead.catch(() => {});
+  const look = findProjectScope(project.id).then((scope) => memberCardLook(project.id, scope));
 
   const { layout, revision, undo, read } = await layoutRead;
   preloadOverview(
@@ -134,7 +135,11 @@ export async function FocusedOverviewPage({
   const inGrid = agentInGrid(layout);
   const leads = leadBlock(visibleWidgets(layout)).lead !== null;
   const agentBlock =
-    inGrid && !leads ? <Suspense fallback={null}>{agentPanel}</Suspense> : panelInTime(agentPanel);
+    inGrid && !leads ? (
+      <Suspense fallback={null}>{agentPanel}</Suspense>
+    ) : (
+      panelInTime(agentPanel, look)
+    );
   return (
     <OverviewSections
       project={project}

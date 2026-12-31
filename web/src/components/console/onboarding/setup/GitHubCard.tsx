@@ -178,8 +178,8 @@ function PickCard({
           ...card.words,
           title: "Link a repository",
           text: only
-            ? "GitHub is connected. I look for your agents in the repository that you link."
-            : "GitHub is connected. Pick the repository where your agent lives.",
+            ? "I look for your agents in the repository that you link."
+            : "Pick the repository where your agent lives.",
         },
       }}
       actions={

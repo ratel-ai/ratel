@@ -139,6 +139,8 @@ const DEFER_PRESETS: Array<{ preset: Exclude<DeferChoice["preset"], "custom">; l
 /** What a card is made of, for a frame of its own (`frame`). */
 export type CardParts = {
   card: NeedsYouCard;
+  /** What the card is about, in the words of its look (`topicWords`). */
+  topic: ReturnType<typeof topicWords>;
   /** For the element of the card: what the page looks for, and its name. */
   article: Pick<ComponentProps<"article">, "tabIndex" | "aria-labelledby"> &
     Record<`data-${string}`, string | boolean | undefined>;
@@ -262,7 +264,8 @@ export function AgentCard({
   const fixFace = !preview ? card.fix : null;
   const error = actError ?? dismissError ?? null;
   const large = size === "large";
-  const deck = useCardLook() === "deck";
+  const look = useCardLook();
+  const deck = look === "deck";
   const paper = usePaperOf()(card);
   const action = large ? "md" : "sm";
 
@@ -368,6 +371,7 @@ export function AgentCard({
   if (frame || (deck && !large)) {
     const parts: CardParts = {
       card,
+      topic: topicWords(card, look),
       article,
       title: { id: `${summaryId}-title`, ref: title },
       summary: { id: summaryId, ref: summary },

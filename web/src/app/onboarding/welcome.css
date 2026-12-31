@@ -58,15 +58,6 @@
   right: clamp(12px, 3.4vw, 56px);
   top: clamp(12px, 3.6vh, 32px);
 }
-.welcome-caption {
-  --calm: -16px -28px;
-  position: absolute;
-  right: clamp(20px, 4.4vw, 72px);
-  bottom: clamp(14px, 2.6vh, 28px);
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--ds-fg-muted);
-}
 
 /* The words --------------------------------------------------------------------------------------- */
 .welcome-form {
@@ -106,7 +97,8 @@
   flex-direction: column;
   gap: 18px;
 }
-.welcome-fields label {
+/* The name of a group of choices is a label too. */
+.welcome-fields :is(label, legend, :is([role="radiogroup"], [role="group"]) > span) {
   font-size: 14px;
   line-height: 20px;
   font-weight: 500;
@@ -250,9 +242,6 @@
   .welcome-how {
     margin-top: 28px;
     padding-inline: 20px;
-  }
-  .welcome-caption {
-    display: none;
   }
 }
 

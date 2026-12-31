@@ -85,7 +85,7 @@ export function cardTopic(card: CardTopicInput): CardTopic {
  */
 export function topicWords(
   card: CardTopicInput & Partial<Pick<NeedsYouCard, "fix">>,
-  look: CardLook = "plain",
+  look: CardLook,
 ): [string] | [string, string] {
   if (card.setup) {
     const [first = TOPICS.setup.label, second] = card.setup.topic;

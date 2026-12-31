@@ -44,9 +44,7 @@ export function DeckQuiet({
         <div aria-hidden className="deck-quiet-picture" style={PICTURE} />
         <div className="deck-quiet-words">
           <p className="deck-quiet-title">All quiet</p>
-          <p className="deck-quiet-text">
-            Nothing needs you. I will bring you a card when that changes.
-          </p>
+          <p className="deck-quiet-text">I bring you a card when something needs you.</p>
           <div className="deck-quiet-ask">{children}</div>
         </div>
         {shown.length > 0 ? (

@@ -10,7 +10,6 @@ import {
 import dynamic from "next/dynamic";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cardPaper, cardPictogram } from "@/lib/views/home/card-paper";
-import { topicWords } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
 import type { CardParts } from "../AgentCard";
 import { CardPointerProvider } from "../CardPointer";
@@ -105,7 +104,7 @@ export function DeckSeat({
           head={
             <>
               <DeckCardTopic
-                words={topicWords(card)}
+                words={parts.topic}
                 pictogram={cardPictogram(card)}
                 onTurn={hasBack(card) ? onTurn : undefined}
                 onNear={backed ? undefined : onBack}
