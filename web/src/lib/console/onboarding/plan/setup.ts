@@ -39,6 +39,8 @@ export type SetupStep = {
 };
 
 export type Setup = {
+  /** How many steps of the plan come before the project: the person did each one, or put it off. */
+  before: number;
   /** The cards of the count that apply to this person, in the order of the plan. */
   cards: SetupStep[];
   /** The card to do now; null when the setup is over, or waits for the first run. */
@@ -97,6 +99,7 @@ export type BeforeDeps = Pick<SetupDeps, "port" | "report" | "githubDismissed"> 
 };
 
 export const NO_SETUP: Setup = {
+  before: 1,
   cards: [],
   front: null,
   index: 0,
@@ -109,12 +112,12 @@ export const NO_SETUP: Setup = {
   established: false,
 };
 
-/** The count of a setup: its first step made the project, so it is done before any card shows. */
-export function setupCount({ index, total, cards }: Setup): SetupCount {
+/** The count of a setup, from the steps before the project: those are over when a card shows. */
+export function setupCount({ before, index, total, cards }: Setup): SetupCount {
   return {
-    index: index + 1,
-    total: total + 1,
-    states: ["done", ...cards.map(({ state }) => state)],
+    index: before + index,
+    total: before + total,
+    states: [...Array<StepState>(before).fill("done"), ...cards.map(({ state }) => state)],
   };
 }
 
@@ -184,6 +187,7 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
   const shown = front && words ? { ...front, words } : front;
   const todo = (step: SetupStep) => step.state === "todo";
   return {
+    before: plan.before.length,
     cards: cards.map((step) => (shown && step.id === shown.id ? shown : step)),
     front: shown,
     index: shown ? cards.findIndex(({ id }) => id === shown.id) + 1 : 0,

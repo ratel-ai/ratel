@@ -89,6 +89,10 @@
   line-height: 24px;
   letter-spacing: -0.012em;
 }
+.setup-form > [role="alert"] {
+  font-size: 15px;
+  line-height: 20px;
+}
 .setup-form-actions {
   display: flex;
   align-items: center;

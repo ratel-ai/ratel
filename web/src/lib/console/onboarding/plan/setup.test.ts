@@ -282,6 +282,9 @@ test("an edition moves a step before the project, when the step supports it", as
   const next = await project({ port: early }).before(["our.role"]);
   assert.deepEqual([next.step.id, next.index], ["name", 2], "put off on this visit");
   assert.equal((await project({ port: early }).read()).front?.id, "github");
+  const { index, total, states } = setupCount(await project({ port: early }).read());
+  assert.deepEqual([next.total, index, total], [6, 3, 6], "the count goes on after the project");
+  assert.deepEqual(states.slice(0, 3), ["done", "done", "todo"]);
 });
 
 test("an edition adds a help card: it opens from the card that it helps", async () => {

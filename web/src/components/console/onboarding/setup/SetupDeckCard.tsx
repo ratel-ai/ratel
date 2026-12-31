@@ -108,6 +108,8 @@ export function SetupDeckCard({
           <DeckCardTitle
             id={front ? titleId : undefined}
             title={words.title}
+            // Before the project the setup is the page itself, so this is the title under its `h1`.
+            aria-level={projectId === null ? 2 : undefined}
             long={isLongTitle(words.title)}
           >
             {words.title}

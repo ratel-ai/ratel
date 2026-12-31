@@ -200,8 +200,7 @@ function viewOf(setup: Setup, step: SetupStep): SetupCardView {
     cardId: setupCardId(step.id),
     words: step.words,
     covers: step.covers,
-    // After the step that made the project, which is the first of the count.
-    place: place < 0 ? null : place + 2,
+    place: place < 0 ? null : setup.before + place + 1,
     total: place < 0 ? null : setupCount(setup).total,
     mood: setup.hasRun ? "sunrise" : "night",
   };

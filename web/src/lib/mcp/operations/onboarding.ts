@@ -20,6 +20,7 @@ import {
   type SetupInput,
   type StatusFlow,
   type StatusStep,
+  setupCount,
   skippableSteps,
   statusFlow,
   statusOrder,
@@ -158,7 +159,8 @@ function stepView(
 /** The setup card that a person sees in front on the Overview now; null when there is none. */
 function cardView(setup: Setup | null, projectId: string, link: ConsoleLink) {
   if (!setup?.front) return null;
-  const { front, index, total } = setup;
+  const { front } = setup;
+  const { index, total } = setupCount(setup);
   const url = link(projectRoot(projectId));
   return {
     title: front.words.title,

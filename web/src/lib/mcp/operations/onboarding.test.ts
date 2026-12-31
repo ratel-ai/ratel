@@ -228,8 +228,8 @@ test("onboarding_status says which setup card the person has in front of them", 
     title: "Connect GitHub",
     text: CORE_WORDS.github.text,
     steps: ["github"],
-    index: 1,
-    total: 4,
+    index: 2,
+    total: 5,
     consoleUrl: `https://console.example/project/${PROJECT}`,
   });
   ok(await h.call("onboarding_status", {}, apiKey));
