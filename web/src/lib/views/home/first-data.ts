@@ -9,9 +9,9 @@ import {
 import { latestSdkEventAt } from "@/lib/views/home/overview-reads";
 
 /**
- * Whether a project has its first data yet, and whether its spans carry model calls. The setup
- * guide polls the first half to replace itself with the Overview without a reload; the Overview
- * reads the second to say why spans that arrived give no cost, tokens or intents.
+ * Whether a project has its first data yet, and whether its spans carry model calls. The traces card
+ * of the setup polls the first half, so that the first run takes its place without a reload; the
+ * Overview reads the second to say why spans that arrived give no cost, tokens or intents.
  */
 export interface FirstData {
   /** Anything arrived: OTLP events or spans, or an SDK event. What Overview's `hasTelemetry` keys on. */
