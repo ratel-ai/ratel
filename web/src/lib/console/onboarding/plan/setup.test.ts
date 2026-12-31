@@ -8,6 +8,7 @@ import type {
   OnboardingPlanPort,
   OnboardingStepReading,
 } from "@/lib/contracts/onboarding-plan";
+import { EDITION_TIMEOUT_MS } from "./in-time";
 import { SETUP_COMPLETE, SETUP_ESTABLISHED } from "./marks";
 import {
   readBefore,
@@ -80,8 +81,8 @@ function project(
     problems,
     fixReads: () => fixReads,
     read: () => readSetup({ ...INPUT, ...input }, deps),
-    before: (passed: string[] = []) =>
-      readBefore({ ...INPUT, ...input }, passed, {
+    before: (passed: string[] = [], { counts = true } = {}) =>
+      readBefore({ ...INPUT, ...input, counts }, passed, {
         ...deps,
         githubReady: async () => given.githubReady ?? true,
       }),
@@ -168,6 +169,34 @@ test("a card of the edition that gives no answer before the project is counted, 
   const p = project({ port });
   assert.equal((await p.before()).total, 6);
   assert.deepEqual(p.problems, []);
+});
+
+test("a card that is too slow before the project is counted and reported", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const port = edit(({ before, cards }) => ({ before, cards: [...cards, item("ours")] }), {
+    ours: { read: () => new Promise(() => {}) },
+  });
+  const p = project({ port });
+  const reading = p.before();
+  await Promise.resolve();
+  t.mock.timers.tick(EDITION_TIMEOUT_MS);
+  assert.equal((await reading).total, 6);
+  assert.equal(p.problems.length, 1);
+  assert.match(p.problems.join(), /ours gave no answer in time/);
+});
+
+test("a look that shows no count asks no card before the project", async () => {
+  let asked = 0;
+  const port = edit(({ before, cards }) => ({ before, cards: [...cards, item("ours")] }), {
+    ours: step(() => {
+      asked += 1;
+      return "todo";
+    }),
+  });
+  const { step: shown, index, total } = await project({ port }).before([], { counts: false });
+  assert.deepEqual([shown.id, index, total, asked], ["name", 1, 1, 0]);
+  await project({ port }).before();
+  assert.equal(asked, 1);
 });
 
 test("a card that does not apply is not in the count", async () => {

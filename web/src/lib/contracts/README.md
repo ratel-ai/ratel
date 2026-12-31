@@ -359,7 +359,9 @@ export const onboardingPlan: OnboardingPlanPort = {
 };
 ```
 
-`hidden` takes a step out of the count. With more than a link to do, the step gives `Evidence` (a
+`hidden` takes a step out of the count. The page before the project asks each counted card too, with
+`project: null`, to show the total: a card that needs the project can throw, and is counted then. It
+answers `hidden` only when it will not apply to this person. A slow answer holds the page. With more than a link to do, the step gives `Evidence` (a
 `SplitCardEvidence`) and `Actions` (the row of buttons) in `ui.OnboardingCards["acme.team"]`, and a
 `Provider` when both share state.
 

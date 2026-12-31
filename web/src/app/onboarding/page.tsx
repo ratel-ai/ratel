@@ -55,7 +55,7 @@ export default async function OnboardingPage({
   //
   // Note: the create → API-key-reveal flow relies on this page NOT re-rendering
   // on the server after a project is created — the key is shown once, client-side,
-  // via `useActionState` (WelcomeCard keeps it in the tab for the traces card). So `createProjectAction`
+  // via `submitProject` (WelcomeCard keeps it in the tab for the traces card). So `createProjectAction`
   // must not revalidate this route: a re-render here would hit this guard (now at
   // cap) and redirect away before the key is ever displayed.
   // Upstream's: a requested organization is any the reader belongs to, else a 404.
@@ -84,11 +84,14 @@ export default async function OnboardingPage({
   }
   // The edition can put steps before the project; the core has the welcome card alone.
   const passed = [query[PASSED_PARAM] ?? []].flat();
+  const look = await cardLook({ organizationId: organization.id, actor: ctx.user.externalId });
   const { step, ...progress } = await readBeforeProject(
     {
       organization,
       member: { externalId: ctx.user.externalId, role },
       restricted: await isRestrictedBySupportSession(),
+      // The other looks show no count.
+      counts: look === "deck",
     },
     passed,
   );
@@ -113,6 +116,6 @@ export default async function OnboardingPage({
       isFirstProject: !projects.some((project) => !project.isDemo),
     },
     workspaceName,
-    look: await cardLook({ organizationId: organization.id, actor: ctx.user.externalId }),
+    look,
   });
 }

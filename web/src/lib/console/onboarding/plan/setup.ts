@@ -15,7 +15,7 @@ import type {
 } from "@/lib/contracts/onboarding-plan";
 import type { Organization, OrgRole } from "@/lib/contracts/session";
 import { CORE_WORDS, isCoreStep, STEPS_OF_CARD } from "./core";
-import { inTime } from "./in-time";
+import { inTime, NoAnswerInTime } from "./in-time";
 import { SETUP_COMPLETE, SETUP_ESTABLISHED } from "./marks";
 import { resolvePlan } from "./resolve";
 
@@ -90,6 +90,11 @@ export type SetupDeps = {
   /** A plan or a step of the edition that is wrong. */
   report(problem: string): void;
   now(): Date;
+};
+
+export type BeforeInput = Pick<SetupInput, "organization" | "member" | "restricted"> & {
+  /** Count the cards that come after the project too. */
+  counts: boolean;
 };
 
 /** What the steps before the project need; there is no project to read. */
@@ -205,10 +210,11 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
 /**
  * The step to show at `/onboarding`: the first one before the project that is to do, `name` at the
  * end. `passed` are the ones the person put off on this visit: there is no project to keep it on.
- * The count goes on to the cards that the project will have for this person.
+ * With `counts` the total goes on to the cards that the project will have for this person. That asks
+ * the edition's cards before the project exists, so only a look that shows the count wants it.
  */
 export async function readBefore(
-  input: Pick<SetupInput, "organization" | "member" | "restricted">,
+  input: BeforeInput,
   passed: readonly string[],
   deps: BeforeDeps,
 ): Promise<{ step: SetupStep } & SetupCount> {
@@ -230,7 +236,7 @@ export async function readBefore(
           : NAME,
       ),
     ),
-    cardsToCome(plan, input, { ...lent, place: "cards" }, deps),
+    input.counts ? cardsToCome(plan, input, { ...lent, place: "cards" }, deps) : [],
   ]);
   const steps = present(read.map((step) => (step === UNREAD ? null : step)));
   const step = steps.find(({ state }) => state === "todo") ?? NAME;
@@ -245,7 +251,7 @@ export async function readBefore(
 /** The state of each card of the count that a new project will have for this person. */
 async function cardsToCome(
   plan: OnboardingPlan,
-  input: Pick<SetupInput, "organization" | "member" | "restricted">,
+  input: BeforeInput,
   facts: OnboardingFacts,
   deps: BeforeDeps,
 ): Promise<StepState[]> {
@@ -255,8 +261,14 @@ async function cardsToCome(
       .filter(({ role = "step" }) => role === "step")
       .map(async (item): Promise<StepState | null> => {
         if (deps.port?.steps?.[item.id]) {
-          // A step may need the project to answer. It is counted then, and it is no problem to report.
-          const step = await editionStep(item, { ...deps, report: () => {} }, facts, new Set());
+          // A step may need the project to answer: it is counted then. Only a slow one is a problem,
+          // because the page waits for it.
+          const step = await editionStep(item, deps, facts, new Set(), (error) => {
+            if (!(error instanceof NoAnswerInTime)) return;
+            deps.report(
+              `The onboarding step ${item.id} gave no answer in time before the project.`,
+            );
+          });
           return step === UNREAD ? "todo" : (step?.state ?? null);
         }
         if (item.id !== "github") return "todo";
@@ -372,6 +384,10 @@ async function editionStep(
   { port, report }: Pick<SetupDeps, "port" | "report">,
   facts: OnboardingFacts,
   skipped: ReadonlySet<string>,
+  failed: (error: unknown) => void = (error) =>
+    report(
+      `The onboarding step ${item.id} is left out: ${error instanceof Error ? error.message : String(error)}`,
+    ),
 ): Promise<SetupStep | null | typeof UNREAD> {
   try {
     const reading = await inTime(port?.steps?.[item.id]?.read(facts) ?? Promise.resolve(HIDDEN));
@@ -389,9 +405,7 @@ async function editionStep(
       ...(item.helps ? { helps: item.helps } : {}),
     };
   } catch (error) {
-    report(
-      `The onboarding step ${item.id} is left out: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    failed(error);
     return UNREAD;
   }
 }
