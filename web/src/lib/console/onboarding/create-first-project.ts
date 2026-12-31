@@ -127,7 +127,7 @@ async function createProject(
 ): Promise<{ ok: false; error: string } | Created> {
   const name = input.name.trim();
   if (name.length < 2) {
-    return { ok: false, error: "Give your agent a name (at least 2 characters)." };
+    return { ok: false, error: "Give your project a name (at least 2 characters)." };
   }
   if (name.length > 60) {
     return { ok: false, error: "Name is too long (max 60 characters)." };
