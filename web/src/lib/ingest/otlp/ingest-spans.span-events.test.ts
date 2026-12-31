@@ -130,7 +130,7 @@ function failed(text: string): DecodedSpan {
   });
 }
 
-function storedErrorTexts(h: ReturnType<typeof harness>) {
+function storedErrorTexts(h: ReturnType<typeof harness>["h"]) {
   const [row] = h.spanRows;
   const attributes = row.events?.[0].attributes ?? {};
   const [call] = h.traceEvents as { payload: Record<string, unknown> }[];
