@@ -222,6 +222,11 @@ export function seaForm(picture: HillsPicture, frame: PlateFrame): SeriesForm {
   return formOf(picture, frame, window, base, rise);
 }
 
+/** The metric of an alert is a sea, also when its limit is left out. */
+export function isSea({ limit, sea }: HillsPicture): boolean {
+  return limit !== null || sea === true;
+}
+
 /** A wave is about as tall as it is wide, so the sea rolls and has weight. */
 function seaPlace(frame: PlateFrame) {
   const window = windowOf(frame, "behind");

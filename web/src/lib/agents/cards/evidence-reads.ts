@@ -1,9 +1,12 @@
 import { z } from "zod";
+import { loadFixStages } from "@/lib/agents/fix-requests/view";
 import { withStatementTimeout } from "@/lib/platform/db/statement-timeout";
+import { getLogger } from "@/lib/platform/logger";
 import { getOrganizationByProjectId } from "@/lib/platform/organizations";
 import { getTraceSpansWithTruncation } from "@/lib/synthesis/traces/queries";
 import { stepKind, stepTitle } from "@/lib/synthesis/traces/v2/span-kind";
 import { buildTraceWaterfall } from "@/lib/synthesis/traces/waterfall";
+import { previewWindow } from "@/lib/views/alerts/domain";
 import { conditionText } from "@/lib/views/alerts/format";
 import { parseRule } from "@/lib/views/alerts/parse-rule";
 import { loadAlertPreview } from "@/lib/views/alerts/preview";
@@ -13,17 +16,22 @@ import { resolveWidgetRange } from "@/lib/views/dashboards/range";
 import { evalsEnabledForProject } from "@/lib/views/evals/gate";
 import { loadEvalPage, loadRunPage } from "@/lib/views/evals/pages-load";
 import { runHref } from "@/lib/views/evals/paths";
+import { fixRequestsEnabled } from "@/lib/views/fix-requests/gate";
+import { fixTestExample } from "@/lib/views/fix-tests/example";
+import { liveExampleDeps } from "@/lib/views/fix-tests/wiring";
 import { isHallucinationFix } from "@/lib/views/fixes/hallucination-fixes";
 import { loadFixes } from "@/lib/views/fixes/load";
 import type { EvidenceRun } from "@/lib/views/home/card-evidence";
 import { loadRecords } from "@/lib/views/traces/records-route";
-import type { CardEvidenceReads } from "./evidence";
+import { type CardEvidenceReads, fixExample } from "./evidence";
 
 /**
  * The reads of a card's evidence on the project's data: each one is the read of the page that
  * shows the thing in full (a dashboard's widget, the Traces list, an eval's run), so a card and
  * that page never disagree. Server only.
  */
+
+const logger = getLogger("agents/card-evidence");
 
 /** A chart of a card covers the days that a new dashboard opens on. */
 const CHART_RANGE = "7d";
@@ -134,16 +142,57 @@ export const cardEvidenceReads: CardEvidenceReads = {
     const parsed = await parseRule(alert, { project: projectId, content: CONTENT });
     if (!parsed.ok) return null;
     const { name, query, windowMinutes, threshold } = parsed.draft;
+    const now = new Date();
+    const { since, until } = previewWindow(now);
     const preview = query.form
-      ? await loadAlertPreview(projectId, query, windowMinutes, CONTENT)
+      ? await loadAlertPreview(projectId, query, windowMinutes, CONTENT, now)
       : null;
     return {
       kind: "alert",
       name,
       rule: conditionText({ query }, parsed.draft),
       threshold,
+      below: parsed.draft.operator === "below",
+      windowMinutes,
       chart:
-        query.form && preview?.kind === "metric" ? { form: query.form, result: preview } : null,
+        query.form && preview?.kind === "metric"
+          ? {
+              form: query.form,
+              result: preview,
+              since: since.toISOString(),
+              until: until.toISOString(),
+            }
+          : null,
     };
   },
 };
+
+/**
+ * The same reads for a member of a project. They also see the example of a tested fix, behind the
+ * switch of the fix's panel, which shows it in full.
+ */
+export function cardEvidenceReadsFor(
+  scope: { organization: { id: string }; user: { externalId: string } } | null,
+): CardEvidenceReads {
+  if (!scope) return cardEvidenceReads;
+  return {
+    ...cardEvidenceReads,
+    async example(projectId, fix) {
+      const subject = {
+        organizationId: scope.organization.id,
+        projectId,
+        actor: scope.user.externalId,
+      };
+      try {
+        return await fixExample(projectId, fix, {
+          enabled: () => fixRequestsEnabled(subject),
+          test: async () => (await loadFixStages(projectId, [fix]))[fix.id]?.test ?? null,
+          example: (id, test) => fixTestExample(id, test, liveExampleDeps()),
+        });
+      } catch (err) {
+        logger.warn({ err, project_id: projectId, fix_id: fix.id }, "card_evidence_example_failed");
+        return null;
+      }
+    },
+  };
+}

@@ -80,6 +80,7 @@ const CONSOLE_ONLY: Readonly<Record<string, string>> = {
   // A card in a view reads no evidence: of the pictures it has only the ring of a fix's test.
   [path.join(WEB_SRC, "components", "console", "agent", "picture", "drawings")]: path.join(SHELL, "shims", "card-drawings.tsx"),
   [path.join(WEB_SRC, "components", "console", "agent", "evidence", "bodies")]: path.join(SHELL, "shims", "card-bodies.tsx"),
+  [path.join(WEB_SRC, "components", "console", "agent", "evidence", "deck", "bodies")]: path.join(SHELL, "shims", "card-bodies.tsx"),
 };
 
 /**

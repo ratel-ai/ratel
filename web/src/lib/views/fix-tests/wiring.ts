@@ -7,6 +7,7 @@ import { queueFixRequestsReconcile } from "@/lib/views/fix-requests/queue";
 import { configReadsOf, sandboxRunsToday } from "@/lib/views/sandboxes";
 import { contentOptIn } from "@/lib/views/session-replay/runs";
 import type { TestFixDeps } from "./actions";
+import type { ExampleDeps } from "./example";
 import { type FactsDeps, fixTestFacts, latestFixTest, type TestableFixes } from "./facts";
 import { type FixTestDeps, type PromptTestSubject, startFixTest } from "./start";
 
@@ -74,6 +75,17 @@ export function liveFactsDeps(db: ReturnType<typeof getDb> = getDb()): FactsDeps
 export function liveFixTests(db: ReturnType<typeof getDb> = getDb()) {
   return (projectId: string, testable: TestableFixes) =>
     fixTestFacts(projectId, testable, liveFactsDeps(db));
+}
+
+/** What the example of a tested fix reads, over the eval core. */
+export function liveExampleDeps(): ExampleDeps {
+  const { experiments, traces } = experimentDeps();
+  return {
+    caseVersion: (versionId) => experiments.caseVersion(versionId),
+    trialEvidence: (projectId, trialId) => experiments.trialEvidence(projectId, trialId),
+    trialFromTrace: (projectId, trialId) => experiments.trialFromTrace(projectId, trialId),
+    readContent: (projectId) => traces.readContent(projectId),
+  };
 }
 
 /** The Test action's deps: a start queues the reconcile, so the fix's stage follows the test. */

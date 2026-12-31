@@ -14,6 +14,7 @@ import {
   MessageSquareText,
   SlidersHorizontal,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { fixHref } from "@/lib/views/fixes/href";
@@ -25,14 +26,13 @@ import {
   type EvidencePlan,
 } from "@/lib/views/home/card-evidence";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
-import { relativeTimeLabel } from "@/lib/views/intents/adaptive-view";
-import { traceHref } from "@/lib/views/scorers/paths";
 import { AgentCardDetails, hasMore } from "../AgentCardDetails";
 import { useCardLook } from "../CardLook";
 import { FixCardFace } from "../FixCardFace";
 import { FixCases } from "./FixCases";
 import { ChangedLines, FactRows, PreviewLine, useEvidenceRoom } from "./parts";
 import { type EvidenceRead, useCardEvidence } from "./reader";
+import { factOf, linkOf, titleOf } from "./words";
 
 /**
  * The right half of a card of the agent: the first thing of `cardEvidence`, a line for what Accept
@@ -102,18 +102,7 @@ export function useEvidenceView(
   return { plan: first, read: reader?.read ?? { state: "failed" }, reader };
 }
 
-export function CardEvidence({
-  id,
-  projectId,
-  card,
-  view,
-  details,
-  onDetails,
-  preview = false,
-  updating = false,
-  cut = false,
-  titleCut = false,
-}: {
+export type CardEvidenceProps = {
   /** The id of the details, for the button that opens them. */
   id: string;
   projectId: string;
@@ -129,7 +118,29 @@ export function CardEvidence({
   cut?: boolean;
   /** The title does not fit its lines. */
   titleCut?: boolean;
-}) {
+};
+
+/** The evidence of the deck: its code loads only with that look. */
+const DeckEvidence = dynamic(() => import("./deck/DeckEvidence").then((all) => all.DeckEvidence), {
+  loading: () => <div className="h-full min-h-66" aria-busy="true" />,
+});
+
+export function CardEvidence(props: CardEvidenceProps) {
+  return useCardLook() === "deck" ? <DeckEvidence {...props} /> : <PlainEvidence {...props} />;
+}
+
+function PlainEvidence({
+  id,
+  projectId,
+  card,
+  view,
+  details,
+  onDetails,
+  preview = false,
+  updating = false,
+  cut = false,
+  titleCut = false,
+}: CardEvidenceProps) {
   const { plan, read } = view;
   const room = useEvidenceRoom();
   const data = read?.state === "read" ? read.data : null;
@@ -372,70 +383,5 @@ function FactsLine({ plan }: { plan: EvidencePlan }): ReactNode {
         </li>
       ))}
     </ul>
-  );
-}
-
-/** The page that shows the evidence in full, when the evidence itself has no link to it. */
-function linkOf(
-  projectId: string,
-  data: CardEvidenceData | null,
-): { href: string; label: string; note?: string } | null {
-  if (data?.kind === "run") {
-    const { run, moreSteps } = data;
-    return {
-      href: traceHref(projectId, run.traceId),
-      label: "Open the run",
-      ...(moreSteps > 0
-        ? { note: `${moreSteps} more ${moreSteps === 1 ? "step" : "steps"} in the run` }
-        : {}),
-    };
-  }
-  return data?.kind === "eval" ? { href: data.href, label: "Open the eval run" } : null;
-}
-
-/** The name that the project gives the thing, once it is read; the card's own word until then. */
-function titleOf(plan: EvidencePlan, data: CardEvidenceData | null): string {
-  switch (data?.kind) {
-    case "eval":
-      return data.name;
-    case "fix":
-      return data.title;
-    case "run":
-      return data.run.title;
-    case "runs":
-      // The runs that are there: the card can name one that is gone.
-      return `${data.runs.length} ${data.runs.length === 1 ? "run" : "runs"}`;
-    default:
-      return plan.title;
-  }
-}
-
-/** One fact at the right of the title, only from what was read. */
-function factOf(data: CardEvidenceData | null): ReactNode {
-  switch (data?.kind) {
-    case "chart":
-      return "Last 7 days";
-    case "alert":
-      return data.chart ? "Last 7 days" : null;
-    case "fix":
-      return data.versions;
-    case "run":
-      return <Ago at={data.run.startedAt} />;
-    case "runs": {
-      const failed = data.runs.filter((run) => run.failed).length;
-      return failed > 0 ? `${failed} failed` : null;
-    }
-    case "eval":
-      return data.running ? "Runs now" : <Ago at={data.at} />;
-    default:
-      return null;
-  }
-}
-
-function Ago({ at }: { at: string }) {
-  return (
-    <time dateTime={at} suppressHydrationWarning>
-      {relativeTimeLabel(new Date(at), new Date())}
-    </time>
   );
 }

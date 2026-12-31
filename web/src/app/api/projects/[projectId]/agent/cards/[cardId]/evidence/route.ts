@@ -1,5 +1,5 @@
 import { agentCardEvidence } from "@/lib/agents/cards/evidence";
-import { cardEvidenceReads } from "@/lib/agents/cards/evidence-reads";
+import { cardEvidenceReadsFor } from "@/lib/agents/cards/evidence-reads";
 import { cardActionDeps } from "@/lib/agents/cards/wiring";
 import { findProjectScope } from "@/lib/console/scope/project-scope";
 import { isDbConfigured } from "@/lib/platform/db/client";
@@ -35,8 +35,10 @@ async function handleGet(
     async () => null,
   );
   try {
-    const look = await memberCardLook(projectId, await findProjectScope(projectId));
-    const read = await agentCardEvidence({ projectId, cardId }, deps, cardEvidenceReads, look);
+    const scope = await findProjectScope(projectId);
+    const look = await memberCardLook(projectId, scope);
+    const reads = cardEvidenceReadsFor(scope);
+    const read = await agentCardEvidence({ projectId, cardId }, deps, reads, look);
     if (!read.ok) return Response.json({ ok: false }, { status: 404 });
     setRequestLogContext(request, { project_id: projectId });
     return Response.json({ ok: true, evidence: read.evidence });

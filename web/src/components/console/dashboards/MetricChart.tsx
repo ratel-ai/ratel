@@ -10,8 +10,10 @@ import {
   axisTicks,
   bucketName,
   bucketOffset,
+  bucketText,
   type ChartModel,
   type ChartSeries,
+  cursorAfter,
   formatMetric,
   lineSegments,
 } from "@/lib/views/dashboards/chart-model";
@@ -130,18 +132,7 @@ export function MetricChart({
   const named = series.length > 1 || series[0]?.label !== "";
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    const last = buckets.length - 1;
-    const at = cursor ?? last;
-    const next =
-      event.key === "ArrowLeft"
-        ? Math.max(0, at - (cursor === null ? 0 : 1))
-        : event.key === "ArrowRight"
-          ? Math.min(last, at + 1)
-          : event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? last
-              : null;
+    const next = cursorAfter(event.key, cursor, buckets.length - 1);
     if (next === null) return;
     event.preventDefault();
     setCursor(next);
@@ -289,12 +280,7 @@ export function MetricChart({
             aria-selected={cursor === index}
             className="sr-only"
           >
-            {`${bucketName(start, bucket)}: ${series
-              .map(
-                (item) =>
-                  `${item.label ? `${item.label} ` : ""}${formatMetric(item.values[index], unit)}`,
-              )
-              .join(", ")}`}
+            {bucketText(result, series, index, unit)}
           </div>
         ))}
 

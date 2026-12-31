@@ -1,15 +1,13 @@
 import { getMetric } from "@/lib/synthesis/metrics/catalog";
 import { type MetricResult, QueryError, runQuery } from "@/lib/synthesis/metrics/query";
 import type { RqlContentAccess } from "@/lib/synthesis/rql/compile";
-import { evaluationWindow } from "@/lib/views/alerts/domain";
+import { evaluationWindow, previewWindow } from "@/lib/views/alerts/domain";
 import { measureSqlValue } from "@/lib/views/alerts/sql-value";
 import type { AlertQuery, AlertWindow } from "@/lib/views/alerts/types";
 import { formQuery } from "@/lib/views/dashboards/metric-rql";
 import { formAsMetric } from "@/lib/views/dashboards/sql-chart";
 // Kind sql runs through the seam this module registers.
 import "@/lib/synthesis/rql/query";
-
-const PREVIEW_MS = 7 * 86_400_000;
 
 /** What RQL text gives now over the alert's window, or why it gives nothing the rule can compare. */
 export interface SqlAlertValue {
@@ -50,7 +48,7 @@ export async function loadAlertPreview(
   }
   const hourly =
     windowMinutes <= 60 && getMetric(form.measures[0].measure)?.buckets.includes("hour");
-  const window = { since: new Date(now.getTime() - PREVIEW_MS), until: now };
+  const window = previewWindow(now);
   const series = { ...form, bucket: hourly ? ("hour" as const) : ("day" as const) };
   try {
     const result = await runQuery(
