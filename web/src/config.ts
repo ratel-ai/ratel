@@ -1024,7 +1024,7 @@ export const CONFIG_SCHEMA = schema({
      * A value above the hard limit counts as the hard limit.
      */
     limits: {
-      /** Instances one project may run at once. */
+      /** Instances one project may run at once. An instance that answered and only stops can be left out. */
       sandbox_concurrent_instances: setting(
         "SANDBOX_CONCURRENT_INSTANCES",
         atMost(HARD.sandbox_concurrent_instances),
