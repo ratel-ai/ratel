@@ -560,6 +560,8 @@ function runIn(
       // At most MAX_RUNS_PER_VM containers work after this one, and each can take its peak.
       if (fitsInVm(MAX_RUNS_PER_VM, memoryReport)) {
         await deps.runs.markAnswered(run.id, deps.now());
+      } else {
+        logger.info({ ...logged(run), memory: memoryReport }, "run holds its place");
       }
     },
   });

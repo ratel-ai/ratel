@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { drizzle } from "drizzle-orm/pglite";
+import pino, { type DestinationStream } from "pino";
 import { createInMemoryUsageLimits } from "@/lib/contracts/usage-limits.fake";
 import { hashApiKey } from "@/lib/platform/api-keys";
 import { authenticateApiKey } from "@/lib/platform/api-keys/authenticate";
 import { API_KEY_SCOPES } from "@/lib/platform/api-keys/scopes";
 import * as schema from "@/lib/platform/db/tables";
+import { getLogger } from "@/lib/platform/logger";
 import { sealSecret } from "@/lib/platform/sealed-secrets";
 import { createDrizzleBuildStore } from "../adapters/drizzle-build-store";
 import { createDrizzleRunStore } from "../adapters/drizzle-run-store";
@@ -677,8 +679,8 @@ test("a queued start does not start a second VM when the VM of the version is fu
 });
 
 /** What a VM of 4 GB reports after the answer of a light agent, and of one of 700 MB. */
-const LIGHT = "available_kb 3400000\nown_peak 90000000\nhighest_peak 90000000";
-const HEAVY = "available_kb 1000000\nown_peak 734003200\nhighest_peak 734003200";
+const LIGHT = "kill_first 1000\navailable_kb 3400000\nown_peak 90000000\nhighest_peak 90000000";
+const HEAVY = "kill_first 1000\navailable_kb 1000000\nown_peak 734003200\nhighest_peak 734003200";
 
 /** Containers that stop only when the test says so. */
 function slowStop() {
@@ -765,6 +767,22 @@ for (const [what, memory] of [
     assert.ok((await t.queued()).ok);
   });
 }
+
+test("the log says with which figures a run holds its place", async (ctx) => {
+  const stream = Reflect.get(getLogger("test"), pino.symbols.streamSym) as DestinationStream;
+  const written = ctx.mock.method(stream, "write");
+  const t = await answering(HEAVY);
+  const [held] = await t.stopping(1);
+  const lines = written.mock.calls.map((call) => String(call.arguments[0]));
+  const line = lines.find((text) => text.includes("run holds its place"));
+  const { run_id, project_id, memory } = JSON.parse(line ?? "{}");
+  assert.deepEqual(
+    { run_id, project_id, memory },
+    { run_id: held?.id, project_id: PROJECT_ID, memory: HEAVY },
+  );
+  t.stops.endAll();
+  await t.settle();
+});
 
 test("a run whose place cannot be given back still completes", async () => {
   const t = await answering(LIGHT);

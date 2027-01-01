@@ -13,7 +13,8 @@ const RESERVE_BYTES = (512 + 256) * MB;
  * that work can still grow to it. For a run that gives its place back, `containers` is the number of
  * places. At most so many containers work at the same time, and a container that stops does not
  * grow. So this much free memory is enough for all of them, whatever starts next. A figure that is
- * missing is no room.
+ * missing is no room. `kill_first` is 1000 when the kernel ends this container before one that
+ * works: without that order, no other container starts next to it.
  */
 export function fitsInVm(containers: number, report: string): boolean {
   const figures = new Map(report.split("\n").map((line) => line.trim().split(" ", 2) as Figure));
@@ -21,6 +22,7 @@ export function fitsInVm(containers: number, report: string): boolean {
     const value = figures.get(name);
     return value && /^\d+$/.test(value) ? Number(value) : Number.NaN;
   };
+  if (figures.get("kill_first") !== "1000") return false;
   let free = bytes("available_kb") * 1024;
   // A VM that is itself a container has a limit of its own, and /proc/meminfo does not show it.
   const limit = figures.get("vm_limit");

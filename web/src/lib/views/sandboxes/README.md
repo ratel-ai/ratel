@@ -51,9 +51,14 @@ complete trace. The mark is `sandbox_runs.answered_at` (migration 0171).
   in the free memory of the VM, each as large as the highest peak that the VM has seen, plus a
   reserve of 768 MB (the VM service keeps 512 MB of each VM for itself). The VM reports the figures
   with the logs of the run. With a figure missing (cgroup v1, a kernel before 5.19) the run holds
-  its place until its container stopped. If the memory of the VM still ends, the kernel ends a
-  container that answered before one that works (`oom_score_adj`, set with `sudo` where a command
-  does not run as root).
+  its place until its container stopped.
+- **The kernel order** (`oom_score_adj`): if the memory of the VM still ends, the kernel ends a
+  container that answered before one that works. Only root can set it, so the command uses `sudo -n`
+  where it does not run as root. When it is not set, the run holds its place.
+- **Why a run held its place:** the log line `run holds its place`, with the `run_id` and the figures
+  of the VM in `memory`. A `kill_first` that is not 1000 is the kernel order. A line that is missing
+  or has no number is a figure that the VM does not have. With all figures there, the memory was too
+  small. A run that gave its place back has `sandbox_runs.answered_at`.
 - **Who counts such a run:** the claim of a VM (as one of the 8, not of the 4), the idle rule and the
   sweep. `sandbox_concurrent_instances` does not.
 - **A container that does not stop:** the VM gets `draining`. It takes no new run, and goes when its

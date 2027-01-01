@@ -325,7 +325,7 @@ async function ended(
  *
  * It first puts the container at the front if the VM has no memory left: the kernel then ends this
  * one, whose answer is known, and not one that still works. Only root can do that, and a VM of the
- * service runs a command as a normal user with `sudo`. In a VM with neither, the order stays as it is.
+ * service runs a command as a normal user with `sudo`. `-n` never waits for a password.
  */
 function memoryReportCommand(name: string): string {
   const root = "/sys/fs/cgroup";
@@ -333,6 +333,7 @@ function memoryReportCommand(name: string): string {
     CGROUP_OF,
     `pid_of() { docker inspect -f '{{.State.Pid}}' "$@"; }`,
     `for pid in $(cat "$(cgroup_of "$(pid_of ${name})")/cgroup.procs"); do adj="/proc/$pid/oom_score_adj"; echo 1000 > "$adj" || echo 1000 | sudo -n tee "$adj" >/dev/null; done`,
+    `echo "kill_first $(cat "/proc/$(pid_of ${name})/oom_score_adj")"`,
     `sed -n 's/^MemAvailable: *\\([0-9]*\\) kB$/available_kb \\1/p' /proc/meminfo`,
     `if [ -f ${root}/memory.max ]; then echo "vm_limit $(cat ${root}/memory.max)"; echo "vm_used $(cat ${root}/memory.current)"; sed -n 's/^inactive_file /vm_cache /p' ${root}/memory.stat; fi`,
     `own=$(cat "$(cgroup_of "$(pid_of ${name})")/memory.peak") && echo "own_peak $own"`,

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
+import { eq } from "drizzle-orm";
 import type { RatelYaml } from "../domain/config";
 import type { SandboxProvider } from "../ports/sandbox-provider";
 import { sandboxRuns } from "../schema";
@@ -100,7 +101,7 @@ describeLocalDocker((e2e) => {
   });
 
   // A VM of the service runs each command as a normal user, who is in the group `docker` and has sudo.
-  test("a VM whose commands do not run as root sets the kill order, and one with no sudo still works", {
+  test("a VM whose commands do not run as root gives a place back only when its sudo works", {
     timeout: 600_000,
   }, async () => {
     const orders: string[] = [];
@@ -109,25 +110,28 @@ describeLocalDocker((e2e) => {
     const version = await t.version(CONFIG, e2e.bundle);
     await t.ready(version);
     e2e.snapshots.push((await t.versions.get(PROJECT_ID, version))?.imageRef ?? "");
-    orders.length = 0; // The smoke check gives no place back.
 
-    const withSudo = await t.run(version, {});
-    assert.equal(withSudo.status, "completed", `${withSudo.errorCode}: ${withSudo.reason}`);
-    assert.deepEqual(orders, ["1000"]);
-
-    await e2e.provider.exec(withSudo.instanceRef ?? "", {
-      command: "rm /usr/local/bin/sudo",
-      timeoutS: 30,
-    });
-    const noSudo = await t.run(version, {});
-    assert.equal(noSudo.status, "completed", `${noSudo.errorCode}: ${noSudo.reason}`);
-    assert.equal(noSudo.vmId, withSudo.vmId);
-    assert.deepEqual(orders, ["1000", "0"]);
-
-    // Each figure of the memory is there for a normal user, so both runs gave their place back.
-    const answered = await t.db.select({ at: sandboxRuns.answeredAt }).from(sandboxRuns);
-    assert.equal(answered.length, 2);
-    for (const { at } of answered) assert.ok(at);
+    const sudo = "/usr/local/bin/sudo";
+    for (const { change, order } of [
+      // The report then has each figure: a normal user can read them all.
+      { change: "true", order: "1000" },
+      // A sudo that wants a password waits for it, or fails with `-n`.
+      {
+        change: `printf '%s\\n' '#!/bin/sh' '[ "$1" = -n ] && exit 1' 'sleep 600' > ${sudo}`,
+        order: "0",
+      },
+      { change: `rm ${sudo}`, order: "0" },
+    ]) {
+      for (const vm of await provider.listVms({}))
+        await e2e.provider.exec(vm.vmRef, { command: change, timeoutS: 30 });
+      orders.length = 0;
+      const { id, status, reason } = await t.run(version, {});
+      assert.equal(status, "completed", `${change}: ${reason}`);
+      assert.deepEqual(orders, [order], change);
+      const [row] = await t.db.select().from(sandboxRuns).where(eq(sandboxRuns.id, id));
+      assert.equal(row?.answeredAt !== null, order === "1000", change);
+    }
+    assert.equal((await provider.listVms({})).length, 1);
     for (const vm of await provider.listVms({})) await provider.deleteVm(vm.vmRef);
   });
 });
