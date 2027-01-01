@@ -36,6 +36,7 @@ import { LIFT_SKILL_NAME, liftSkillFile } from "./lift-recipe";
 import type { BaselineStore } from "./ports/baseline-store";
 import type { DatasetStore, NewRow } from "./ports/dataset-store";
 import type { EvalStore } from "./ports/eval-store";
+import { defaultsOfRequest } from "./request-defaults";
 import { rowOfSandboxRun } from "./sandbox-rows";
 import { scorerFromRef } from "./scorer-library";
 import { secretsRefusal } from "./secrets-refusal";
@@ -77,6 +78,7 @@ const changesSchema = z.object({
   sandbox: z.string().trim().min(1).max(200).optional(),
   dataset: z.string().trim().min(1).max(200).optional(),
   params: z.record(z.string(), paramValue).optional(),
+  /** Absent: the matrix of the eval. `{}`: no matrix. */
   matrix: matrixSchema.optional(),
   trials: z.number().int().min(1).max(MAX_EVAL_TRIALS).optional(),
   name: z.string().trim().min(1).max(200).optional(),
@@ -222,6 +224,8 @@ export function handleStartEvalRunByKey(
       ...(rows ? { rows: rows.rows } : {}),
       ...(scorers ? { scorers: scorers.scorers } : {}),
     };
+    const engine = deps.experiments();
+    const requestDefaults = await defaultsOfRequest(subject.projectId, run, engine.sandboxes);
     const result = await startEvalRun(
       subject,
       {
@@ -230,8 +234,9 @@ export function handleStartEvalRunByKey(
         mayCopyContent: mayCopyContent(policy),
         ...(name ? { name } : {}),
         changes: run,
+        ...(requestDefaults ? { requestDefaults } : {}),
       },
-      deps.experiments(),
+      engine,
     );
     if (!result.ok) {
       return (
@@ -240,7 +245,7 @@ export function handleStartEvalRunByKey(
       );
     }
     const started = await startedView(result.experiment, subject, deps);
-    return reply(201, { v: 1, ...started });
+    return reply(201, { v: 1, ...started, ...(result.note ? { note: result.note } : {}) });
   });
 }
 
@@ -250,6 +255,8 @@ export function handleStartEachByKey(request: Request, deps: RunsApiDeps): Promi
     const body = eachRunSchema.safeParse(await readJson(request));
     if (!body.success) return invalid(body.error);
     const { name, evals, ...changes } = body.data;
+    const engine = deps.experiments();
+    const requestDefaults = await defaultsOfRequest(subject.projectId, changes, engine.sandboxes);
     const result = await startEachEvalRun(
       subject,
       {
@@ -258,8 +265,9 @@ export function handleStartEachByKey(request: Request, deps: RunsApiDeps): Promi
         ...(evals ? { evals } : {}),
         ...(name ? { name } : {}),
         changes,
+        ...(requestDefaults ? { requestDefaults } : {}),
       },
-      deps.experiments(),
+      engine,
     );
     if (!result.ok) {
       return (

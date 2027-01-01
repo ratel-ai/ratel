@@ -96,7 +96,7 @@ export const evalBodySchema = evalDetailsSchema.extend({
   sandboxVersionId: z.uuid().nullable().default(null),
   dataset: datasetChoiceSchema,
   params: z.record(z.string(), paramValue).default({}),
-  matrix: matrixSchema,
+  matrix: matrixSchema.default({}),
   trials: z.number().int().min(1).max(MAX_EVAL_TRIALS),
   scorers: z.array(scorerBodySchema).min(1).max(50),
 });
@@ -117,6 +117,7 @@ export const runBodySchema = z.object({
   scorers: z.array(scorerBodySchema).min(1).max(50).optional(),
   sandboxVersion: z.union([z.literal("latest"), z.uuid()]).optional(),
   params: z.record(z.string(), paramValue).optional(),
+  /** Absent: the matrix of the eval. `{}`: no matrix. */
   matrix: matrixSchema.optional(),
   trials: z.number().int().min(1).max(MAX_EVAL_TRIALS).optional(),
 });

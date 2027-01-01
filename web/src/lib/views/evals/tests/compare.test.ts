@@ -21,13 +21,18 @@ type Side = {
 };
 
 /** A completed experiment with these cases. The key is the case id. */
-function run(id: string, cases: Record<string, Side>): ComparedRun {
+function run(
+  id: string,
+  cases: Record<string, Side>,
+  variants: ComparedRun["experiment"]["variants"] = [],
+): ComparedRun {
   const sides = Object.entries(cases);
   const versionOf = (caseId: string) => `${caseId}-v${cases[caseId]?.number ?? 1}`;
   return {
     experiment: {
       id,
       state: "completed",
+      variants,
       caseVersions: sides.map(([caseId, { number = 1, name = caseId }]) => ({
         caseId,
         versionId: versionOf(caseId),
@@ -308,4 +313,25 @@ test("two judges of a case can have two models, also with new ids", () => {
     return { ...made, trials: made.trials.map((trial) => ({ ...trial, scorers: results })) };
   };
   assert.ok(compare(side("base"), side("next")).ok);
+});
+
+test("the rule says when the variants of the two runs differ, and the verdict stays", () => {
+  const matrix = (...models: string[]) =>
+    models.map((model, index) => ({ index, params: { model, depth: 1 } }));
+  const ruleOf = (before: ReturnType<typeof matrix>, after: ReturnType<typeof matrix>) => {
+    const made = compare(run("base", { a: PASS }, before), run("next", { a: FAIL }, after));
+    assert.ok(made.ok);
+    assert.equal(made.verdict, "regressed");
+    return made.rule;
+  };
+  const differ = / The variants of the two runs differ: pin a new baseline\.$/;
+  assert.match(ruleOf([], matrix("a", "b")), differ);
+  assert.match(ruleOf(matrix("a", "b"), matrix("a", "c")), differ);
+  // The order of the variants, and of the params in one, does not matter.
+  const turned = [
+    { index: 0, params: { depth: 1, model: "b" } },
+    { index: 1, params: { depth: 1, model: "a" } },
+  ];
+  assert.equal(ruleOf(matrix("a", "b"), turned), VERDICT_RULE.regressed);
+  assert.equal(ruleOf([], []), VERDICT_RULE.regressed);
 });

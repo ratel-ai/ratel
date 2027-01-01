@@ -36,6 +36,7 @@ import {
   versionNotReady,
 } from "./experiments";
 import type { NewRow } from "./ports/dataset-store";
+import { matrixNote, namedParams, type RequestDefaults } from "./request-defaults";
 import { resolveScorers } from "./scorer-library";
 
 /**
@@ -51,7 +52,14 @@ export type StartEvalRun = {
   mayCopyContent: boolean;
   name?: string;
   changes?: EvalRunChanges;
+  /** Set when the request does not show which params a person named (`request-defaults`). */
+  requestDefaults?: RequestDefaults;
 };
+
+/** `note` says what the run does with a value of the request that is also in the saved matrix. */
+export type StartedEvalRun =
+  | (Extract<StartExperimentResult, { ok: true }> & { note: string | null })
+  | Extract<StartExperimentResult, { ok: false }>;
 
 export type EvalRunChanges = {
   /** Another dataset (its id or its name), for this run only. */
@@ -64,7 +72,10 @@ export type EvalRunChanges = {
   sandboxVersion?: string;
   /** The sandbox of `latest` when the eval names none. */
   sandbox?: string;
-  /** They go over the default params of the eval. */
+  /**
+   * They go over the default params of the eval. A param that the run names also replaces its part of
+   * the matrix of the eval.
+   */
   params?: Record<string, unknown>;
   /** Replaces the matrix of the eval. `{}`: no matrix. */
   matrix?: ParamMatrix;
@@ -84,9 +95,9 @@ const logger = getLogger("evals/eval-runs");
 
 export async function startEvalRun(
   subject: UsageSubject,
-  { eval: wanted, startedBy, mayCopyContent, name, changes = {} }: StartEvalRun,
+  { eval: wanted, startedBy, mayCopyContent, name, changes = {}, requestDefaults }: StartEvalRun,
   deps: ExperimentDeps,
-): Promise<StartExperimentResult> {
+): Promise<StartedEvalRun> {
   const { projectId, organizationId } = subject;
   if (!(await deps.sandboxes.enabled(projectId))) {
     return refused("sandboxes_off", "Sandboxes are not on for this project.");
@@ -115,8 +126,13 @@ export async function startEvalRun(
   const problem = runProblem({ scorers: scorers.scorers });
   if (problem) return refused("invalid_scorers", problem);
   const params = { ...version.params, ...changes.params };
-  const matrix = changes.matrix ?? version.matrix;
-  const variants = variantsOf(runtime.version, params, matrix);
+  const askedParams = changes.params ?? {};
+  const named = requestDefaults ? namedParams(askedParams, requestDefaults) : askedParams;
+  const matrix = changes.matrix ?? savedMatrix(version.matrix, named);
+  const note =
+    requestDefaults && !changes.matrix ? matrixNote(askedParams, named, version.matrix) : null;
+  const matrixName = changes.matrix ? "the matrix" : "the matrix of the eval";
+  const variants = variantsOf(runtime.version, params, matrix, matrixName);
   if (!variants.ok) return variants;
   const datasetId =
     changes.dataset === undefined
@@ -138,12 +154,14 @@ export async function startEvalRun(
     return refused("no_content_access", NO_TRACE_CONSENT);
   }
   const trials = changes.trials ?? version.trials;
-  const count = (rows.rows.length + added.length) * Math.max(1, variants.variants.length) * trials;
-  if (rows.rows.length + added.length === 0) {
+  const rowCount = rows.rows.length + added.length;
+  const count = rowCount * Math.max(1, variants.variants.length) * trials;
+  if (rowCount === 0) {
     return refused("no_cases", "The dataset of the run has no row. Add a row first.");
   }
   if (count > MAX_EXPERIMENT_TRIALS) {
-    return refused("too_many_trials", `An experiment has at most ${MAX_EXPERIMENT_TRIALS} trials.`);
+    const size = { rows: rowCount, variants: variants.variants.length, trials };
+    return refused("too_many_trials", tooManyTrials(count, size, matrixName));
   }
   const extra =
     added.length === 0
@@ -181,7 +199,7 @@ export async function startEvalRun(
     return refused("too_many_running", message);
   }
   logEvalRun(experiment, count);
-  return { ok: true, experiment };
+  return { ok: true, experiment, note };
 }
 
 export type StartEachEvalRun = {
@@ -192,6 +210,8 @@ export type StartEachEvalRun = {
   mayCopyContent: boolean;
   name?: string;
   changes?: Omit<EvalRunChanges, "rows" | "scorers">;
+  /** As in `StartEvalRun`. */
+  requestDefaults?: RequestDefaults;
 };
 
 /** One part of a start of each eval: its run, or why it did not start. */
@@ -207,7 +227,14 @@ export type EachRunPart = { eval: string; evalId: string } & (
  */
 export async function startEachEvalRun(
   subject: UsageSubject,
-  { evals: names, startedBy, mayCopyContent, name, changes = {} }: StartEachEvalRun,
+  {
+    evals: names,
+    startedBy,
+    mayCopyContent,
+    name,
+    changes = {},
+    requestDefaults,
+  }: StartEachEvalRun,
   deps: ExperimentDeps,
 ): Promise<{ ok: true; runs: EachRunPart[] } | Refusal> {
   const { projectId } = subject;
@@ -239,16 +266,22 @@ export async function startEachEvalRun(
         mayCopyContent,
         ...(name ? { name } : {}),
         changes: other ? withoutVersion(changes) : changes,
+        ...(requestDefaults ? { requestDefaults } : {}),
       },
       deps,
     );
     const part = { eval: definition.name, evalId: definition.id };
-    const note = other
+    const otherRuntime = other
       ? `The version ${version.id} is of the sandbox ${version.name}. This eval runs on ${server ? "an MCP server" : own}, so it took its own runtime.`
       : null;
     runs.push(
       result.ok
-        ? { ...part, ok: true, experiment: result.experiment, note }
+        ? {
+            ...part,
+            ok: true,
+            experiment: result.experiment,
+            note: [otherRuntime, result.note].filter(Boolean).join(" ") || null,
+          }
         : { ...part, ...result },
     );
   }
@@ -321,11 +354,17 @@ async function findRuntime(
   return { ok: true, version: found };
 }
 
+/** The matrix of the eval, without the params that the run names. The others stay. */
+function savedMatrix(matrix: ParamMatrix, named: Record<string, unknown>): ParamMatrix {
+  return Object.fromEntries(Object.entries(matrix).filter(([name]) => !Object.hasOwn(named, name)));
+}
+
 /** One variant for each combination, each checked against the declared params of the runtime. */
 function variantsOf(
   runtime: SandboxVersionSummary,
   params: Record<string, unknown>,
   matrix: ParamMatrix,
+  matrixName: string,
 ): { ok: true; variants: Variant[] } | Refusal {
   const base = refusedParam(runtime.params, params);
   if (base) return refused("invalid_params", base);
@@ -341,7 +380,8 @@ function variantsOf(
   }));
   for (const variant of variants) {
     const refusal = refusedParam(runtime.params, { ...params, ...variant.params });
-    if (refusal) return refused("invalid_params", `The matrix: ${refusal}`);
+    if (refusal)
+      return refused("invalid_params", `${matrixName.replace("the", "The")}: ${refusal}`);
   }
   return { ok: true, variants };
 }
@@ -397,6 +437,27 @@ async function findDatasetId(
 ): Promise<string | null> {
   const byId = z.uuid().safeParse(wanted).success ? await datasets.get(projectId, wanted) : null;
   return (byId ?? (await datasets.getByName(projectId, wanted)))?.id ?? null;
+}
+
+/** The size of a run that is over the limit, and what makes it smaller. */
+function tooManyTrials(
+  count: number,
+  { rows, variants, trials }: { rows: number; variants: number; trials: number },
+  matrixName: string,
+): string {
+  const size = [counted(rows, "row"), ...(variants > 0 ? [counted(variants, "variant")] : [])];
+  const smaller = [
+    ...(trials > 1 ? ["fewer trials"] : []),
+    ...(rows > 1 ? ["fewer rows"] : []),
+    ...(variants > 1 ? [`fewer values in ${matrixName}`] : []),
+  ];
+  const last = smaller.pop();
+  const advice = smaller.length > 0 ? `${smaller.join(", ")} or ${last}` : last;
+  return `The run has ${count} trials: ${[...size, counted(trials, "trial")].join(" × ")}. A run has at most ${MAX_EXPERIMENT_TRIALS}. Use ${advice}.`;
+}
+
+function counted(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
 /** What the run changed, as a record: no captured text. */

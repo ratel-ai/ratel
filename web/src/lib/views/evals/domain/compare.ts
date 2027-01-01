@@ -9,7 +9,7 @@ import type { ScorerSnapshot, TrialResult } from "./score";
 
 /** An experiment as a comparison reads it. */
 export type ComparedRun = {
-  experiment: Pick<Experiment, "id" | "state" | "caseVersions" | "scorerSnapshots">;
+  experiment: Pick<Experiment, "id" | "state" | "caseVersions" | "scorerSnapshots" | "variants">;
   trials: ReadonlyArray<Pick<Trial, "caseVersionId" | "result" | "scorers">>;
 };
 
@@ -67,6 +67,9 @@ export const VERDICT_RULE: Record<Verdict | "nothing", string> = {
   nothing: "Inconclusive: no case is in both experiments, so there is nothing to compare.",
 };
 
+/** A verdict puts the trials of all the variants of a run together. */
+const VARIANTS_DIFFER = "The variants of the two runs differ: pin a new baseline.";
+
 /** `scorers` has all of them. The message names the first ones. */
 const NAMED_SCORERS = 3;
 /** The changes of a case that is in both runs and has the same scorers in both. */
@@ -102,8 +105,22 @@ export function compare(
   if (message && !cases.some(({ change }) => SHARED.has(change))) {
     return { ...refused("scorers_differ", message), scorers };
   }
-  const { verdict, rule } = decide(cases);
+  const { verdict, rule: decided } = decide(cases);
+  const shared = cases.some(({ change }) => SHARED.has(change));
+  const differ = shared && variantsKey(baseline) !== variantsKey(candidate);
+  const rule = differ ? `${decided} ${VARIANTS_DIFFER}` : decided;
   return { ok: true, verdict, rule, cases, excluded: scorers, excludedMessage: message };
+}
+
+/** The variants of a run. Their order, and the order of the params in one, do not count. */
+function variantsKey({ experiment }: ComparedRun): string {
+  return JSON.stringify(
+    experiment.variants
+      .map(({ params }) =>
+        JSON.stringify(Object.entries(params).sort(([left], [right]) => byText(left, right))),
+      )
+      .sort(byText),
+  );
 }
 
 /**

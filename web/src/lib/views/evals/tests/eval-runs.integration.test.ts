@@ -312,6 +312,42 @@ test("a matrix over 12 combinations, or with a param that the runtime does not d
   assert.match(typed.ok ? "" : typed.message, /depth must be a number/);
 });
 
+test("a run over the trial limit says what makes it smaller, for its own size", async () => {
+  const { start } = await setup();
+  const rows = (length: number) =>
+    Array.from({ length }, (_, n) => ({
+      kind: "values" as const,
+      name: `row ${n}`,
+      row: { values: { x: n }, expectedOutput: null },
+    }));
+  const plain = await start({ rows: rows(249), trials: 20 });
+  assert.equal(
+    plain.ok ? null : plain.message,
+    "The run has 5020 trials: 251 rows × 20 trials. A run has at most 5000. Use fewer trials or fewer rows.",
+  );
+  const single = await start({ rows: rows(4999), trials: 1 });
+  assert.equal(
+    single.ok ? null : single.message,
+    "The run has 5001 trials: 5001 rows × 1 trial. A run has at most 5000. Use fewer rows.",
+  );
+});
+
+test("a refusal says when the matrix is the one of the eval", async () => {
+  const { db, deps, start } = await setup();
+  await seedEval(db, {
+    name: "Saved",
+    content: { sandboxName: "support-demo", scorers: [NO_REFUND], matrix: { depth: ["deep"] } },
+  });
+  const saved = await startEvalRun(
+    SUBJECT,
+    { mayCopyContent: true, eval: "Saved", startedBy: "user_1" },
+    deps,
+  );
+  assert.match(saved.ok ? "" : saved.message, /^The matrix of the eval: .*depth must be a number/);
+  const own = await start({ matrix: { depth: ["deep"] } });
+  assert.match(own.ok ? "" : own.message, /^The matrix: .*depth must be a number/);
+});
+
 test("a scorer reference that the library does not have refuses the run", async () => {
   const { deps, start } = await setup();
   deps.library = fakeLibrary();

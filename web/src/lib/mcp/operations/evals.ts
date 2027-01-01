@@ -398,7 +398,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
       domain: "evals",
       title: "Read an eval",
       description:
-        "Sandbox evals, not the run_eval fix gate: use this tool to read one eval by its name or id. It returns its newest version: the sandbox, the default params, the trials, and each scorer with its check or its judge question. It also returns the cases of its dataset with the number of the version that counts.",
+        "Sandbox evals, not the run_eval fix gate: use this tool to read one eval by its name or id. It returns its newest version: the sandbox, the default params, the matrix, the trials, and each scorer with its check or its judge question. It also returns the cases of its dataset with the number of the version that counts.",
       keywords: ["evals", "eval definition"],
       scope: "project",
       mutates: false,
@@ -425,6 +425,7 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
             sandboxName: version.sandboxName,
             ...serverOf(version),
             params: version.params,
+            matrix: version.matrix,
             trials: version.trials,
             scorers: version.scorers.map((scorer) => evalScorerView(scorer, readable)),
             cases: read.rows.map((evalCase) => ({
@@ -852,9 +853,13 @@ export function evalsOperations(deps: EvalsOperationDeps = defaultEvalsDeps): Mc
           .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
           .default({})
           .describe(
-            "Values for the params of the runtime. They go over the defaults of each eval.",
+            "Values for the params of the runtime. They go over the defaults of each eval. A param that you name also replaces its part of the matrix of the eval (evals_get gives the matrix).",
           ),
-        matrix: matrixParam.optional(),
+        matrix: matrixParam
+          .optional()
+          .describe(
+            "For each param, the values to try, at most 12 combinations. Omit it to use the matrix of each eval. {} starts a run with no matrix.",
+          ),
         rows: z
           .discriminatedUnion("kind", [
             z.object({ kind: z.literal("turns"), turnIds: z.array(uuidParam()).min(1).max(100) }),

@@ -16,8 +16,11 @@ import { createDrizzleCaseStore } from "../adapters/drizzle-case-store";
 import { createDrizzleDatasetStore } from "../adapters/drizzle-dataset-store";
 import { createDrizzleEvalStore } from "../adapters/drizzle-eval-store";
 import { createDrizzleExperimentStore } from "../adapters/drizzle-experiment-store";
+import { type ConsoleApiDeps, handleStartRunByMember } from "../console-api";
 import { currentVersion } from "../domain/eval";
 import type { TurnContent } from "../domain/from-turn";
+import { checkRunDraft, type RunDraft, runDraftOf } from "../eval-form";
+import { runDefaults } from "../pages-load";
 import {
   content,
   createEvalsDb,
@@ -323,6 +326,59 @@ test("a run records what it changed: rows from turns, scorers, params, a matrix"
     deps,
   );
   assert.equal(elsewhere.ok ? null : elsewhere.reason, "not_found");
+});
+
+test("New run keeps the matrix of the eval, and a person can turn it off", async () => {
+  const { deps } = await setup();
+  const matrix = { model: ["haiku", "opus"] };
+  const made = await createEval(PROJECT_ID, ACTOR, { ...EVAL, matrix }, deps);
+  assert.ok(made.ok);
+  const consoleDeps: ConsoleApiDeps = {
+    getSession: async () => ({ user: { id: "u1", externalId: "user_1" } }),
+    findProjectScope: async (id) => ({
+      project: { id },
+      organization: { id: ORGANIZATION_ID },
+      role: "member",
+    }),
+    enabled: async () => true,
+    isRestricted: async () => false,
+    recentTurns: async () => [],
+    actions: () => deps,
+    readContent: async () => true,
+    advance: () => {},
+    track: async () => {},
+    now: () => new Date(),
+  };
+  const defaults = runDefaults(made.eval);
+  const dialog = {
+    sandboxes: [
+      {
+        name: "support-demo",
+        versions: [{ id: VERSION.id, label: "newest", params: VERSION.params }],
+      },
+    ],
+    library: [],
+  };
+  /** The request that the dialog sends for these changes of a person. */
+  const start = async (changes: Partial<RunDraft>) => {
+    const checked = checkRunDraft({ ...runDraftOf(defaults), ...changes }, defaults, dialog);
+    assert.ok(checked.ok, JSON.stringify(checked));
+    const request = new Request("http://x", {
+      method: "POST",
+      body: JSON.stringify(checked.body),
+    });
+    const response = await handleStartRunByMember(request, PROJECT_ID, made.eval.id, consoleDeps);
+    const answer = await response.json();
+    assert.equal(response.status, 201, JSON.stringify(answer));
+    const run = await deps.experiments.get(PROJECT_ID, answer.runId);
+    assert.ok(run);
+    return { sent: checked.body, variants: run.variants.map(({ params }) => params) };
+  };
+  assert.deepEqual(await start({}), {
+    sent: {},
+    variants: [{ model: "haiku" }, { model: "opus" }],
+  });
+  assert.deepEqual(await start({ matrixOn: false }), { sent: { matrix: {} }, variants: [] });
 });
 
 test("a run of an eval on a query dataset copies trace text: it needs an actor that may read it", async () => {

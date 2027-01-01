@@ -56,6 +56,9 @@ const BILLING: SandboxVersionSummary = {
   id: "66666666-6666-4666-8666-666666666662",
   sandboxId: "77777777-7777-4777-8777-777777777772",
   name: "billing",
+  params: SUPPORT.params.map((param) =>
+    param.name === "depth" ? { ...param, default: 2 } : param,
+  ),
 };
 const SANDBOX_RUN = "88888888-8888-4888-8888-888888888888";
 
@@ -225,6 +228,170 @@ test("a key starts a run of one eval with a matrix, and reads it with its eval, 
     ]),
     [["Refunds", 1, 1]],
   );
+});
+
+/** An eval with a saved matrix on one row, and the starts of its runs by a key. */
+async function withMatrix(
+  matrix: Record<string, unknown[]>,
+  evals: Record<string, string> = { Refunds: "support-demo" },
+) {
+  const { deps, experiments } = await setup();
+  await json(
+    handleCreateDatasetByKey(
+      post({ name: "Asks", rows: [{ kind: "values", name: "a", values: { x: 1 } }] }),
+      deps(),
+    ),
+  );
+  for (const [name, sandboxName] of Object.entries(evals)) {
+    const body = { name, dataset: "Asks", sandboxName, matrix, trials: 1, scorers: [NO_REFUND] };
+    const made = await json(handleCreateEvalByKey(post(body), deps()));
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+  }
+  type Started = { eval: string; experimentId: string; note?: string };
+  const view = async ({ experimentId, note }: Started) => {
+    const run = await experiments.get(PROJECT_ID, experimentId);
+    assert.ok(run);
+    return { variants: run.variants.map(({ params }) => params), params: run.params, note };
+  };
+  const one = async (request: Request, name = "Refunds") => {
+    const started = await json(handleStartEvalRunByKey(request, name, deps()));
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    return view(started.body);
+  };
+  const each = async (request: Request) => {
+    const started = await json(handleStartEachByKey(request, deps()));
+    assert.equal(started.status, 201, JSON.stringify(started.body));
+    const parts: Started[] = started.body.runs;
+    return new Map(
+      await Promise.all(parts.map(async (part) => [part.eval, await view(part)] as const)),
+    );
+  };
+  return { deps, one, each };
+}
+
+const DEPTH_AND_MODEL = { depth: [1, 2], model: ["small", "large"] };
+const ALL_FOUR = [
+  { depth: 1, model: "small" },
+  { depth: 1, model: "large" },
+  { depth: 2, model: "small" },
+  { depth: 2, model: "large" },
+];
+
+test("a run by a key uses the matrix of its eval, but for what the request names", async () => {
+  // `depth` has the default 1, which is not a value of the matrix. `model` has no default.
+  const { one, each } = await withMatrix({ depth: [5, 6], model: ["small", "large"] });
+  const all = [
+    { depth: 5, model: "small" },
+    { depth: 5, model: "large" },
+    { depth: 6, model: "small" },
+    { depth: 6, model: "large" },
+  ];
+  const models = [{ model: "small" }, { model: "large" }];
+  const own = [{ depth: 3 }, { depth: 4 }];
+  const kept = "depth: the run uses the matrix of the eval (5, 6), not the default 1.";
+  const replaced = "depth: the run uses only 3, not the matrix of the eval (5, 6).";
+  const small = "model: the run uses only small, not the matrix of the eval (small, large).";
+  type Case = [body: object, variants: object[], note?: string];
+  // The CLI names a version id, or `latest` with the sandbox of its ratel.yaml. It sends each
+  // default of the ratel.yaml, so a default does not count as named. The note says what the run does.
+  const cli: Case[] = [
+    [{}, all],
+    [{ params: { depth: 1 } }, all, kept],
+    [{ params: { depth: 3 } }, models, replaced],
+    [{ params: { depth: 3, model: "small" } }, [], `${replaced} ${small}`],
+    [{ params: { depth: 1, model: "small" } }, [{ depth: 5 }, { depth: 6 }], `${kept} ${small}`],
+    [{ params: { depth: 1 }, matrix: {} }, []],
+    [{ params: { depth: 1 }, matrix: { depth: [3, 4] } }, own],
+  ];
+  // Each other request names what it wants, also a default.
+  const direct: Case[] = [
+    [{}, all],
+    [{ params: { depth: 1 } }, models],
+    [{ params: { depth: 3 } }, models],
+    [{ params: { depth: 1 }, matrix: {} }, []],
+    [{ params: { depth: 1 }, matrix: { depth: [3, 4] } }, own],
+  ];
+  const clients: Array<[client: object, cases: Case[]]> = [
+    [{ sandboxVersion: "latest", sandbox: "support-demo" }, cli],
+    [{ sandboxVersion: SUPPORT.id }, cli],
+    [{}, direct],
+    [{ sandboxVersion: "latest" }, direct],
+    [{ sandbox: "support-demo" }, direct],
+  ];
+  for (const [client, cases] of clients) {
+    for (const [body, variants, note] of cases) {
+      const request = { ...client, ...body };
+      const run = await one(post(request));
+      const params = "params" in body ? body.params : {};
+      assert.deepEqual([run.variants, run.params], [variants, params], JSON.stringify(request));
+      assert.equal(run.note, note, JSON.stringify(request));
+      assert.deepEqual((await each(post(request))).get("Refunds"), run, JSON.stringify(request));
+    }
+  }
+});
+
+test("the CLI in the folder of one sandbox: only the defaults of that sandbox do not count as named", async () => {
+  // The default of `depth` is 1 in support-demo, and 2 in billing.
+  const { one, each } = await withMatrix(DEPTH_AND_MODEL, {
+    Refunds: "support-demo",
+    Invoices: "billing",
+  });
+  // The command of the CI template: a version id and the defaults of its ratel.yaml, no `--param`.
+  const runs = await each(post({ sandboxVersion: SUPPORT.id, params: { depth: 1 } }));
+  assert.deepEqual(runs.get("Refunds")?.variants, ALL_FOUR);
+  assert.deepEqual(runs.get("Invoices")?.variants, ALL_FOUR);
+  // Both reasons are in the note: another runtime, and a value that does not run.
+  assert.match(
+    runs.get("Invoices")?.note ?? "",
+    /runs on billing.*depth: the run uses the matrix of the eval \(1, 2\), not only the default 1\.$/,
+  );
+  // `latest` names the sandbox of the ratel.yaml, for each eval and for one eval.
+  const latest = { sandboxVersion: "latest", sandbox: "support-demo" };
+  const starts = [
+    (params: object) => one(post({ ...latest, params }), "Invoices"),
+    async (params: object) =>
+      (await each(post({ ...latest, params, evals: ["Invoices"] }))).get("Invoices"),
+  ];
+  for (const start of starts) {
+    assert.deepEqual((await start({ depth: 1 }))?.variants, ALL_FOUR);
+    // 2 is not in the ratel.yaml of the folder, so a person named it.
+    const named = await start({ depth: 2 });
+    assert.deepEqual(named?.variants, [{ model: "small" }, { model: "large" }]);
+    assert.match(
+      named?.note ?? "",
+      /^depth: the run uses only 2, not the matrix of the eval \(1, 2\)\.$/,
+    );
+  }
+});
+
+test("a default of the local ratel.yaml that is not the one of the version replaces the matrix, and the note says so", async () => {
+  // A pull request changed the default of `depth` to 2. `latest` is still the version with 1.
+  const { one, each } = await withMatrix({ depth: [5, 6] });
+  const cli = { sandboxVersion: "latest", sandbox: "support-demo", params: { depth: 2 } };
+  for (const run of [await one(post(cli)), (await each(post(cli))).get("Refunds")]) {
+    assert.deepEqual([run?.variants, run?.params], [[], { depth: 2 }]);
+    assert.equal(run?.note, "depth: the run uses only 2, not the matrix of the eval (5, 6).");
+  }
+});
+
+test("a run that its matrix makes impossible is refused with the size and the matrix that caused it", async () => {
+  const { deps } = await withMatrix({ depth: Array.from({ length: 12 }, (_, n) => n) });
+  const refused = async (body: object) => {
+    const answer = await json(handleStartEvalRunByKey(post(body), "Refunds", deps()));
+    return [answer.status, answer.body.error, answer.body.message];
+  };
+  const rows = Array.from({ length: 20 }, (_, n) => ({
+    kind: "values",
+    name: `row ${n}`,
+    values: { x: n },
+  }));
+  assert.deepEqual(await refused({ rows, trials: 20 }), [
+    413,
+    "too_many_trials",
+    "The run has 5040 trials: 21 rows × 12 variants × 20 trials. A run has at most 5000. Use fewer trials, fewer rows or fewer values in the matrix of the eval.",
+  ]);
+  const own = await refused({ rows, trials: 20, matrix: { depth: [...Array(12).keys()] } });
+  assert.match(own[2], /fewer values in the matrix\.$/);
 });
 
 test("a start of each eval gives one part for each eval, and a version of another sandbox does not apply", async () => {
