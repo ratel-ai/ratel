@@ -23,28 +23,84 @@ function lane(
     onError: ({ id }) => errors.push(id),
     now: () => state.now,
   });
-  return { step: made.step, steps, errors, state };
+  return { step: made.step, loops: made.concurrency, steps, errors, state };
 }
 
-test("a slow step of one project holds its own runs only", async () => {
+/** Lets the loops that do not wait for a step go on. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test("beside a slow step of a run, the other runs of its project go on, one at a time", async () => {
   const slow = Promise.withResolvers<boolean>();
   const t = lane(
     [
       { id: "slow", projectId: "a" },
-      { id: "same project", projectId: "a" },
-      { id: "other project", projectId: "b" },
+      { id: "second", projectId: "a" },
+      { id: "third", projectId: "a" },
     ],
     (id) => (id === "slow" ? slow.promise : true),
   );
   const held = t.step();
-  for (let round = 0; round < 3; round += 1) {
-    await t.step();
-    t.state.now += 3_000;
-  }
-  assert.deepEqual(t.steps, ["slow", "other project", "other project", "other project"]);
+  await t.step();
+  assert.deepEqual(t.steps, ["slow", "second", "third"]);
+  t.state.now += 3_000;
+  await t.step();
+  assert.deepEqual(t.steps.slice(3), ["second", "third"], "a run in a step is not stepped again");
   slow.resolve(true);
   await held;
-  assert.ok(t.steps.includes("same project"), "the project goes on after the slow step");
+  t.state.now += 3_000;
+  await t.step();
+  assert.deepEqual(t.steps.slice(5), ["slow", "second", "third"]);
+});
+
+test("a project with 12 open runs takes 2 loops, and the run of another project gets its step in the next pass", async () => {
+  const never = new Promise<boolean>(() => {});
+  const ofA = Array.from({ length: 12 }, (_, n) => ({ id: `a${n}`, projectId: "a" }));
+  const t = lane([...ofA, { id: "b", projectId: "b" }], (id) => (id === "b" ? true : never));
+  void t.step();
+  void t.step();
+  await settle();
+  assert.deepEqual(t.steps, ["a0", "a1"]);
+  await t.step();
+  assert.deepEqual(t.steps, ["a0", "a1", "b"]);
+});
+
+test("one project at a time has a second loop, so 3 projects with slow steps leave one to the others", async () => {
+  const never = new Promise<boolean>(() => {});
+  const slow = ["a", "b", "c"].flatMap((projectId) =>
+    ["1", "2"].map((run) => ({ id: `${projectId}${run}`, projectId })),
+  );
+  const t = lane([...slow, { id: "other", projectId: "other" }], (id) =>
+    id === "other" ? true : never,
+  );
+  for (let loop = 1; loop < t.loops; loop += 1) void t.step();
+  await settle();
+  assert.deepEqual(t.steps, ["a1", "a2", "b1", "c1"]);
+  await t.step();
+  assert.equal(t.steps.at(-1), "other");
+});
+
+test("the end of a second run gives the second loop back", async () => {
+  const ends = new Map<string, (moved: boolean) => void>();
+  const t = lane(
+    [
+      { id: "a1", projectId: "a" },
+      { id: "a2", projectId: "a" },
+      { id: "b1", projectId: "b" },
+      { id: "b2", projectId: "b" },
+    ],
+    (id) => new Promise((resolve) => ends.set(id, resolve)),
+  );
+  for (let loop = 0; loop < 3; loop += 1) void t.step();
+  await settle();
+  assert.deepEqual(t.steps, ["a1", "a2", "b1"]);
+  void t.step();
+  await settle();
+  assert.equal(t.steps.length, 3, "no second loop for b");
+  ends.get("a2")?.(true);
+  await settle();
+  void t.step();
+  await settle();
+  assert.deepEqual(t.steps, ["a1", "a2", "b1", "b2"], "a1 still has its loop");
 });
 
 test("the loops of a process do not step one run again at once", async () => {

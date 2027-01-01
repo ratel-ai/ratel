@@ -18,10 +18,15 @@ export type EvalRunsLaneDeps = {
 };
 
 /**
- * The loops of one process. A loop steps one run at a time and a project has at most one loop, so a
- * slow judge holds the runs of its own project only. The other loops go on with the other projects.
+ * The loops of one process that take the first run of a project. A loop steps one run at a time. So
+ * projects with slow judges hold these loops only when there are as many of them.
  */
 export const EVAL_RUN_LOOPS = 4;
+/**
+ * One more loop, which all projects share: it steps a second run of a project. So a slow judge of
+ * one run does not hold the other runs of its project.
+ */
+const SECOND_RUN_LOOPS = 1;
 /** The open runs that one pass of a loop reads. */
 const LIMIT = 50;
 /** A pass takes no more runs and no more trials after this: a stop of the process waits for it. */
@@ -32,29 +37,37 @@ const REST_MS = 2_000;
 const REST_AFTER_FAILURE_MS = 60_000;
 
 export function evalRunsLane(deps: EvalRunsLaneDeps): WorkerLane {
-  /** The projects whose run is in a step of this process. */
-  const busy = new Set<string>();
+  /** The runs that are in a step of this process, by project. */
+  const busy = new Map<string, Set<string>>();
   /** The time from which a run takes its next step. */
   const restsUntil = new Map<string, number>();
 
+  const hasLoop = (ofProject: ReadonlySet<string>) => {
+    if (ofProject.size === 0) return true;
+    return [...busy.values()].filter(({ size }) => size > 1).length < SECOND_RUN_LOOPS;
+  };
+
   const step = async (run: OpenRun, deadline: Date) => {
     const { id, projectId } = run;
-    if (busy.has(projectId) || (restsUntil.get(id) ?? 0) > deps.now()) return;
-    busy.add(projectId);
+    const ofProject = busy.get(projectId) ?? new Set<string>();
+    if (ofProject.has(id) || !hasLoop(ofProject)) return;
+    if ((restsUntil.get(id) ?? 0) > deps.now()) return;
+    busy.set(projectId, ofProject.add(id));
     let rest = REST_AFTER_FAILURE_MS;
     try {
       if (await deps.step(run, deadline)) rest = REST_MS;
     } catch (error) {
       deps.onError(run, error);
     } finally {
-      busy.delete(projectId);
+      ofProject.delete(id);
+      if (ofProject.size === 0) busy.delete(projectId);
       restsUntil.set(id, deps.now() + rest);
     }
   };
 
   return {
     name: "eval_runs",
-    concurrency: EVAL_RUN_LOOPS,
+    concurrency: EVAL_RUN_LOOPS + SECOND_RUN_LOOPS,
     roles: ["worker", "all"],
     step: async () => {
       if (!deps.offForAll()) {

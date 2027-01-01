@@ -1486,6 +1486,132 @@ test("the judges of a trial run at the same time", async () => {
   assert.equal(most, 3);
 });
 
+/** A run of `cases` judged trials that ended, with as many that wait. `onJudge` runs when the judge of a trial starts. */
+async function judgedRun(cases: number, onJudge: () => Promise<void> | void) {
+  const t = await setup();
+  const evalId = await t.evalWith("judged", [NO_REFUND, JUDGE]);
+  for (let n = 0; n < cases; n += 1) await t.addCase(`case ${n}`, {}, [], evalId);
+  const experiment = await t.start({ trialsPerCase: 2 });
+  t.setRefuse((n) =>
+    n < cases ? null : { ok: false, reason: "vm_busy", message: "The VM has no place." },
+  );
+  await t.step(experiment);
+  assert.equal(t.runs.size, cases);
+  for (const run of t.runs.values()) t.end(run, { startedAt: t.deps.now() });
+  t.setRefuse(null);
+  const { judgeFor } = t.deps.judge.judge;
+  t.deps.judge.judge = {
+    judgeFor: async (subject) => {
+      await onJudge();
+      return judgeFor(subject);
+    },
+  };
+  const states = async () => {
+    const counts: Record<string, number> = {};
+    for (const { state } of await t.trials(experiment.id)) counts[state] = (counts[state] ?? 0) + 1;
+    return counts;
+  };
+  return { ...t, experiment, states };
+}
+
+test("a step starts the next trials before its judges answer", async () => {
+  const runsAtJudge: number[] = [];
+  const t = await judgedRun(4, () => void runsAtJudge.push(t.runs.size));
+  assert.deepEqual(await t.step(t.experiment), { started: 4, finished: 4, closed: false });
+  assert.deepEqual(runsAtJudge, [8, 8, 8, 8]);
+});
+
+test("a process that stops in its judges leaves at most 5 claims, and each trial gets its score later", async () => {
+  const asked = Promise.withResolvers<void>();
+  let stopped = true;
+  let judges = 0;
+  const t = await judgedRun(8, () => {
+    judges += 1;
+    if (judges === 5) asked.resolve();
+    if (stopped) return new Promise(() => {});
+  });
+  void t.step(t.experiment);
+  await asked.promise;
+  assert.deepEqual(await t.states(), { scoring: 5, running: 11 });
+  stopped = false;
+  assert.equal((await t.step(t.experiment)).finished, 3, "the trials with no claim");
+  t.pass(CLAIM_STOPPED_MS + 1000);
+  assert.equal((await t.step(t.experiment)).finished, 5);
+  assert.deepEqual(await t.states(), { done: 8, running: 8 });
+  assert.equal(judges, 13);
+});
+
+test("a step that gets late in its starts scores the trials it claimed, and leaves the others", async () => {
+  const t = await judgedRun(8, () => {});
+  const deadline = new Date(t.deps.now().getTime() + 1000);
+  t.setRefuse(() => {
+    t.pass(2000);
+    return null;
+  });
+  const late = await advanceExperiment(t.experiment, t.deps, deadline);
+  assert.equal(late.finished, 5);
+  assert.deepEqual(await t.states(), { done: 5, running: 11 });
+  assert.equal((await t.step(t.experiment)).finished, 3);
+});
+
+test("a step that is late at its start scores no trial and starts none", async () => {
+  const t = await judgedRun(4, () => {});
+  const past = new Date(t.deps.now().getTime() - 1);
+  const late = await advanceExperiment(t.experiment, t.deps, past);
+  assert.deepEqual(late, { started: 0, finished: 0, closed: false });
+});
+
+test("a step whose starts fail scores the trials that it claimed", async () => {
+  const t = await judgedRun(4, () => {});
+  t.deps.sandboxes.enabled = async () => {
+    throw new Error("down");
+  };
+  await assert.rejects(t.step(t.experiment), /down/);
+  assert.deepEqual(await t.states(), { done: 4, pending: 4 });
+});
+
+test("two processes score each judged trial one time", async () => {
+  let judges = 0;
+  const t = await judgedRun(8, () => {
+    judges += 1;
+  });
+  const steps = await Promise.all([t.step(t.experiment), t.step(t.experiment)]);
+  assert.equal(judges, 8);
+  assert.equal(steps[0].finished + steps[1].finished, 8);
+  assert.equal(t.runs.size, 16);
+});
+
+test("the starts of a step see a trial that got no VM, before the judges answer", async () => {
+  const runsAtJudge: number[] = [];
+  const t = await judgedRun(4, () => void runsAtJudge.push(t.runs.size));
+  const [first] = t.runs.values();
+  assert.ok(first);
+  const failed = { status: "infra_error", notStarted: true, reason: "The service is down." };
+  Object.assign(first, failed, { startedAt: null, finishedAt: t.deps.now(), result: null });
+  assert.deepEqual(await t.step(t.experiment), { started: 0, finished: 3, closed: false });
+  assert.deepEqual(runsAtJudge, [4, 4, 4]);
+});
+
+test("in an outage, a trial whose agent did not start in its VM does not show that the provider works", async () => {
+  const t = await judgedRun(1, () => {});
+  const at = t.deps.now();
+  const failedAt = new Date(at.getTime() - 1);
+  await t.deps.experiments.setOutage(t.experiment.id, null, { failures: 1, failedAt });
+  const failed = { status: "infra_error", notStarted: true, reason: "The service is down." };
+  for (const run of t.runs.values()) Object.assign(run, failed, { startedAt: at, finishedAt: at });
+  assert.equal((await t.step(t.experiment)).started, 0);
+});
+
+test("after an outage, a trial that ended shows that the provider works: the next trials start at once", async () => {
+  const runsAtJudge: number[] = [];
+  const t = await judgedRun(4, () => void runsAtJudge.push(t.runs.size));
+  const failedAt = new Date(t.deps.now().getTime() - 1);
+  await t.deps.experiments.setOutage(t.experiment.id, null, { failures: 1, failedAt });
+  assert.equal((await t.step(t.experiment)).started, 4);
+  assert.deepEqual(runsAtJudge, [8, 8, 8, 8]);
+  assert.equal(await t.deps.experiments.outageOf(t.experiment.id), null);
+});
+
 test("the experiments of a project share the open trials", async () => {
   const t = await setup();
   for (let n = 0; n < 5; n += 1) await t.addCase(`case ${n}`);
