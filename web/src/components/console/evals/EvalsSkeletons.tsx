@@ -93,11 +93,15 @@ export function ServerSkeleton() {
   );
 }
 
-/** One run's body: its numbers, then its rows. */
+/** One run's body: its counts, its cost and time, then its rows. */
 export function RunSkeleton() {
   return (
     <>
       <Status />
+      <div aria-hidden className="contents">
+        <Skeleton className="h-20 w-full" />
+        <Skeleton className="h-20 w-full" />
+      </div>
       <Rows count={8} />
     </>
   );

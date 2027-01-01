@@ -6,6 +6,7 @@ import {
   type Trial,
   type Variant,
 } from "./domain/experiment";
+import { type FigureTexts, figuresByVariant, figureTexts } from "./domain/run-figures";
 import { runScore } from "./domain/suite";
 import { paramsText } from "./eval-page";
 import { preview } from "./page-model";
@@ -25,6 +26,8 @@ export type RunVariantColumn = {
   params: Record<string, unknown>;
   score: number | null;
   counts: Counts;
+  /** The cost and the time of one run of the agent. */
+  figures: FigureTexts;
 };
 
 export type ScorerCell = { pass: number; rated: number };
@@ -69,6 +72,8 @@ export type RunPageModel = {
   commit: string;
   score: number | null;
   counts: Counts;
+  /** Of all the variants: with a matrix, no mean and no median. */
+  figures: FigureTexts;
   variants: RunVariantColumn[];
   scorers: Array<{ name: string; gating: boolean }>;
   rows: RunGridRow[];
@@ -108,6 +113,7 @@ export function runPageModel({
     experiment: { ...experiment, caseVersions: frozen },
     trials: own,
   });
+  const figures = figuresByVariant({ experiment: { variants }, trials: own });
   const columns = scorerColumns(
     experiment,
     frozen.map(({ versionId }) => versionId),
@@ -127,7 +133,8 @@ export function runPageModel({
     commit: experiment.gitCommit.slice(0, 7),
     score: scored.score,
     counts: countTrials(own),
-    variants: variants.map((variant) => {
+    figures: figureTexts(figures.run),
+    variants: variants.map((variant, position) => {
       const ofVariant = own.filter((trial) => trial.variant === variant.index);
       const score = scored.variants.find(
         (one) => (one.variant?.index ?? 0) === variant.index,
@@ -138,6 +145,7 @@ export function runPageModel({
         params: variant.params,
         score: score?.score ?? null,
         counts: countTrials(ofVariant),
+        figures: figureTexts(figures.variants[position].figures),
       };
     }),
     scorers: columns,

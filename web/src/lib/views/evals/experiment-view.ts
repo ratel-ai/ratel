@@ -1,4 +1,5 @@
 import type { Compared } from "./baseline";
+import { compare } from "./domain/compare";
 import {
   type Counts,
   countTrials,
@@ -6,6 +7,7 @@ import {
   type FrozenCase,
   type Trial,
 } from "./domain/experiment";
+import { figureDifferences, figuresByVariant } from "./domain/run-figures";
 import { runDelta, runScore } from "./domain/suite";
 import type { SuiteTable } from "./suite-view";
 
@@ -66,7 +68,9 @@ export function experimentView(
 
 /**
  * The fields of a run of one eval (decision `runs-per-eval`): its eval, its dataset, its variants,
- * its score with the rule, and its delta against the baseline of its eval. Null for a suite run.
+ * its score with the rule, the cost and the time of one run of the agent, and its deltas against the
+ * baseline of its eval. Null for a suite run. `figuresDelta` is null with no
+ * baseline; when the two runs do not compare, as while this one goes on, it says why.
  */
 export function runFields(
   experiment: Experiment,
@@ -74,12 +78,25 @@ export function runFields(
   baseline: Compared | null,
 ) {
   const { evalId, datasetId, variants } = experiment;
+  const other = baseline && baseline.experiment.id !== experiment.id ? baseline : null;
+  const figuresDelta = other
+    ? figureDifferences(other, { experiment, trials }, compare(other, { experiment, trials }))
+    : null;
   if (evalId === null) {
-    return { evalId, datasetId, variants, run: null, runDelta: null, runDeltaRefusal: null };
+    return {
+      evalId,
+      datasetId,
+      variants,
+      run: null,
+      runDelta: null,
+      runDeltaRefusal: null,
+      figuresDelta,
+    };
   }
   const scored = runScore({ experiment, trials });
-  const other = baseline && baseline.experiment.id !== experiment.id ? baseline : null;
   const delta = other ? runDelta(other, { experiment, trials }) : null;
+  const figures = figuresByVariant({ experiment, trials });
+  const figuresOf = new Map(figures.variants.map((one) => [one.index, one.figures]));
   return {
     evalId,
     datasetId,
@@ -87,13 +104,17 @@ export function runFields(
     run: {
       score: scored.score,
       rule: scored.rule,
+      figures: figures.run,
       variants: scored.variants.map(({ variant, score }) => ({
         index: variant?.index ?? null,
         params: variant?.params ?? {},
         score: score.score,
         counts: score.counts,
+        // A run with no matrix has one entry here: its figures are the ones of the run.
+        figures: variant ? (figuresOf.get(variant.index) ?? figures.run) : figures.run,
       })),
     },
+    figuresDelta,
     runDelta: delta?.ok ? { score: delta.score } : null,
     runDeltaRefusal: delta && !delta.ok ? { reason: delta.reason, message: delta.message } : null,
   };

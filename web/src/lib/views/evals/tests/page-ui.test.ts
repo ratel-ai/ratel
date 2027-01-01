@@ -22,6 +22,7 @@ import type { Trial } from "../domain/experiment";
 import { pairedTrials } from "../domain/paired-trials";
 import { evalsEnabledForProject, evalsOffForAll, evalsOrganizationIds } from "../gate";
 import type { DialogData } from "../pages-load";
+import { runComparison } from "../run-comparison";
 import { runPageModel } from "../run-page";
 import { scoreChart } from "../score-chart";
 import { run } from "./runs";
@@ -374,7 +375,8 @@ test("a matrix run shows its variants side by side, with their params in the hea
   ];
   const [first] = made.trials;
   assert.ok(first);
-  made.trials.push({ ...first, id: "second", variant: 1, result: "fail" });
+  Object.assign(first, { costUsd: 0.04, durationMs: 2_000 });
+  made.trials.push({ ...first, id: "second", variant: 1, result: "fail", costUsd: null });
   const html = render(
     createElement(RunView, {
       evalName: "Refunds",
@@ -390,12 +392,54 @@ test("a matrix run shows its variants side by side, with their params in the hea
   );
   const text = visibleText(html);
   assert.match(text, /model=sonnet[\s\S]*model=haiku/);
+  assert.match(
+    text,
+    /model=sonnet[\s\S]*Mean cost:\s*\$0\.040[\s\S]*model=haiku[\s\S]*no cost reported/,
+  );
+  assert.match(text, /Total cost\s*\$0\.040\s*no cost: 1 of 2 trials/);
+  assert.doesNotMatch(text, /Mean cost per trial/, "a mean over two models says nothing");
   assert.equal(
     (html.match(/>Output and trials</g) ?? []).length,
     2,
     "one output column for each variant",
   );
   assert.match(html, /\/evals\/e1\/runs\/r1\/trials\/second/);
+});
+
+test("a run with no matrix shows its cost and time, and their change against another run", () => {
+  const figured = (id: string, costUsd: number | null, durationMs: number) => {
+    const made = run(id, { e1: { cases: { c1: ["pass", "pass"] } } });
+    made.experiment.evalId = "e1";
+    for (const trial of made.trials) Object.assign(trial, { costUsd, durationMs });
+    return made;
+  };
+  const after = figured("r2", 0.045, 3_900);
+  Object.assign(after.trials[1], { costUsd: null });
+  const page = (comparison: ReturnType<typeof runComparison>) =>
+    visibleText(
+      render(
+        createElement(RunView, {
+          evalName: "Refunds",
+          comparison,
+          model: runPageModel({
+            projectId: PROJECT_ID,
+            evalId: "e1",
+            ...after,
+            versions: [],
+            outputs: new Map(),
+          }),
+        }),
+      ),
+    );
+  const text = page(runComparison(PROJECT_ID, "e1", figured("r1", 0.032, 4_200), after));
+  assert.match(text, /Mean cost per trial\s*\$0\.045\s*no cost: 1 of 2 trials/);
+  assert.match(text, /Median time per trial\s*3\.9 s/);
+  assert.match(text, /Slowest trial\s*3\.9 s/);
+  assert.match(text, /Mean cost per trial:\s*\$0\.032 → \$0\.045 \(no cost: 1 of 2 trials after\)/);
+  assert.match(text, /Median time per trial:\s*4\.2 s → 3\.9 s \(−7%\)/);
+  const matrix = figured("r1", 0.032, 4_200);
+  matrix.experiment.variants = ["a", "b"].map((model, index) => ({ index, params: { model } }));
+  assert.match(page(runComparison(PROJECT_ID, "e1", matrix, after)), /more than one variant/);
 });
 
 const gridTrial = (over: Partial<Trial>): Trial => ({

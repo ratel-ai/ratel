@@ -8,6 +8,7 @@ import Link from "next/link";
 import { Fragment } from "react";
 import { useAgentHintOnOpen } from "@/components/console/agent/PageContext";
 import type { Trial } from "@/lib/views/evals/domain/experiment";
+import type { FigureText, FigureTexts } from "@/lib/views/evals/domain/run-figures";
 import type { RunComparisonModel } from "@/lib/views/evals/run-comparison";
 import type { RunGridRow, RunPageModel, RunVariantCell } from "@/lib/views/evals/run-page";
 import { percent } from "@/lib/views/evals/score-chart";
@@ -26,7 +27,7 @@ const RESULT: Record<
 /**
  * One run of an eval: a row for each frozen row of its dataset, with the input and the expected
  * output, then for each variant the output, a column for each scorer and its trials. A matrix run
- * shows its variants side by side, the param values in the header. A trial opens next to the
+ * shows its variants side by side, the param values, the cost and the time in the header. A trial opens next to the
  * baseline trial, with its trace and session replay. With `?against=<run>`, a section above the
  * grid compares the run with that run. This is the page's body: the page draws the header
  * (`./run-header`).
@@ -65,6 +66,7 @@ export function RunView({
             : []),
         ]}
       />
+      <StatRow stats={figureStats(model.figures, matrix)} />
       {model.contentWithheld ? (
         <Callout tone="info">
           The project does not let Ratel read captured text: a row from a trace shows no input.
@@ -96,6 +98,7 @@ export function RunView({
                           {percent(variant.score)}
                         </span>
                       </span>
+                      <VariantFigures figures={variant.figures} />
                     </th>
                   ))}
                 </tr>
@@ -138,6 +141,42 @@ export function RunView({
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * What one run of the agent costs and how long it takes. A matrix shows its mean and its median by
+ * variant, in the header of the grid: over all its models they say nothing.
+ */
+function figureStats(figures: FigureTexts, matrix: boolean) {
+  const stat = (label: string, { value, note }: FigureText) => ({
+    label,
+    value,
+    ...(note ? { hint: note } : {}),
+  });
+  const total = stat("Total cost", figures.totalCost);
+  const slowest = stat("Slowest trial", figures.slowestTime);
+  if (matrix) return [total, slowest];
+  return [
+    stat("Mean cost per trial", figures.meanCost),
+    total,
+    stat("Median time per trial", figures.medianTime),
+    slowest,
+  ];
+}
+
+function VariantFigures({ figures }: { figures: FigureTexts }) {
+  const of = (label: string, { value, note }: FigureText) => (
+    <span>
+      {label}: <span className="text-fg tabular-nums">{value}</span>
+      {note ? ` (${note})` : null}
+    </span>
+  );
+  return (
+    <span className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs font-normal text-fg-muted">
+      {of("Mean cost", figures.meanCost)}
+      {of("Median time", figures.medianTime)}
+    </span>
   );
 }
 

@@ -18,7 +18,14 @@ import {
 import type { EvalScorer } from "../domain/eval";
 import { unscored } from "../domain/experiment";
 import { snapshotOf, type TrialResult } from "../domain/score";
-import { createEvalsDb, NO_REFUND, ORGANIZATION_ID, OTHER_PROJECT_ID, PROJECT_ID } from "./support";
+import {
+  createEvalsDb,
+  NO_REFUND,
+  ORGANIZATION_ID,
+  OTHER_PROJECT_ID,
+  PROJECT_ID,
+  seedEval,
+} from "./support";
 
 const CASE_ID = "44444444-4444-4444-8444-444444444444";
 const NOW = new Date("2026-11-25T10:00:00Z");
@@ -80,14 +87,24 @@ async function setup() {
   /** An experiment with one case. It ends when it has results. */
   const experiment = async (
     results: TrialResult[],
-    { scorers = [NO_REFUND], end = true }: { scorers?: EvalScorer[]; end?: boolean } = {},
+    {
+      scorers = [NO_REFUND],
+      end = true,
+      evalId = null,
+      usage = {},
+    }: {
+      scorers?: EvalScorer[];
+      end?: boolean;
+      evalId?: string | null;
+      usage?: { costUsd?: number; durationMs?: number };
+    } = {},
   ) => {
     const versionId = crypto.randomUUID();
     const made = await experiments.create(
       {
         projectId: PROJECT_ID,
         organizationId: ORGANIZATION_ID,
-        evalId: null,
+        evalId,
         datasetId: null,
         variants: [],
         changes: {},
@@ -112,13 +129,16 @@ async function setup() {
     for (const [index, trial] of (await experiments.trials(made.id)).entries()) {
       await experiments.finish(
         trial.id,
-        unscored(results[index] ?? "invalid", "captured reason", { output: "captured answer" }),
+        unscored(results[index] ?? "invalid", "captured reason", {
+          output: "captured answer",
+          ...usage,
+        }),
       );
     }
     assert.ok(await experiments.close(made.id, NOW));
     return made.id;
   };
-  return { experiment, baselines, key, member, events };
+  return { db, experiment, baselines, key, member, events };
 }
 
 const UNPIN = new Request("http://x", { method: "DELETE" });
@@ -222,6 +242,27 @@ test("the comparison has the verdict, the rule and the changed cases, with no ca
   assert.equal(await (await handleCompareByKey(next, t.key())).text(), text);
   const byMember = await handleCompareByMember(PROJECT_ID, next, t.member());
   assert.equal(await byMember.text(), text);
+});
+
+test("the comparison of two runs of an eval has the cost and the time of one run, and their change", async () => {
+  const t = await setup();
+  const evalId = (await seedEval(t.db)).id;
+  const usage = { costUsd: 0.02, durationMs: 4_000 };
+  const base = await t.experiment(["pass", "pass"], { evalId, usage });
+  const next = await t.experiment(["pass", "pass"], {
+    evalId,
+    usage: { costUsd: 0.04, durationMs: 1_000 },
+  });
+  const view = await (await handleCompareByKey(next, t.key(), base)).json();
+  assert.equal(view.verdict, "unchanged");
+  assert.deepEqual(view.figuresDelta.variants, []);
+  const { baseline, candidate, costChange, timeChange } = view.figuresDelta.run.comparison;
+  assert.deepEqual([baseline.meanCostUsd, candidate.meanCostUsd, costChange], [0.02, 0.04, 1]);
+  assert.deepEqual([baseline.medianMs, candidate.medianMs, timeChange], [4_000, 1_000, -0.75]);
+  // A suite run can hold evals of different agents.
+  const suite = [await t.experiment(["pass"], { usage }), await t.experiment(["pass"], { usage })];
+  const old = await (await handleCompareByKey(suite[1], t.key(), suite[0])).json();
+  assert.equal(old.figuresDelta.run.missing.reason, "suite_run");
 });
 
 test("a chosen experiment is the other side, and the pinned baseline is the default", async () => {

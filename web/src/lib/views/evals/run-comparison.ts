@@ -4,10 +4,13 @@ import {
   type CaseSide,
   type CaseStatus,
   type ComparedCase,
+  type Comparison,
   changedCases,
   compare,
   type Verdict,
 } from "./domain/compare";
+import { costText, type FigureChange, figureDifferences, timeText } from "./domain/run-figures";
+import { paramsText } from "./eval-page";
 import { runHref } from "./paths";
 
 /**
@@ -25,6 +28,18 @@ export type ChangedCase = {
   after: CaseStatus | null;
 };
 
+/** The cost and the time of one run of the agent before and after, as the pull request comment says them. */
+export type ComparedFigures = {
+  /** The index of the variant. Null for the run as a whole. */
+  variant: number | null;
+  /** The params of the variant, and the ones that differ from the run before. Null: no such params. */
+  label: string | null;
+} & (
+  | { cost: string; time: string }
+  /** Why there are none. */
+  | { missing: string }
+);
+
 export type RunComparisonModel = { beforeRunId: string; beforeHref: string } & (
   | {
       ok: true;
@@ -34,6 +49,8 @@ export type RunComparisonModel = { beforeRunId: string; beforeHref: string } & (
       after: SideCount;
       changed: ChangedCase[];
       excludedMessage: string | null;
+      /** One entry, or one for each variant of a matrix. */
+      figures: ComparedFigures[];
     }
   /** The two runs do not compare, and why (the run has not ended, or the scorers differ). */
   | { ok: false; message: string }
@@ -69,7 +86,45 @@ export function runComparison(
       after: candidate?.status ?? null,
     })),
     excludedMessage: comparison.excludedMessage,
+    figures: figuresOf(before, after, comparison),
   };
+}
+
+function figuresOf(before: Compared, after: Compared, comparison: Comparison): ComparedFigures[] {
+  const { run, variants } = figureDifferences(before, after, comparison);
+  if (variants.length > 1) {
+    return variants.map((one) => comparedFigures(one, one.index, paramsAt(after, one.index)));
+  }
+  return [comparedFigures(run, null, after.experiment.variants[0]?.params ?? {})];
+}
+
+function comparedFigures(
+  change: FigureChange,
+  variant: number | null,
+  own: Record<string, unknown>,
+): ComparedFigures {
+  const at = { variant, label: changeLabel(change, own) };
+  return change.comparison
+    ? { ...at, cost: costText(change.comparison), time: timeText(change.comparison) }
+    : { ...at, missing: change.missing.message };
+}
+
+const paramsAt = ({ experiment }: Compared, index: number) =>
+  experiment.variants.find((one) => one.index === index)?.params ?? {};
+
+/** `model=small → model=large`: the params of the variant (`own`) and the ones that differ. */
+function changeLabel(
+  { params, baselineParams }: FigureChange,
+  own: Record<string, unknown>,
+): string | null {
+  const before = baselineParams ?? params;
+  const names = [...new Set([...Object.keys(before), ...Object.keys(params)])].filter(
+    (name) => name in own || JSON.stringify(before[name]) !== JSON.stringify(params[name]),
+  );
+  if (names.length === 0) return null;
+  const text = (of: Record<string, unknown>) =>
+    paramsText(Object.fromEntries(names.flatMap((name) => (name in of ? [[name, of[name]]] : []))));
+  return [...new Set([text(before), text(params)])].join(" → ");
 }
 
 /** Whether a run belongs to the eval. A suite run from before holds many evals. */

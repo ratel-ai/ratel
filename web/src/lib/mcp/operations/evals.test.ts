@@ -723,6 +723,63 @@ test("evals_get_trial: shows the output and the scorer reasons", async () => {
   assert.equal(result.data.scorers[0]?.reason, "output contains refund");
 });
 
+test("evals_get_trial: toolResults false leaves out the results, and keeps the name, arguments and error", async () => {
+  const calls = [
+    { name: "find", arguments: { q: "a" }, result: "x".repeat(50_000), source: "real" as const },
+    { name: "pay", arguments: {}, error: "refused", source: "fake" as const },
+  ];
+  const deps = { trialEvidence: async () => ({ output: "done", toolCalls: calls }) };
+  const input = { runId: RUN, trialId: TRIAL };
+  const full = ok<{ toolCalls: unknown[] }>(await call("evals_get_trial", input, deps));
+  assert.deepEqual(full.data.toolCalls, calls);
+  assert.ok(!("toolResultsLeftOut" in full.data));
+  const short = ok<{ toolCalls: unknown[]; toolResultsLeftOut: boolean }>(
+    await call("evals_get_trial", { ...input, toolResults: false }, deps),
+  );
+  assert.deepEqual(short.data.toolCalls, [
+    { name: "find", arguments: { q: "a" }, source: "real" },
+    { name: "pay", arguments: {}, error: "refused", source: "fake" },
+  ]);
+  assert.equal(short.data.toolResultsLeftOut, true);
+});
+
+test("evals_get_run and evals_compare: the cost and the time, and their change against the baseline", async () => {
+  const run = { experiment: experiment({ evalId: EVAL }), trials: [trial({ costUsd: 0.045 })] };
+  const base = {
+    experiment: { ...baseline, evalId: EVAL },
+    trials: [{ ...baselineTrial, costUsd: 0.03, durationMs: 1_800 }],
+  };
+  const both = [run, base];
+  const deps: Partial<EvalsOperationDeps> = {
+    getExperiment: async (_, id) =>
+      both.find((one) => one.experiment.id === id)?.experiment ?? null,
+    trials: async (id) => both.find((one) => one.experiment.id === id)?.trials ?? [],
+    pinnedRun: async () => base,
+  };
+  type Change = {
+    run: { comparison: { costChange: number; timeChange: number }; missing: null };
+    variants: unknown[];
+  };
+  const read = ok<{ run: { figures: object; variants: unknown[] }; figuresDelta: Change }>(
+    await call("evals_get_run", { runId: RUN }, deps),
+  );
+  assert.deepEqual(read.data.run.figures, {
+    trials: 1,
+    noCost: 0,
+    noTime: 0,
+    totalCostUsd: 0.045,
+    meanCostUsd: 0.045,
+    medianMs: 900,
+    slowestMs: 900,
+  });
+  assert.equal(read.data.figuresDelta.run.comparison.costChange, 0.5);
+  assert.equal(read.data.figuresDelta.run.comparison.timeChange, -0.5);
+  const compared = ok<{ figuresDelta: Change }>(
+    await call("evals_compare", { runId: RUN, baselineRunId: BASE_RUN }, deps),
+  );
+  assert.deepEqual(compared.data.figuresDelta, read.data.figuresDelta);
+});
+
 test("evals_get_trial: a trial of another run is not_found", async () => {
   const result = failure(await call("evals_get_trial", { runId: BASE_RUN, trialId: TRIAL }));
   assert.equal(result.error, "not_found");
