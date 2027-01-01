@@ -12,7 +12,7 @@ const MADE: CreateProjectState = {
   keyRevealable: false,
 };
 
-function page(create: () => Promise<CreateProjectState>, here = true) {
+function page(create: () => Promise<CreateProjectState>) {
   const did: string[] = [];
   return {
     did,
@@ -20,25 +20,17 @@ function page(create: () => Promise<CreateProjectState>, here = true) {
       submitProject(new FormData(), {
         create,
         keep: (id, { apiKey }) => did.push(`keep ${id} ${apiKey}`),
-        isHere: () => here,
-        open: (id) => did.push(`open ${id}`),
       }),
   };
 }
 
-test("a project that is made keeps its key for the traces card, then opens", async () => {
+test("a project that is made keeps its key for the traces card", async () => {
   const { did, submit } = page(async () => MADE);
   assert.deepEqual(await submit(), MADE);
-  assert.deepEqual(did, ["keep p1 key-of-the-test", "open p1"]);
-});
-
-test("a person who left the page is not taken to the project, and its key is kept", async () => {
-  const { did, submit } = page(async () => MADE, false);
-  await submit();
   assert.deepEqual(did, ["keep p1 key-of-the-test"]);
 });
 
-test("a refusal opens nothing", async () => {
+test("a refusal keeps no key", async () => {
   const refusal: CreateProjectState = { ok: false, error: "No." };
   const { did, submit } = page(async () => refusal);
   assert.deepEqual(await submit(), refusal);

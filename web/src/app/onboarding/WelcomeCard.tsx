@@ -20,7 +20,6 @@ import {
   useActionState,
   useEffect,
   useId,
-  useRef,
   useState,
   useTransition,
 } from "react";
@@ -92,33 +91,26 @@ export function WelcomeCard({
   // Held here, not by the form: a form action resets its fields, and an error must keep them.
   const [workspace, setWorkspace] = useState(workspaceName ?? "");
   const [name, setName] = useState("");
-  const here = useRef(false);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
-  // The project exists: its Overview takes over. The key goes with the person in this tab's
-  // memory, for the traces card to show where a way needs it.
-  const open = (projectId: string) => {
-    const go = () => router.replace(projectRoot(projectId));
-    if (deck) foldInto(go);
-    else go();
-  };
   const [state, create] = useActionState<CreateProjectState, FormData>(
     (before, data) =>
       submitProject(data, {
         create: (values) => createProjectAction(before, values),
         keep: freshKeys.keep,
-        isHere: () => here.current,
-        open,
       }),
     null,
   );
   const [pending, startCreate] = useTransition();
   // Until the Overview is there the card stays as it is, its button busy.
   const busy = pending || state?.ok === true;
+  // The project exists: its Overview takes over. In an effect, and not in the action: React holds each
+  // navigation until the action ends, so only an effect knows that the person left during the creation.
+  const created = state?.ok ? state.id : null;
+  useEffect(() => {
+    if (!created) return;
+    const go = () => router.replace(projectRoot(created));
+    if (deck) foldInto(go);
+    else go();
+  }, [created, router, deck]);
   const first = organization?.isFirstProject ?? true;
   // Not `action`: React would reset the fields of the edition, which are its own.
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {

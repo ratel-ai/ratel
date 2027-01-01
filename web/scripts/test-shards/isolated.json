@@ -1,4 +1,5 @@
 {
+  "src/app/onboarding/WelcomeCard.test.ts": "gives the process a DOM before React loads",
   "src/lib/composition/composition.test.ts": "sets the edition before it loads the composition",
   "src/lib/contracts/feature-spans.wiring.test.ts": "registers OpenTelemetry for the process",
   "src/lib/ingest/geo/locate.test.ts": "has a limit of 200 ms or less, and the memory of the other files slows it down",

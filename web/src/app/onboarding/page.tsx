@@ -55,7 +55,7 @@ export default async function OnboardingPage({
   //
   // Note: the create → API-key-reveal flow relies on this page NOT re-rendering
   // on the server after a project is created — the key is shown once, client-side,
-  // via `submitProject` (WelcomeCard keeps it in the tab for the traces card). So `createProjectAction`
+  // by the traces card (`submitProject` keeps it in the tab). So `createProjectAction`
   // must not revalidate this route: a re-render here would hit this guard (now at
   // cap) and redirect away before the key is ever displayed.
   // Upstream's: a requested organization is any the reader belongs to, else a 404.
