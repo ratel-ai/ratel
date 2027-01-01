@@ -1,6 +1,6 @@
 import { type ToolSet, tool } from "ai";
 import { z } from "zod";
-import type { CardSeverity } from "@/lib/agents/cards/domain";
+import { type CardSeverity, cardTypeOf } from "@/lib/agents/cards/domain";
 import type { CardStore, FindingInput, FindingResult } from "@/lib/agents/cards/store";
 import {
   type CardAction,
@@ -24,7 +24,8 @@ import type { AgentToolset } from "./toolset";
  * now, so an accepted card does not fail on its params; secret params are never stored. A run
  * that requires it (the trace sweep) refuses a proposal without a visual. A finding that the team
  * rejected (a live project memory item with its key, spec 7) is refused with the item's id, so the
- * agent does not propose it again and cites the item.
+ * agent does not propose it again and cites the item. A rejected alert does not refuse a fix of the
+ * same finding (`rejectStops`).
  */
 
 export const PROPOSE_TOOL_ID = "propose_action";
@@ -177,7 +178,7 @@ export function buildCardTools(
       : {
           [NOTIFY_TOOL_ID]: tool({
             description:
-              "Tell the team something that needs no change, as a card that members ack: a finding, a risk, a result. Use it only for what the team must see.",
+              "Tell the team something as a card that members ack: a finding, a risk, a result, or a fix that no tool of yours can make (a change in the team's code). Use it only for what the team must see.",
             inputSchema: cardFindingSchema,
             execute: async (input) =>
               record(context, made, {
@@ -264,6 +265,7 @@ async function record(
   const rejected = await context.memory?.rejectedFinding(
     thread.projectId,
     findingKeyOf({ dedupeKey: finding.dedupeKey ?? null, title: finding.title }),
+    cardTypeOf(finding.action),
     now,
   );
   if (rejected) {

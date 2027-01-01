@@ -15,6 +15,12 @@ type CardCall = { operationId: string; params: Record<string, unknown> };
 
 export type CardKind = "proposal" | "notification";
 
+/**
+ * What a card asks for: a way to watch a problem (an alert, a scorer, a dashboard, a routine), any
+ * other change (`fix`), or no operation at all (`notice`).
+ */
+export type CardType = "alert" | "scorer" | "dashboard" | "routine" | "fix" | "notice";
+
 export type CardStatus =
   | "open"
   | "applying"
@@ -85,6 +91,16 @@ export type TransitionResult =
 
 export const SEVERITIES: readonly CardSeverity[] = ["info", "low", "medium", "high", "critical"];
 
+/** The operations that watch a problem and do not fix it. Any other operation of a card is a `fix`. */
+const WATCH_OPERATIONS: Readonly<Record<string, CardType>> = {
+  change_alert: "alert",
+  change_scorer: "scorer",
+  change_task_scorer: "scorer",
+  change_dashboard: "dashboard",
+  import_dashboard: "dashboard",
+  create_agent_routine: "routine",
+};
+
 /** The statuses in which a card still waits for someone: a new finding updates it. */
 export const LIVE_STATUSES: readonly CardStatus[] = ["open", "applying"];
 
@@ -132,6 +148,17 @@ export function transition(state: CardState, event: CardEvent): TransitionResult
       return ok({ ...state, status: event.type === "supersede" ? "superseded" : "expired" });
     }
   }
+}
+
+/** The type of a card, from its operation. */
+export function cardTypeOf(action: { operationId: string } | null | undefined): CardType {
+  if (!action) return "notice";
+  return WATCH_OPERATIONS[action.operationId] ?? "fix";
+}
+
+/** Whether a card of this type only watches a problem. */
+export function watches(type: CardType): boolean {
+  return type !== "fix" && type !== "notice";
 }
 
 /** What a member can do with a card. */

@@ -1,3 +1,4 @@
+import { type CardType, watches } from "@/lib/agents/cards/domain";
 import type { Card } from "@/lib/agents/cards/types";
 import type { MemoryItem, MemorySignal, NewMemoryItem } from "./types";
 
@@ -111,6 +112,15 @@ export function titleKey(title: string): string {
   return `title:${title.trim().toLowerCase().replace(/\s+/g, " ")}`;
 }
 
+/**
+ * Whether the feedback on a card also counts for a card of type `next` with the same finding. A
+ * card that watches the problem and a card that fixes it are two different questions: a rejected
+ * alert says nothing about the fix. With no card type (its card is gone), the feedback counts.
+ */
+export function rejectStops(rejected: CardType | null, next: CardType): boolean {
+  return rejected === null || !watches(rejected) || watches(next);
+}
+
 /** Whether an item still counts at `now`. */
 export function isLive(item: Pick<MemoryItem, "expiresAt">, now: Date): boolean {
   return item.expiresAt === null || item.expiresAt.getTime() > now.getTime();
@@ -133,6 +143,8 @@ export function memoryPromptBlock(items: readonly MemoryItem[]): string {
       item.kind,
       `from ${item.source}`,
       `confidence ${item.confidence.toFixed(1)}`,
+      ...(item.cardType ? [`card type ${item.cardType}`] : []),
+      ...(item.findingKey ? [`finding ${item.findingKey}`] : []),
     ].join(", ");
     return `- [memory:${item.id}] (${origin}) ${item.content}`;
   });

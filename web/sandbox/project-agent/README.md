@@ -57,6 +57,7 @@ busy project, and 40 runs in the last 6 hours with one thing wrong. After the ca
 away. So one container does one case at a time, as on Ratel. The case checks that the triage has the expected candidate. Two things are not as in
 production: the readings and the turns do not have the new runs, and a proposal is simulated as in the other
 cases. The cheap model of the triage can decide that a candidate is noise. Then the case fails.
+No case has a steady failure: its tests are in `src/lib/agents/routines/system/sweep.integration.test.ts`.
 
 ## The output
 

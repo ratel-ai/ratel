@@ -225,3 +225,39 @@ test("the triage counts in the budget: a run at its budget stops before the stro
   assert.deepEqual(calls, [CHEAP]);
   assert.ok(summary.costUsd <= 0.01);
 });
+
+test("a triage that decides by itself: the strong model starts with no triage call, and reads the rules", async () => {
+  const seen: string[] = [];
+  const { agentModel, calls } = model([
+    async ({ messages }) => {
+      seen.push(...messages.map(({ content }) => String(content)));
+      return say("Done.")({ model: STRONG, messages, tools: {} });
+    },
+  ]);
+  const { summary } = await run(agentModel, {
+    system: "triage",
+    investigate: "search_orders fails in 17% of its calls.",
+    rules: "Make a card for a known fix.",
+  });
+  assert.equal(summary.status, "idle");
+  assert.deepEqual(calls, [STRONG]);
+  assert.ok(seen.some((text) => text.includes("search_orders fails in 17%")));
+  assert.match(seen.at(-1) ?? "", /^Investigate now/);
+  assert.match(seen.at(-1) ?? "", /Make a card for a known fix\.$/);
+});
+
+test("the triage's `done` runs when the run ends by itself, not when it stops or fails", async () => {
+  let done = 0;
+  const triage: RunTriage = {
+    system: "triage",
+    investigate: "x",
+    done: async () => {
+      done += 1;
+    },
+  };
+  await run(model([say("Done.")]).agentModel, triage);
+  assert.equal(done, 1);
+  await run(model([say("never")]).agentModel, triage, 0.001);
+  await assert.rejects(run(model([]).agentModel, triage));
+  assert.equal(done, 1);
+});

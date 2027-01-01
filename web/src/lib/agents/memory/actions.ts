@@ -97,15 +97,18 @@ export async function changeAgentMemory(
   if (!found.ok) return found;
   const parsed = memoryPatchSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: firstIssue(parsed.error) };
+  const { item, subject } = found;
   const change: MemoryChange = {
-    ...(parsed.data.content !== undefined ? { content: parsed.data.content } : {}),
+    // Who writes the words is their author: an admin's item that a member rewrites is the member's.
+    ...(parsed.data.content !== undefined
+      ? { content: parsed.data.content, authorId: subject.actor, authorName: subject.name }
+      : {}),
     ...(parsed.data.expiresAt !== undefined
       ? { expiresAt: parsed.data.expiresAt === null ? null : new Date(parsed.data.expiresAt) }
       : {}),
   };
   if (Object.keys(change).length === 0)
     return { ok: false, error: "Change the content or the end." };
-  const { item, subject } = found;
   const changed = await deps.store.update(item.id, change, deps.now());
   if (!changed) return MISSING;
   await audit(

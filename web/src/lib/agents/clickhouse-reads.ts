@@ -4,8 +4,9 @@ import { ch, chRows, fromChDateTime, raw } from "@/lib/platform/clickhouse/read-
 /**
  * The trace reads of the agents (ADR-0025): the trace summary and score reads of the event
  * sources (`events/sources/traces.ts`, `scorers.ts`) and of the trace sweep's digest
- * (`routines/system/sweep.ts`). They read `traces` and `scores` with FINAL; the scorers' names
- * stay in Postgres. A percentile is `quantileExactInclusive`.
+ * (`routines/system/sweep.ts`), and the tool calls of its steady failures
+ * (`routines/system/steady.ts`). They read `traces`, `scores` and `tool_calls` with FINAL; the
+ * scorers' names stay in Postgres. A percentile is `quantileExactInclusive`.
  */
 
 /** The start of a time's window of `windowMs`, counted from the epoch as `to_timestamp(floor(…))`. */
@@ -190,6 +191,42 @@ export async function toolClustersCh(
     errors: Number(row.errors),
     previousTraces: Number(row.previousTraces),
     previousErrors: Number(row.previousErrors),
+    sampleTraceIds: row.sample,
+  }));
+}
+
+/**
+ * The tools whose calls failed on at least `minDays` UTC days in [from, now) and again in
+ * [recent, now), with at least `minErrors` failed calls and a share of `minShare`: the most failed
+ * calls first. The calls are those of `get_tool_call_stats`.
+ */
+export async function steadyToolFailuresCh(
+  client: ClickHouseClient,
+  projectId: string,
+  { from, recent, now }: { from: Date; recent: Date; now: Date },
+  limits: { minDays: number; minErrors: number; minShare: number; samples: number; limit: number },
+): Promise<{ tool: string; calls: number; errors: number; sampleTraceIds: string[] }[]> {
+  const rows = await chRows<{ tool: string; calls: number; errors: number; sample: string[] }>(
+    client,
+    ch`SELECT tool, count() AS calls, countIf(status = 'error') AS errors,
+        arraySlice(arrayDistinct(arrayMap(x -> x.2, arrayReverseSort(x -> x.1,
+          groupArrayIf((occurred_at, assumeNotNull(trace_id)),
+            status = 'error' AND trace_id IS NOT NULL)))),
+          1, ${raw(String(Math.trunc(limits.samples)))}) AS sample
+      FROM tool_calls FINAL
+      WHERE project_id = ${projectId} AND is_deleted = 0
+        AND occurred_at >= ${from} AND occurred_at < ${now}
+      GROUP BY tool
+      HAVING errors >= ${limits.minErrors} AND errors >= calls * ${limits.minShare}
+        AND uniqExactIf(toDate(occurred_at, 'UTC'), status = 'error') >= ${limits.minDays}
+        AND countIf(status = 'error' AND occurred_at >= ${recent}) > 0
+      ORDER BY errors DESC, tool
+      LIMIT ${raw(String(Math.trunc(limits.limit)))}`,
+  );
+  return rows.map((row) => ({
+    tool: row.tool,
+    calls: Number(row.calls),
+    errors: Number(row.errors),
     sampleTraceIds: row.sample,
   }));
 }
