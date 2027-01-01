@@ -38,6 +38,14 @@ export type ContainerRunInput = {
   /** The `run-request`. */
   request: unknown;
   timeoutS: number;
+  /**
+   * Runs when the agent answered an HTTP run, before its container stops: from now on the container
+   * only waits for its end. It gets what the VM reports of its memory (`domain/vm-memory.ts`), so it
+   * can let another container start next to this one. A failure changes nothing of the run. It does
+   * not run when the agent can still work (a timeout, a cut answer), nor in command mode, where the
+   * container has ended at the answer.
+   */
+  onAnswer?: (memoryReport: string) => Promise<void>;
 };
 
 export type ContainerRun = {
@@ -76,6 +84,13 @@ export const STOP_GRACE_S = 5;
 const SHELL_LOG_BYTES = 256 * 1024;
 /** The VM sends at most this much of an answer: one byte more than the cap shows that it is over. */
 const ANSWER_BYTES = MAX_RESPONSE_BYTES + 1;
+/** The highest memory peak of each container that this VM ran, one on each line. */
+const PEAKS_FILE = "/tmp/ratel-peaks";
+/**
+ * A shell function: the cgroup folder of a process in a container. It prints nothing for a process
+ * that ended, and never the root: the root has the processes of the VM itself.
+ */
+const CGROUP_OF = `cgroup_of() { c=$(sed -n 's/^0:://p' "/proc/$1/cgroup"); [ "\${#c}" -gt 1 ] && echo "/sys/fs/cgroup$c"; }`;
 /** Exit codes of the health wait. */
 const STOPPED = 2;
 const NOTHING_LISTENS = 3;
@@ -125,6 +140,7 @@ export async function runContainer(vm: VmSession, input: ContainerRunInput): Pro
     } else {
       agentMayRun = true;
       ran = config.run?.mode === "command" ? await commandMode(vm, run) : await httpMode(vm, run);
+      if (ran.memoryReport !== undefined) await tellAnswer(run, ran.memoryReport);
     }
   } catch (error) {
     if (!agentMayRun && error instanceof Error) {
@@ -150,7 +166,13 @@ type Run = ContainerRunInput & {
   port: number;
   files: { env: string; request: string; exit: string; stderr: string };
 };
-type Ran = { answer: ContainerAnswer; durationMs: number; logs: string };
+type Ran = {
+  answer: ContainerAnswer;
+  durationMs: number;
+  logs: string;
+  /** Set when the agent answered and the caller has an `onAnswer`. */
+  memoryReport?: string;
+};
 
 async function httpMode(vm: VmSession, run: Run): Promise<Ran> {
   const { name, port, tag, timeoutS, files } = run;
@@ -213,7 +235,9 @@ async function httpMode(vm: VmSession, run: Run): Promise<Ran> {
   const cut = answered.stdout.lastIndexOf("\n");
   const status = Number(answered.stdout.slice(cut + 1).trim());
   const body = cut < 0 ? "" : answered.stdout.slice(0, cut);
-  return await ended(vm, run, judgeHttpAnswer(status, body), durationMs);
+  return await ended(vm, run, judgeHttpAnswer(status, body), durationMs, {
+    readMemory: run.onAnswer !== undefined,
+  });
 }
 
 /**
@@ -273,18 +297,57 @@ function healthFailure(exitCode: number | null, port: number): ContainerAnswer {
   return fail("no_health", `GET /ratel/health did not answer 200 in ${HEALTH_WAIT_S} s.`);
 }
 
-/** The end of an HTTP run: the logs of the container, read before it is removed. */
+/**
+ * The end of an HTTP run: the logs of the container, read before it is removed. With `readMemory`
+ * the same command also reports the memory of the VM, on stderr.
+ */
 async function ended(
   vm: VmSession,
   run: Run,
   answer: ContainerAnswer,
   durationMs: number,
+  { readMemory = false } = {},
 ): Promise<Ran> {
+  const report = readMemory
+    ? `; { ${memoryReportCommand(run.name)}; } 3>&2 2>/dev/null >&3; true`
+    : "";
   const logs = await vm.exec({
-    command: `docker logs ${run.name} 2>&1 | tail -c ${SHELL_LOG_BYTES}`,
+    command: `docker logs ${run.name} 2>&1 | tail -c ${SHELL_LOG_BYTES}${report}`,
     timeoutS: DOCKER_STEP_S,
   });
-  return { answer, durationMs, logs: logs.stdout };
+  const ran = { answer, durationMs, logs: logs.stdout };
+  return readMemory ? { ...ran, memoryReport: logs.stderr } : ran;
+}
+
+/**
+ * Prints the figures of `fitsInVm`. The kernel gives the peak of a container in cgroup v2 only
+ * (`memory.peak`, Linux 5.19): without it the figure is missing.
+ *
+ * It first puts the container at the front if the VM has no memory left: the kernel then ends this
+ * one, whose answer is known, and not one that still works. Only root can do that, and a VM of the
+ * service runs a command as a normal user with `sudo`. `-n` never waits for a password.
+ */
+function memoryReportCommand(name: string): string {
+  const root = "/sys/fs/cgroup";
+  return [
+    CGROUP_OF,
+    `pid_of() { docker inspect -f '{{.State.Pid}}' "$@"; }`,
+    `for pid in $(cat "$(cgroup_of "$(pid_of ${name})")/cgroup.procs"); do adj="/proc/$pid/oom_score_adj"; echo 1000 > "$adj" || echo 1000 | sudo -n tee "$adj" >/dev/null; done`,
+    `echo "kill_first $(cat "/proc/$(pid_of ${name})/oom_score_adj")"`,
+    `sed -n 's/^MemAvailable: *\\([0-9]*\\) kB$/available_kb \\1/p' /proc/meminfo`,
+    `if [ -f ${root}/memory.max ]; then echo "vm_limit $(cat ${root}/memory.max)"; echo "vm_used $(cat ${root}/memory.current)"; sed -n 's/^inactive_file /vm_cache /p' ${root}/memory.stat; fi`,
+    `own=$(cat "$(cgroup_of "$(pid_of ${name})")/memory.peak") && echo "own_peak $own"`,
+    `for pid in $(pid_of $(docker ps -q)); do cat "$(cgroup_of "$pid")/memory.peak"; done >> ${PEAKS_FILE}`,
+    `echo "highest_peak $(sort -n ${PEAKS_FILE} | tail -n 1)"`,
+  ].join("; ");
+}
+
+async function tellAnswer(run: Run, memoryReport: string): Promise<void> {
+  try {
+    await run.onAnswer?.(memoryReport);
+  } catch (error) {
+    logger.warn({ err: error }, "place not given back");
+  }
 }
 
 /**

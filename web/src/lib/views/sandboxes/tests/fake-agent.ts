@@ -1,5 +1,5 @@
-import type { ExecResult } from "../ports/sandbox-provider";
-import type { FakeProvider } from "./fake-provider";
+import type { ExecRequest, ExecResult } from "../ports/sandbox-provider";
+import type { FakeProvider, FakeVm } from "./fake-provider";
 
 /** How the agent image in a fake prepare VM behaves. */
 export type AgentScript = {
@@ -24,6 +24,10 @@ export type AgentScript = {
   /** The end of the command (command mode). */
   command?: { exitCode: number; stdout?: string; stderr?: string };
   logs?: string;
+  /** What the VM reports of its memory after an answer (`domain/vm-memory.ts`). Absent: nothing. */
+  memory?: string;
+  /** Runs while `docker stop` waits for the container of this name. It can throw. */
+  stop?: (name: string) => Promise<void>;
   /** True: `docker rm -f` leaves the container. */
   keepsContainer?: boolean;
   /** True: the image declares a `VOLUME`, so each container gets an anonymous volume. */
@@ -56,7 +60,7 @@ export function scriptAgent(provider: FakeProvider, script: AgentScript = {}) {
   const requests: unknown[] = [];
   let nextPort = 32768;
   let imagePolls = 0;
-  provider.onExec = (vm, { command }) => {
+  const answer = (vm: FakeVm, { command }: ExecRequest) => {
     const requestPath = /(?:@|< )(\/tmp\/\S+request\.json)/.exec(command)?.[1];
     const request = requestPath ? vm.files.get(requestPath)?.toString() : undefined;
     for (const [, targets] of command.matchAll(/rm -f ([^;&|>]+)/g)) {
@@ -112,8 +116,15 @@ export function scriptAgent(provider: FakeProvider, script: AgentScript = {}) {
       if ("curlExit" in answer) return ok("", answer.curlExit, "curl: failed\n");
       return ok(`${answer.body}\n${answer.status}`);
     }
-    if (command.startsWith("docker logs")) return ok(script.logs ?? "");
+    if (command.startsWith("docker logs")) {
+      return ok(script.logs ?? "", 0, command.includes("MemAvailable") ? script.memory : "");
+    }
     return command.includes("rm -f") ? ok() : undefined;
+  };
+  provider.onExec = async (vm, request) => {
+    const stopped = /docker stop -t \d+ (\S+)/.exec(request.command)?.[1];
+    if (stopped) await script.stop?.(stopped);
+    return answer(vm, request);
   };
   return { containers, volumes, made, requests };
 }

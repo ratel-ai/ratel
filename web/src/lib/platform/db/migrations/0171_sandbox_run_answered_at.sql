@@ -1,0 +1,1 @@
+ALTER TABLE "sandbox_runs" ADD COLUMN "answered_at" timestamp with time zone;

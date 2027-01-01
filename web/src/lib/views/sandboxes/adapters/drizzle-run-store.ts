@@ -43,7 +43,7 @@ export function createDrizzleRunStore(db: Db): RunStore {
         }
         const [present] = await tx
           .select({
-            active: sql<number>`count(*) filter (where ${sandboxRuns.status} in ('queued', 'running'))::int`,
+            active: sql<number>`count(*) filter (where ${sandboxRuns.status} in ('queued', 'running') and ${sandboxRuns.answeredAt} is null)::int`,
             today: sql<number>`count(*) filter (where ${sandboxRuns.createdAt} >= date_trunc('day', now(), 'UTC'))::int`,
           })
           .from(sandboxRuns)
@@ -140,6 +140,10 @@ export function createDrizzleRunStore(db: Db): RunStore {
       return row ? (row.status as RunStatus) : null;
     },
 
+    async markAnswered(runId, now) {
+      await db.update(sandboxRuns).set({ answeredAt: now }).where(eq(sandboxRuns.id, runId));
+    },
+
     async finish(runId, outcome, now) {
       const ended =
         outcome.status === "completed"
@@ -202,7 +206,13 @@ export function createDrizzleRunStore(db: Db): RunStore {
 }
 
 function toRun(row: typeof sandboxRuns.$inferSelect): SandboxRun {
-  const { tokenHash: _token, usageRecordedAt: _usage, runInput, ...run } = row;
+  const {
+    tokenHash: _token,
+    usageRecordedAt: _usage,
+    answeredAt: _answered,
+    runInput,
+    ...run
+  } = row;
   const stored = {
     ...run,
     request: runInput,

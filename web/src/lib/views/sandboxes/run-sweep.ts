@@ -2,7 +2,7 @@ import { getLogger } from "@/lib/platform/logger";
 import { NOT_STARTED } from "./domain/run";
 import type { OpenRun } from "./ports/run-store";
 import { VM_START_TIMEOUT_MS } from "./ports/sandbox-provider";
-import { deleteVm, type RunDeps, recordUsage } from "./runs";
+import { deleteVm, type RunDeps, recordUsage, retireVm } from "./runs";
 
 /**
  * The drain step of runs: it ends a run that its process left (no start, past its timeout, or its
@@ -97,7 +97,7 @@ async function endIfOver(run: OpenRun, deps: SweepDeps) {
     // The process of the run is gone or stuck, so the state of its VM is not known.
     const vm = run.vmId ? await deps.vms.get(run.vmId) : null;
     const deleted =
-      vm && vm.state !== "deleted" ? await deleteVm(vm, run.instanceRef, deps) : false;
+      vm && vm.state !== "deleted" ? await retireVm(vm, run.instanceRef, run.id, deps) : false;
     return { ended, deleted };
   }
   if (!deps.provider || !run.instanceRef) return nothing();

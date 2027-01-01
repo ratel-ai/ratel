@@ -158,6 +158,9 @@ export const sandboxRuns = pgTable(
     promptPins: jsonb("prompt_pins").$type<Record<string, string>>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     startedAt: timestamp("started_at", { withTimezone: true }),
+    // The agent answered and the run gave its place on the VM back: its container only stops. Null
+    // for a run that holds its place to its end.
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     usageRecordedAt: timestamp("usage_recorded_at", { withTimezone: true }),
   },
@@ -222,7 +225,7 @@ export const sandboxVms = pgTable(
     versionId: uuid("version_id").notNull(),
     // Null while the VM starts.
     vmRef: text("vm_ref"),
-    // "starting" | "ready" | "deleted"
+    // "starting" | "ready" | "draining" | "deleted"
     state: text("state").notNull().default("starting"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }).notNull(),

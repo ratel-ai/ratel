@@ -23,6 +23,7 @@ async function setup(max: number) {
         versionId: VERSION_ID,
         runId: randomUUID(),
         maxRuns: 4,
+        maxContainers: 8,
         startedAfter: new Date(now.getTime() - 60_000),
         now,
       },

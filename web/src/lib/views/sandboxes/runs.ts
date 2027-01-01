@@ -23,6 +23,7 @@ import {
   type ToolFixture,
 } from "./domain/run";
 import type { SandboxVersion } from "./domain/version";
+import { fitsInVm } from "./domain/vm-memory";
 import { imageTag, NOT_CONFIGURED_REASON } from "./image-build-job";
 import type { RunOutcome, RunStore } from "./ports/run-store";
 import {
@@ -126,8 +127,10 @@ type RefusalReason =
   | "invalid"
   | "vm_busy";
 
-/** A VM takes at most this many runs at the same time. */
+/** At most this many runs work in a VM at the same time. A run that answered can give its place back. */
 export const MAX_RUNS_PER_VM = 4;
+/** A VM has at most this many containers: the ones that work, and the ones that only stop. */
+export const MAX_CONTAINERS_PER_VM = 8;
 /** The provider deletes a run VM after this time, if the sweep does not. */
 export const VM_TTL_S = 2 * 60 * 60;
 /** A VM takes no new run in the last part of its life: the longest run must end before its TTL. */
@@ -222,6 +225,7 @@ export async function startRun(
     versionId: program?.vmKey ?? versionId,
     runId,
     maxRuns: MAX_RUNS_PER_VM,
+    maxContainers: MAX_CONTAINERS_PER_VM,
     startedAfter: new Date(now.getTime() - VM_CLAIM_MAX_AGE_S * 1000),
     now,
     whenFull: options.whenVmFull ?? "start",
@@ -300,6 +304,24 @@ export async function deleteVm(
   }
 }
 
+/**
+ * Ends a run VM whose state is not known after a run: no new run gets it from now on. It is deleted
+ * now, or by the sweep when the last other run on it ended: a run that got the place of this one
+ * must not end with it. True when it is deleted.
+ */
+export async function retireVm(
+  vm: Pick<RunVm, "id" | "projectId">,
+  vmRef: string | null,
+  runId: string,
+  deps: Pick<RunDeps, "vms" | "provider" | "now">,
+): Promise<boolean> {
+  const inUse = await deps.vms.drain(vm, runId).catch((error: unknown) => {
+    logger.error({ project_id: vm.projectId, vm_id: vm.id, err: error }, "vm not drained");
+    return false;
+  });
+  return inUse ? false : deleteVm(vm, vmRef, deps);
+}
+
 /** Gives the unit of a VM start back: the provider did not start the VM. A failure is logged. */
 async function markStartFailed(
   vm: Pick<RunVm, "id" | "projectId">,
@@ -373,13 +395,13 @@ async function executeRun(launch: Launch, provider: SandboxProvider, deps: RunDe
       "sandbox run finished",
     );
     // A container or a file that stays could reach the next run.
-    if (!ran.cleaned) await deleteVm(held.vm, vmRef, deps);
+    if (!ran.cleaned) await retireVm(held.vm, vmRef, run.id, deps);
   } catch (error) {
     const refusal = refusalLogFields(error);
     if (refusal) logger.warn({ ...logged(run), ...refusal }, "sandbox service refused the run");
     else logger.error({ ...logged(run), err: error }, "sandbox run broke");
     // A run that failed before it used the VM leaves it to the run that starts it.
-    if (held.used) await deleteVm(held.vm, held.vmRef, deps);
+    if (held.used) await retireVm(held.vm, held.vmRef, run.id, deps);
     const errorCode = errorCodeOf(error, held.used);
     await deps.runs
       .finish(run.id, { status: "infra_error", errorCode, message: infraReason(error) }, deps.now())
@@ -452,7 +474,7 @@ async function waitForVm(vmId: string, deps: RunDeps): Promise<string | null> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   for (let waited = 0; waited <= VM_START_TIMEOUT_MS; waited += VM_WAIT_POLL_MS) {
     const vm = await deps.vms.get(vmId);
-    if (!vm || vm.state === "deleted") return null;
+    if (!vm || vm.state === "deleted" || vm.state === "draining") return null;
     if (vm.state === "ready" && vm.vmRef) return vm.vmRef;
     await sleep(VM_WAIT_POLL_MS);
   }
@@ -534,6 +556,14 @@ function runIn(
     hidden: [token],
     request: run.request,
     timeoutS: run.timeoutS,
+    onAnswer: async (memoryReport) => {
+      // At most MAX_RUNS_PER_VM containers work after this one, and each can take its peak.
+      if (fitsInVm(MAX_RUNS_PER_VM, memoryReport)) {
+        await deps.runs.markAnswered(run.id, deps.now());
+      } else {
+        logger.info({ ...logged(run), memory: memoryReport }, "run holds its place");
+      }
+    },
   });
 }
 

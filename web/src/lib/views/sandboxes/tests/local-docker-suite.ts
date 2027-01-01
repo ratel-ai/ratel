@@ -187,6 +187,7 @@ export async function setup({ provider, work }: LocalDocker) {
     },
   };
   return {
+    db,
     versions,
     /** A pushed version of this tarball. */
     async version(config: RatelYaml, tarball: Buffer): Promise<string> {
