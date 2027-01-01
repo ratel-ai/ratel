@@ -27,6 +27,13 @@ const SOURCE: Record<PriceSource, { tone: "warning" | "info" | "neutral"; label:
   "built-in": { tone: "neutral", label: "Built-in" },
 };
 
+// The layout follows the panel's width (`@container`), not the window's: two navigations sit beside
+// the panel. Each column takes the width of its content and the model takes the rest.
+const FIT = {
+  headerClassName: "w-px @max-4xl:px-2 @max-4xl:whitespace-normal",
+  className: "@max-4xl:px-2",
+};
+
 type Editing = { model: string; fixedModel: boolean; price: ModelPriceInput | null } | null;
 
 export function ModelPricingTable({
@@ -74,27 +81,33 @@ export function ModelPricingTable({
       id: "model",
       header: "Model",
       cell: (row) => (
-        <span className="flex min-w-0 flex-col">
+        // Its text does not set the column's width, so a long id truncates.
+        <span className="flex min-w-24 flex-col contain-inline-size @sm:min-w-32 @max-4xl:py-2">
           <span className="truncate font-mono text-xs text-fg" title={row.model}>
             {row.model}
           </span>
           {row.customModel && row.customModel !== row.model ? (
-            <span className="truncate text-xs text-fg-subtle">Priced as {row.customModel}</span>
+            <span className="truncate text-xs text-fg-subtle" title={row.customModel}>
+              Priced as {row.customModel}
+            </span>
           ) : null}
+          <span className="@4xl:hidden">{sourceCell(row)}</span>
         </span>
       ),
     },
     {
       id: "source",
       header: "Price",
-      width: "7rem",
-      cell: (row) => <StatusDot tone={SOURCE[row.source].tone} label={SOURCE[row.source].label} />,
+      // A narrow panel shows it under the model.
+      headerClassName: "w-px @max-4xl:hidden",
+      className: "whitespace-nowrap @max-4xl:hidden",
+      cell: sourceCell,
     },
     {
       id: "calls",
-      header: "Calls, 30 days",
+      header: "Calls, 30\u00a0days",
       align: "right",
-      width: "8rem",
+      ...FIT,
       hiddenBelow: "md",
       cell: (row) => callsCell(row),
     },
@@ -102,14 +115,14 @@ export function ModelPricingTable({
       id: "input",
       header: "Input",
       align: "right",
-      width: "6rem",
+      ...FIT,
       cell: (row) => rateCell(row, "input"),
     },
     {
       id: "cached",
       header: "Cached input",
       align: "right",
-      width: "7rem",
+      ...FIT,
       hiddenBelow: "lg",
       cell: (row) => rateCell(row, "cachedInput"),
     },
@@ -117,7 +130,7 @@ export function ModelPricingTable({
       id: "write",
       header: "Cache write",
       align: "right",
-      width: "7rem",
+      ...FIT,
       hiddenBelow: "lg",
       cell: (row) => rateCell(row, "cacheWrite"),
     },
@@ -125,7 +138,7 @@ export function ModelPricingTable({
       id: "output",
       header: "Output",
       align: "right",
-      width: "6rem",
+      ...FIT,
       cell: (row) => rateCell(row, "output"),
     },
   ];
@@ -134,9 +147,9 @@ export function ModelPricingTable({
       id: "actions",
       header: <span className="sr-only">Actions</span>,
       align: "right",
-      width: "11rem",
+      ...FIT,
       cell: (row) => (
-        <span className="flex justify-end gap-1">
+        <span className="flex justify-end gap-1 @max-lg:flex-col @max-lg:items-end">
           {row.source === "custom" ? (
             <Button size="sm" variant="ghost" disabled={pending} onClick={() => reset(row)}>
               Reset
@@ -176,8 +189,9 @@ export function ModelPricingTable({
             : "Their calls show Unpriced instead of a cost. An organization admin can set a price."}
         </Callout>
       ) : null}
-      <div className="rounded-lg border border-line bg-raised">
+      <div className="@container rounded-lg border border-line bg-raised">
         <DataTable
+          className="overflow-x-auto"
           caption="Model prices"
           columns={columns}
           rows={rows}
@@ -220,6 +234,10 @@ export function ModelPricingTable({
   );
 }
 
+function sourceCell(row: ModelPricingRow) {
+  return <StatusDot tone={SOURCE[row.source].tone} label={SOURCE[row.source].label} />;
+}
+
 function callsCell(row: ModelPricingRow) {
   if (row.calls === 0) return <span className="text-fg-subtle">None yet</span>;
   // Calls stored before the model had a price: the cost backfill gives them one.
@@ -228,7 +246,7 @@ function callsCell(row: ModelPricingRow) {
     <span className="flex flex-col items-end">
       <span className="tabular-nums">{row.calls.toLocaleString("en-US")}</span>
       {uncosted ? (
-        <span className="text-xs text-fg-subtle tabular-nums">
+        <span className="text-xs text-fg-subtle tabular-nums @4xl:whitespace-nowrap">
           {row.unpricedCalls.toLocaleString("en-US")} without a cost
         </span>
       ) : null}
@@ -237,9 +255,14 @@ function callsCell(row: ModelPricingRow) {
 }
 
 function rateCell(row: ModelPricingRow, field: keyof ModelPriceInput) {
-  if (!row.price) return <span className="text-fg-subtle">Not set</span>;
+  if (!row.price) return <span className="whitespace-nowrap text-fg-subtle">Not set</span>;
   const value = row.price[field];
-  if (value === undefined) return <span className="text-fg-subtle">{formatRate(value)}</span>;
+  if (value === undefined)
+    return (
+      <span className="inline-block min-w-13 text-fg-subtle @5xl:whitespace-nowrap">
+        {formatRate(value)}
+      </span>
+    );
   return <span className="tabular-nums">{formatRate(value)}</span>;
 }
 
