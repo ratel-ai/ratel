@@ -124,7 +124,7 @@ test("the name must be between 2 and 60 characters", async () => {
   const h = harness();
   assert.deepEqual(await createFirstProject({ name: " a " }, h.deps), {
     ok: false,
-    error: "Give your agent a name (at least 2 characters).",
+    error: "Give your project a name (at least 2 characters).",
   });
   assert.deepEqual(await createFirstProject({ name: "x".repeat(61) }, h.deps), {
     ok: false,
@@ -137,7 +137,7 @@ test("without a database the name is still checked first, as upstream does", asy
   const h = harness({ dbConfigured: false });
   assert.deepEqual(await createFirstProject({ name: "a" }, h.deps), {
     ok: false,
-    error: "Give your agent a name (at least 2 characters).",
+    error: "Give your project a name (at least 2 characters).",
   });
   assert.deepEqual(await createFirstProject({ name: "Support Copilot" }, h.deps), {
     ok: false,

@@ -6,17 +6,13 @@ import { OnboardingBackground } from "@/components/console/onboarding/Onboarding
 import { EditionCard } from "@/components/console/onboarding/setup/EditionCard";
 import { setupCardId } from "@/lib/agents/cards/setup";
 import { composition } from "@/lib/composition";
-import type { SetupStep } from "@/lib/console/onboarding/plan/setup";
+import type { SetupCount, SetupStep } from "@/lib/console/onboarding/plan/setup";
 import type { CardLook } from "@/lib/contracts/card-look";
+import { FreshVisit } from "./FreshVisit";
 import { WelcomeCard } from "./WelcomeCard";
 
-/* Only the look `deck` loads these, with their styles. */
-const WelcomeLandscape = dynamic(() =>
-  import("./WelcomeLandscape").then((module) => module.WelcomeLandscape),
-);
-const SetupDeckTable = dynamic(() =>
-  import("@/components/console/onboarding/setup/SetupDeckCard").then((all) => all.SetupDeckTable),
-);
+/** Only the look `deck` loads it, with its styles. */
+const SetupPage = dynamic(() => import("./SetupPage").then((module) => module.SetupPage));
 
 /**
  * The page before the project exists, once `/onboarding` has read what it needs: one card alone,
@@ -25,16 +21,14 @@ const SetupDeckTable = dynamic(() =>
  */
 export async function onboardingScreen({
   step,
-  place,
-  total,
+  progress,
   organization,
   look,
   ...form
 }: {
   step: SetupStep;
-  /** Its place among the steps before the project, from one. */
-  place: number;
-  total: number;
+  /** Its place in the setup, from one. */
+  progress: SetupCount;
   organization: NonNullable<ComponentProps<typeof WelcomeCard>["organization"]>;
   workspaceName: string | null;
   /** The look of the cards; `plain` when absent. */
@@ -45,7 +39,16 @@ export async function onboardingScreen({
   const Backdrop = ui?.OnboardingArt?.Backdrop ?? OnboardingBackground;
   const Fields = ui?.OnboardingWelcomeFields;
   const { id, slug, name, isFirstProject } = organization;
-  const editionCard = (
+  const card = {
+    step: step.id,
+    cardId: setupCardId(step.id),
+    words: step.words,
+    covers: step.covers,
+    place: progress.index,
+    total: progress.total,
+    mood: "night",
+  } as const;
+  const stepCard = step.edition ? (
     <EditionCard
       parts={ui?.OnboardingCards?.[step.id]}
       props={{
@@ -55,21 +58,13 @@ export async function onboardingScreen({
         project: null,
         hasRun: false,
       }}
-      card={{
-        step: step.id,
-        cardId: setupCardId(step.id),
-        words: step.words,
-        covers: step.covers,
-        place,
-        total,
-        mood: "night",
-      }}
+      card={card}
     />
-  );
-  const welcomeCard = (
+  ) : (
     <WelcomeCard
       {...form}
-      words={step.words}
+      card={card}
+      progress={progress}
       organization={organization}
       fields={
         Fields ? (
@@ -81,13 +76,9 @@ export async function onboardingScreen({
   const page =
     look === "deck" ? (
       <CardLookProvider look={look}>
-        {step.edition ? (
-          <WelcomeLandscape wide>
-            <SetupDeckTable>{editionCard}</SetupDeckTable>
-          </WelcomeLandscape>
-        ) : (
-          welcomeCard
-        )}
+        <FreshVisit>
+          {step.edition ? <SetupPage progress={progress}>{stepCard}</SetupPage> : stepCard}
+        </FreshVisit>
       </CardLookProvider>
     ) : (
       <main className="relative flex min-h-dvh flex-col bg-app text-fg">
@@ -98,11 +89,13 @@ export async function onboardingScreen({
         </p>
         <div className="relative flex w-full flex-1 flex-col justify-center px-4 py-8 sm:px-8">
           <CardLookProvider look={look}>
-            {step.edition ? (
-              <div className="mx-auto w-full max-w-[1120px]">{editionCard}</div>
-            ) : (
-              welcomeCard
-            )}
+            <FreshVisit>
+              {step.edition ? (
+                <div className="mx-auto w-full max-w-[1120px]">{stepCard}</div>
+              ) : (
+                stepCard
+              )}
+            </FreshVisit>
           </CardLookProvider>
         </div>
       </main>

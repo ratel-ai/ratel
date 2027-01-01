@@ -4,7 +4,7 @@ import { agentSetupCardDismissals } from "@/lib/agents/schema";
 import type { AgentSubject } from "@/lib/agents/threads/actions";
 import { projectRoot } from "@/lib/console/navigation";
 import { onboardingSkippedSteps } from "@/lib/console/onboarding/flow/schema";
-import type { Setup, SetupStep } from "@/lib/console/onboarding/plan/setup";
+import { type Setup, type SetupStep, setupCount } from "@/lib/console/onboarding/plan/setup";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
 import type { getDb } from "@/lib/platform/db/client";
 import { projects } from "@/lib/platform/projects/schema";
@@ -134,15 +134,7 @@ function cardOf(subject: AgentSubject, step: SetupStep, setup: Setup): CardView 
       topic: [...step.words.topic],
       ...(step.words.pose ? { pose: step.words.pose } : {}),
       hasRun: setup.hasRun,
-      ...(counted && setup.index > 0
-        ? {
-            progress: {
-              index: setup.index,
-              total: setup.total,
-              states: setup.cards.map(({ state }) => state),
-            },
-          }
-        : {}),
+      ...(counted && setup.index > 0 ? { progress: setupCount(setup) } : {}),
     },
   };
 }

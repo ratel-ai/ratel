@@ -4,7 +4,15 @@ import { Button } from "@ratel/design-system/button";
 import { toast } from "@ratel/design-system/toast";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useRef, useState, useTransition } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+} from "react";
 import {
   loadOverviewHistory,
   undoOverviewLayout,
@@ -32,6 +40,7 @@ import { CardLookProvider } from "./CardLook";
 import { DeckQuiet } from "./deck/DeckQuiet";
 import { NeedsYouCards } from "./NeedsYouCards";
 import { RecentWork } from "./OverviewBriefing";
+import { focusSetup } from "./overview-focus";
 import { AskAgentButton } from "./PileHeader";
 
 /**
@@ -136,7 +145,8 @@ export function OverviewSetupPanel({
   const page = kept.current;
   const nodes = new Map(page.setup.map((node) => [node.id, node]));
   const own = page.initial.filter((card) => nodes.has(card.id) && !asks?.away.includes(card.id));
-  useSetupChanges(own, asks, { held: hold !== null, over: setupOver });
+  const panel = useRef<HTMLElement>(null);
+  useSetupChanges(own, asks, { held: hold !== null, over: setupOver, panel });
   const drawn = (card: NeedsYouCard) => nodes.get(card.id) ?? null;
 
   // The agent's state comes after the page. The cards that the page read show without it, as they
@@ -213,6 +223,7 @@ export function OverviewSetupPanel({
 
   return (
     <section
+      ref={panel}
       aria-label="The project agent"
       className="flex w-full flex-1 flex-col"
       data-overview-agent
@@ -345,7 +356,7 @@ const GETTING_STARTED = "Getting started";
 function useSetupChanges(
   own: readonly NeedsYouCard[],
   asks: AgentAsks | null,
-  { held, over }: { held: boolean; over: boolean },
+  { held, over, panel }: { held: boolean; over: boolean; panel: RefObject<HTMLElement | null> },
 ) {
   const router = useRouter();
   const asked = useRef<string | null>(null);
@@ -368,11 +379,8 @@ function useSetupChanges(
     if (!mine && over) void settleOnboardingTourAction().catch(() => undefined);
     // The button that was pressed is gone with its card: the next card takes the focus.
     if (document.activeElement && document.activeElement !== document.body) return;
-    const card =
-      document.querySelector<HTMLElement>("[data-top] [data-setup-card]") ??
-      document.querySelector<HTMLElement>("[data-card-stack-heading]");
-    card?.focus({ preventScroll: true });
-  }, [mine, over]);
+    if (panel.current) focusSetup(panel.current);
+  }, [mine, over, panel]);
 }
 
 /** The setup as one value: which card is in front, and how many there are. */

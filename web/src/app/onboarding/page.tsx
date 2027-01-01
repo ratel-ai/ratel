@@ -13,6 +13,7 @@ import { billableProjectCount, checkQuota } from "@/lib/platform/entitlements";
 import { PROJECT_LIMIT_PARAM, PROJECT_LIMIT_VALUE } from "@/lib/platform/projects/capacity";
 import { listProjectsForOrganization } from "@/lib/platform/projects/queries";
 import { getSessionContext } from "@/lib/platform/session";
+import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 import { cardLook } from "@/lib/views/home/card-look-gate";
 import { onboardingScreen } from "./screen";
@@ -54,7 +55,7 @@ export default async function OnboardingPage({
   //
   // Note: the create → API-key-reveal flow relies on this page NOT re-rendering
   // on the server after a project is created — the key is shown once, client-side,
-  // via `useActionState` (WelcomeCard keeps it in the tab for the traces card). So `createProjectAction`
+  // by the traces card (`submitProject` keeps it in the tab). So `createProjectAction`
   // must not revalidate this route: a re-render here would hit this guard (now at
   // cap) and redirect away before the key is ever displayed.
   // Upstream's: a requested organization is any the reader belongs to, else a 404.
@@ -83,8 +84,15 @@ export default async function OnboardingPage({
   }
   // The edition can put steps before the project; the core has the welcome card alone.
   const passed = [query[PASSED_PARAM] ?? []].flat();
-  const { step, index, total } = await readBeforeProject(
-    { organization, member: { externalId: ctx.user.externalId, role } },
+  const look = await cardLook({ organizationId: organization.id, actor: ctx.user.externalId });
+  const { step, ...progress } = await readBeforeProject(
+    {
+      organization,
+      member: { externalId: ctx.user.externalId, role },
+      restricted: await isRestrictedBySupportSession(),
+      // The other looks show no count.
+      counts: look === "deck",
+    },
     passed,
   );
   const port = composition.workspaceName;
@@ -100,8 +108,7 @@ export default async function OnboardingPage({
   });
   return onboardingScreen({
     step,
-    place: index,
-    total,
+    progress,
     organization: {
       id: organization.id,
       name: organization.name,
@@ -109,6 +116,6 @@ export default async function OnboardingPage({
       isFirstProject: !projects.some((project) => !project.isDemo),
     },
     workspaceName,
-    look: await cardLook({ organizationId: organization.id, actor: ctx.user.externalId }),
+    look,
   });
 }

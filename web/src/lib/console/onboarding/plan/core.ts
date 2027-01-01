@@ -36,9 +36,9 @@ export const STEPS_OF_CARD: Readonly<Record<CoreOnboardingStepId, readonly Onboa
 /** The words of the core's cards, but for the first run, whose words come from the run (`first-run.ts`). */
 export const CORE_WORDS: Readonly<Record<CoreOnboardingStepId, OnboardingCardWords>> = {
   name: {
-    topic: ["Welcome", "New project"],
-    title: "Hi, I’m your project agent",
-    text: "I read your agent’s runs, find what goes wrong and propose the fix.",
+    topic: ["Setup", "Project"],
+    title: "Create your project",
+    text: "I’m your project agent. I read your agent’s runs, find what goes wrong and propose the fix.",
     pose: "waving",
   },
   github: {

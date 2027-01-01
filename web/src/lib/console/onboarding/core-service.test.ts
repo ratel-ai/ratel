@@ -105,7 +105,7 @@ test("a refusal comes back as it is, and nothing is created", async () => {
       externalId: "user_1",
       ingestUrl: INGEST,
     }),
-    { ok: false, error: "Give your agent a name (at least 2 characters)." },
+    { ok: false, error: "Give your project a name (at least 2 characters)." },
   );
   assert.deepEqual(short.created, []);
 
