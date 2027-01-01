@@ -22,12 +22,13 @@ import {
 import { consolidateTraceEvents } from "@/lib/ingest/trace-events/consolidate";
 import type { ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
 import "@/lib/ingest/trace-events/clickhouse-write";
+import { spanRetentionDays } from "@/lib/jobs/retention";
 import type { getDb } from "@/lib/platform/db/client";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { createScorer, insertTraceScores } from "@/lib/views/scorers/store";
 import { checkDraft } from "@/lib/views/scorers/test-support";
-import { buildQueuedAgentRuns, type RollupCursor } from "./agent-run-rollup";
+import { buildQueuedAgentRuns, markedTraceDays, type RollupCursor } from "./agent-run-rollup";
 import { ClickHouseOnlyWriteError } from "./only";
 import { telemetryProjectDeletes } from "./schema";
 import {
@@ -49,6 +50,7 @@ import { selectRows, type TableReader, writeClickHouse } from "./write";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const P = "11111111-1111-4111-8111-111111111111";
+const DAY_MS = 86_400_000;
 
 type Db = ReturnType<typeof getDb>;
 
@@ -265,14 +267,27 @@ test("a read-back of Postgres rows of the trace data throws", { skip }, async ()
 
 test("the retention delete and the delete of a removed project run", { skip }, async () => {
   const db = await setup();
-  const old = new Date(Date.now() - 400 * 86_400_000);
+  const now = Date.now();
+  const daysAgo = (days: number) => new Date(now - days * DAY_MS);
+  const keptDays = spanRetentionDays();
+  const startedAt = daysAgo(keptDays + 1);
   await insertOtelSpans(
     P,
-    [span(1, "t1", { receivedAt: old, startedAt: old }), span(2, "t2", { startedAt: new Date() })],
+    [
+      span(1, "t1", { receivedAt: daysAgo(keptDays + 1), startedAt }),
+      span(2, "t2", { receivedAt: daysAgo(keptDays - 1), startedAt }),
+    ],
     db,
   );
+  const traces = () => chValues("SELECT trace_id AS v FROM spans FINAL");
+
+  await db.insert(schema.orgHolds).values({ projectId: P });
   await deleteExpired(ch.client, db);
-  assert.deepEqual(await chValues("SELECT trace_id AS v FROM spans FINAL"), ["t2"]);
+  assert.deepEqual(await traces(), ["t1", "t2"], "a project on hold keeps its spans");
+
+  await db.delete(schema.orgHolds);
+  await deleteExpired(ch.client, db);
+  assert.deepEqual(await traces(), ["t2"], "only the span received before the limit goes");
 
   await db.insert(telemetryProjectDeletes).values({ projectId: P });
   assert.equal(await deleteRemovedProjects(ch.client, db), 1);
@@ -307,6 +322,14 @@ test("agent spans leave a mark for their trace and day, and the rollup builds th
     "SELECT toString(day) AS day, trace_id, runs FROM agent_run_rollup FINAL ORDER BY day, trace_id",
   );
   assert.ok(runs.length > 0, "the build holds runs");
+
+  const toBuild = () =>
+    chValues(
+      `SELECT concat(toString(day), ' ', trace_id) AS v FROM (${markedTraceDays(`project_id = '${P}'`)})`,
+    );
+  assert.deepEqual(await toBuild(), [], "the build stands for the mark");
+  await deleteExpired(ch.client, db, Date.now() + spanRetentionDays() * DAY_MS);
+  assert.deepEqual(await toBuild(), ["2026-12-01 t1"], "the retention marks the trace-day again");
 });
 
 // --- helpers -----------------------------------------------------------------------------------------
