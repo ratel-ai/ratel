@@ -1580,7 +1580,7 @@
   {
     "name": "list_span_groups",
     "title": "Spans grouped by model, tool or operation",
-    "description": "Span statistics by operation name, model or tool: counts, errors, latency and tokens. Also by MCP server, command, skill, agent, chat, task or repo. tool counts each Bash:<command> as Bash. errorCount counts only spans with error status. get_tool_call_stats also counts a tool call whose result reports an error. Latency leaves out the wait for a person. Tokens and cost per tool: get_cost_by_tool.",
+    "description": "Spans by operation name, model or tool: counts, errors, latency and tokens. Also by MCP server, command, skill, agent, chat, task or repo. tool counts each Bash:<command> as Bash. errorCount: only spans with error status. get_tool_call_stats also counts other error signs, such as a result that reports an error. Latency excludes the wait for a person. Tokens and cost per tool: get_cost_by_tool.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -4560,7 +4560,7 @@
   {
     "name": "get_tool_call_stats",
     "title": "Tool call stats",
-    "description": "Per tool: calls, errors, error rate and p50/p95 duration in ms, most-called first. A call failed when its span or SDK event reports an error, or when its result reports an error. list_span_groups counts only the error status of the span. Reads SDK calls (sdkCalls) and OTel tool spans (otlpCalls). Default window: 7 days, at most 90. Run latency: get_trace_health.",
+    "description": "Per tool: calls, errors, error rate and p50/p95 duration in ms, most-called first. A call failed when its span or SDK event reports an error, or when the result on its span reports one. list_span_groups counts only the error status of the span. Reads SDK calls (sdkCalls) and OTel tool spans (otlpCalls). Default window: 7 days, at most 90. Run latency: get_trace_health.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

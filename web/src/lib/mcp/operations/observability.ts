@@ -427,7 +427,7 @@ export function observabilityOperations(
       domain: "observability",
       title: "Spans grouped by model, tool or operation",
       description:
-        "Span statistics by operation name, model or tool: counts, errors, latency and tokens. Also by MCP server, command, skill, agent, chat, task or repo. tool counts each Bash:<command> as Bash. errorCount counts only spans with error status. get_tool_call_stats also counts a tool call whose result reports an error. Latency leaves out the wait for a person. Tokens and cost per tool: get_cost_by_tool.",
+        "Spans by operation name, model or tool: counts, errors, latency and tokens. Also by MCP server, command, skill, agent, chat, task or repo. tool counts each Bash:<command> as Bash. errorCount: only spans with error status. get_tool_call_stats also counts other error signs, such as a result that reports an error. Latency excludes the wait for a person. Tokens and cost per tool: get_cost_by_tool.",
       keywords: [
         "group by model",
         "which model dominates",

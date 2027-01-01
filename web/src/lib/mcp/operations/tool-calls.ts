@@ -35,7 +35,7 @@ export function toolCallOperations(
       domain: "observability",
       title: "Tool call stats",
       description:
-        "Per tool: calls, errors, error rate and p50/p95 duration in ms, most-called first. A call failed when its span or SDK event reports an error, or when its result reports an error. list_span_groups counts only the error status of the span. Reads SDK calls (sdkCalls) and OTel tool spans (otlpCalls). Default window: 7 days, at most 90. Run latency: get_trace_health.",
+        "Per tool: calls, errors, error rate and p50/p95 duration in ms, most-called first. A call failed when its span or SDK event reports an error, or when the result on its span reports one. list_span_groups counts only the error status of the span. Reads SDK calls (sdkCalls) and OTel tool spans (otlpCalls). Default window: 7 days, at most 90. Run latency: get_trace_health.",
       keywords: [
         "tool call stats",
         "tool error rate and latency",
