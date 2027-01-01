@@ -210,7 +210,8 @@ function callsLine(window: string, { calls, failed, errors }: ErrorRow): string 
   return `${window} ${calls} calls, ${failed} failed (${rate(failed)})${also}`;
 }
 
-function lineOf(fact: Fact): string {
+/** The line of an expected fact, for the judge. */
+export function lineOf(fact: Fact): string {
   const or = (values: number | readonly number[], text: (value: number) => string) =>
     [...new Set([values].flat().map(text))].join(" or ");
   const short = (value: number) => String(Number(value.toFixed(3)));
