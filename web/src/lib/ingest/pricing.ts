@@ -597,9 +597,9 @@ export const MODEL_PRICES: Record<string, BuiltInPrice> = {
   // Levanto: https://levanto.ai/pricing.md (checked 2027-01-01). The list price of Sage, which
   // names no version: $0.10 on Free, Developer and Starter (Pro $0.09, Growth $0.085). A decision's
   // answer has no output tokens. No cache rate is published, and a web search has its own fee.
-  // Sage cost $0.05 until at least 2026-12-01 (https://github.com/anomalyco/models.dev/pull/14854).
-  // Levanto gives no day for the change, so there is no `earlier` price. These are the prices of
-  // customer calls; Ratel's own Sage calls keep the price of `readings/decisions/vendors.ts`.
+  // Sage cost $0.05 until at least 2026-11-27 (https://github.com/anomalyco/models.dev/pull/14854).
+  // Levanto gives no day for the change, so there is no `earlier` price. Ratel's default Sage model
+  // keeps the price of `readings/decisions/vendors.ts`; another Sage id in `DECISION_MODEL` uses this.
   "levanto-sage-2.1": { input: 0.1, output: 1 },
   "levanto-sage-2": { input: 0.1, output: 1 },
 };
