@@ -484,7 +484,7 @@ export function observabilityOperations(
           window: window.toJSON(),
           ...(params.errorOnly
             ? {
-                hint: "Only failed spans were read. For the error rate, call again without errorOnly.",
+                hint: "Only failed spans were read. For the error rate of a tool, call get_tool_call_stats. For another group, call again without errorOnly.",
               }
             : {}),
         };

@@ -590,7 +590,7 @@ test("list_span_groups gives no error rate when it reads only failed spans", asy
 
   const failed = await run({ groupBy: "tool", errorOnly: true });
   assert.deepEqual((failed.data as { operations: unknown[] }).operations, [withoutRate]);
-  assert.match(failed.hint ?? "", /without errorOnly/);
+  assert.match(failed.hint ?? "", /get_tool_call_stats.*without errorOnly/);
 
   for (const args of [{}, { errorOnly: false }]) {
     const all = await run({ groupBy: "tool", ...args });
