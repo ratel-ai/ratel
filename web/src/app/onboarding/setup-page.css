@@ -1,0 +1,159 @@
+/* `/onboarding` (`SetupPage`, `WelcomeCard`). The deck itself is in `deck.css`. */
+.setup-page {
+  container: setup-page / inline-size;
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  overflow-x: clip;
+  background: var(--ds-app);
+  color: var(--ds-fg);
+}
+/* The page has the same room before and after a scroll bar comes, so no press moves the form. */
+:root:has(.setup-page) {
+  scrollbar-gutter: stable;
+}
+/* As high as the header of the Overview, with the mark where the menu will have it. */
+.setup-page-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 49px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--ds-line);
+  background: var(--ds-app);
+}
+.setup-page-bar > p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+/*
+ * The card stands where the Overview has it beside the menu. A smaller window gives that room to the
+ * form, as long as the card and the form can stand side by side: the deck needs 900px for that. The page
+ * is measured, not the window, because a scroll bar can take a part of the window.
+ */
+.setup-page-body {
+  --rail: 240px;
+  --edge: 32px;
+  padding: 24px var(--edge) 32px clamp(var(--edge), 100cqw - 900px - var(--edge), var(--rail) + var(--edge));
+}
+.setup-page .card-deck-line h1 {
+  flex: none;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* The page has no menu at its side, so the grain of the light goes to both edges of the window. */
+.setup-page .card-deck-light::after {
+  inset-inline: -100cqw;
+}
+
+/* The form -------------------------------------------------------------------------------------- */
+.setup-form {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 480px;
+}
+/* The name of a group of choices is a label too. */
+.setup-form :is(label, legend, :is([role="radiogroup"], [role="group"]) > span) {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+}
+/* What the step asks for is the title of the work, as large as the title beside each other card. */
+.setup-form > :nth-child(1 of :not(input)) > label {
+  font-size: 21px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: -0.028em;
+  color: var(--ds-fg);
+}
+.setup-form > :nth-child(1 of :not(input)) {
+  gap: 16px;
+}
+.setup-form > :nth-child(1 of :not(input)) > input[name] {
+  height: 56px;
+  padding-inline: 18px;
+  border-radius: 10px;
+  font-size: 18px;
+}
+/* The fields of the design system, larger, also the ones of an edition. */
+.setup-form :is(input:not([type="hidden"], [type="checkbox"], [type="radio"]), select) {
+  height: 48px;
+  padding-inline: 14px;
+  border-radius: 8px;
+  font-size: 16px;
+  line-height: 24px;
+  letter-spacing: -0.012em;
+}
+.setup-form > [role="alert"] {
+  font-size: 15px;
+  line-height: 20px;
+}
+.setup-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.setup-form-actions button {
+  height: 44px;
+  padding-inline: 20px;
+  font-size: 15px;
+  letter-spacing: -0.015em;
+}
+.setup-how {
+  max-width: 480px;
+  margin-top: 40px;
+}
+/* In one column the shadow of the card reaches the form: the words stand over it. */
+.setup-page .card-deck-stage {
+  position: relative;
+  z-index: 21;
+}
+
+/* Here the deck is in one column with each edge. */
+@container setup-page (max-width: 931px) {
+  .setup-page-body {
+    --edge: 16px;
+  }
+}
+/* One column: the work is the form, so the card is lower and the first field shows with it. */
+@container deck (max-width: 899px) {
+  .setup-page .card-deck-table {
+    --card-h: min(calc(var(--card-w) * 1.42), 372px);
+    row-gap: 36px;
+  }
+  .setup-page .card-deck-stage {
+    justify-self: center;
+    width: min(100%, 440px);
+    min-height: 0;
+  }
+}
+
+/* The card of this step becomes the first card of the Overview (`fold.ts`). ---------------------- */
+:root[data-fold] .setup-seat[data-front] .deck-card-body {
+  view-transition-name: setup-fold;
+}
+:root[data-fold]::view-transition-group(setup-fold) {
+  animation-duration: 500ms;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+:root[data-fold]::view-transition-old(setup-fold),
+:root[data-fold]::view-transition-new(setup-fold) {
+  width: 100%;
+  height: 100%;
+  animation-duration: 400ms;
+}
+:root[data-fold]::view-transition-old(root),
+:root[data-fold]::view-transition-new(root) {
+  animation-duration: 400ms;
+}

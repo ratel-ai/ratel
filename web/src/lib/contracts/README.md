@@ -316,7 +316,7 @@ their headers are slots of their own: `OrganizationsPageActions`, `MembersPageAc
 (`metadataBase`, OpenGraph, Twitter card); without it they name this deployment (`APP_NAME`,
 `BASE_URL`); the root layout reads it per request, after `connection()`. `RootProvider` renders
 inside the root layout's request boundary, after `connection()`, so it may read the environment and
-the request. The core no longer draws `OnboardingArt`: the landscape of the first-run screen took its place. `OnboardingCards` and `OnboardingWelcomeFields` are
+the request. The core no longer draws `OnboardingArt`: the card of the project step took its place. `OnboardingCards` and `OnboardingWelcomeFields` are
 the components of the onboarding plan (below). `accountNote` is a line under the name and email at
 the top of the account menu (Cloud's "Local session (auth bypassed)").
 
@@ -357,7 +357,9 @@ export const onboardingPlan: OnboardingPlanPort = {
 };
 ```
 
-`hidden` takes a step out of the count. With more than a link to do, the step gives `Evidence` (a
+`hidden` takes a step out of the count. The page before the project asks each counted card too, with
+`project: null`, to show the total: a card that needs the project can throw, and is counted then. It
+answers `hidden` only when it will not apply to this person. A slow answer holds the page. With more than a link to do, the step gives `Evidence` (a
 `SplitCardEvidence`) and `Actions` (the row of buttons) in `ui.OnboardingCards["acme.team"]`, and a
 `Provider` when both share state.
 

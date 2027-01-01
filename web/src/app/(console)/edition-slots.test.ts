@@ -3,6 +3,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { createElement, type ReactElement, type ReactNode, Suspense } from "react";
 import ConsoleLayout from "@/app/(console)/layout";
 import ProjectLayout from "@/app/(console)/project/[projectId]/layout";
+import { FreshVisit } from "@/app/onboarding/FreshVisit";
 import { onboardingScreen } from "@/app/onboarding/screen";
 import { WelcomeCard } from "@/app/onboarding/WelcomeCard";
 import HomePage from "@/app/page";
@@ -106,24 +107,31 @@ test("an edition's RootPage replaces /", async () => {
 });
 
 test("the access gate wraps the first-run screen too", async () => {
-  const { step, index, total } = await readBefore(
-    { organization: { id: "o1", name: "Acme", slug: "acme" }, member: null },
+  const { step, ...progress } = await readBefore(
+    {
+      organization: { id: "o1", name: "Acme", slug: "acme" },
+      member: null,
+      restricted: false,
+    },
     [],
-    { report: assert.fail },
+    { report: assert.fail, githubReady: async () => false, githubDismissed: async () => false },
   );
   const form = {
     step,
-    place: index,
-    total,
+    progress,
     organization: { id: "o1", name: "Acme", slug: "acme", isFirstProject: true },
     workspaceName: null,
   };
   composition.ui = undefined;
-  assert.equal(((await onboardingScreen(form)) as ReactElement).type, WelcomeCard);
+  const isPage = (page: ReactElement<Props>) => {
+    assert.equal(page.type, FreshVisit);
+    assert.equal((page.props.children as ReactElement).type, WelcomeCard);
+  };
+  isPage((await onboardingScreen(form)) as ReactElement<Props>);
   useEdition({ ConsoleAccessGate: Gate });
   const gated = (await onboardingScreen(form)) as ReactElement<Props>;
   assert.equal(gated.type, Gate);
-  assert.equal((gated.props.children as ReactElement).type, WelcomeCard);
+  isPage(gated.props.children as ReactElement<Props>);
 });
 
 test("without a database the project layout returns its page, which says so itself", async () => {

@@ -379,10 +379,10 @@ an Undo. A form keeps to what the step needs; the rest is behind one line that s
 place that the setup is complete. During the setup nothing else asks for the person: no checklist and
 no tour.
 
-**Illustrations.** The badger art is for Ratel's own words: a setup card, the welcome and the empty
+**Illustrations.** The badger art is for Ratel's own words: a setup card and the empty
 deck ("All quiet"). A setup card has an engraved landscape with one badger and one disc, cream before
-the first run and coral after it. The welcome has the landscape in the full window, and its lines end
-near the words. In the empty deck the badger sleeps on the page itself. A card of the agent has a
+the first run and coral after it. The step that makes the project is such a card too: it is the first
+of the count, and its form stands beside it. In the empty deck the badger sleeps on the page itself. A card of the agent has a
 picture of its data, never a badger. One illustration per view, and none beside a chart but for the
 first run.
 

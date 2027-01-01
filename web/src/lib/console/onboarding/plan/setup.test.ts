@@ -8,12 +8,14 @@ import type {
   OnboardingPlanPort,
   OnboardingStepReading,
 } from "@/lib/contracts/onboarding-plan";
+import { EDITION_TIMEOUT_MS } from "./in-time";
 import { SETUP_COMPLETE, SETUP_ESTABLISHED } from "./marks";
 import {
   readBefore,
   readSetup,
   type SetupDeps,
   type SetupInput,
+  setupCount,
   statusFlow,
   statusOrder,
 } from "./setup";
@@ -48,6 +50,8 @@ function project(
     hasRun?: boolean;
     port?: OnboardingPlanPort;
     githubDismissed?: boolean;
+    /** This install has its GitHub App. */
+    githubReady?: boolean;
     fix?: Awaited<ReturnType<SetupDeps["lastShippedFix"]>>;
   } = {},
   input: Partial<SetupInput> = {},
@@ -77,7 +81,11 @@ function project(
     problems,
     fixReads: () => fixReads,
     read: () => readSetup({ ...INPUT, ...input }, deps),
-    before: (passed: string[] = []) => readBefore(INPUT, passed, deps),
+    before: (passed: string[] = []) =>
+      readBefore({ ...INPUT, ...input }, passed, {
+        ...deps,
+        githubReady: async () => given.githubReady ?? true,
+      }),
   };
 }
 
@@ -118,6 +126,63 @@ test("the cards come one at a time, in the order of the core's list", async () =
   assert.deepEqual(await at({ github: "done", traces: "done" }), ["first_run", 3, 4]);
   const watch = { github: "done", traces: "done", dashboards: "done" } as const;
   assert.deepEqual(await at(watch), ["watch", 4, 4]);
+});
+
+test("the project is the first step of the count: 1 of N before it exists, then 2 of the same N", async () => {
+  const same = async (
+    given: Parameters<typeof project>[0],
+    input: Partial<SetupInput> = {},
+    facts: FlowFacts = {},
+  ) => {
+    const { step, index, total, states } = await project(given, input).before();
+    assert.equal(step.id, "name");
+    const next = setupCount(await project({ ...given, facts }, input).read());
+    assert.deepEqual([index, next.index], [1, 2]);
+    assert.deepEqual([states.length, next.states.length, next.total], [total, total, total]);
+    assert.equal(next.states[0], "done");
+    return total;
+  };
+  assert.equal(await same({}), 5);
+  assert.equal(await same({ githubReady: false }, {}, { github: undefined }), 4, "no GitHub App");
+  assert.equal(await same({ githubDismissed: true }), 4);
+  assert.equal(await same({}, { restricted: true }), 4);
+  const member = { member: { externalId: "ben", role: "member" as const } };
+  assert.equal(await same({}, member), 4, "only an admin links a repository");
+  const port = edit(
+    ({ before, cards }) => ({
+      before,
+      cards: [...cards, item("our.team"), item("our.gone"), item("our.next", { role: "extra" })],
+    }),
+    { "our.team": step(), "our.gone": step(() => "hidden"), "our.next": step() },
+  );
+  assert.equal(await same({ port }), 6, "a card of the edition that applies, and no extra one");
+});
+
+test("a card of the edition that gives no answer before the project is counted, with no report", async () => {
+  const port = edit(({ before, cards }) => ({ before, cards: [...cards, item("ours")] }), {
+    ours: {
+      read: async () => {
+        throw new Error("it needs a project");
+      },
+    },
+  });
+  const p = project({ port });
+  assert.equal((await p.before()).total, 6);
+  assert.deepEqual(p.problems, []);
+});
+
+test("a card that is too slow before the project is counted and reported", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const port = edit(({ before, cards }) => ({ before, cards: [...cards, item("ours")] }), {
+    ours: { read: () => new Promise(() => {}) },
+  });
+  const p = project({ port });
+  const reading = p.before();
+  await Promise.resolve();
+  t.mock.timers.tick(EDITION_TIMEOUT_MS);
+  assert.equal((await reading).total, 6);
+  assert.equal(p.problems.length, 1);
+  assert.match(p.problems.join(), /ours gave no answer in time/);
 });
 
 test("a card that does not apply is not in the count", async () => {
@@ -228,10 +293,13 @@ test("an edition moves a step before the project, when the step supports it", as
   assert.equal((await project({ port: card }).before()).step.id, "name");
   const early = edit(({ before, cards }) => ({ before: [both, ...before], cards }), steps);
   const first = await project({ port: early }).before();
-  assert.deepEqual([first.step.id, first.index, first.total], ["our.role", 1, 2]);
+  assert.deepEqual([first.step.id, first.index, first.total], ["our.role", 1, 6]);
   const next = await project({ port: early }).before(["our.role"]);
   assert.deepEqual([next.step.id, next.index], ["name", 2], "put off on this visit");
   assert.equal((await project({ port: early }).read()).front?.id, "github");
+  const { index, total, states } = setupCount(await project({ port: early }).read());
+  assert.deepEqual([next.total, index, total], [6, 3, 6], "the count goes on after the project");
+  assert.deepEqual(states.slice(0, 3), ["done", "done", "todo"]);
 });
 
 test("an edition adds a help card: it opens from the card that it helps", async () => {

@@ -169,11 +169,11 @@ export type EditionUi = {
    */
   ScopeSwitcher?: ComponentType<{ projects: readonly EditionProject[]; collapsed: boolean }>;
   /**
-   * The first-run screen's art (`/onboarding`). The core's landscape took its place, so nothing here
+   * The first-run screen's art (`/onboarding`). The core's card took its place, so nothing here
    * is drawn.
    */
   OnboardingArt?: {
-    /** No longer drawn by the core (the page before the landscape had it). */
+    /** No longer drawn by the core (the page before the deck had it). */
     Backdrop: ComponentType<OnboardingBackdropProps>;
     /** No longer drawn by the core (the naming step from before the flow had it). */
     Emblem?: ComponentType<{ tone?: "coral" | "mint" }>;

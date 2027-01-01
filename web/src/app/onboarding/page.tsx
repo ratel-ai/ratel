@@ -13,6 +13,7 @@ import { billableProjectCount, checkQuota } from "@/lib/platform/entitlements";
 import { PROJECT_LIMIT_PARAM, PROJECT_LIMIT_VALUE } from "@/lib/platform/projects/capacity";
 import { listProjectsForOrganization } from "@/lib/platform/projects/queries";
 import { getSessionContext } from "@/lib/platform/session";
+import { isRestrictedBySupportSession } from "@/lib/platform/support-session";
 import { trackProductEvent } from "@/lib/platform/telemetry";
 import { onboardingScreen } from "./screen";
 
@@ -26,9 +27,9 @@ export const metadata = {
 };
 
 /**
- * The first-run screen: outside the console shell on purpose (no rail, a full-bleed backdrop),
- * so it sits at `app/onboarding` as upstream does. The root layout gives it fonts and the app
- * config. An edition's access gate wraps it, as it wraps the console.
+ * The first-run screen: outside the console shell on purpose (no rail), so it sits at
+ * `app/onboarding` as upstream does. The root layout gives it fonts and the app config. An edition's
+ * access gate wraps it, as it wraps the console.
  */
 export default async function OnboardingPage({
   searchParams,
@@ -53,7 +54,7 @@ export default async function OnboardingPage({
   //
   // Note: the create → API-key-reveal flow relies on this page NOT re-rendering
   // on the server after a project is created — the key is shown once, client-side,
-  // via `useActionState` (WelcomeCard keeps it in the tab for the traces card). So `createProjectAction`
+  // via `submitProject` (WelcomeCard keeps it in the tab for the traces card). So `createProjectAction`
   // must not revalidate this route: a re-render here would hit this guard (now at
   // cap) and redirect away before the key is ever displayed.
   // Upstream's: a requested organization is any the reader belongs to, else a 404.
@@ -82,8 +83,12 @@ export default async function OnboardingPage({
   }
   // The edition can put steps before the project; the core has the welcome card alone.
   const passed = [query[PASSED_PARAM] ?? []].flat();
-  const { step, index, total } = await readBeforeProject(
-    { organization, member: { externalId: ctx.user.externalId, role } },
+  const { step, ...progress } = await readBeforeProject(
+    {
+      organization,
+      member: { externalId: ctx.user.externalId, role },
+      restricted: await isRestrictedBySupportSession(),
+    },
     passed,
   );
   const port = composition.workspaceName;
@@ -99,8 +104,7 @@ export default async function OnboardingPage({
   });
   return onboardingScreen({
     step,
-    place: index,
-    total,
+    progress,
     organization: {
       id: organization.id,
       name: organization.name,

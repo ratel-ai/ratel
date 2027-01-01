@@ -8,7 +8,7 @@ import { composition } from "@/lib/composition";
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { repositoriesToLink, slackOffer } from "@/lib/console/onboarding/flow/panels";
 import { readRepeatedToolNote } from "@/lib/console/onboarding/flow/repeated-tool";
-import type { Setup, SetupStep } from "@/lib/console/onboarding/plan/setup";
+import { type Setup, type SetupStep, setupCount } from "@/lib/console/onboarding/plan/setup";
 import { QUICKSTART_KEY_ENV } from "@/lib/console/onboarding/quickstart";
 import type { ProjectScope } from "@/lib/console/scope/project-scope";
 import { projectSettingsRoot } from "@/lib/console/settings/tabs";
@@ -192,8 +192,8 @@ function viewOf(setup: Setup, step: SetupStep): SetupCardView {
     cardId: setupCardId(step.id),
     words: step.words,
     covers: step.covers,
-    place: place < 0 ? null : place + 1,
-    total: place < 0 ? null : setup.total,
+    place: place < 0 ? null : setup.before + place + 1,
+    total: place < 0 ? null : setupCount(setup).total,
     mood: setup.hasRun ? "sunrise" : "night",
   };
 }

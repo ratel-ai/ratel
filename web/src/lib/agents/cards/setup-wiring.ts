@@ -7,6 +7,7 @@ import { defaultOnboardingReadDeps, readCardFacts } from "@/lib/console/onboardi
 import { firstRunWords } from "@/lib/console/onboarding/plan/first-run";
 import { SETUP_COMPLETE } from "@/lib/console/onboarding/plan/marks";
 import {
+  type BeforeInput,
   readBefore,
   readSetup,
   type Setup,
@@ -101,11 +102,8 @@ async function readSetupOf(input: Parameters<typeof readProjectSetup>[0]): Promi
 }
 
 /** The step to show before the project exists (`/onboarding`). */
-export function readBeforeProject(
-  input: Pick<SetupInput, "organization" | "member">,
-  passed: readonly string[],
-) {
-  return readBefore(input, passed, liveSetupDeps());
+export function readBeforeProject(input: BeforeInput, passed: readonly string[]) {
+  return readBefore(input, passed, { ...liveSetupDeps(), githubReady: gitHubAppReady });
 }
 
 /** Ratel's own cards of a member's list: for the card actions, the Overview and `get_overview`. */

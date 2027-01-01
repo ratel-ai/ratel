@@ -10,6 +10,11 @@ import type { Organization, OrgRole } from "@/lib/contracts/session";
  * A plan that is wrong is never shown: the core then uses its own plan and reports the problem. A
  * step that throws, or gives no answer in time, is left out. A person always has a way on.
  *
+ * The page before the project shows the count ("1 of 5"), so it asks each `step` of `cards` too, with
+ * `place: "cards"` and `project: null`. A step that needs the project to answer can throw: it is
+ * counted then. `hidden` takes it out of the count, so answer `hidden` only when the step will not
+ * apply to this person after the project is made. The page waits for a slow answer.
+ *
  * The contract changes by addition only.
  */
 
@@ -101,7 +106,7 @@ export type OnboardingFacts = {
   organization: Organization;
   /** Who looks. Null for an API key, which has no person. */
   member: { externalId: string; role: OrgRole } | null;
-  /** Null before the project exists. */
+  /** Null before the project exists, also for a step of `cards` that is asked for the count. */
   project: { id: string; name: string } | null;
   /** The project has a run of its own: the console's test trace is not one. */
   hasRun: boolean;

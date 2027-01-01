@@ -249,8 +249,8 @@ test("a new project has one setup card, first, with its place in the count; a sk
     const [card] = await listed(EMPTY, who);
     return [card?.setup?.step, card?.setup?.progress?.index, card?.setup?.progress?.total];
   };
-  assert.deepEqual(await front(), ["github", 1, 4]);
-  assert.deepEqual(await front({ rights: { kind: "member", role: "member" } }), ["traces", 1, 3]);
+  assert.deepEqual(await front(), ["github", 2, 5]);
+  assert.deepEqual(await front({ rights: { kind: "member", role: "member" } }), ["traces", 2, 4]);
 
   const skip = (step: string) =>
     actOnAgentCard(
@@ -258,13 +258,13 @@ test("a new project has one setup card, first, with its place in the count; a sk
       deps(),
     );
   assert.ok((await skip("github")).ok);
-  assert.deepEqual(await front(), ["traces", 2, 4]);
-  assert.deepEqual(await front({ user: "ben" }), ["traces", 2, 4], "a skip is the project's");
+  assert.deepEqual(await front(), ["traces", 3, 5]);
+  assert.deepEqual(await front({ user: "ben" }), ["traces", 3, 5], "a skip is the project's");
 
   assert.ok((await skip("traces")).ok);
-  assert.deepEqual(await front(), ["traces", 2, 4], "the next card needs a run: its way stays");
+  assert.deepEqual(await front(), ["traces", 3, 5], "the next card needs a run: its way stays");
   facts = { ...facts, traces: "done" };
-  assert.deepEqual(await front(), ["first_run", 3, 4]);
+  assert.deepEqual(await front(), ["first_run", 4, 5]);
   assert.ok((await skip("first_run")).ok);
   assert.ok((await skip("watch")).ok);
   assert.deepEqual(await ids(EMPTY), []);

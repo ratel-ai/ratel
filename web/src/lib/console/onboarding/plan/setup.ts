@@ -15,7 +15,7 @@ import type {
 } from "@/lib/contracts/onboarding-plan";
 import type { Organization, OrgRole } from "@/lib/contracts/session";
 import { CORE_WORDS, isCoreStep, STEPS_OF_CARD } from "./core";
-import { inTime } from "./in-time";
+import { inTime, NoAnswerInTime } from "./in-time";
 import { SETUP_COMPLETE, SETUP_ESTABLISHED } from "./marks";
 import { resolvePlan } from "./resolve";
 
@@ -39,6 +39,8 @@ export type SetupStep = {
 };
 
 export type Setup = {
+  /** How many steps of the plan come before the project: the person did each one, or put it off. */
+  before: number;
   /** The cards of the count that apply to this person, in the order of the plan. */
   cards: SetupStep[];
   /** The card to do now; null when the setup is over, or waits for the first run. */
@@ -58,6 +60,9 @@ export type Setup = {
   /** The project had runs before the setup had cards. */
   established: boolean;
 };
+
+/** The place in the setup as a person reads it ("2 of 5"), with the state of each step in order. */
+export type SetupCount = { index: number; total: number; states: StepState[] };
 
 export type SetupInput = {
   project: { id: string; name: string; createdAt: Date; isDemo: boolean };
@@ -87,7 +92,16 @@ export type SetupDeps = {
   now(): Date;
 };
 
+export type BeforeInput = Pick<SetupInput, "organization" | "member" | "restricted">;
+
+/** What the steps before the project need; there is no project to read. */
+export type BeforeDeps = Pick<SetupDeps, "port" | "report" | "githubDismissed"> & {
+  /** This install has its GitHub App, so there is something to connect. */
+  githubReady(): Promise<boolean>;
+};
+
 export const NO_SETUP: Setup = {
+  before: 1,
   cards: [],
   front: null,
   index: 0,
@@ -99,6 +113,15 @@ export const NO_SETUP: Setup = {
   unread: false,
   established: false,
 };
+
+/** The count of a setup, from the steps before the project: those are over when a card shows. */
+export function setupCount({ before, index, total, cards }: Setup): SetupCount {
+  return {
+    index: before + index,
+    total: before + total,
+    states: [...Array<StepState>(before).fill("done"), ...cards.map(({ state }) => state)],
+  };
+}
 
 /** The setup of a project for one person. A sample project has none. */
 export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Setup> {
@@ -119,7 +142,7 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
     deps.hasRun(project.id),
     member && core ? deps.githubDismissed(organization.id, member.externalId) : false,
   ]);
-  const mayLink = (!member || member.role === "admin") && !input.restricted && !dismissed;
+  const mayLink = isLinker(input) && !dismissed;
   const lent = lend(input, deps, hasRun);
 
   // A step that gave no answer may still be to do: the setup is not complete without it.
@@ -166,6 +189,7 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
   const shown = front && words ? { ...front, words } : front;
   const todo = (step: SetupStep) => step.state === "todo";
   return {
+    before: plan.before.length,
     cards: cards.map((step) => (shown && step.id === shown.id ? shown : step)),
     front: shown,
     index: shown ? cards.findIndex(({ id }) => id === shown.id) + 1 : 0,
@@ -183,12 +207,14 @@ export async function readSetup(input: SetupInput, deps: SetupDeps): Promise<Set
 /**
  * The step to show at `/onboarding`: the first one before the project that is to do, `name` at the
  * end. `passed` are the ones the person put off on this visit: there is no project to keep it on.
+ * The total goes on to the cards that the project will have for this person. That asks the edition's
+ * cards before the project exists.
  */
 export async function readBefore(
-  input: Pick<SetupInput, "organization" | "member">,
+  input: BeforeInput,
   passed: readonly string[],
-  deps: Pick<SetupDeps, "port" | "report">,
-): Promise<{ step: SetupStep; index: number; total: number }> {
+  deps: BeforeDeps,
+): Promise<{ step: SetupStep } & SetupCount> {
   const plan = planOf(deps);
   const lent: OnboardingFacts = {
     place: "before",
@@ -199,16 +225,57 @@ export async function readBefore(
     minutesSinceCreation: null,
     lastShippedFix: async () => null,
   };
-  const read = await Promise.all(
-    plan.before.map((item) =>
-      deps.port?.steps?.[item.id] && item.id !== "name"
-        ? editionStep(item, deps, lent, new Set(passed))
-        : NAME,
+  const [read, toCome] = await Promise.all([
+    Promise.all(
+      plan.before.map((item) =>
+        deps.port?.steps?.[item.id] && item.id !== "name"
+          ? editionStep(item, deps, lent, new Set(passed))
+          : NAME,
+      ),
     ),
-  );
+    cardsToCome(plan, input, { ...lent, place: "cards" }, deps),
+  ]);
   const steps = present(read.map((step) => (step === UNREAD ? null : step)));
   const step = steps.find(({ state }) => state === "todo") ?? NAME;
-  return { step, index: steps.indexOf(step) + 1, total: steps.length };
+  return {
+    step,
+    index: steps.indexOf(step) + 1,
+    total: steps.length + toCome.length,
+    states: [...steps.map(({ state }) => state), ...toCome],
+  };
+}
+
+/** The state of each card of the count that a new project will have for this person. */
+async function cardsToCome(
+  plan: OnboardingPlan,
+  input: BeforeInput,
+  facts: OnboardingFacts,
+  deps: BeforeDeps,
+): Promise<StepState[]> {
+  const { organization, member } = input;
+  const states = await Promise.all(
+    plan.cards
+      .filter(({ role = "step" }) => role === "step")
+      .map(async (item): Promise<StepState | null> => {
+        if (deps.port?.steps?.[item.id]) {
+          // A step may need the project to answer: it is counted then. Only a slow one is a problem,
+          // because the page waits for it.
+          const step = await editionStep(item, deps, facts, new Set(), (error) => {
+            if (!(error instanceof NoAnswerInTime)) return;
+            deps.report(
+              `The onboarding step ${item.id} gave no answer in time before the project.`,
+            );
+          });
+          return step === UNREAD ? "todo" : (step?.state ?? null);
+        }
+        if (item.id !== "github") return "todo";
+        if (!isLinker(input) || !(await deps.githubReady())) return null;
+        return member && (await deps.githubDismissed(organization.id, member.externalId))
+          ? null
+          : "todo";
+      }),
+  );
+  return states.flatMap((state) => state ?? []);
 }
 
 /** The steps that the cards of the count settle: one that comes back opens the setup again. */
@@ -271,6 +338,10 @@ export function statusFlow(
   };
 }
 
+/** This person can link a repository. An API key reads the setup as an admin does. */
+const isLinker = ({ member, restricted }: Pick<SetupInput, "member" | "restricted">) =>
+  (!member || member.role === "admin") && !restricted;
+
 const settled = ({ state }: SetupStep) => state !== "todo";
 const present = (steps: readonly (SetupStep | null)[]) => steps.flatMap((step) => step ?? []);
 
@@ -310,6 +381,10 @@ async function editionStep(
   { port, report }: Pick<SetupDeps, "port" | "report">,
   facts: OnboardingFacts,
   skipped: ReadonlySet<string>,
+  failed: (error: unknown) => void = (error) =>
+    report(
+      `The onboarding step ${item.id} is left out: ${error instanceof Error ? error.message : String(error)}`,
+    ),
 ): Promise<SetupStep | null | typeof UNREAD> {
   try {
     const reading = await inTime(port?.steps?.[item.id]?.read(facts) ?? Promise.resolve(HIDDEN));
@@ -327,9 +402,7 @@ async function editionStep(
       ...(item.helps ? { helps: item.helps } : {}),
     };
   } catch (error) {
-    report(
-      `The onboarding step ${item.id} is left out: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    failed(error);
     return UNREAD;
   }
 }

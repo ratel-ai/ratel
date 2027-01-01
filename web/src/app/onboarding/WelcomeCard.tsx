@@ -4,7 +4,6 @@ import { Button } from "@ratel/design-system/button";
 import { buttonVariants } from "@ratel/design-system/button-variants";
 import { cn } from "@ratel/design-system/cn";
 import { Input } from "@ratel/design-system/input";
-import { SplitCardStage } from "@ratel/design-system/split-card";
 import { X } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -15,20 +14,26 @@ import {
   useActionState,
   useEffect,
   useId,
+  useRef,
   useState,
   useTransition,
 } from "react";
 import { type CreateProjectState, createProjectAction } from "@/app/onboarding/actions";
 import { HowIWork } from "@/components/console/onboarding/setup/HowIWork";
-import { QuietButton } from "@/components/console/onboarding/setup/SetupCardFrame";
+import {
+  QuietButton,
+  type SetupCardView,
+} from "@/components/console/onboarding/setup/SetupCardFrame";
 import { projectRoot } from "@/lib/console/navigation";
 import { freshKeys } from "@/lib/console/onboarding/fresh-key";
-import type { OnboardingCardWords } from "@/lib/contracts/onboarding-plan";
+import type { SetupCount } from "@/lib/console/onboarding/plan/setup";
 import { foldInto } from "./fold";
+import { submitProject } from "./submit-project";
 
-/** Loaded with its styles. */
-const WelcomeLandscape = dynamic(() =>
-  import("./WelcomeLandscape").then((module) => module.WelcomeLandscape),
+/* Loaded with their styles. */
+const SetupPage = dynamic(() => import("./SetupPage").then((module) => module.SetupPage));
+const SetupDeckCard = dynamic(() =>
+  import("@/components/console/onboarding/setup/SetupDeckCard").then((all) => all.SetupDeckCard),
 );
 
 /** No password manager fills these: they are names, not a sign-in. */
@@ -43,16 +48,19 @@ const NO_FILL = {
 /**
  * The welcome card: the project agent says what it does, and the person names the project. The
  * project and its key are made in one step, then the person is on its Overview, where the setup
- * goes on. "See how I work" opens an example beside it. The fields keep what the person typed, also
- * after a refusal.
+ * goes on. "See how I work" opens an example under the form. The fields keep what the person typed,
+ * also after a refusal.
  */
 export function WelcomeCard({
-  words,
+  card,
+  progress,
   organization,
   workspaceName = null,
   fields,
 }: {
-  words: OnboardingCardWords;
+  card: SetupCardView;
+  /** The place of the step in the setup. */
+  progress: SetupCount;
   organization?: {
     id: string;
     name: string;
@@ -68,31 +76,42 @@ export function WelcomeCard({
   fields?: ReactNode;
 }) {
   const router = useRouter();
-  const title = useId();
   const [how, setHow] = useState(false);
   // Held here, not by the form: a form action resets its fields, and an error must keep them.
   const [workspace, setWorkspace] = useState(workspaceName ?? "");
   const [name, setName] = useState("");
-  const [state, action] = useActionState<CreateProjectState, FormData>(createProjectAction, null);
-  const [pending, startCreate] = useTransition();
-
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   // The project exists: its Overview takes over. The key goes with the person in this tab's
   // memory, for the traces card to show where a way needs it.
-  const created = state?.ok ? state : null;
-  useEffect(() => {
-    if (!created) return;
-    freshKeys.keep(created.id, { apiKey: created.apiKey, keyRevealable: created.keyRevealable });
-    foldInto(() => router.replace(projectRoot(created.id)));
-  }, [created, router]);
+  const open = (projectId: string) => {
+    foldInto(() => router.replace(projectRoot(projectId)));
+  };
+  const [state, create] = useActionState<CreateProjectState, FormData>(
+    (before, data) =>
+      submitProject(data, {
+        create: (values) => createProjectAction(before, values),
+        keep: freshKeys.keep,
+        isHere: () => here.current,
+        open,
+      }),
+    null,
+  );
+  const [pending, startCreate] = useTransition();
   // Until the Overview is there the card stays as it is, its button busy.
-  const busy = pending || created !== null;
+  const busy = pending || state?.ok === true;
   const first = organization?.isFirstProject ?? true;
   // Not `action`: React would reset the fields of the edition, which are its own.
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
     const data = new FormData(event.currentTarget);
-    startCreate(() => action(data));
+    startCreate(() => create(data));
   };
   const organizationId = organization ? (
     <input type="hidden" name="organizationId" value={organization.id} />
@@ -102,10 +121,7 @@ export function WelcomeCard({
       <Link
         href={`/org/${encodeURIComponent(organization.slug)}`}
         aria-label="Close"
-        className={cn(
-          buttonVariants({ size: "icon-sm", variant: "ghost" }),
-          "welcome-close rounded-full",
-        )}
+        className={cn(buttonVariants({ size: "icon-sm", variant: "ghost" }), "rounded-full")}
       >
         <X aria-hidden />
       </Link>
@@ -147,7 +163,7 @@ export function WelcomeCard({
         {state.error}
       </p>
     ) : null;
-  const create = (
+  const submit = (
     <Button type="submit" variant="primary" className="rounded-full" loading={busy}>
       Create project
     </Button>
@@ -158,46 +174,36 @@ export function WelcomeCard({
     </QuietButton>
   );
 
-  // One field has its button in it. More fields stand one under the other, and the button after them.
-  const alone = !workspaceField && !fields;
   return (
-    <WelcomeLandscape action={close}>
-      <form onSubmit={onSubmit} aria-labelledby={title} className="welcome-form">
-        {organizationId}
-        <div className="welcome-words welcome-calm">
-          <h1 id={title} className="welcome-title">
-            {words.title}
-          </h1>
-          <p className="welcome-text">{words.text}</p>
-          <div className="welcome-fields @container/split">
-            <Field label="Name your project">
-              {(id) =>
-                alone ? (
-                  <div className="welcome-start">
-                    {nameInput(id)}
-                    {create}
-                  </div>
-                ) : (
-                  nameInput(id)
-                )
-              }
-            </Field>
-            {workspaceField}
-            {fields}
-            {problem}
-            <div className="welcome-row">
-              {alone ? null : create}
-              <span className={alone ? "-ml-2.5" : undefined}>{seeHow}</span>
-            </div>
-          </div>
-        </div>
-        {how ? (
-          <SplitCardStage className="welcome-how">
-            <HowIWork />
-          </SplitCardStage>
-        ) : null}
-      </form>
-    </WelcomeLandscape>
+    <SetupPage progress={progress} action={close}>
+      <SetupDeckCard
+        card={card}
+        evidence={
+          <>
+            <form
+              onSubmit={onSubmit}
+              aria-labelledby={`${card.cardId}-title`}
+              className="setup-form"
+            >
+              {organizationId}
+              <Field label="Name your project">{nameInput}</Field>
+              {workspaceField}
+              {fields}
+              {problem}
+              <div className="setup-form-actions">
+                {submit}
+                {seeHow}
+              </div>
+            </form>
+            {how ? (
+              <div className="setup-how">
+                <HowIWork />
+              </div>
+            ) : null}
+          </>
+        }
+      />
+    </SetupPage>
   );
 }
 
