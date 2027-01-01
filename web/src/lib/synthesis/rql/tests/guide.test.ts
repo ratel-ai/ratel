@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { querySchema } from "@/lib/contracts/query";
 import { compileRql, describeRqlSchema, rqlGuide, SAFE_ATTRIBUTE_KEYS } from "../compile";
 import { RQL_FUNCTIONS, RQL_TABLES } from "../domain/catalog";
 
@@ -57,6 +58,13 @@ test("each query in the guide compiles", async () => {
     const result = await compileRql(query, { now: NOW, content: "withheld" });
     assert.ok(result.ok, `${query}: ${result.ok ? "" : result.error.message}`);
   }
+});
+
+test("the query object that the guide gives for query_monitoring is a correct one", () => {
+  const [, object] = /query_monitoring[^{]*(\{.*?\})/.exec(guide) ?? [];
+  assert.ok(object);
+  const query = querySchema.parse(JSON.parse(object));
+  assert.equal(query.kind, "sql");
 });
 
 test("what the guide says that RQL does not have is refused", async () => {

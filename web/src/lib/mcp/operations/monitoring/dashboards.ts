@@ -33,7 +33,7 @@ import {
   headline,
   viewResult,
 } from "@/lib/mcp/operations/monitoring/results";
-import { RQL_WINDOW } from "@/lib/mcp/operations/monitoring/rql";
+import { RQL_WINDOW, rqlGuideFor } from "@/lib/mcp/operations/monitoring/rql";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation, type OperationContext } from "@/lib/mcp/registry";
 import { capRows, limitParam, TruncationTracker } from "@/lib/mcp/serialize";
@@ -209,6 +209,7 @@ export function dashboardReadOperations(
       description:
         "Run one query object, or two to four side by side, over a time range: a metric (grouped or not), a flow, a step_flow (what traces do at each step, or before one node), a funnel, clusters or geography. The result's href opens the same in the web app's Explore page. The same query makes a widget or, as an ungrouped metric, an alert. Read plain spend with get_cost_by_day.",
       keywords: ["metric query", "chart data", "funnel query", "flow of tools", "steps of traces"],
+      guide: rqlGuideFor(deps),
       scope: "project",
       mutates: false,
       contentAccess: "checked",

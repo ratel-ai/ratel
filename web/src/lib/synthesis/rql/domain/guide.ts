@@ -1,5 +1,7 @@
+import { QUERY_VERSION } from "@/lib/contracts/query";
 import { RQL_FUNCTIONS, RQL_TABLES, type RqlColumn } from "./catalog";
 import { RQL_LIMITS } from "./limits";
+import { RQL_VERSION } from "./version";
 
 /**
  * What a model needs before its first query, in as few tokens as possible: the tables and their
@@ -11,6 +13,7 @@ import { RQL_LIMITS } from "./limits";
 const SYNTAX = [
   "One SELECT from one table. There is no JOIN, UNION, WITH, CASE, INTERVAL, cast or now(). One subquery in FROM is permitted, with a name: from (select ...) as s.",
   `The params of run_rql are text (the query), since and until. The window comes from since and until, not from the query: 2026-11-01T00:00:00Z, at most ${RQL_LIMITS.maxWindowDays} days. Without them it is the last ${RQL_LIMITS.defaultWindowHours} hours. In a query, compare a timestamp with a text: '2026-11-01T00:00:00Z'.`,
+  `query_monitoring takes since and until too, and the query as an object: ${JSON.stringify({ version: QUERY_VERSION, kind: "sql", rqlVersion: RQL_VERSION, text: "select ..." })}.`,
   "Count rows with count(*), and the rows of a condition with count_if(condition).",
   "The size of a time bucket is a text and comes first: time_bucket('1 hour', started_at).",
   "Test a text_list with contains(tools, 'name'), and group by its values with each(tools).",

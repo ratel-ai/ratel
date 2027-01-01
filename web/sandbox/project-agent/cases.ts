@@ -5,7 +5,7 @@ import { readSweepDigest, sweepCandidates } from "@/lib/agents/routines/system/s
 import type { SiteCall } from "@/lib/console/seed/site-copilot-turns";
 import { type ChSql, ch } from "@/lib/platform/clickhouse/read-sql";
 import { getDb } from "@/lib/platform/db/client";
-import type { CheckedQueries, ExpectedWrite, Fact } from "./checks";
+import type { ExpectedWrite, Fact } from "./checks";
 import { type EvalData, spans } from "./data";
 import {
   costBetween,
@@ -44,8 +44,8 @@ export type EvalCase = {
   systemRoutine?: SystemRoutineKey;
   /** Runs with one thing wrong, which the case adds to the data and takes away after. */
   incident?: Incident;
-  /** The RQL queries that also fail the case when they fail (`checks.noFailedQuery`). None by default. */
-  checksQueries?: CheckedQueries;
+  /** True: an RQL query that fails also fails the case (`checks.noFailedQuery`). */
+  checksQueries?: boolean;
   /** Rows that the case adds to the database before it starts. */
   setup?(owner: { projectId: string; organizationId: string }): Promise<void>;
   /** What must be true in the data for the case to be correct. Else the run fails and says so. */
@@ -813,9 +813,6 @@ const QUERIES = checkingQueries([
   },
   {
     id: "query-hour-with-the-most-output",
-    // The agent often asks `query_monitoring` for this, which gives no RQL guide: its queries failed in
-    // 4 of 10 runs. `rql` in the output has the number. Use `true` when that tool gives the guide too.
-    checksQueries: "run_rql",
     message:
       "In which hour of yesterday (UTC) did the agent write the most output tokens, and how many were they?",
     facts: async (data) => {
@@ -920,9 +917,9 @@ const SWEEPS = checkingQueries([
   },
 ]);
 
-/** A failed RQL query also fails these cases, unless a case says something else. */
+/** A failed RQL query also fails these cases. */
 function checkingQueries(cases: EvalCase[]): EvalCase[] {
-  return cases.map((theCase) => ({ checksQueries: true, ...theCase }));
+  return cases.map((theCase) => ({ ...theCase, checksQueries: true }));
 }
 
 export const CASES: readonly EvalCase[] = [

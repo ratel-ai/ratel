@@ -221,7 +221,8 @@ test("the toolset is a Ratel SDK catalog: a search query finds the named operati
 });
 
 test("the first search that finds an operation with a guide gives the guide, and later ones do not", async () => {
-  const guided: McpOperation = { ...listFailures, guide: () => "The columns are a and b." };
+  const guide = { id: "columns", text: () => "The columns are a and b." };
+  const guided: McpOperation = { ...listFailures, guide };
   const deps = { ...fakeDeps(), operations: () => [guided, createAlert] };
   const guidesOf = async (toolset: Awaited<ReturnType<typeof buildAgentToolset>>, query: string) =>
     (await searchHits(toolset, query)).flatMap((hit) =>
@@ -239,6 +240,35 @@ test("the first search that finds an operation with a guide gives the guide, and
     (await guidesOf(await buildAgentToolset({ auth }, deps), "failed traces")).length,
     1,
   );
+});
+
+test("two operations with the same guide give it one time in a run, in one search or in two", async () => {
+  let texts = 0;
+  // The text differs each time, as the RQL guide does: it has the time now.
+  const guide = { id: "columns", text: () => `The columns are a and b. ${++texts}` };
+  const other = { ...createAlert, guide };
+  const deps = { ...fakeDeps(), operations: () => [{ ...listFailures, guide }, other] };
+  const guidesOf = async (toolset: Awaited<ReturnType<typeof buildAgentToolset>>, query: string) =>
+    (await searchHits(toolset, query)).flatMap((hit) => (hit.guide ? [hit.toolId] : []));
+
+  const together = await buildAgentToolset({ auth }, deps);
+  assert.equal((await searchHits(together, "failed traces alert webhook")).length, 2);
+  assert.equal(texts, 1);
+  const apart = await buildAgentToolset({ auth }, deps);
+  assert.deepEqual(await guidesOf(apart, "failed traces"), ["list_failed_traces"]);
+  assert.deepEqual(await guidesOf(apart, "webhook"), []);
+});
+
+test("over the real operations, the agent has the RQL guide when it finds query_monitoring", async () => {
+  const toolset = await buildAgentToolset({ auth }, { evalsEnabled: async () => false });
+  const guided = async (query: string) =>
+    (await searchHits(toolset, query)).filter((hit) => hit.guide);
+  const [hit, ...others] = await guided("output tokens per hour time series metrics");
+  assert.equal(hit?.toolId, "query_monitoring");
+  assert.match(hit?.guide ?? "", /^- events\(trace_id, /m);
+  assert.deepEqual(others, []);
+  // run_rql has the same guide, and the run has it now.
+  assert.deepEqual(await guided("run an RQL query over traces"), []);
 });
 
 test("over the real operations, the agent has the RQL guide when it finds run_rql", async () => {
