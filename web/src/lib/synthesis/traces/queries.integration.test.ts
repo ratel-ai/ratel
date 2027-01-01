@@ -881,6 +881,7 @@ test("getTraceAggregates keeps trace grain while filtering on matching child spa
     p99DurationMs: 100,
     costUsd: 0.2,
     totalTokens: 20,
+    unpricedCalls: 0,
     volume: [{ day: "2026-07-29", count: 1, errorCount: 0 }],
   });
 });

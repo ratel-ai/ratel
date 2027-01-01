@@ -4,14 +4,17 @@
  *
  * Each block names data that Ratel reads itself, through the operation that already reads it
  * (query_monitoring for a metric or RQL, get_run_summary, get_agent_health, get_dashboard,
- * list_agent_cards), called
+ * list_agent_cards, get_overview), called
  * as the same caller: the same scope, flag and access checks. No block carries a value written by
  * the agent.
  */
 import { z } from "zod";
+import { projectRoot } from "@/lib/console/navigation";
 import { MEASURES, QUERY_VERSION, type Query } from "@/lib/contracts/query";
+import type { CostSplit } from "@/lib/ingest/cost-split";
 import { McpOperationError } from "@/lib/mcp/errors";
 import type { OperationCall } from "@/lib/mcp/registry";
+import { formatSharePercent } from "@/lib/readings/trace-signals/claims";
 import type { ReadingCoverage } from "@/lib/readings/trace-signals/coverage";
 import type { HealthScoreView } from "@/lib/readings/trace-signals/health-score";
 import type { EarlyProgress } from "@/lib/readings/trace-signals/signals/early-reading";
@@ -23,13 +26,17 @@ import {
 import { getMetric, type MetricUnit } from "@/lib/synthesis/metrics/catalog";
 import type { QueryResult } from "@/lib/synthesis/metrics/query";
 import { RQL_VERSION } from "@/lib/synthesis/rql/compile";
+import { costLabel } from "@/lib/synthesis/traces/v2/cost-label";
+import { formatMoney } from "@/lib/synthesis/traces/v2/format";
 import type { RunSummary } from "@/lib/synthesis/traces/v2/run-summary";
 import { formatMetric } from "@/lib/views/dashboards/chart-model";
 import { rangeWindow } from "@/lib/views/dashboards/links";
 import { formAsMetric } from "@/lib/views/dashboards/sql-chart";
 import { metricOfForm } from "@/lib/views/dashboards/widget";
 import { mcpServerHref } from "@/lib/views/evals/paths";
+import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import { percentChange, pointChange } from "@/lib/views/home/overview-model";
+import { spendParts, spendTotal } from "@/lib/views/home/spend-parts";
 import { stopsRun } from "@/lib/views/mcp-evals/domain/hosts";
 import type { ServerEvalView } from "@/lib/views/mcp-evals/service";
 import { traceHref } from "@/lib/views/scorers/paths";
@@ -81,6 +88,10 @@ const cardsBlock = z.strictObject({
   kind: z.literal("cards"),
   limit: z.number().int().min(1).max(3).optional().describe("Default 3, the most urgent first."),
 });
+const spendBlock = z.strictObject({
+  kind: z.literal("spend"),
+  range: z.enum(["7d", "30d"]).optional().describe("Default 30d, as the Overview."),
+});
 
 const serverBlock = z.strictObject({
   kind: z.literal("server"),
@@ -100,6 +111,7 @@ export const blockSchema = z.discriminatedUnion("kind", [
   dashboardBlock,
   cardsBlock,
   serverBlock,
+  spendBlock,
 ]);
 export type Block = z.infer<typeof blockSchema>;
 
@@ -111,6 +123,7 @@ const TALL: ReadonlySet<Block["kind"]> = new Set([
   "dashboard",
   "cards",
   "server",
+  "spend",
 ]);
 
 /** The card's own rules: at most two blocks that are not number, and a dashboard alone. */
@@ -119,7 +132,7 @@ export const blocksParam = z
   .min(1)
   .max(4)
   .describe(
-    'number: one figure (compare "previous" adds the change on the window before). chart: spark (a line and its last value), line or bar. table: 5 rows at most. run: status, totals and steps. health: score and top issues. dashboard: its first figures, the grid on a click; alone in its card. cards: the open Needs you cards, which the person accepts, dismisses or defers in the card. server: the evals of an MCP server, its image, tools and refused hosts. At most 2 blocks that are not number.',
+    'number: one figure (compare "previous" adds the change on the window before). chart: spark (a line and its last value), line or bar. table: 5 rows at most. run: status, totals and steps. health: score and top issues. dashboard: its first figures, the grid on a click; alone in its card. cards: the open Needs you cards, which the person accepts, dismisses or defers in the card. server: the evals of an MCP server, its image, tools and refused hosts. spend: the Overview spend, split into cache writes, cache reads, uncached input and output, with the calls that have no price. At most 2 blocks that are not number.',
   )
   .superRefine((blocks, ctx) => {
     if (blocks.filter((block) => TALL.has(block.kind)).length > 2)
@@ -251,6 +264,16 @@ export type ShownBlock =
       evals: { name: string; kind: string }[];
       moreEvals: number;
       facts: { label: string; value: string; bad: boolean }[];
+      href: string;
+      source: string;
+    }
+  | {
+      kind: "spend";
+      days: number;
+      /** What the spend paid for; its parts add up to it. */
+      split: CostSplit;
+      /** The model calls with no price, which the spend leaves out. */
+      unpricedCalls: number;
       href: string;
       source: string;
     };
@@ -907,6 +930,47 @@ async function resolveServer(
   };
 }
 
+/** The Spend stat of the Overview and what it paid for, from get_overview's metrics. */
+async function resolveSpend(
+  index: number,
+  block: z.infer<typeof spendBlock>,
+  call: OperationCall,
+  projectId: string,
+): Promise<{ block: ShownBlock; line: string }> {
+  const range = block.range ?? "30d";
+  const data = ok(index, await call("get_overview", { widget: "metrics", range }));
+  const metrics = data.metrics as
+    | { unpricedCalls?: number; costSplit?: CostSplit | { failed: true } | null }
+    | undefined;
+  const split = metrics?.costSplit;
+  if (!split || "failed" in split) throw undrawable(index, "The spend did not load.");
+  const unpricedCalls = metrics?.unpricedCalls ?? 0;
+  const shown: ShownBlock = {
+    kind: "spend",
+    days: Number.parseInt(range, 10),
+    split,
+    unpricedCalls,
+    href: `${projectRoot(projectId)}?peek=${CONTEXT_PEEK}`,
+    source: "Ratel · spend",
+  };
+  const total = spendTotal(split);
+  const parts = spendParts(split).map(({ label, usd, share }) =>
+    usd === null
+      ? `${label.toLowerCase()} not reported`
+      : `${label.toLowerCase()} ${formatMoney(usd)}${share === null ? "" : ` (${formatSharePercent(share)})`}`,
+  );
+  return {
+    block: shown,
+    line: [
+      `Spend, last ${shown.days} days: ${costLabel(total, unpricedCalls)}.`,
+      ...(total > 0 ? [`It paid for: ${parts.join(", ")}.`] : []),
+      ...(unpricedCalls > 0
+        ? [`${unpricedCalls} model calls have no price: set one in Settings › Model pricing.`]
+        : []),
+    ].join(" "),
+  };
+}
+
 /** Resolve every block, in order; the first one that fails fails the whole call. */
 export async function resolveShow(
   params: ShowParams,
@@ -931,6 +995,8 @@ export async function resolveShow(
           return resolveCards(index, block, call, projectId);
         case "server":
           return resolveServer(index, block, call, projectId);
+        case "spend":
+          return resolveSpend(index, block, call, projectId);
       }
     }),
   );

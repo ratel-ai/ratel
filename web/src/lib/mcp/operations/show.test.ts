@@ -87,6 +87,7 @@ function stubs(
     "get_dashboard",
     "list_agent_cards",
     "evals_server_get",
+    "get_overview",
   ];
   return reads.map((id) =>
     defineOperation({
@@ -455,6 +456,34 @@ test("a cards block shows the open cards that ask for the person, and names the 
   const none = await show(make, { blocks: [{ kind: "cards" }] });
   assert.deepEqual(viewOf(none).blocks[0].cards, []);
   assert.match(JSON.parse(none.content[0].text).data.summary, /No card needs the person now\./);
+});
+
+test("a spend block splits the Overview's spend and says which calls have no price", async () => {
+  const costSplit = {
+    cacheReadCost: null,
+    cacheWriteCost: 2,
+    uncachedInputCost: 1.5,
+    outputCost: 0.5,
+    unsplitCost: 0,
+  };
+  let metrics: Record<string, unknown> = { spendUsd: 4, unpricedCalls: 3, costSplit };
+  const { seen, make } = server({ get_overview: () => ({ data: { metrics } }) });
+  const result = await show(make, { blocks: [{ kind: "spend", range: "7d" }] });
+  assert.deepEqual(
+    [seen[0]!.id, seen[0]!.params.widget, seen[0]!.params.range],
+    ["get_overview", "metrics", "7d"],
+  );
+  const [block] = viewOf(result).blocks;
+  assert.deepEqual([block.kind, block.split, block.unpricedCalls], ["spend", costSplit, 3]);
+  assert.equal(block.href, `/project/${PROJECT}?peek=context`);
+  assert.match(
+    JSON.parse(result.content[0].text).data.summary,
+    /last 7 days: \$4\.00 \+ unpriced\. It paid for: cache writes \$2\.00 \(50%\), cache reads not reported,.*3 model calls have no price/,
+  );
+
+  metrics = { ...metrics, costSplit: { failed: true } };
+  const failed = await show(make, { blocks: [{ kind: "spend" }] });
+  assert.equal(failed.isError, true, "a split that did not load is no card of zeros");
 });
 
 test("a dashboard block shows its first number widgets with their units and keeps the console's view", async () => {

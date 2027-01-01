@@ -1,5 +1,7 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
+import { type CostSplit, splitCosts } from "@/lib/ingest/cost-split";
+import { loadPriceBook } from "@/lib/ingest/model-pricing/price-book";
 import { events, type OtelSpan } from "@/lib/ingest/otlp/schema";
 import { OTLP_RAW_PRUNE_BATCH_SIZE, otlpRawRetentionDays } from "@/lib/ingest/otlp-raw/domain";
 import { otlpRawExports } from "@/lib/ingest/otlp-raw/schema";
@@ -138,6 +140,8 @@ export interface TraceAggregateSummary {
   p99DurationMs: number | null;
   costUsd: number;
   totalTokens: number;
+  /** The model calls in the runs whose model has no price: `costUsd` leaves them out. */
+  unpricedCalls?: number;
   volume: TraceAggregateVolume[];
   /** Runs with any failed span, recovered from or not. Only with `unifiedRunStatus`. */
   failedSpanCount?: number;
@@ -647,6 +651,24 @@ export async function getTraceAggregates(
     ...options,
     commitTraces: await commitTracesOf(projectId, options.traces, db),
   });
+}
+
+/**
+ * What the spend of a window's runs paid for: the same runs as {@link getTraceAggregates}, so the
+ * parts add up to its `costUsd`, split at the project's prices.
+ */
+export async function getTraceCostSplit(
+  projectId: string,
+  window: TraceWindow,
+  db: Pick<ReturnType<typeof getDb>, "select"> = getDb(),
+): Promise<CostSplit> {
+  const [book, groups] = await Promise.all([
+    loadPriceBook(projectId, db),
+    telemetryReadClient().then((client) =>
+      fromClickHouse.getTraceCostGroups(client, projectId, window),
+    ),
+  ]);
+  return splitCosts(groups, book);
 }
 
 /** Aggregate spans by operation, model, or tool with database percentiles. */

@@ -1,4 +1,5 @@
 import { projectRoot } from "@/lib/console/navigation";
+import type { CostSplit } from "@/lib/ingest/cost-split";
 import type { DailyAggregateRow } from "@/lib/ingest/otlp/queries";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
@@ -74,6 +75,7 @@ import {
   readAlerting,
   readAlertRuleCounts,
   readBursts,
+  readCostSplit,
   readDailyAggregates,
   readDailyTraces,
   readFixes,
@@ -235,6 +237,8 @@ export interface FocusedOverviewData {
   dashboards: DashboardItems | Failed | null;
   /** Null unless the Panel is open and its read came back. */
   context: FocusedOverviewContext | null;
+  /** What the spend paid for. Null unless it was asked for with the metrics. */
+  costSplit?: CostSplit | Failed | null;
 }
 
 /** Each read, replaceable in tests. All of them may throw. */
@@ -272,6 +276,7 @@ export interface FocusedReads {
     range: DashboardItemsRange,
   ) => Promise<DashboardItems>;
   context: (at: OverviewReadScope, days: readonly string[]) => Promise<FocusedOverviewContext>;
+  costSplit: (at: OverviewReadScope) => Promise<CostSplit>;
 }
 
 /** How far back the Alerts widget keeps a rule just added in view (`recentAlerts`). */
@@ -304,6 +309,8 @@ export type FocusedOverviewParams = {
   layout?: OverviewLayout;
   /** The context Panel is open. */
   contextOpen?: boolean;
+  /** Read the cost split with the metrics: the page reads it only for the open Panel. */
+  costSplit?: boolean;
   now?: Date;
   reads?: FocusedReads;
   limits?: AgentHealthPlanLimits;
@@ -341,7 +348,7 @@ export function overviewAt({
   db,
 }: Omit<
   FocusedOverviewParams,
-  "layout" | "contextOpen" | "needsYou" | "recentAlerts"
+  "layout" | "contextOpen" | "costSplit" | "needsYou" | "recentAlerts"
 >): OverviewAt {
   const { range } = resolveTraceListView({ range: overviewRangeParam(window) }, now);
   return {
@@ -383,6 +390,11 @@ export function readSharedTraces(at: OverviewAt): Promise<Read<TraceAggregateSum
   return read(at, "traces", (run) => run(at.scope));
 }
 
+/** The runs' calls with no price; 0 when the runs could not be read. */
+export function unpricedCallsOf(traces: Read<TraceAggregateSummary>): number {
+  return traces === FAILED ? 0 : (traces.unpricedCalls ?? 0);
+}
+
 /** Agent health's reading under the plan: the Health score, Needs attention and Metrics read it. */
 export async function readSharedHealth(at: OverviewAt): Promise<Read<HealthPageModel>> {
   const model = await read(at, "health", (run) => run(at.scope, at.windowDays, at.limits));
@@ -418,6 +430,7 @@ export function sharedReads(at: OverviewAt): SharedReads {
 export async function loadFocusedOverview({
   layout = DEFAULT_LAYOUT,
   contextOpen = false,
+  costSplit: withCostSplit = false,
   needsYou,
   recentAlerts = false,
   ...params
@@ -439,6 +452,7 @@ export async function loadFocusedOverview({
     needs_you,
     dashboards,
     context,
+    costSplit,
   ] = await Promise.all([
     loadBase(at),
     ifVisible("metrics", () => loadMetrics(at, shared)),
@@ -451,6 +465,7 @@ export async function loadFocusedOverview({
     needsYou ? readNeedsYou(at.project.id, needsYou) : null,
     loadDashboards(at, layout),
     contextOpen ? loadContext(at) : null,
+    withCostSplit ? ifVisible("metrics", () => loadCostSplit(at)) : null,
   ]);
   return {
     ...base,
@@ -464,6 +479,7 @@ export async function loadFocusedOverview({
     needs_you,
     dashboards,
     context,
+    costSplit,
   };
 }
 
@@ -649,6 +665,12 @@ export async function loadContext(at: OverviewAt): Promise<FocusedOverviewContex
   return context === FAILED ? null : context;
 }
 
+/** What the window's spend paid for: its parts add up to the metrics' spend. */
+export async function loadCostSplit(at: OverviewAt): Promise<CostSplit | Failed> {
+  const split = await read(at, "costSplit", (run) => run(at.scope));
+  return split === FAILED ? "failed" : split;
+}
+
 /** The viewer's cards for the agent panel; a failed read is "failed", never an empty list. */
 export async function readNeedsYou(
   projectId: string,
@@ -749,6 +771,7 @@ export const FOCUSED_READS: FocusedReads = {
   addedAlerts: readAddedAlerts,
   alertRules: readAlertRuleCounts,
   dashboards: readDashboardItems,
+  costSplit: readCostSplit,
   context: async (at, days) => {
     const [daily, cache] = await Promise.all([readDailyAggregates(at), readPromptCache(at)]);
     const dashboard = buildDashboardModel(daily, [...days]);

@@ -1,9 +1,9 @@
 import { DotSpark } from "@ratel/design-system/dot-matrix";
 import type { StatDelta, StatProps } from "@ratel/design-system/stat-row";
 import type { ReactNode } from "react";
-import { fmtCost } from "@/lib/platform/format";
 import { formatSharePercent } from "@/lib/readings/trace-signals/claims";
 import { formatDuration } from "@/lib/synthesis/traces/format";
+import { costLabel } from "@/lib/synthesis/traces/v2/cost-label";
 import { CONTEXT_PEEK } from "@/lib/views/home/context-peek";
 import type { MetricsData } from "@/lib/views/home/focused-load";
 import {
@@ -121,10 +121,18 @@ export function focusedStats(data: MetricsData): StatProps[] {
     href: `${tracesHref}&sort=duration&direction=desc`,
   };
 
+  const unpriced = traces.unpricedCalls ?? 0;
   const spend: StatProps = {
     label: "Spend",
-    value: fmtCost(traces.costUsd),
-    delta: toDelta(previous ? percentChange(traces.costUsd, previous.costUsd) : null, null, versus),
+    value: costLabel(traces.costUsd, unpriced),
+    // "Unpriced" has no figure, so no change either.
+    delta: toDelta(
+      previous && (traces.costUsd > 0 || unpriced === 0)
+        ? percentChange(traces.costUsd, previous.costUsd)
+        : null,
+      null,
+      versus,
+    ),
     trend: spark(daily.spend, `Spend per day, ${days}`),
     peek: CONTEXT_PEEK,
   };

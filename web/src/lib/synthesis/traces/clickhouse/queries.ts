@@ -1,4 +1,5 @@
 import type { ClickHouseClient } from "@clickhouse/client";
+import type { CostSplitGroup } from "@/lib/ingest/cost-split";
 import { GEN_AI } from "@/lib/ingest/otlp/constants";
 import type { OtelSpan } from "@/lib/ingest/otlp/schema";
 import {
@@ -529,8 +530,7 @@ export async function tracePageAggregates(
         toFloat64(coalesce(sumIf(input_tokens, ${inWindow}), 0)) AS in_tokens,
         toFloat64(coalesce(sumIf(output_tokens, ${inWindow}), 0)) AS out_tokens,
         toFloat64(coalesce(sumIf(cost_usd, ${inWindow}), 0)) AS cost_total,
-        countIf(cost_usd IS NULL AND model IS NOT NULL
-          AND (input_tokens IS NOT NULL OR output_tokens IS NOT NULL) AND ${inWindow}) AS unpriced_calls,
+        countIf(${UNPRICED_CALL} AND ${inWindow}) AS unpriced_calls,
         ${lastModelCallFailed()} AS last_failed,
         argMinIf(tuple(experiment_name, experiment_arm),
           tuple(${priority}, parent_span_id IS NOT NULL, started_at, span_id),
@@ -771,6 +771,11 @@ function percentile(level: number, expression: ChSql): ChSql {
   return ch`if(count() = 0, NULL, quantileExactInclusive(${raw(String(level))})(${expression}))`;
 }
 
+/** `isUnpricedCall` (v2/cost-label.ts) in SQL: a model call with tokens whose model has no price. */
+const UNPRICED_CALL = raw(
+  "cost_usd IS NULL AND model IS NOT NULL AND (input_tokens IS NOT NULL OR output_tokens IS NOT NULL)",
+);
+
 /**
  * `traceRollups`: one row per trace of the window, its representative's name, start and duration,
  * and the totals of all its spans. `has_error` follows the run rule asked for.
@@ -785,7 +790,7 @@ function traceRollups(
     : raw("rep_status_code = 2");
   return ch`SELECT trace_id, rep_name, rep_started_at, rep_duration_ms,
       toUInt8(${failed}) AS has_error, toUInt8(any_failed) AS has_failed_span,
-      t_input, t_output, t_cost
+      t_input, t_output, t_cost, t_unpriced
     FROM (
       SELECT * FROM (${representatives(projectId, window)})
       WHERE ${all(traceCondition)}
@@ -794,7 +799,7 @@ function traceRollups(
       SELECT trace_id, countIf(status_code = 2) > 0 AS any_failed, ${lastModelCallFailed()} AS last_failed,
         toFloat64(coalesce(sum(input_tokens), 0)) AS t_input,
         toFloat64(coalesce(sum(output_tokens), 0)) AS t_output,
-        toFloat64(coalesce(sum(cost_usd), 0)) AS t_cost
+        toFloat64(coalesce(sum(cost_usd), 0)) AS t_cost, countIf(${UNPRICED_CALL}) AS t_unpriced
       FROM spans FINAL
       WHERE project_id = ${projectId} AND trace_id IN (
         SELECT trace_id FROM (${representatives(projectId, window)}) WHERE ${all(traceCondition)})
@@ -819,6 +824,7 @@ export async function getTraceAggregates(
       p99: number | null;
       cost: number;
       tokens: number;
+      unpriced_calls: number;
       failed_spans: number;
     }>(
       db,
@@ -827,7 +833,7 @@ export async function getTraceAggregates(
           ${percentile(0.95, raw("rep_duration_ms"))} AS p95,
           ${percentile(0.99, raw("rep_duration_ms"))} AS p99,
           sum(t_cost) AS cost, sum(t_input + t_output) AS tokens,
-          sum(has_failed_span) AS failed_spans
+          sum(t_unpriced) AS unpriced_calls, sum(has_failed_span) AS failed_spans
         FROM (${rollups})`,
     ),
     chRows<VolumeRow>(
@@ -851,9 +857,75 @@ export async function getTraceAggregates(
     p99DurationMs: row?.p99 ?? null,
     costUsd: row?.cost ?? 0,
     totalTokens: row?.tokens ?? 0,
+    unpricedCalls: row?.unpriced_calls ?? 0,
     volume: toVolume(volume),
     ...(options.unifiedRunStatus ? { failedSpanCount: row?.failed_spans ?? 0 } : {}),
   };
+}
+
+/**
+ * The priced calls of the runs that `getTraceAggregates` counts, summed per day and model: what
+ * `splitCosts` splits, so its parts add up to `costUsd` there. A span holds no cache writes: they
+ * come from its row of `model_calls`. The day before the window is read too, for a call that is
+ * stamped before its run.
+ */
+export async function getTraceCostGroups(
+  db: Db,
+  projectId: string,
+  window: TraceWindow,
+): Promise<(CostSplitGroup & { day: string })[]> {
+  const inRuns = ch`trace_id IN (SELECT trace_id FROM (${representatives(projectId, window)}))`;
+  const callsSince = new Date(window.since.getTime() - 86_400_000);
+  const rows = await chRows<{
+    day: string;
+    model: string | null;
+    input: number;
+    cached: number;
+    written: number;
+    output: number;
+    cost: number;
+    read_calls: number;
+    write_calls: number;
+    tokenless_cost: number;
+  }>(
+    db,
+    ch`SELECT formatDateTime(s.started_at, '%F', 'UTC') AS day, s.model AS model,
+        toFloat64(coalesce(sum(s.input_tokens), 0)) AS input,
+        toFloat64(coalesce(sum(s.cached_tokens), 0)) AS cached,
+        toFloat64(coalesce(sum(m.written), 0)) AS written,
+        toFloat64(coalesce(sum(s.output_tokens), 0)) AS output,
+        toFloat64(sum(s.cost_usd)) AS cost,
+        count(s.cached_tokens) AS read_calls, count(m.written) AS write_calls,
+        toFloat64(coalesce(sumIf(s.cost_usd,
+          coalesce(s.input_tokens, 0) + coalesce(s.output_tokens, 0) = 0), 0)) AS tokenless_cost
+      FROM (
+        SELECT trace_id, span_id, started_at, model, input_tokens, output_tokens, cached_tokens, cost_usd
+        FROM spans FINAL
+        WHERE project_id = ${projectId} AND cost_usd IS NOT NULL AND ${inRuns}
+      ) AS s
+      LEFT JOIN (
+        SELECT assumeNotNull(trace_id) AS trace_id, assumeNotNull(span_id) AS span_id,
+          max(cache_write_tokens) AS written
+        FROM model_calls FINAL
+        WHERE project_id = ${projectId} AND cache_write_tokens IS NOT NULL
+          AND trace_id IS NOT NULL AND span_id IS NOT NULL
+          AND occurred_at >= ${callsSince}
+        GROUP BY trace_id, span_id
+      ) AS m ON s.trace_id = m.trace_id AND s.span_id = m.span_id
+      GROUP BY day, model`,
+  );
+  return rows.map((row) => ({
+    day: row.day,
+    model: row.model,
+    inputTokens: row.input,
+    cachedTokens: row.cached,
+    cacheWriteTokens: row.written,
+    outputTokens: row.output,
+    costUsd: row.cost,
+    cacheReadCalls: row.read_calls,
+    cacheWriteCalls: row.write_calls,
+    tokenlessCostUsd: row.tokenless_cost,
+  }));
 }
 
 /** `listOperations` on ClickHouse. */

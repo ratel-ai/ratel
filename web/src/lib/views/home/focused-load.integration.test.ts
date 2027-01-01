@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { focusedStats } from "@/components/console/home/overview-stats";
-import { insertOtelSpans } from "@/lib/ingest/otlp/queries";
+import { insertEventsWithMetrics, insertOtelSpans } from "@/lib/ingest/otlp/queries";
 import type { NewOtelSpan } from "@/lib/ingest/otlp/schema";
+import { costFor } from "@/lib/ingest/pricing";
 import type { McpAuthContext } from "@/lib/mcp/auth";
 import { defaultOverviewDeps, overviewOperations } from "@/lib/mcp/operations/overview";
 import { getAgentHealthLimits } from "@/lib/platform/entitlements";
@@ -249,4 +250,185 @@ test("get_overview has the attention rows of the web loader for a small project"
       ]),
     );
   }
+});
+
+/** One model call as ingest stores it: its span, and its `model_calls` row with the cache writes. */
+async function storeCall(
+  db: Db,
+  call: {
+    id: number;
+    trace: number;
+    parent?: number;
+    minutesAgo: number;
+    model: string;
+    input: number;
+    output: number;
+    cached?: number;
+    written?: number;
+  },
+) {
+  const startedAt = new Date(NOW.getTime() - call.minutesAgo * 60_000);
+  const usage = {
+    input_tokens: call.input,
+    output_tokens: call.output,
+    cached_tokens: call.cached ?? null,
+    cache_write_tokens: call.written ?? null,
+  };
+  const cost = costFor(call.model, usage, undefined, startedAt)?.toFixed(6) ?? null;
+  const ids = { traceId: hex(call.trace, 32), spanId: hex(call.id, 16) };
+  const tokens = {
+    model: call.model,
+    inputTokens: call.input,
+    outputTokens: call.output,
+    costUsd: cost,
+  };
+  await insertOtelSpans(
+    PROJECT_ID,
+    [
+      {
+        ...ids,
+        ...tokens,
+        id: `00000000-0000-4000-9000-${hex(call.id, 12)}`,
+        projectId: PROJECT_ID,
+        receivedAt: startedAt,
+        parentSpanId: call.parent === undefined ? null : hex(call.parent, 16),
+        name: "chat",
+        kind: 3,
+        spanClass: "llm_call",
+        cachedTokens: call.cached ?? null,
+        attributes: {},
+        startedAt,
+        endedAt: new Date(startedAt.getTime() + 1_000),
+        durationMs: 1_000,
+        statusCode: 1,
+      },
+    ],
+    db as never,
+  );
+  await insertEventsWithMetrics(
+    PROJECT_ID,
+    [
+      {
+        event: {
+          ...ids,
+          ...tokens,
+          projectId: PROJECT_ID,
+          dedupeHash: `call-${call.id}`,
+          occurredAt: startedAt,
+          cachedTokens: call.cached ?? null,
+          cacheWriteTokens: call.written ?? null,
+        },
+        metric: {
+          inputTokens: call.input,
+          outputTokens: call.output,
+          costUsd: cost,
+          eventTime: startedAt,
+          tokensByCategory: {} as never,
+          splits: {} as never,
+          categorizerVersion: 1,
+        },
+      },
+    ],
+    db as never,
+  );
+}
+
+test("get_overview splits the spend of the same runs, and counts the calls with no price", async () => {
+  const { db } = await setupDb();
+  const read = async (range: "7d" | "30d") => {
+    const [getOverview] = overviewOperations({
+      ...defaultOverviewDeps,
+      getProject: (async () => PROJECT) as never,
+      getOrganization: async () => ORGANIZATION,
+      offeredWidgets: async () => WIDGET_CATALOG,
+      loadOverview: (input) => loadFocusedOverview({ ...input, db }),
+      now: () => NOW,
+    });
+    const { data, hint } = await getOverview.execute(
+      {
+        auth: { kind: "api-key" } as McpAuthContext,
+        projectId: PROJECT_ID,
+        organizationId: ORGANIZATION_ID,
+        logger: undefined as never,
+      },
+      { widget: "metrics", range },
+    );
+    assert.match(hint ?? "", /leaves out 1 model calls with no price/);
+    return (data as { metrics: Record<string, unknown> }).metrics as {
+      spendUsd: number;
+      unpricedCalls: number;
+      costSplit: Record<string, number | null>;
+    };
+  };
+  const near = (actual: number | null | undefined, expected: number, what: string) =>
+    assert.ok(Math.abs((actual ?? Number.NaN) - expected) < 1e-6, `${what}: ${actual}`);
+  const total = (split: Record<string, number | null>) =>
+    Object.values(split).reduce<number>((sum, part) => sum + (part ?? 0), 0);
+
+  const day = 24 * 60;
+  // On NOW: input 2, output 10, cache read 0.2, cache write 2.5 ($/Mtok). Its cache read got cheaper
+  // later, so the split must use the prices of the day of the call.
+  const sonnet = "claude-sonnet-5-5";
+  // Only a model with no price: no spend to split, and no cache reported.
+  await storeCall(db, {
+    id: 900,
+    trace: 900,
+    minutesAgo: 60,
+    model: "mystery-9",
+    input: 10,
+    output: 1,
+  });
+  const unpriced = await read("7d");
+  assert.equal(unpriced.spendUsd, 0);
+  assert.equal(unpriced.unpricedCalls, 1);
+  assert.equal(unpriced.costSplit.cacheReadCost, null, "not reported, not 0");
+  assert.equal(unpriced.costSplit.cacheWriteCost, null, "not reported, not 0");
+
+  await storeCall(db, {
+    id: 901,
+    trace: 901,
+    minutesAgo: 50,
+    model: sonnet,
+    input: 1_000_000,
+    output: 100_000,
+    cached: 600_000,
+    written: 300_000,
+  });
+  await storeCall(db, {
+    id: 902,
+    trace: 902,
+    minutesAgo: 40,
+    model: sonnet,
+    input: 500_000,
+    output: 0,
+  });
+  // A run from before the 7 days with a call inside them: the Spend stat leaves the run out.
+  await storeCall(db, {
+    id: 903,
+    trace: 903,
+    minutesAgo: 7 * day + 5,
+    model: sonnet,
+    input: 1_000_000,
+    output: 0,
+  });
+  await storeCall(db, {
+    id: 904,
+    trace: 903,
+    parent: 903,
+    minutesAgo: 7 * day - 5,
+    model: sonnet,
+    input: 1_000_000,
+    output: 0,
+  });
+
+  const week = await read("7d");
+  assert.equal(week.unpricedCalls, 1);
+  near(week.costSplit.cacheReadCost, 0.12, "cache reads");
+  near(week.costSplit.cacheWriteCost, 0.75, "cache writes");
+  near(week.costSplit.uncachedInputCost, 1.2, "uncached input");
+  near(week.costSplit.outputCost, 1, "output");
+  near(total(week.costSplit), week.spendUsd, "the parts add up to the spend");
+  const month = await read("30d");
+  near(month.spendUsd, week.spendUsd + 4, "30 days hold the older run");
+  near(total(month.costSplit), month.spendUsd, "the parts add up to the spend");
 });

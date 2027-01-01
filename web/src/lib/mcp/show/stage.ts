@@ -55,6 +55,7 @@ const PANEL_SHOWS: Record<ShownBlock["kind"], string> = {
   dashboard: "the whole dashboard",
   cards: "the Needs you cards, with their actions",
   server: "the evals of the MCP server, with what stops them",
+  spend: "the spend with what it paid for, and the calls with no price",
 };
 
 export function panelShows(blocks: ShownBlock[]): string {

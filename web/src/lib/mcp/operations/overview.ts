@@ -5,6 +5,7 @@ import { createDrizzleCardStore } from "@/lib/agents/cards/store";
 import { memberSetupCard } from "@/lib/agents/cards/wiring";
 import { GRID_COLUMNS } from "@/lib/console/grid/layout";
 import { projectRoot } from "@/lib/console/navigation";
+import { type CostSplit, roundCostSplit } from "@/lib/ingest/cost-split";
 import { isProjectBound, type McpAuthContext, membershipFor } from "@/lib/mcp/auth";
 import { invalidParams, McpOperationError, notFound } from "@/lib/mcp/errors";
 import {
@@ -110,7 +111,7 @@ type WidgetData = (data: FocusedOverviewData, words: boolean) => unknown;
 
 /** What an agent reads of each widget: the same numbers as the page. Null when it is removed. */
 export const WIDGET_DATA: Readonly<Record<OverviewWidgetId, WidgetData>> = {
-  metrics: ({ metrics }) => metrics && metricsView(metrics),
+  metrics: ({ metrics, costSplit }) => metrics && metricsView(metrics, costSplit ?? null),
   topology: ({ topology }) => topology && topologyView(topology),
   health: ({ health }) => health && healthView(health),
   attention: ({ attention, root }, words) => attention && attentionView(attention, root, words),
@@ -206,6 +207,7 @@ export function overviewOperations(
           content,
         );
         const tracker = new TruncationTracker();
+        const spend = spendHint(data);
         if (alone) {
           const [{ id }] = alone;
           return {
@@ -218,9 +220,16 @@ export function overviewOperations(
               ...withheldMarker(words),
             },
             truncated: tracker.value,
+            ...(spend ? { hint: spend } : {}),
           };
         }
         const removed = layout.filter((placed) => placed.removed).map(({ id }) => id);
+        const hints = [
+          removed.length > 0
+            ? `These widgets are removed and have no data: ${removed.join(", ")}. Call get_overview with widget to read one. Call change_overview_layout with change "add" to add one again.`
+            : null,
+          spend,
+        ].filter((hint): hint is string => hint !== null);
         return {
           data: {
             ...pageData(data, words),
@@ -240,11 +249,7 @@ export function overviewOperations(
             ...withheldMarker(words),
           },
           truncated: tracker.value,
-          ...(removed.length > 0
-            ? {
-                hint: `These widgets are removed and have no data: ${removed.join(", ")}. Call get_overview with widget to read one. Call change_overview_layout with change "add" to add one again.`,
-              }
-            : {}),
+          ...(hints.length > 0 ? { hint: hints.join(" ") } : {}),
         };
       },
     }),
@@ -511,6 +516,7 @@ async function load(
     content,
     window: range === "30d" ? 30 : 7,
     layout,
+    costSplit: true,
     now: deps.now(),
   });
 }
@@ -711,7 +717,14 @@ function dashboardWidgetsView(data: FocusedOverviewData, tracker: TruncationTrac
   });
 }
 
-function metricsView(metrics: MetricsData | "failed") {
+/** Said only when the spend leaves calls out: spendUsd alone would read as the whole of it. */
+function spendHint({ metrics }: FocusedOverviewData): string | null {
+  const calls = metrics && metrics !== "failed" ? (metrics.traces.unpricedCalls ?? 0) : 0;
+  if (calls === 0) return null;
+  return `metrics.spendUsd leaves out ${calls} model calls with no price. An admin sets a model's price in Settings › Model pricing.`;
+}
+
+function metricsView(metrics: MetricsData | "failed", costSplit: CostSplit | "failed" | null) {
   if (metrics === "failed") return { failed: true };
   const numbers = ({
     count,
@@ -719,15 +732,20 @@ function metricsView(metrics: MetricsData | "failed") {
     errorRate,
     p50DurationMs,
     costUsd,
+    unpricedCalls = 0,
   }: typeof metrics.traces) => ({
     runs: count,
     failedRuns: errorCount,
     failedShare: round(errorRate),
     medianDurationMs: p50DurationMs === null ? null : round(p50DurationMs, 2),
     spendUsd: costUsd,
+    // Above 0, spendUsd leaves these calls out: their model has no price.
+    unpricedCalls,
   });
   return {
     ...numbers(metrics.traces),
+    // Adds up to spendUsd; a null cache cost was not reported.
+    costSplit: costSplit === "failed" ? { failed: true } : costSplit && roundCostSplit(costSplit),
     previous: metrics.previous ? numbers(metrics.previous) : null,
     sdk: metrics.sdk ? { current: metrics.sdk.current, previous: metrics.sdk.previous } : null,
     href: `${metrics.root}/traces?range=${metrics.rangeParam}`,

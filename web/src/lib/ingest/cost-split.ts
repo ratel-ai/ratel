@@ -44,6 +44,15 @@ export type CostSplitGroup = {
   tokenlessCostUsd?: number;
 };
 
+/** The split of no priced call: nothing reported, nothing to place. */
+export const NO_COST_SPLIT: CostSplit = {
+  cacheReadCost: null,
+  cacheWriteCost: null,
+  uncachedInputCost: 0,
+  outputCost: 0,
+  unsplitCost: 0,
+};
+
 type CostSplitDb = Pick<ReturnType<typeof getDb>, "select">;
 
 /**
@@ -88,6 +97,28 @@ export function addCostSplits(a: CostSplit, b: CostSplit): CostSplit {
     uncachedInputCost: a.uncachedInputCost + b.uncachedInputCost,
     outputCost: a.outputCost + b.outputCost,
     unsplitCost: a.unsplitCost + b.unsplitCost,
+  };
+}
+
+/** The split of several groups together, each at the prices of its own UTC day (YYYY-MM-DD). */
+export function splitCosts(
+  groups: readonly (CostSplitGroup & { day: string })[],
+  book: PriceBook,
+): CostSplit {
+  return groups
+    .map(({ day, ...group }) => splitCost(group, book, new Date(day)))
+    .reduce(addCostSplits, NO_COST_SPLIT);
+}
+
+/** A split at the stored cost precision (6 places); a null cache figure stays null. */
+export function roundCostSplit(split: CostSplit): CostSplit {
+  const at6 = (usd: number) => Math.round(usd * 1e6) / 1e6;
+  return {
+    cacheReadCost: split.cacheReadCost === null ? null : at6(split.cacheReadCost),
+    cacheWriteCost: split.cacheWriteCost === null ? null : at6(split.cacheWriteCost),
+    uncachedInputCost: at6(split.uncachedInputCost),
+    outputCost: at6(split.outputCost),
+    unsplitCost: at6(split.unsplitCost),
   };
 }
 
