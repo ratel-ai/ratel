@@ -188,6 +188,15 @@ test("no copy of an error's text holds a key, whichever field the sender used", 
     "exception.type",
     "exception.message",
     "exception.stacktrace",
+    "error",
+    "error_class",
+    "error_message",
+    "error.stack",
+    "errorMessage",
+    "exception",
+    "exception.cause",
+    "llm.error",
+    "otel.status_description",
   ]) {
     places[`span attribute ${name}`] = { attributes: { [name]: text } };
   }
@@ -216,6 +225,21 @@ test("a large error text does not hold the process", async () => {
     assert.ok(took < 5_000, `${took} ms`);
     assert.equal(h.spanRows.length, 1);
   }
+});
+
+test("a value with symbols after the word token is not stored", async () => {
+  for (const said of ["Unauthorized token", "unknown token", "Unexpected token", "Invalid token"]) {
+    const { h, deps } = harness();
+    await persist(deps, [failed(`${said}: aB#9xK2mQ7pLz4wVb8`)]);
+    assert.doesNotMatch(JSON.stringify([h.spanRows, h.traceEvents]), /aB#9xK2/, said);
+  }
+});
+
+test("a large error text that is mostly keys keeps its words", async () => {
+  const key = fake("sk-", "ant-", "api03-", A(93, "k"));
+  const { h, deps } = harness();
+  await persist(deps, [failed(`refused ${`${key} `.repeat(500)}`)]);
+  assert.match(h.spanRows[0].statusMessage ?? "", /^refused \[API_KEY\] \[API_KEY\]/);
 });
 
 test("a key that the read limit of a large error text cuts in two is not stored", async () => {
@@ -248,6 +272,7 @@ test("the text of an error without a key is stored as sent", async () => {
     "Unknown token: <|endoftext|> is not in the vocabulary",
     "Invalid Token req_011CQx7hYf2vQp9sK3mZ8aLd",
     "Missing credentials: src/auth.ts:12",
+    "Could not load credentials: InvalidCredentialsError",
     '{"token":"identifier","line":12}',
     '{"api_key":"required","detail":"set the header"}',
   ]) {

@@ -28,17 +28,9 @@ export interface RawViewPolicy {
 
 export const REDACTED = "[REDACTED]";
 
-/** Keys whose text says what went wrong: content, and often with the key that was refused in it. */
-export const ERROR_TEXT_KEYS: ReadonlySet<string> = new Set([
-  "error.type",
-  "error_type",
-  "error.code",
-  "error.message",
-  "exception.type",
-  "exception.message",
-  "exception.stacktrace",
-]);
-
+/** Keys whose text says what went wrong, under any vendor's name: `error.message`, `error_class`. */
+const ERROR_TEXT_KEY =
+  /(?:^|[._])(?:errors?|exception)(?:[._]|$)|^otel\.status_(?:description|message)$/;
 /** What an error is, not what it says. */
 const ERROR_KIND_KEYS: ReadonlySet<string> = new Set([
   "error.type",
@@ -90,11 +82,13 @@ export function redactAttributes(
   attributes: AttrMap,
   policy: RawViewPolicy,
   nested = false,
+  /** The error key that holds these attributes: each text in them is its text. */
+  errorKey?: string,
 ): AttrMap {
   const out: AttrMap = {};
   for (const [key, value] of Object.entries(attributes)) {
     if (!nested && !policy.readContent && !isContentFreeKey(key)) continue;
-    out[key] = isCredentialKey(key) ? REDACTED : redactValue(key, value, policy);
+    out[key] = isCredentialKey(key) ? REDACTED : redactValue(errorKey ?? key, value, policy);
   }
   return out;
 }
@@ -111,6 +105,7 @@ export function redactKeyValues(
   values: RawKeyValue[] | undefined,
   policy: RawViewPolicy,
   nested = false,
+  errorKey?: string,
 ): RawKeyValue[] | undefined {
   if (!values) return values;
   return values.flatMap((entry) => {
@@ -118,7 +113,7 @@ export function redactKeyValues(
     if (!nested && !policy.readContent && !isContentFreeKey(key)) return [];
     const value = isCredentialKey(key)
       ? { stringValue: REDACTED }
-      : redactAnyValue(key, entry.value, policy);
+      : redactAnyValue(errorKey ?? key, entry.value, policy);
     return [{ ...entry, value }];
   });
 }
@@ -137,11 +132,15 @@ export function redactErrorText(text: string): string {
   return redactText(maskCredentials(text));
 }
 
+/** A key whose text is the words of an error. */
+export function isErrorTextKey(key: string): boolean {
+  return ERROR_TEXT_KEY.test(key.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase());
+}
+
 function isContentFreeKey(key: string): boolean {
+  if (isErrorTextKey(key)) return ERROR_KIND_KEYS.has(key);
   return (
-    isContentFreeAttributeKey(key) ||
-    ERROR_KIND_KEYS.has(key) ||
-    CONTENT_FREE_PREFIXES.some((prefix) => key.startsWith(prefix))
+    isContentFreeAttributeKey(key) || CONTENT_FREE_PREFIXES.some((prefix) => key.startsWith(prefix))
   );
 }
 
@@ -155,7 +154,8 @@ export function isCredentialKey(key: string): boolean {
 function redactValue(key: string, value: AttrValue, policy: RawViewPolicy): AttrValue {
   if (typeof value === "string") return redactKeyText(key, value);
   if (Array.isArray(value)) return value.map((item) => redactValue(key, item, policy));
-  if (value && typeof value === "object") return redactAttributes(value, policy, true);
+  if (value && typeof value === "object")
+    return redactAttributes(value, policy, true, isErrorTextKey(key) ? key : undefined);
   return value;
 }
 
@@ -174,13 +174,17 @@ function redactAnyValue(
       },
     };
   }
-  if (value.kvlistValue)
-    return { kvlistValue: { values: redactKeyValues(value.kvlistValue.values, policy, true) } };
+  if (value.kvlistValue) {
+    const errorKey = isErrorTextKey(key) ? key : undefined;
+    return {
+      kvlistValue: { values: redactKeyValues(value.kvlistValue.values, policy, true, errorKey) },
+    };
+  }
   return value;
 }
 
 function redactKeyText(key: string, text: string): string {
-  return ERROR_TEXT_KEYS.has(key) ? redactErrorText(text) : redactUrlText(key, text);
+  return isErrorTextKey(key) ? redactErrorText(text) : redactUrlText(key, text);
 }
 
 /** Credential query params and URL passwords in a URL, a path with a query, or a bare query (`url.query`). */

@@ -30,8 +30,12 @@ export function maskCredentials(text: string): string {
 
 const BEFORE = 64;
 /** A parser names the token it did not expect: `Unexpected token: 'myFunction'`. */
-const PARSER_TOKEN = /\b(?:un\w+|illegal|expected)\s+token["']?\s*[:=]\s*["']?$/i;
-const KEY_SHAPED = /^(?=.*\d|.{20})[\w.+/=~-]{8,}$/;
+const PARSER_TOKEN =
+  /\b(?:unexpected|unknown|unrecogni[sz]ed|unterminated|illegal|expected)\s+token["']?\s*[:=]\s*["']?$/i;
+/** `myFunction`, `Name(foo)`, `<|endoftext|>`: short, with no digit. */
+const PARSED = /^(?:[A-Za-z_]{1,19}(?:\([^\d\s)]{0,19}\)?)?|<\|[a-z_]{1,19}\|>)$/;
+/** `Could not load credentials: InvalidCredentialsError`. */
+const ERROR_NAME = /^[A-Za-z]{1,60}(?:Error|Exception):?$/;
 /** `{"token":"identifier"}`, `{"api_key":"required"}`. */
 const WORDS = /^(?=.{1,19}$)[a-z]+(?:[ _-][a-z]+)*$/;
 /** `Missing credentials: src/auth.ts:12`. */
@@ -46,6 +50,8 @@ function isUsualErrorText({ rule, start, end }: PiiFinding, text: string): boole
   if (rule === "BEARER") return REQUEST_ID.test(value);
   if (rule !== "ASSIGNMENT") return false;
   const before = text.slice(Math.max(0, start - BEFORE), start);
-  if (PARSER_TOKEN.test(before)) return !KEY_SHAPED.test(value);
-  return !PASSWORD_NAME.test(before) && (WORDS.test(value) || FILE_PATH.test(value));
+  if (PARSER_TOKEN.test(before)) return PARSED.test(value);
+  return (
+    !PASSWORD_NAME.test(before) && [WORDS, FILE_PATH, ERROR_NAME].some((usual) => usual.test(value))
+  );
 }
