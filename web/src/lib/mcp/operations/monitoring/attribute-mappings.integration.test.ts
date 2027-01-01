@@ -920,7 +920,12 @@ test("a set is stored when the check of the stored traces fails, and says so", a
   const result = await dispatchOperation(
     "change_attribute_mapping",
     { projectId: PROJECT, concept: "session", action: "set", keys: [KEY] },
-    { registry, auth: personAuth(), projectOwner: async () => ({ organizationId: ORG }) },
+    {
+      contentOptIn: async () => true,
+      registry,
+      auth: personAuth(),
+      projectOwner: async () => ({ organizationId: ORG }),
+    },
   );
   t.mock.restoreAll();
   assert.ok(result.ok, JSON.stringify(result));

@@ -64,6 +64,7 @@ const runEval = defineOperation({
   description: "Run an eval.",
   scope: "project",
   mutates: true,
+  contentAccess: "none",
   apiKeyScope: "evals:write",
   params: z.object({ projectId: z.string().optional(), name: z.string() }),
   async execute(_ctx, params) {

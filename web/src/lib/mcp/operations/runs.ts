@@ -64,6 +64,7 @@ import {
   type TraceWindow,
 } from "@/lib/synthesis/traces/queries";
 import { conversationMessages } from "@/lib/synthesis/traces/v2/conversation";
+import { spanErrorDetail } from "@/lib/synthesis/traces/v2/error-detail";
 import { logPresentation, salientAttributes } from "@/lib/synthesis/traces/v2/logs";
 import { buildRunSummary, MAX_SUMMARY_STEPS } from "@/lib/synthesis/traces/v2/run-summary";
 import {
@@ -493,13 +494,13 @@ function spanToolName(span: Pick<OtelSpan, "name" | "spanClass" | "attributes">)
  * What the step inspector shows beside the timeline, minus payloads: the kind
  * of step, its model or tool, cost, the error type when it failed, and the
  * search it ran. Fields that do not apply are omitted rather than sent as null,
- * and the search's text only when the caller may read captured text.
+ * and the search's text only when the caller may read captured text. A failure's
+ * message and stack trace are get_span's (`errorText`): a trace has many rows.
  */
 export function spanFacts(span: OtelSpan, tracker: TruncationTracker, content: boolean) {
-  const failed = span.statusCode === 2;
   const tool = spanToolName(span);
   const cost = toNumber(span.costUsd);
-  const errorType = failed ? stringAttribute(span.attributes, "error.type") : null;
+  const errorType = spanErrorDetail(span)?.type;
   return {
     step: stepKind(span),
     ...(span.model ? { model: span.model } : {}),
@@ -510,6 +511,17 @@ export function spanFacts(span: OtelSpan, tracker: TruncationTracker, content: b
       ? { searchQuery: tracker.text(span.searchQuery, STEP_TITLE_CHARS) }
       : {}),
     ...(span.searchHitCount !== null ? { searchHitCount: span.searchHitCount } : {}),
+  };
+}
+
+/** What a failed span's error said, previewed; nothing without content access. */
+function errorText(span: OtelSpan, tracker: TruncationTracker, content: boolean) {
+  const error = content ? spanErrorDetail(span) : null;
+  return {
+    ...(error?.message ? { errorMessage: tracker.text(error.message, TOOL_PAYLOAD_CHARS) } : {}),
+    ...(error?.stacktrace
+      ? { errorStacktrace: tracker.text(error.stacktrace, TOOL_PAYLOAD_CHARS) }
+      : {}),
   };
 }
 
@@ -560,6 +572,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       keywords: ["run", "what happened", "conversation", "steps", "ask", "answer", "run summary"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         traceId: traceIdParam,
@@ -639,7 +652,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       domain: "observability",
       title: "Get span",
       description:
-        "One span in full, as the step inspector and Details tab show it: identity, timing, status, model, tokens, cost, search query and hits, error type, tool arguments and result, and its attributes and experiment attributes, each value previewed. Use get_trace to find span ids.",
+        "One span in full, as the step inspector and Details tab show it: identity, timing, status, model, tokens, cost, search query and hits, error type, message and stack trace, tool arguments and result, and its attributes and experiment attributes, each value previewed. Use get_trace to find span ids.",
       keywords: [
         "span",
         "attributes",
@@ -650,6 +663,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         traceId: traceIdParam,
@@ -691,7 +705,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
         );
         const attributeTotal = content ? attributes.total : Object.keys(span.attributes).length;
         const experimentAttributes = previewAttributes(
-          experimentAttributesFor(span.experimentAttrs, content),
+          experimentAttributesFor(span.experimentAttrs, content, ctx.auth),
           { cap: SPAN_ATTRIBUTE_CAP, chars: ATTRIBUTE_VALUE_CHARS },
           tracker,
         );
@@ -709,6 +723,13 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
             ),
             kind: formatSpanKind(span.kind),
             status: formatSpanStatus(span.statusCode),
+            ...(content
+              ? {
+                  statusMessage: span.statusMessage
+                    ? tracker.text(span.statusMessage, TOOL_PAYLOAD_CHARS)
+                    : null,
+                }
+              : {}),
             startedAt: span.startedAt.toISOString(),
             durationMs: round(span.durationMs, 1),
             operationName: span.operationName,
@@ -720,6 +741,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
             cachedTokens: span.cachedTokens,
             reasoningTokens: span.reasoningTokens,
             ...spanFacts(span, tracker, content),
+            ...errorText(span, tracker, content),
             ...(span.searchTarget ? { searchTarget: span.searchTarget } : {}),
             experimentName: span.experimentName,
             experimentArm: span.experimentArm,
@@ -761,6 +783,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         traceId: traceIdParam,
@@ -853,6 +876,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       keywords: ["spans", "slowest calls", "every model call", "tool calls", "span list"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         ...windowParams,
@@ -931,6 +955,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       keywords: ["logs", "events", "sdk logs", "experiment records", "otel logs"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         ...windowParams,
@@ -985,7 +1010,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
               ).attributes
             : null,
           experimentAttributes: previewAttributes(
-            experimentAttributesFor(log.experimentAttrs, content),
+            experimentAttributesFor(log.experimentAttrs, content, ctx.auth),
             { cap: LOG_ATTRIBUTE_CAP, chars: LOG_VALUE_CHARS },
             tracker,
           ).attributes,
@@ -1021,6 +1046,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       keywords: ["compare", "diff", "side by side", "two runs", "a vs b"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         traceIdA: traceIdParam,
@@ -1080,6 +1106,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         traceId: traceIdParam,
@@ -1116,7 +1143,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
                 experimentArm: event.experimentArm,
                 experimentRole: event.experimentRole,
                 attributes: salientAttributes(
-                  experimentAttributesFor(event.experimentAttrs, content),
+                  experimentAttributesFor(event.experimentAttrs, content, ctx.auth),
                   RANKING_ATTRIBUTE_CAP,
                 ).map((attribute) => ({
                   key: attribute.key,
@@ -1146,6 +1173,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       keywords: ["turn", "one turn", "calls", "search then invoke", "session", "turn detail"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         turnId: z.string().min(1).max(64).describe("The turn id (a UUID)."),
@@ -1243,7 +1271,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
                     tookMs: call.tookMs,
                     offeredRank: call.offeredRank,
                     errorMessage:
-                      call.errorMessage === null
+                      call.errorMessage === null || (!content && ctx.auth.kind === "api-key")
                         ? null
                         : tracker.text(call.errorMessage, ATTRIBUTE_VALUE_CHARS),
                     traceId: call.traceId,
@@ -1276,6 +1304,7 @@ export function runsOperations(deps: RunsOperationDeps = defaultRunsDeps): McpOp
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         ...windowParams,
@@ -1395,7 +1424,7 @@ function spanEventsAndLinks(
           events: tracker.take(capRows(events, SPAN_EVENT_CAP)).map((event) => ({
             name: event.name,
             at: new Date(event.timeUnixMs).toISOString(),
-            attributes: content ? event.attributes : null,
+            attributes: content ? previewException(event, tracker) : null,
           })),
         }
       : {}),
@@ -1409,4 +1438,18 @@ function spanEventsAndLinks(
         }
       : {}),
   };
+}
+
+/** An event's attributes, with the message and the stack trace of an exception previewed. */
+function previewException(
+  event: { name: string; attributes: Readonly<Record<string, unknown>> },
+  tracker: TruncationTracker,
+): Readonly<Record<string, unknown>> {
+  if (event.name !== "exception") return event.attributes;
+  return Object.fromEntries(
+    Object.entries(event.attributes).map(([key, value]) => [
+      key,
+      typeof value === "string" ? tracker.text(value, TOOL_PAYLOAD_CHARS) : value,
+    ]),
+  );
 }

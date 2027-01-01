@@ -117,6 +117,7 @@ export function toolExplorerOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         scope: scopeParam.describe(
@@ -189,6 +190,7 @@ export function toolExplorerOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         scope: scopeParam,
@@ -255,6 +257,7 @@ export function toolExplorerOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         scope: scopeParam,

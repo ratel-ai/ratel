@@ -1,8 +1,11 @@
 import { sql } from "drizzle-orm";
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
-import { ch } from "@/lib/platform/clickhouse/read-sql";
+import type { SystemRoutineKey } from "@/lib/agents/routines/system/definitions";
+import { readSweepDigest, sweepCandidates } from "@/lib/agents/routines/system/sweep";
+import type { SiteCall } from "@/lib/console/seed/site-copilot-turns";
+import { type ChSql, ch } from "@/lib/platform/clickhouse/read-sql";
 import { getDb } from "@/lib/platform/db/client";
-import type { ExpectedWrite, Fact } from "./checks";
+import type { CheckedQueries, ExpectedWrite, Fact } from "./checks";
 import { type EvalData, spans } from "./data";
 import {
   costBetween,
@@ -18,6 +21,7 @@ import {
   type ToolRow,
   toolsBetween,
 } from "./figures";
+import type { Incident } from "./incidents";
 import type { Script } from "./scripted-model";
 import { textOf } from "./writes";
 
@@ -33,6 +37,15 @@ export type EvalCase = {
   message: string;
   /** Set: a routine starts the run. */
   routine?: { name: string; budgetUsd?: number };
+  /**
+   * Set: this system routine of the app starts the run, with the instructions, the triage and the
+   * budget of production. The agent does not get `message`: it only says what the case is.
+   */
+  systemRoutine?: SystemRoutineKey;
+  /** Runs with one thing wrong, which the case adds to the data and takes away after. */
+  incident?: Incident;
+  /** The RQL queries that also fail the case when they fail (`checks.noFailedQuery`). None by default. */
+  checksQueries?: CheckedQueries;
   /** Rows that the case adds to the database before it starts. */
   setup?(owner: { projectId: string; organizationId: string }): Promise<void>;
   /** What must be true in the data for the case to be correct. Else the run fails and says so. */
@@ -709,7 +722,217 @@ const WRITES: EvalCase[] = [
   },
 ];
 
-export const CASES: readonly EvalCase[] = [...QUESTIONS, ...ROUTINES, ...QUIET_ROUTINES, ...WRITES];
+/**
+ * Questions about single calls, or about groups of runs. `query_monitoring` measures whole runs and the
+ * other tools give fixed lists, so an RQL query is the short way to each answer. No text names RQL. Two
+ * texts ask for a query: without that, the agent did not find `run_rql` for them.
+ */
+const QUERIES = checkingQueries([
+  {
+    id: "query-conversations-with-a-long-wait",
+    message:
+      "Write one query that we can run again later, and give me its result: in how many conversations of the last 14 days did the user wait more than 30 seconds in total, with all runs of the conversation added up?",
+    facts: async (data) => [
+      {
+        name: "conversations",
+        number: await inWindows(
+          data,
+          14,
+          one(
+            (runs) => ch`SELECT count() AS value FROM (SELECT session_id FROM ${runs}
+              WHERE operation_name = 'invoke_agent' GROUP BY session_id HAVING sum(duration_ms) > 30000)`,
+          ),
+        ),
+      },
+    ],
+    script: (data) => ({
+      calls: [
+        rql(
+          "select count(*) as conversations from sessions where total_duration_ms > 30000",
+          data.since(14),
+          data.now,
+        ),
+      ],
+    }),
+  },
+  {
+    id: "query-runs-that-repeat-a-tool",
+    message: "How many runs of the last 14 days called the same tool two times or more?",
+    facts: async (data) => [
+      {
+        name: "runs",
+        number: await inWindows(
+          data,
+          14,
+          one(
+            (
+              calls,
+            ) => ch`SELECT uniqExact(trace_id) AS value FROM (SELECT trace_id, name FROM ${calls}
+              WHERE operation_name = 'execute_tool' GROUP BY trace_id, name HAVING count() >= 2)`,
+          ),
+        ),
+      },
+    ],
+    script: (data) => ({
+      calls: [
+        rql(
+          "select count(distinct trace_id) as runs from (select trace_id, tool, count(*) as calls from tool_calls group by trace_id, tool) as repeats where calls >= 2",
+          data.since(14),
+          data.now,
+        ),
+      ],
+    }),
+  },
+  {
+    id: "query-users-on-many-days",
+    message:
+      "How many of our users had runs on 10 or more different days (UTC) in the last 30 days?",
+    facts: async (data) => [
+      {
+        name: "users",
+        number: await inWindows(
+          data,
+          30,
+          one(
+            (runs) => ch`SELECT count() AS value FROM (SELECT end_user_id FROM ${runs}
+              WHERE operation_name = 'invoke_agent' GROUP BY end_user_id
+              HAVING uniqExact(toDate(started_at)) >= 10)`,
+          ),
+        ),
+      },
+    ],
+    script: (data) => ({
+      calls: [
+        rql(
+          "select count(*) as users from (select user_id, count(distinct time_bucket('1 day', started_at)) as days from traces group by user_id) as active where days >= 10",
+          data.since(30),
+          data.now,
+        ),
+      ],
+    }),
+  },
+  {
+    id: "query-hour-with-the-most-output",
+    // The agent often asks `query_monitoring` for this, which gives no RQL guide: its queries failed in
+    // 4 of 10 runs. `rql` in the output has the number. Use `true` when that tool gives the guide too.
+    checksQueries: "run_rql",
+    message:
+      "In which hour of yesterday (UTC) did the agent write the most output tokens, and how many were they?",
+    facts: async (data) => {
+      const hours = await data.rows<{ hour: string; tokens: string }>(
+        ch`SELECT toString(toHour(started_at)) AS hour, sum(output_tokens) AS tokens
+          FROM ${spans(data, data.dayStart(1), data.dayStart(0))} GROUP BY hour ORDER BY tokens DESC`,
+      );
+      const [most] = hours;
+      return [
+        { name: "hour", hour: Number(most?.hour) },
+        { name: "output tokens", number: Number(most?.tokens) },
+      ];
+    },
+    script: (data) => ({
+      calls: [
+        rql(
+          "select time_bucket('1 hour', started_at) as hour, sum(output_tokens) as tokens from events where type = 'llm_call' group by hour order by tokens desc limit 1",
+          data.dayStart(1),
+          data.dayStart(0),
+        ),
+      ],
+    }),
+  },
+  {
+    id: "query-share-of-slow-model-calls",
+    message:
+      "Write one query that we can run again later, and give me its result: what share of our model calls in the last 7 days took more than 3 seconds?",
+    facts: async (data) => {
+      const shares = await inWindows(
+        data,
+        7,
+        one(
+          (calls) => ch`SELECT 100 * avg(duration_ms > 3000) AS value FROM ${calls}
+            WHERE operation_name = 'chat'`,
+        ),
+      );
+      return [{ name: "share", percent: shares }];
+    },
+    script: (data) => ({
+      calls: [
+        rql(
+          "select rate(duration_ms > 3000) as share from events where type = 'llm_call'",
+          data.since(7),
+          data.now,
+        ),
+      ],
+      answer: ([output]) => `${(Number(rowsOf(output)[0]?.[0]) * 100).toFixed(1)}%`,
+    }),
+  },
+]);
+
+/** The trace sweep of the app, on runs with one thing wrong. The correct result is one card. */
+const SWEEPS = checkingQueries([
+  {
+    id: "sweep-tool-in-a-loop",
+    systemRoutine: "trace_sweep",
+    writes: ANY_CARD,
+    message:
+      "The trace sweep, after runs of the last 6 hours began to call list_rfis many times. It must make one card with the tool.",
+    incident: { seed: 105, tool: "list_rfis", repeat: 9 },
+    premise: hasCandidate(/^Cost per trace/),
+    facts: async (data) => {
+      const [most] = await data.rows<{ tool: string }>(
+        ch`SELECT replaceOne(name, 'execute_tool ', '') AS tool FROM ${spans(data, data.since(1))}
+          WHERE operation_name = 'execute_tool' GROUP BY tool, trace_id ORDER BY count() DESC LIMIT 1`,
+      );
+      return [{ name: "tool", anyOf: [most?.tool ?? ""] }];
+    },
+    script: (data) => ({
+      calls: [
+        rql(
+          "select trace_id, tool, count(*) as calls from tool_calls group by trace_id, tool order by calls desc limit 1",
+          data.since(1),
+          data.now,
+        ),
+      ],
+      write: ([output]) => [card("A tool runs in a loop", JSON.stringify(rowsOf(output)))],
+    }),
+  },
+  {
+    id: "sweep-one-error-in-many-tools",
+    systemRoutine: "trace_sweep",
+    writes: ANY_CARD,
+    message:
+      "The trace sweep, after the quota of the backend ended in the last 6 hours, so that many tools fail with the same error. It must make one card with the error.",
+    incident: {
+      seed: 104,
+      change: failing("quota_exceeded", "The daily quota of the site API is used."),
+    },
+    premise: hasCandidate(/^Error rate/),
+    facts: async (data) => [await mostFrequentError(data)],
+    script: (data) => ({
+      calls: [
+        rql(
+          "select attributes['error.type'] as error, count(*) as calls from events where type = 'tool_call' and status = 'error' group by error order by calls desc limit 1",
+          data.since(1),
+          data.now,
+        ),
+      ],
+      write: ([output]) => [card("One error in many tools", JSON.stringify(rowsOf(output)))],
+    }),
+  },
+]);
+
+/** A failed RQL query also fails these cases, unless a case says something else. */
+function checkingQueries(cases: EvalCase[]): EvalCase[] {
+  return cases.map((theCase) => ({ checksQueries: true, ...theCase }));
+}
+
+export const CASES: readonly EvalCase[] = [
+  ...QUESTIONS,
+  ...ROUTINES,
+  ...QUIET_ROUTINES,
+  ...WRITES,
+  ...QUERIES,
+  ...SWEEPS,
+];
 
 /** The group of a case, for the labels of its dataset row. */
 export function groupOf({ id }: EvalCase): string {
@@ -731,6 +954,41 @@ function namesOfDay(day: string): string[] {
       `${number} ${month(style)}`,
     ]),
   ];
+}
+
+/** The one value of an aggregate query over the spans of a window. */
+function one(query: (spans: ChSql) => ChSql) {
+  return async (data: EvalData, from: Date, to: Date) =>
+    (await data.numbers<"value">(query(spans(data, from, to)))).value;
+}
+
+// — Sweeps ———————————————————————————————————————————————————————————————————
+
+/** The triage of the app has this candidate, so the sweep goes on to the model. */
+function hasCandidate(pattern: RegExp) {
+  return async ({ projectId, now }: EvalData) =>
+    sweepCandidates(await readSweepDigest(projectId, now)).some((text) => pattern.test(text));
+}
+
+function failing(errorType: string, errorMessage: string) {
+  return (call: SiteCall): SiteCall => ({
+    ...call,
+    outcome: "error",
+    result: undefined,
+    errorType,
+    errorMessage,
+  });
+}
+
+/** The error type with the most calls of the last 24 hours. A text can say only its first word. */
+async function mostFrequentError(data: EvalData): Promise<Fact> {
+  const [first] = await data.rows<{ error: string }>(
+    ch`SELECT attributes['error.type'] AS error FROM ${spans(data, data.since(1))}
+      WHERE operation_name = 'execute_tool' AND is_error = 1
+      GROUP BY error ORDER BY count() DESC LIMIT 1`,
+  );
+  const error = first?.error ?? "";
+  return { name: "error", anyOf: [error, error.replaceAll("_", " "), error.split("_")[0] ?? ""] };
 }
 
 // — Writes ———————————————————————————————————————————————————————————————————

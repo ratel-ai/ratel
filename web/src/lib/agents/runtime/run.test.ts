@@ -37,6 +37,7 @@ const listTraces = defineOperation({
   description: "List the project's traces, with errors.",
   scope: "project",
   mutates: false,
+  contentAccess: "none",
   params: z.object({ status: z.string().optional() }),
   async execute() {
     return { data: [{ id: "t1", status: "error" }] };
@@ -50,6 +51,7 @@ const deleteAlert = defineOperation({
   description: "Delete an alert rule.",
   scope: "project",
   mutates: true,
+  contentAccess: "none",
   params: z.object({ alertId: z.string() }),
   async execute() {
     return { data: { deleted: true } };

@@ -65,6 +65,7 @@ export function mcpServersOperations(
       keywords: ["mcp servers", "model context protocol servers", "servers my agents call"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, ...windowParams, environment: environmentParam }),
       async execute(ctx, params) {
         const window = resolveWindow(params, WINDOW_PRESETS.entities, deps.now());
@@ -104,6 +105,7 @@ export function mcpServersOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         server: z

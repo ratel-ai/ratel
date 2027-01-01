@@ -94,7 +94,7 @@ test("draft_widgets spends the model budget and stores the ask, so it needs mcp:
   const allowed = await m.call(
     "draft_widgets",
     { words: "errors by model" },
-    { ...KEY_AUTH, scopes: ["mcp:read", "mcp:write"] },
+    { ...KEY_AUTH, scopes: ["mcp:read", "mcp:write", "content:read"] },
   );
   assert.equal(allowed.ok, true);
 });

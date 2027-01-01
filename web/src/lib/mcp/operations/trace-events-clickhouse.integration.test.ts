@@ -131,6 +131,7 @@ async function dispatch(
   params: Record<string, unknown>,
 ): Promise<unknown> {
   const result = await dispatchOperation(id, params, {
+    contentOptIn: async () => true,
     registry: buildRegistry(operations),
     auth,
     logger: quiet,

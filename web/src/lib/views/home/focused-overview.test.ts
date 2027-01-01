@@ -136,6 +136,7 @@ const load = (
   rest: Partial<Parameters<typeof loadFocusedOverview>[0]> = {},
 ) =>
   loadFocusedOverview({
+    content: "allowed",
     project: PROJECT,
     organization: ORGANIZATION,
     window: 7,

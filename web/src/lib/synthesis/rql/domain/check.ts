@@ -10,6 +10,12 @@ import type {
   UnaryOp,
 } from "./ast";
 import { RQL_FUNCTIONS, RQL_TABLES, type RqlTable, type RqlType, rqlTable } from "./catalog";
+import {
+  columnCorrection,
+  syntaxCorrection,
+  timeBucketCall,
+  timeFunctionCorrection,
+} from "./corrections";
 import { fail, nearestName, RqlCompileError } from "./errors";
 import { RQL_LIMITS } from "./limits";
 import { customAttributeRefusal, propertyRefusal, type RqlPropertyCheck } from "./properties";
@@ -152,11 +158,11 @@ const TIMESTAMP =
 const CONDITIONAL_FIX =
   "Use count_if(condition) for a number of rows, or rate(condition) for a share of rows.";
 
-/** The Postgres functions an agent reaches for, and the RQL that does the same. */
+/**
+ * The Postgres and ClickHouse functions an agent reaches for, and the RQL that does the same. The
+ * time functions are in `corrections.ts`.
+ */
 const POSTGRES_FUNCTIONS: Readonly<Record<string, string>> = {
-  date_trunc: "Use time_bucket('1 hour', started_at).",
-  date_bin: "Use time_bucket('1 hour', started_at).",
-  to_char: "Use time_bucket('1 day', started_at).",
   percentile_cont: "Use percentile(x, 0.95) or p95(x).",
   percentile_disc: "Use percentile(x, 0.95) or p95(x).",
   now: "The window bounds the time. Filter inside it with a literal like '2026-11-01T00:00:00Z'.",
@@ -165,6 +171,12 @@ const POSTGRES_FUNCTIONS: Readonly<Record<string, string>> = {
   array_join: "Use each(models) to read a row once per value of a list.",
   arrayjoin: "Use each(models) to read a row once per value of a list.",
   countif: "Use count_if(condition).",
+  uniq: "Use count_distinct(x).",
+  uniqexact: "Use count_distinct(x).",
+  quantile: "Use percentile(x, 0.95) or p95(x).",
+  has: "Use contains(list, 'value').",
+  if: CONDITIONAL_FIX,
+  multiif: CONDITIONAL_FIX,
   ifnull: "Use coalesce(x, y).",
   nvl: "Use coalesce(x, y).",
   array_position: "Use contains(models, 'value').",
@@ -173,11 +185,13 @@ const POSTGRES_FUNCTIONS: Readonly<Record<string, string>> = {
 
 /**
  * Checks the one statement of the parse, or stops with the error that refuses it. `properties`
- * are the project's: a query reads an indexed one only.
+ * are the project's: a query reads an indexed one only. `text` is the query text, for the fix of a
+ * text that does not parse.
  */
 export function checkQuery(
   parsed: ParseResult,
   properties: RqlPropertyCheck = { indexed: [] },
+  text = "",
 ): CheckedSelect {
   if (!parsed.ok && "busy" in parsed) {
     const seconds = Math.max(1, Math.ceil(parsed.retryAfterMs / 1_000));
@@ -207,7 +221,7 @@ export function checkQuery(
     fail(
       "syntax_error",
       `The query does not parse: ${parsed.message}`,
-      `Write one SELECT statement: ${GRAMMAR}.`,
+      sentences(syntaxCorrection(text), `Write one SELECT statement: ${GRAMMAR}.`),
       parsed.at,
     );
   }
@@ -747,7 +761,10 @@ function checkColumn(parsed: Extract<ParsedExpr, { kind: "column" }>, scope: Sco
     `${source} has no column ${parsed.name}.`,
     parsed.name === "properties"
       ? `${source} has no trace properties. Read them on the traces table, and group by session_id or user_id there.`
-      : `${near ? `Did you mean ${near}? ` : ""}The columns of ${scope.table.grain === "derived" ? "the subquery" : scope.table.name} are ${scope.table.columns.map((c) => c.name).join(", ")}.`,
+      : sentences(
+          columnCorrection(parsed.name, scope.table) ?? (near ? `Did you mean ${near}?` : ""),
+          `The columns of ${scope.table.grain === "derived" ? "the subquery" : scope.table.name} are ${scope.table.columns.map((c) => c.name).join(", ")}.`,
+        ),
     parsed.at,
   );
 }
@@ -920,6 +937,7 @@ function checkCall(parsed: Extract<ParsedExpr, { kind: "call" }>, scope: Scope):
   );
   if (!fn) {
     const hint =
+      timeFunctionCorrection(name, parsed.args, scope.table) ??
       (Object.hasOwn(POSTGRES_FUNCTIONS, name) ? POSTGRES_FUNCTIONS[name] : undefined) ??
       postgresFamilyHint(name);
     const near = nearestName(name, RQL_FUNCTIONS);
@@ -965,7 +983,9 @@ function checkCall(parsed: Extract<ParsedExpr, { kind: "call" }>, scope: Scope):
       fail(
         "wrong_arguments",
         `${name} takes ${count} argument${count === 1 ? "" : "s"}, and the query gives ${parsed.args.length}.`,
-        `Write ${fn.signature}.`,
+        name === "count" && parsed.args.length === 0
+          ? "Write count(*) for the number of rows, or count(x) for the rows where x is not null."
+          : `Write ${fn.signature}.`,
         parsed.at,
       );
     }
@@ -1057,6 +1077,14 @@ function checkCall(parsed: Extract<ParsedExpr, { kind: "call" }>, scope: Scope):
       return { kind: "percentile", fraction: param, arg: checked, type: "number", aggregate: true };
     }
     case "time_bucket": {
+      if (parsed.args.length !== 2 || parsed.args[0].kind !== "string") {
+        fail(
+          "wrong_arguments",
+          "time_bucket takes the size of the bucket as text, then a timestamp.",
+          `Write ${timeBucketCall(parsed.args, scope.table)}.`,
+          parsed.at,
+        );
+      }
       const [interval, arg] = args(2);
       const checked = expectType(checkExpr(arg, inner), ["timestamp"], name, arg);
       return {
@@ -1685,6 +1713,11 @@ function describe(parsed: ParsedExpr): string {
   if (parsed.kind === "integer" || parsed.kind === "number") return "a number";
   if (parsed.kind === "boolean") return "a boolean";
   return "the expression";
+}
+
+/** The parts of a fix that have text, as one text. */
+function sentences(...parts: string[]): string {
+  return parts.filter(Boolean).join(" ");
 }
 
 function tableNames(): string {

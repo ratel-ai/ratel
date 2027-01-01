@@ -172,7 +172,7 @@ test("describe_rql_schema lists the new table and columns", () => {
 });
 
 async function run(project: string, query: string): Promise<{ rows: unknown[][] }> {
-  const compiled = await compileRql(query, { now: NOW });
+  const compiled = await compileRql(query, { now: NOW, content: "allowed" });
   assert.ok(compiled.ok, `${query}: ${JSON.stringify(compiled)}`);
   const result = await runRql(
     compiled,

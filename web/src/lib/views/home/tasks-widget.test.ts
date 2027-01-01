@@ -54,6 +54,7 @@ function at(asked: number[]) {
     },
   } as Partial<FocusedReads> as FocusedReads;
   return overviewAt({
+    content: "allowed",
     project: PROJECT,
     organization: ORGANIZATION,
     window: 30,
@@ -79,6 +80,7 @@ test("the widget shows the same numbers as Agent health for the same window", as
 
 test("a failed read shows as failed, never as no tasks", async () => {
   const failing = overviewAt({
+    content: "allowed",
     project: PROJECT,
     organization: ORGANIZATION,
     window: 7,
@@ -95,7 +97,7 @@ test("a failed read shows as failed, never as no tasks", async () => {
 
 test("get_overview returns it with get_task_economics's numbers", async () => {
   const tasks = await loadTasks(at([]));
-  const view = WIDGET_DATA.tasks({ tasks } as FocusedOverviewData) as {
+  const view = WIDGET_DATA.tasks({ tasks } as FocusedOverviewData, true) as {
     windowDays: number;
     totals: Record<string, unknown>;
     change: unknown;
@@ -104,8 +106,8 @@ test("get_overview returns it with get_task_economics's numbers", async () => {
   assert.equal(view.windowDays, 30);
   assert.deepEqual(view.totals, { ...numbersView(health.totals), unknown: health.totals.unknown });
   assert.deepEqual(view.change, health.change);
-  assert.equal(WIDGET_DATA.tasks({ tasks: null } as FocusedOverviewData), null);
-  assert.deepEqual(WIDGET_DATA.tasks({ tasks: "failed" } as FocusedOverviewData), {
+  assert.equal(WIDGET_DATA.tasks({ tasks: null } as FocusedOverviewData, true), null);
+  assert.deepEqual(WIDGET_DATA.tasks({ tasks: "failed" } as FocusedOverviewData, true), {
     failed: true,
   });
 });
@@ -130,6 +132,7 @@ test("only a layout that holds it reads it", async () => {
           },
   });
   const off = await loadFocusedOverview({
+    content: "allowed",
     ...base,
     reads: quiet,
     layout: defaultLayout(offeredWidgets(false)),
@@ -137,6 +140,7 @@ test("only a layout that holds it reads it", async () => {
   assert.equal(off.tasks, null);
   assert.deepEqual(asked, []);
   const on = await loadFocusedOverview({
+    content: "allowed",
     ...base,
     reads: quiet,
     layout: defaultLayout(offeredWidgets(false, { tasks: true })),

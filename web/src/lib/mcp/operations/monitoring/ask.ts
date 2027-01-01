@@ -4,6 +4,7 @@ import {
   defaultMonitoringDeps,
   type MonitoringDeps,
   monitoringCaller,
+  rqlContent,
 } from "@/lib/mcp/operations/monitoring/deps";
 import { projectScoped, uuidParam } from "@/lib/mcp/operations/params";
 import { defineOperation, type McpOperation } from "@/lib/mcp/registry";
@@ -42,6 +43,7 @@ export function askOperations(
       keywords: ["ask in words", "draft widgets", "widgets from a sentence", "build dashboard"],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         words: z
@@ -79,6 +81,7 @@ export function askOperations(
             projectId: caller.projectId,
             actor: caller.actor,
             surface: "mcp",
+            content: await rqlContent(ctx, deps),
             target: params.target,
             dashboardId,
             words: params.words,
@@ -124,6 +127,7 @@ export function askOperations(
       keywords: ["suggested prompts", "what to ask", "widget ideas"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         target: z

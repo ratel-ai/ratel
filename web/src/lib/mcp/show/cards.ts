@@ -60,9 +60,13 @@ export function newChatToken(): string {
   return `c_${randomBytes(4).toString("hex")}`;
 }
 
-/** Whose cards a call reaches: the person, or the project for a project's own key. */
-export function cardOwner(auth: McpAuthContext): string {
-  return auth.kind === "oauth" ? `user:${auth.userId}` : `project:${auth.projectId}`;
+/**
+ * Whose cards a call reaches: the person, or the project for a project's own key. A card keeps what
+ * its blocks read, so the keys with no content access have cards of their own.
+ */
+export function cardOwner(auth: McpAuthContext, content: boolean): string {
+  if (auth.kind === "oauth") return `user:${auth.userId}`;
+  return `project:${auth.projectId}${content ? "" : ":no-content"}`;
 }
 
 export type ShowCardsDb = Pick<ReturnType<typeof getDb>, "select" | "insert" | "update" | "delete">;

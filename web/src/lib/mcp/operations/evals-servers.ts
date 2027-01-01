@@ -100,6 +100,7 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       keywords: ["evals", "new sandbox", "new eval", "detected agents", "test an agent"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
@@ -123,6 +124,7 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       keywords: ["evals", "mcp server evals", "test mcp server"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
@@ -146,6 +148,7 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       keywords: ["evals", "eval profile", "mcp server tools", "refused hosts"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       apiKeyScope: "evals:read",
       params: z.object({ ...projectScoped, serverId: serverIdParam }),
       async execute(ctx, params) {
@@ -184,6 +187,7 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       keywords: ["evals", "eval profile", "open hosts", "secret names", "agent date"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
@@ -276,6 +280,7 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       keywords: ["evals", "production host", "refused host", "permission"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,
@@ -321,6 +326,7 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       keywords: ["evals", "build image", "dockerfile"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       apiKeyScope: "evals:write",
       params: z.object({ ...projectScoped, serverId: serverIdParam }),
       async execute(ctx, { serverId }) {
@@ -343,6 +349,7 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       keywords: ["evals", "read tools", "check server"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       apiKeyScope: "evals:write",
       params: z.object({ ...projectScoped, serverId: serverIdParam }),
       async execute(ctx, { serverId }) {
@@ -374,6 +381,7 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       keywords: ["evals", "cases from traces", "suggest cases"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       apiKeyScope: "evals:read",
       params: z.object({
         ...projectScoped,
@@ -406,6 +414,7 @@ export function evalsServerOperations(deps: EvalsServerOperationDeps = liveDeps)
       keywords: ["evals", "agent task", "direct call", "mcp server eval", "test a tool"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       apiKeyScope: "evals:write",
       params: z.object({
         ...projectScoped,

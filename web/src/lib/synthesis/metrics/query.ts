@@ -25,6 +25,8 @@ import {
   nothingIsZero,
   type QueryScope,
   type QueryWindow,
+  type ScopeOf,
+  type SqlScope,
 } from "@/lib/synthesis/metrics/catalog";
 import {
   aggregateCh,
@@ -34,6 +36,7 @@ import {
   chPropertyGroup,
 } from "@/lib/synthesis/metrics/clickhouse";
 import type { ClustersResult } from "@/lib/synthesis/metrics/clusters";
+import { attributeKeys, contentProblem } from "@/lib/synthesis/metrics/content-access";
 import { type FlowResult, runFlow } from "@/lib/synthesis/metrics/flow";
 import type { FunnelResult } from "@/lib/synthesis/metrics/funnel";
 import { type GeographyResult, runGeography } from "@/lib/synthesis/metrics/geography";
@@ -158,7 +161,7 @@ const CONTEXT_MEASURES: Partial<Record<MeasureId, SQL>> = {
 type Runner<K extends Query["kind"]> = (
   projectId: string,
   query: Extract<Query, { kind: K }>,
-  scope: QueryScope,
+  scope: ScopeOf<Extract<Query, { kind: K }>>,
   db: MetricsDb,
 ) => Promise<Extract<QueryResult, { kind: K }>>;
 
@@ -180,7 +183,7 @@ export const metricSeams: {
 export async function runQuery<Q extends Query>(
   projectId: string,
   query: Q,
-  scope: QueryScope,
+  scope: ScopeOf<Q>,
   db: MetricsDb = getDb(),
 ): Promise<ResultOf<Q>> {
   const checked = await runnableQuery(projectId, query, scope, db);
@@ -191,17 +194,26 @@ export async function runQuery<Q extends Query>(
 
 /**
  * The query as the contract of today reads it, over a window it allows, once every trace property
- * it names, and the page filter names, is indexed. Throws `QueryError` otherwise.
+ * it names, and the page filter names, is indexed. A reader with no content access gets no query
+ * that reads captured text (`contentProblem`). Throws `QueryError` otherwise.
  */
 export async function runnableQuery(
   projectId: string,
   query: Query,
-  scope: QueryScope,
+  scope: QueryScope & Partial<SqlScope>,
   db: MetricsDb = getDb(),
 ): Promise<Query> {
   const checked = checkedQuery(query, scope);
+  if (scope.content === "withheld") await refuseCapturedRead(projectId, checked, db);
   await refuseUnindexed(projectId, [checked, { filters: scope.filter }], db);
   return checked;
+}
+
+async function refuseCapturedRead(projectId: string, query: Query, db: MetricsDb): Promise<void> {
+  const named = attributeKeys(query).length > 0;
+  const { indexed } = named ? await loadStoredPropertyNames(projectId, db) : { indexed: [] };
+  const problem = contentProblem(query, indexed);
+  if (problem) throw new QueryError(problem.message, { code: problem.code, fix: problem.fix });
 }
 
 /**
@@ -226,7 +238,7 @@ async function refuseUnindexed(
 function runParsed(
   projectId: string,
   query: Query,
-  scope: QueryScope,
+  scope: QueryScope & Partial<SqlScope>,
   db: MetricsDb,
 ): Promise<QueryResult> {
   switch (query.kind) {
@@ -243,7 +255,8 @@ function runParsed(
     case "geography":
       return runGeography(projectId, query, scope);
     case "sql":
-      return seam("sql")(projectId, query, scope, db);
+      // The types ask each caller for it. A caller that gets past them reads no captured text.
+      return seam("sql")(projectId, query, { ...scope, content: scope.content ?? "withheld" }, db);
   }
 }
 

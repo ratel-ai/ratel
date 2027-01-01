@@ -102,6 +102,25 @@ test("getTraceSpans returns only the requested project's trace in stable span or
   );
 });
 
+test("a stored failed span reads back with its status message and its exception event", async () => {
+  const { db } = await readOnlySetup();
+  const exception = {
+    name: "exception",
+    timeUnixMs: 1_785_405_600_050,
+    attributes: { "exception.type": "Boom", "exception.message": "Service unavailable" },
+  };
+  await insertOtelSpans(
+    PROJECT_ID,
+    [span({ statusCode: 2, statusMessage: "Provider returned 503", events: [exception] })],
+    db,
+  );
+
+  const [stored] = await getTraceSpans(PROJECT_ID, TRACE_ID, db);
+
+  assert.equal(stored.statusMessage, "Provider returned 503");
+  assert.deepEqual(stored.events, [exception]);
+});
+
 test("trace span loading caps an oversized trace and reports truncation", async () => {
   const { db } = await readOnlySetup();
   const rows = Array.from({ length: 5_001 }, (_, index) =>

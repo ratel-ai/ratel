@@ -120,6 +120,7 @@ export function attributeMappingReadOperations(
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         concept,
@@ -194,6 +195,7 @@ export function attributeMappingWriteOperations(
       ],
       scope: "project",
       mutates: true,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         concept,

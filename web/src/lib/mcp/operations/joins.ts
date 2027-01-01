@@ -69,6 +69,7 @@ export function joinsOperations(deps: JoinsOperationDeps = defaultJoinsDeps): Mc
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         ...windowParams,
@@ -135,6 +136,7 @@ export function joinsOperations(deps: JoinsOperationDeps = defaultJoinsDeps): Mc
       keywords: ["queries that retrieved a skill", "why retrieved", "matched", "skill"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         // Retrieval telemetry records the name the runtime asked for, not the

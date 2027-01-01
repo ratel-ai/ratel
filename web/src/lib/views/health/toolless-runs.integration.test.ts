@@ -68,6 +68,7 @@ async function agentHealth(db: Db) {
     "get_agent_health",
     { projectId: PROJECT_ID },
     {
+      contentOptIn: async () => true,
       registry,
       auth: {
         kind: "api-key",

@@ -334,6 +334,7 @@ export function intentsOperations(deps: IntentsOperationDeps = defaultIntentsDep
       keywords: ["intents", "what users ask", "answered rate", "ask next", "conversation flows"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         sort: z
@@ -397,6 +398,7 @@ export function intentsOperations(deps: IntentsOperationDeps = defaultIntentsDep
       keywords: ["intent breakdown", "ways of asking", "example asks", "intent steps"],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({
         ...projectScoped,
         intentId: intentIdParam,

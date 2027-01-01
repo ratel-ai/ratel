@@ -188,6 +188,7 @@ export function rankingOperations(deps: RankingOperationDeps = defaultRankingDep
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped }),
       async execute(ctx) {
         const at = now();
@@ -260,6 +261,7 @@ export function rankingOperations(deps: RankingOperationDeps = defaultRankingDep
       ],
       scope: "project",
       mutates: false,
+      contentAccess: "required",
       params: z.object({ ...projectScoped, graphKey: graphKeyParam.optional() }),
       async execute(ctx, params) {
         const at = now();

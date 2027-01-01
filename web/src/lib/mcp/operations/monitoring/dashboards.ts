@@ -13,6 +13,7 @@ import {
   type SqlQuery,
 } from "@/lib/contracts/query";
 import { invalidParams, notFound } from "@/lib/mcp/errors";
+import { withheldMarker } from "@/lib/mcp/operations/content-access";
 import {
   callerAccess,
   defaultMonitoringDeps,
@@ -23,6 +24,7 @@ import {
   queryRefusal,
   refusal,
   required,
+  rqlContent,
 } from "@/lib/mcp/operations/monitoring/deps";
 import {
   cappedResult,
@@ -180,6 +182,7 @@ export function dashboardReadOperations(
       keywords: ["query schema", "dashboard schema", "available measures"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         part: z
@@ -208,6 +211,7 @@ export function dashboardReadOperations(
       keywords: ["metric query", "chart data", "funnel query", "flow of tools", "steps of traces"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         query: queryParam
@@ -245,7 +249,7 @@ export function dashboardReadOperations(
         const { projectId } = caller;
         if (params.as === "sql") return editAsSql(deps, params);
         const sql = loneSql(params);
-        if (sql) return sqlAnswer(deps, caller, sql, params);
+        if (sql) return sqlAnswer(deps, ctx, sql, params);
         const panels = askedPanels(params);
         const filter = parsedFilters(params.filters);
         const tooLong = filtersProblem(
@@ -254,8 +258,11 @@ export function dashboardReadOperations(
         );
         if (tooLong) throw invalidParams(tooLong, [{ path: "filters", message: tooLong }]);
         const window = resolveWindow(params, QUERY_WINDOW, deps.now());
+        const content = await rqlContent(ctx, deps);
         const results = await Promise.all(
-          panels.map(({ query }) => deps.runQuery(projectId, query, { ...window, filter })),
+          panels.map(({ query }) =>
+            deps.runQuery(projectId, query, { ...window, filter, content }),
+          ),
         ).catch((error: unknown) => {
           throw queryRefusal(error);
         });
@@ -320,6 +327,7 @@ export function dashboardReadOperations(
       keywords: ["dashboards", "custom dashboards"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({ ...projectScoped, limit: limitParam }),
       async execute(ctx, params) {
         const { projectId } = ctx;
@@ -358,6 +366,7 @@ export function dashboardReadOperations(
       keywords: ["dashboard document", "export dashboard", "dashboard numbers"],
       scope: "project",
       mutates: false,
+      contentAccess: "checked",
       params: z.object({
         ...projectScoped,
         dashboardId: dashboardIdParam,
@@ -373,19 +382,22 @@ export function dashboardReadOperations(
         const dashboard = await store.getDashboard(projectId, params.dashboardId, deps.db());
         if (!dashboard) throw notFound("dashboard");
         const window = dashboardWindow(dashboard, params, deps.now());
+        const content = await rqlContent(ctx, deps);
         const [scorers, results] = await Promise.all([
           scorerNames(projectId, deps.db()),
           params.numbers
             ? loadWidgets(
                 projectId,
                 dashboard.widgets,
-                { ...window, filter: dashboard.filters },
+                { ...window, filter: dashboard.filters, content },
                 deps.loadWidget,
               )
             : dashboard.widgets.map(() => null),
         ]);
+        const readable = (widget: DashboardWidget) =>
+          content === "withheld" ? withoutIntentNames(widget) : widget;
         const widgets = dashboard.widgets.map((widget, index) => ({
-          widget,
+          widget: readable(widget),
           result: results[index],
         }));
         return {
@@ -418,7 +430,11 @@ export function dashboardReadOperations(
                   }
                 : {}),
             })),
-            document: exportDashboard(dashboard, scorers),
+            document: exportDashboard(
+              { ...dashboard, widgets: dashboard.widgets.map(readable) },
+              scorers,
+            ),
+            ...withheldMarker(content !== "withheld"),
             leftOut: dashboard.widgets.filter(isBroken).length,
           },
           window: {
@@ -459,6 +475,13 @@ export function dashboardReadOperations(
   ];
 }
 
+/** A clusters query names intents and tasks, whose names a model wrote from what people ask. */
+function withoutIntentNames(widget: DashboardWidget): DashboardWidget {
+  if (isBroken(widget) || widget.query.kind !== "clusters") return widget;
+  const { clusters: _clusters, tasks: _tasks, ...query } = widget.query;
+  return { ...widget, query };
+}
+
 /**
  * The dashboard templates (decision `dashboard-templates`). import_dashboard makes a dashboard from
  * one.
@@ -476,6 +499,7 @@ export function dashboardTemplateOperations(
       keywords: ["dashboard templates", "browse templates", "default dashboards", "templates page"],
       scope: "project",
       mutates: false,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         search: z
@@ -546,6 +570,7 @@ export function dashboardWriteOperations(
       keywords: ["create dashboard", "add widget", "move widget"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         action: z.enum([
@@ -598,6 +623,7 @@ export function dashboardWriteOperations(
       keywords: ["import dashboard", "dashboard from json", "build a dashboard"],
       scope: "project",
       mutates: true,
+      contentAccess: "none",
       params: z.object({
         ...projectScoped,
         document: z
@@ -703,14 +729,20 @@ function loneSql(params: QueryParams): SqlQuery | undefined {
 /** A query of kind sql: its table, with the errors of RQL. */
 async function sqlAnswer(
   deps: MonitoringDeps,
-  { projectId }: MonitoringCaller,
+  ctx: OperationContext,
   query: SqlQuery,
   params: QueryParams,
 ) {
+  const { projectId } = ctx;
   const window = resolveWindow(params, SQL_WINDOW, deps.now());
   const filter = parsedFilters(params.filters);
   const result = await deps
-    .runQuery(projectId, query, { since: window.since, until: window.until, filter })
+    .runQuery(projectId, query, {
+      since: window.since,
+      until: window.until,
+      filter,
+      content: await rqlContent(ctx, deps),
+    })
     .catch((error: unknown) => {
       throw queryRefusal(error);
     });

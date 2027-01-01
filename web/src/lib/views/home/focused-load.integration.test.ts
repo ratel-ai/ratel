@@ -96,7 +96,14 @@ test("the four values and the attention rows, for both windows", async () => {
     [7, "40"],
     [30, "65"],
   ] as const) {
-    const input = { project: PROJECT, organization: ORGANIZATION, window, now: NOW, db };
+    const input = {
+      content: "allowed" as const,
+      project: PROJECT,
+      organization: ORGANIZATION,
+      window,
+      now: NOW,
+      db,
+    };
     const { metrics, attention } = await loadFocusedOverview(input);
     assert.ok(metrics && metrics !== "failed" && attention);
     const stats = focusedStats(metrics);
@@ -144,7 +151,14 @@ test("a small project: Agent health and its Needs attention rows open at the low
   for (const runs of [true, false]) {
     const db = await small(runs);
     for (const window of [7, 30] as const) {
-      const input = { project: PROJECT, organization: ORGANIZATION, window, now: NOW, db };
+      const input = {
+        content: "allowed" as const,
+        project: PROJECT,
+        organization: ORGANIZATION,
+        window,
+        now: NOW,
+        db,
+      };
       const page = await loadFocusedOverview(input);
       assert.ok(page.metrics && page.metrics !== "failed");
       assert.ok(page.attention?.items.some(({ key }) => key.startsWith("issue:")));
@@ -158,6 +172,7 @@ test("a small project: the gauge is Agent health's reading, and the numbers' rea
   const db = await small(true);
   for (const windowDays of [7, 30] as const) {
     const scope = {
+      content: "allowed" as const,
       projectId: PROJECT_ID,
       organization: ORGANIZATION,
       current: { since: NOW, until: NOW },
@@ -179,6 +194,7 @@ test("a small project: the gauge is Agent health's reading, and the numbers' rea
     assert.equal(firstTryTile(derived), firstTryTile(usual));
 
     const page = await loadFocusedOverview({
+      content: "allowed",
       project: PROJECT,
       organization: ORGANIZATION,
       window: windowDays,
@@ -196,6 +212,7 @@ test("get_overview has the attention rows of the web loader for a small project"
     ["30d", 30],
   ] as const) {
     const page = await loadFocusedOverview({
+      content: "allowed",
       project: PROJECT,
       organization: ORGANIZATION,
       window,

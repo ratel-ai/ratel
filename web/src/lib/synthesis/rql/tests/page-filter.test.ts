@@ -29,9 +29,16 @@ const PARTS: [string, RqlPageFilter, unknown[]][] = [
 for (const table of TABLES)
   for (const [part, filter, values] of PARTS)
     test(`page filter ${part} on ${table}`, async () => {
-      const result = await compileRql(`select count(*) from ${table}`, { now: NOW, filter });
+      const result = await compileRql(`select count(*) from ${table}`, {
+        now: NOW,
+        content: "allowed",
+        filter,
+      });
       assert.ok(result.ok, JSON.stringify(result));
-      const plain = await compileRql(`select count(*) from ${table}`, { now: NOW });
+      const plain = await compileRql(`select count(*) from ${table}`, {
+        now: NOW,
+        content: "allowed",
+      });
       assert.ok(plain.ok);
       const print = printed(result);
       assert.notEqual(print.sql, printed(plain).sql, "the filter is in the SQL");
@@ -41,10 +48,14 @@ for (const table of TABLES)
     });
 
 test("an empty filter, or one of blanks and zeros, adds nothing", async () => {
-  const plain = await compileRql("select count(*) from traces", { now: NOW });
+  const plain = await compileRql("select count(*) from traces", { now: NOW, content: "allowed" });
   assert.ok(plain.ok);
   for (const filter of [{}, { models: [" "], minCostUsd: 0, minTokens: -1, and: [{}] }]) {
-    const result = await compileRql("select count(*) from traces", { now: NOW, filter });
+    const result = await compileRql("select count(*) from traces", {
+      now: NOW,
+      content: "allowed",
+      filter,
+    });
     assert.ok(result.ok);
     assert.equal(printed(result).sql, printed(plain).sql);
   }

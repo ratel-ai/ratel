@@ -112,6 +112,7 @@ function dispatch(
   overrides: Partial<RankingOperationDeps> = {},
 ) {
   return dispatchOperation(operationId, params, {
+    contentOptIn: async () => true,
     registry: buildRegistry(rankingOperations(deps(overrides))),
     auth,
   });

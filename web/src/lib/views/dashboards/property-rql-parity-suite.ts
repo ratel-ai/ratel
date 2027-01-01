@@ -145,7 +145,7 @@ export function propertyParityMatrix(file: string): void {
               const text = metricAsRql(formOf(query), chart, "day");
               const [form, rql] = await Promise.all([
                 runQuery(PROJECT, query, scope, database.db),
-                runQuery(PROJECT, sqlQuery(text), scope, database.db),
+                runQuery(PROJECT, sqlQuery(text), { ...scope, content: "allowed" }, database.db),
               ]);
               const expected = formValues(form, shape);
               const actual = rqlValues(rql, aggregation, shape);
@@ -164,7 +164,12 @@ export function propertyParityMatrix(file: string): void {
 
 /** The rows of an RQL text: the second column by the first one. */
 export async function rows(text: string): Promise<Record<string, unknown>> {
-  const result = await runQuery(PROJECT, sqlQuery(text), PARITY_WINDOW, database.db);
+  const result = await runQuery(
+    PROJECT,
+    sqlQuery(text),
+    { ...PARITY_WINDOW, content: "allowed" },
+    database.db,
+  );
   return Object.fromEntries(result.rows.map((row) => [String(row[0]), round(row[1])]));
 }
 

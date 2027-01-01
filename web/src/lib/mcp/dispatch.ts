@@ -13,6 +13,13 @@ import {
   timeout,
   unknownOperation,
 } from "@/lib/mcp/errors";
+import {
+  type ContentAccessDeps,
+  defaultContentAccessDeps,
+  mayReadContent,
+  noContentAccess,
+} from "@/lib/mcp/operations/content-access";
+import { consoleUrl } from "@/lib/mcp/public-origin";
 import type { McpOperation, OperationContext, OperationResult, Registry } from "@/lib/mcp/registry";
 import { traceMcpToolCall } from "@/lib/mcp/telemetry/trace-tool-call";
 import { apiKeyPolicy } from "@/lib/platform/api-keys/policy";
@@ -58,6 +65,8 @@ export interface DispatchDeps {
   onHold?: (scope: ResolvedScope, auth: McpAuthContext) => Promise<boolean>;
   /** The result renders in an MCP Apps view (OperationContext.forView). */
   forView?: boolean;
+  /** The project's content setting; absent, the stored one. */
+  contentOptIn?: ContentAccessDeps["contentOptIn"];
 }
 
 /**
@@ -192,6 +201,9 @@ export async function dispatchOperation(
       scope = await authorizeProject(deps.auth, scope, deps.projectOwner);
     }
 
+    const noContent = await contentAccessRefusal(deps.auth, operation, deps.contentOptIn);
+    if (noContent) throw noContent;
+
     // On hold until it opens (lib/platform/org-hold): a project key may read, nobody else may call.
     if (
       (operation.mutates || deps.auth.kind === "oauth") &&
@@ -235,6 +247,7 @@ export async function dispatchOperation(
             logger,
             projectOwner: deps.projectOwner,
             onHold: deps.onHold,
+            contentOptIn: deps.contentOptIn,
             now: deps.now,
             forView: options.forView === true,
           },
@@ -296,6 +309,28 @@ export function apiKeyScopeRefusal(
     if (needed && !policy.allows(needed)) return forbidden(missingScopeMessage(needed));
   }
   return null;
+}
+
+/**
+ * An API key with no content access reaches only the tools that declare they give none or check
+ * their caller (`McpOperation.contentAccess`). Any other value refuses, so a tool is closed until it
+ * is marked. Null for any other credential. The project's setting is read only for a key with the
+ * content scope on a tool that requires it.
+ */
+export async function contentAccessRefusal(
+  auth: McpAuthContext,
+  operation: Pick<McpOperation, "id" | "contentAccess">,
+  contentOptIn: ContentAccessDeps["contentOptIn"] = defaultContentAccessDeps.contentOptIn,
+): Promise<McpOperationError | null> {
+  if (auth.kind !== "api-key") return null;
+  if (operation.contentAccess === "none" || operation.contentAccess === "checked") return null;
+  const { projectId } = auth;
+  if (await mayReadContent({ auth, projectId }, { contentOptIn })) return null;
+  return noContentAccess(
+    `${operation.id} can show captured text, and this API key has no access to it.`,
+    projectId,
+    consoleUrl,
+  );
 }
 
 /**

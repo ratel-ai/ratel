@@ -20,6 +20,7 @@ import {
   promptCacheUse,
   type Suggestion,
 } from "@/lib/synthesis/dashboard";
+import type { RqlContentAccess } from "@/lib/synthesis/rql/compile";
 import type {
   TraceAggregateSummary,
   TraceDailyAggregate,
@@ -294,6 +295,8 @@ export type FocusedOverviewBase = Pick<
 >;
 
 export type FocusedOverviewParams = {
+  /** What the reader may read of captured text, in a dashboard widget. */
+  content: RqlContentAccess;
   project: OverviewProject;
   organization: LimitOrganization;
   window: OverviewWindow;
@@ -330,6 +333,7 @@ export interface OverviewAt {
 export function overviewAt({
   project,
   organization,
+  content,
   window,
   now = new Date(),
   reads = FOCUSED_READS,
@@ -350,6 +354,7 @@ export function overviewAt({
     scope: {
       projectId: project.id,
       organization,
+      content,
       current: { since: range.since, until: range.until },
       before: previousWindow(range, window, now),
       now,

@@ -128,7 +128,7 @@ test("a failed night on main tells Slack, also when the report itself fails", ()
     body,
     /if: always\(\) && github\.ref == 'refs\/heads\/main' && \(needs\.test\.result != 'success' \|\| failure\(\)\)\n/,
   );
-  assert.match(body, /SLACK_WEBHOOK_URL: \$\{\{ secrets\.SLACK_ALERTS_CLOUD_WEBHOOK_URL \}\}\n/);
+  assert.match(body, /SLACK_WEBHOOK_URL: \$\{\{ secrets\.NIGHTLY_SLACK_WEBHOOK_URL \}\}\n/);
 });
 
 // Without the preload, a test file can lose the end of its report, and its tests are in no count.
@@ -390,6 +390,22 @@ test("web/Dockerfile checks types by default, in both editions", () => {
   for (const stage of ["build-oss", "build-cloud"]) {
     const body = dockerfile.split(/^FROM /m).find((part) => part.startsWith(`source AS ${stage}\n`));
     assert.match(body, /^ARG SKIP_TYPECHECK=\n[\s\S]*@ratel\/platform build\n/m, stage);
+  }
+});
+
+// Node reads the limit from the server's own command: a deployment that sets NODE_OPTIONS keeps it.
+test("the server of both images waits 2 s for each address of an outbound connection", () => {
+  for (const stage of ["oss", "cloud"]) {
+    const body = dockerfile.split(/^FROM /m).find((part) => part.startsWith(`runtime AS ${stage}\n`));
+    const [node, ...args] = JSON.parse(body.match(/^CMD (\[.*\])$/m)[1]);
+    assert.equal(node, "node", stage);
+    assert.equal(args.pop(), "web/server.js", stage);
+    const limit = spawnSync(
+      process.execPath,
+      [...args, "--print", "net.getDefaultAutoSelectFamilyAttemptTimeout()"],
+      { encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "--max-old-space-size=1536" } },
+    );
+    assert.equal(limit.stdout.trim(), "2000", `${stage}: ${limit.stderr}`);
   }
 });
 

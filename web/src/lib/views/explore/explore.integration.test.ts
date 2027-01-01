@@ -59,6 +59,7 @@ const ORG = "22222222-2222-4222-8222-222222222222";
 
 const NOON = "2026-11-24T12:00:00.000Z";
 const HOUR = {
+  content: "allowed" as const,
   preset: "exact",
   from: NOON,
   to: "2026-11-24T13:00:00.000Z",
@@ -125,7 +126,10 @@ test("a panel of each kind runs, and saves as an equal widget", async () => {
     const decoded = decodePanels(encodePanels([widgetOfKind(kind, START_PANEL)]));
     assert.ok(decoded.ok);
     const [panel] = decoded.panels;
-    assert.equal((await runQuery(PROJECT, panel.query, range, db)).kind, kind);
+    assert.equal(
+      (await runQuery(PROJECT, panel.query, { ...range, content: "allowed" }, db)).kind,
+      kind,
+    );
     await change({ action: "add-widget", dashboardId: id, widget: panel });
     const board = await store.getDashboard(PROJECT, id, db);
     const widgets = (board?.widgets ?? []).filter(isWidget).map(({ title, query, chart }) => ({

@@ -146,6 +146,7 @@ async function list(
   overrides: Partial<CatalogOperationDeps> = {},
 ) {
   const result = await dispatchOperation("list_runtime_catalog", params, {
+    contentOptIn: async () => true,
     registry: buildRegistry(catalogOperations(deps(overrides))),
     auth,
   });
@@ -333,6 +334,7 @@ async function listSkills(
   overrides: Partial<CatalogOperationDeps> = {},
 ) {
   const result = await dispatchOperation("list_skills", params, {
+    contentOptIn: async () => true,
     registry: buildRegistry(catalogOperations(deps(overrides))),
     auth,
   });
@@ -414,6 +416,7 @@ async function declared(overrides: Partial<CatalogOperationDeps>) {
     "list_declared_tools",
     {},
     {
+      contentOptIn: async () => true,
       registry: buildRegistry(
         catalogOperations(
           deps({

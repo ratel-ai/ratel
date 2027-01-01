@@ -89,7 +89,7 @@ Fix a slow test first: use a smaller fixture, or share one database between the 
 
 ### The nightly lane and the time limits
 
-- The lane is the list in `web/scripts/test-shards/nightly.json`. A pull request does not run these files. The `nightly` workflow runs them each night with the main suite, and it opens a GitHub issue and tells `#alerts-cloud` in Slack when a test fails.
+- The lane is the list in `web/scripts/test-shards/nightly.json`. A pull request does not run these files. The `nightly` workflow runs them each night with the main suite, and it opens a GitHub issue when a test fails. It also sends a Slack notice when the webhook secret is set.
 - To move a file, add its path to the list, with the date and the reason.
 - Read each case of a file before you move the file. The path does not show a tenant isolation case in a page test.
 - Never move a high-risk test to the lane: ingest correctness, tenant isolation, billing, auth, migrations and RQL. Make it faster. If a file has one high-risk case, the file stays, or you split it.
@@ -125,7 +125,7 @@ In a file that also has other cases, only the cases that check the rule in the t
 | `web/scripts/check-ds-tokens.test.mjs` | The console uses only design system tokens for color and text size. |
 | `packages/design-system/test/ratel-css.test.ts` | The stylesheet defines the classes that an edition uses. |
 | `mcp-apps/build.test.ts` | The MCP App view does not import `next/*` and does not copy the design system. |
-| `scripts/workflow-contracts.test.mjs` | The CI workflows keep their required jobs and gates. |
+| `scripts/workflow-contracts.test.mjs` | The CI workflows keep their required jobs and gates, and `web/Dockerfile` keeps its build and server settings. |
 | `scripts/ci-filters.test.mjs` | The path filter agrees with the CI workflow and the workspace packages. |
 | `scripts/passed-legs.test.mjs` | Each leg of CI deletes the files that its hash leaves out, and no image copies one. Only the jobs of the markers can get the AWS role. |
 | `scripts/quick-start.test.mjs` | The Compose file agrees with `.env.example`. |

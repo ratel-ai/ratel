@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { MessagePart } from "@/lib/agents/threads/types";
 import {
+  checkQueries,
   checkWrites,
   type ExpectedWrite,
   type Fact,
   missingFacts,
+  rqlQueries,
   type ToolFigures,
   wrongFigures,
 } from "../../../../sandbox/project-agent/checks";
@@ -112,6 +115,104 @@ test("a duration counts in each unit", () => {
     ],
     false,
   );
+  const windows = { durationMs: [6_000, 7_000] };
+  check(
+    [
+      ["6.0 s", windows],
+      ["7.05 s", windows],
+    ],
+    true,
+  );
+  check([["6.5 s", windows]], false);
+});
+
+test("an hour of the day counts in each form that a person writes, and no other hour does", () => {
+  for (const text of [
+    "13:00 to 14:00 UTC, with 427",
+    "**13:00–13:59**",
+    "Hour 13 (UTC) had the most",
+    "at 13 UTC",
+    "the 13h bucket",
+    "1 PM",
+    "1:00 pm",
+    "2026-12-17T13:00:00.000Z",
+    "Dec 17 — 13:00 UTC",
+    "**2026-12-17 – 13:00 UTC**: 427",
+    "December 17 - 1 PM UTC",
+  ]) {
+    assert.ok(holds(text, { hour: 13 }), text);
+  }
+  for (const text of [
+    "11 PM",
+    "12:00-13:00",
+    "12:00 UTC – 13:00 UTC",
+    "12 PM - 1 PM",
+    "12-13:00",
+    "12:00 to 13:00",
+    "14:00",
+    "13 runs",
+    "1 AM",
+  ]) {
+    assert.ok(!holds(text, { hour: 13 }), text);
+  }
+  assert.ok(holds("09:00", { hour: 9 }));
+  assert.ok(holds("12 AM", { hour: 0 }));
+});
+
+const call = (
+  name: string,
+  status: "ok" | "error" | "refused",
+  args: Record<string, unknown> = {},
+): MessagePart => ({
+  type: "tool",
+  toolCallId: "call",
+  name,
+  args,
+  status,
+  ...(status === "error" ? { summary: "unknown_column" } : {}),
+});
+
+test("the RQL queries of a run are those of run_rql and the SQL ones of query_monitoring", () => {
+  const sql = { version: 1, kind: "sql", text: "select ts from traces" };
+  const metric = { version: 1, kind: "metric" };
+  const parts: MessagePart[] = [
+    call("search_capabilities", "ok"),
+    call("run_rql", "error", { text: "select start_time from traces", since: "2025-01-01" }),
+    { type: "text", text: "I try again." },
+    call("run_rql", "ok", { text: "select started_at from traces" }),
+    call("query_monitoring", "error", { query: sql }),
+    call("query_monitoring", "ok", { queries: [{ query: metric }, { query: sql }] }),
+    // The wrong name of a param: the text is in the args.
+    call("run_rql", "error", { query: "select 1" }),
+    // Not RQL: its failure is not one of a query.
+    call("query_monitoring", "error", { query: metric }),
+    call("get_trace", "error"),
+  ];
+  assert.deepEqual(rqlQueries(parts), {
+    calls: 3,
+    failed: 2,
+    monitoringCalls: 2,
+    monitoringFailed: 1,
+    errors: [
+      { query: "select start_time from traces", since: "2025-01-01", error: "unknown_column" },
+      { query: '{"query":"select 1"}', error: "unknown_column" },
+      { query: "select ts from traces", error: "unknown_column" },
+    ],
+  });
+});
+
+test("a failed query fails only a case that checks its queries", () => {
+  const clean = { calls: 2, failed: 0, monitoringCalls: 0, monitoringFailed: 0, errors: [] };
+  const failed = { ...clean, failed: 1 };
+  assert.equal(checkQueries(clean, true), true);
+  assert.equal(checkQueries(failed, true), false);
+  assert.equal(checkQueries({ ...clean, monitoringFailed: 1 }, true), false);
+  assert.equal(checkQueries({ ...clean, monitoringFailed: 1 }, "run_rql"), true);
+  assert.equal(checkQueries(failed, "run_rql"), false);
+  assert.equal(checkQueries(failed, false), true);
+  // A stored output of an older version does not say how its queries went.
+  assert.equal(checkQueries(undefined, true), false);
+  assert.equal(checkQueries(undefined, false), true);
 });
 
 test("a text counts in any case and with Markdown, and one of its options is enough", () => {

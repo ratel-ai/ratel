@@ -96,3 +96,12 @@ export function getDb(): Db {
   }
   return _db;
 }
+
+/** Tests: what `getDb()` answers in this process, until the returned function puts it back. */
+export function setDbForTest(db: Db): () => void {
+  const saved = _db;
+  _db = db;
+  return () => {
+    _db = saved;
+  };
+}

@@ -5,7 +5,7 @@ import {
   withStatementTimeout,
 } from "@/lib/platform/db/statement-timeout";
 import { loadOrFallback } from "@/lib/platform/resilient-read";
-import type { QueryScope } from "@/lib/synthesis/metrics/catalog";
+import type { SqlScope } from "@/lib/synthesis/metrics/catalog";
 import { type GroupedResult, runGrouped, topGroupValues } from "@/lib/synthesis/metrics/groups";
 import { QueryError, runQuery } from "@/lib/synthesis/metrics/query";
 import { textToRun } from "@/lib/views/dashboards/metric-rql";
@@ -31,7 +31,7 @@ const SQL_CONCURRENCY = RQL_LIMITS.parallelConsoleQueriesPerProject;
 type Load = (
   projectId: string,
   widget: WidgetInput,
-  scope: QueryScope,
+  scope: SqlScope,
 ) => Promise<WidgetResult | null>;
 
 /**
@@ -42,7 +42,7 @@ type Load = (
 export const loadWidget = (
   projectId: string,
   widget: WidgetInput,
-  scope: QueryScope,
+  scope: SqlScope,
   /** Another database than the pool's, in tests. */
   db?: BoundReadDb,
 ): Promise<WidgetResult | null> =>
@@ -82,7 +82,7 @@ export const loadWidget = (
 export function runGroupedQuery(
   projectId: string,
   query: Query,
-  scope: QueryScope,
+  scope: SqlScope,
   {
     operation = "dashboard_widget",
     db,
@@ -121,7 +121,7 @@ export async function loadWidgets(
     | (WidgetInput & Pick<Widget, "missingScorer">)
     | Pick<BrokenWidget, "problem">
   )[],
-  scope: QueryScope,
+  scope: SqlScope,
   load: Load = (project, widget, at) => loadWidget(project, widget, at),
 ): Promise<(WidgetResult | null)[]> {
   const results: (WidgetResult | null)[] = new Array(widgets.length).fill(null);
@@ -163,7 +163,7 @@ export async function loadWidgets(
 export function loadEachWidget(
   projectId: string,
   widgets: Parameters<typeof loadWidgets>[1],
-  scope: QueryScope,
+  scope: SqlScope,
   load: Load = (project, widget, at) => loadWidget(project, widget, at),
 ): Promise<WidgetResult | null>[] {
   const each = widgets.map(() => Promise.withResolvers<WidgetResult | null>());
@@ -190,7 +190,7 @@ export function loadEachWidget(
 async function loadSqlWidget(
   projectId: string,
   query: Extract<WidgetInput["query"], { kind: "sql" }>,
-  scope: QueryScope,
+  scope: SqlScope,
   db: BoundReadDb | undefined,
 ): Promise<WidgetResult | null> {
   try {
