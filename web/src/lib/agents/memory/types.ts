@@ -46,6 +46,9 @@ export const MAX_MEMORY_LENGTH = 1_000;
 /** The author of the Project Agent's own items. */
 export const PROJECT_AGENT_AUTHOR = { id: "project-agent", name: "Project Agent" } as const;
 
+/** The name of the admins' items in a run: `FIX_RULE` refers to the list by it. */
+export const ADMIN_LIST = "Instructions of the admins";
+
 export const memoryScopeSchema = z.enum(["project", "user"]);
 
 export const memoryContentSchema = z

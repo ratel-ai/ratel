@@ -22,7 +22,12 @@ import type {
  * of the card is read from the card too, so an item of an older version has it.
  */
 
-export type MemoryChange = { content?: string; expiresAt?: Date | null };
+export type MemoryChange = {
+  content?: string;
+  expiresAt?: Date | null;
+  authorId?: string;
+  authorName?: string | null;
+};
 
 export interface MemoryStore {
   /** The project's live items and the member's own, the newest first. */

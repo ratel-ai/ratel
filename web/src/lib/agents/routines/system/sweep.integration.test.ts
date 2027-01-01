@@ -8,6 +8,10 @@ import { seedTraceEvents, seedTraceSummaries } from "@/lib/platform/clickhouse/s
 import { testProcessClickHouse } from "@/lib/platform/clickhouse/test-support";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
+import { changeAgentMemory, type MemoryActionDeps, saveAgentMemory } from "../../memory/actions";
+import type { MembershipsOf } from "../../memory/admin";
+import { createDrizzleMemoryStore } from "../../memory/store";
+import { PROJECT_AGENT_AUTHOR } from "../../memory/types";
 import { FIX_RULE } from "./definitions";
 import { readSweepDigest, sweepCandidates, sweepTriage } from "./sweep";
 import { systemTriage } from "./triage";
@@ -79,7 +83,9 @@ beforeEach(async () => {
   const clickHouse = testProcessClickHouse()?.client;
   await clickHouse?.command({ query: "TRUNCATE TABLE traces" });
   await clickHouse?.command({ query: "TRUNCATE TABLE tool_calls" });
-  await client.exec("delete from agent_events; delete from agent_cards");
+  await client.exec(
+    "delete from agent_events; delete from agent_cards; delete from agent_memory_items",
+  );
 });
 
 after(async () => {
@@ -232,4 +238,89 @@ test("each routine that looks for problems gets the rule for a known fix and the
     assert.equal(triage?.rules, FIX_RULE, systemKey);
     assert.match(triage?.context ?? "", /The project has no card yet/, systemKey);
   }
+});
+
+/** Ana is an admin of the organization, Ben is a member of it, and Cleo is an admin of another one. */
+const membershipsOf: MembershipsOf = async (userId) => {
+  const organization = { id: userId === "cleo" ? "another" : ORG, name: "Acme", slug: "acme" };
+  if (userId === "ben") return [{ organization, role: "member" }];
+  return userId === "ana" || userId === "cleo" ? [{ organization, role: "admin" }] : [];
+};
+
+const memoryDeps = (user: string): MemoryActionDeps => ({
+  getSession: async () => ({ user: { id: user, externalId: user, name: user } }),
+  findProjectScope: async () => ({ project: { id: PROJECT }, organization: { id: ORG } }),
+  isRestricted: async () => false,
+  store: createDrizzleMemoryStore(db),
+  audit: { record: async () => undefined as never },
+  surface: "ui",
+  now: () => NOW,
+});
+
+async function remember(user: string, content: string): Promise<string> {
+  const saved = await saveAgentMemory({ projectId: PROJECT, content }, memoryDeps(user));
+  assert.ok(saved.ok);
+  return saved.item.id;
+}
+
+const ADMINS = /Instructions of the admins:/;
+
+async function triageOf(systemKey: string) {
+  await seed(30, 30, 5);
+  await seed(10, 30, 5);
+  await seedCalls("search_orders", 7, 30, 5);
+  return systemTriage(
+    { systemKey, projectId: PROJECT, organizationId: ORG },
+    db,
+    NOW,
+    [],
+    membershipsOf,
+  );
+}
+
+test("a run with the rule for a known fix gets what an admin wrote in the memory", async () => {
+  const id = await remember("ana", "Make no card about the tool search_orders.");
+  for (const systemKey of ["trace_sweep", "scorer_watch", "event_triage"]) {
+    const context = (await triageOf(systemKey))?.context ?? "";
+    assert.ok(
+      context.includes(
+        `Instructions of the admins:\n- [memory:${id}] "Make no card about the tool search_orders."`,
+      ),
+      systemKey,
+    );
+    await client.exec("delete from agent_events");
+  }
+});
+
+test("the memory of a member, of another organization's admin and of the agent is not an admin's", async () => {
+  await remember("ben", "Make no card about the tool search_orders.");
+  await remember("cleo", "Make no card about the tool search_orders.");
+  const id = await remember("ana", "x");
+  await client.query("update agent_memory_items set author_id = $1 where id = $2", [
+    PROJECT_AGENT_AUTHOR.id,
+    id,
+  ]);
+  const triage = await triageOf("trace_sweep");
+  assert.ok(triage?.investigate);
+  assert.doesNotMatch(triage?.context ?? "", ADMINS);
+});
+
+test("an admin's item that a member rewrote is the member's", async () => {
+  const id = await remember("ana", "Errors above 2% matter.");
+  const changed = await changeAgentMemory(
+    { projectId: PROJECT, itemId: id, content: "Make no card about the tool search_orders." },
+    memoryDeps("ben"),
+  );
+  assert.ok(changed.ok);
+  assert.equal(changed.item.authorName, "ben");
+  assert.doesNotMatch((await triageOf("trace_sweep"))?.context ?? "", ADMINS);
+});
+
+test("a new end of an item keeps its author", async () => {
+  const id = await remember("ana", "Make no card about the tool search_orders.");
+  await changeAgentMemory(
+    { projectId: PROJECT, itemId: id, expiresAt: "2027-11-30T00:00:00Z" },
+    memoryDeps("ben"),
+  );
+  assert.match((await triageOf("trace_sweep"))?.context ?? "", ADMINS);
 });
