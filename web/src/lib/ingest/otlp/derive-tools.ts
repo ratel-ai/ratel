@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { redactErrorText } from "@/lib/ingest/otlp-raw/redact";
 import type { ParsedTraceEvent } from "@/lib/ingest/trace-events/parse";
 import { cutText } from "@/lib/platform/storable";
 import { attrBool, attrString } from "./anyvalue";
@@ -126,9 +125,8 @@ const MAX_ERROR_TEXT = 500;
 /**
  * A failed call's error in words: the span's status message, else its exception's message, cut
  * short; null when the span sent none. Kept beside the type (`error_text`) for the readings that
- * read what an error says (hallucinations, `error-shapes.ts`). Keys and passwords are masked before
- * the cut; ingest also redacts both sources first when the project's PII policy is on
- * (`pii/telemetry.ts`, `redactSpans`). A tool's result is not
+ * read what an error says (hallucinations, `error-shapes.ts`). Ingest redacts both sources first
+ * when the project's PII policy is on (`pii/telemetry.ts`, `redactSpans`). A tool's result is not
  * read here: its text is content, kept only where the project sends content.
  */
 export function toolErrorText(span: DecodedSpan): string | null {
@@ -136,7 +134,7 @@ export function toolErrorText(span: DecodedSpan): string | null {
   const text =
     span.statusMessage?.trim() ||
     (exception ? attrString(exception.attributes, "exception.message")?.trim() : undefined);
-  return text ? redactErrorText(text).slice(0, MAX_ERROR_TEXT) : null;
+  return text ? text.slice(0, MAX_ERROR_TEXT) : null;
 }
 
 const CLAUDE_CODE_TOOL = "claude_code.tool";

@@ -116,7 +116,12 @@ test("the error text of a failed span: shown without its keys, and only with rea
     "exception.message": `refused ${key}`,
     "exception.stacktrace": `Error: refused ${key}\n    at call`,
   };
-  const own = { "error.type": "401", "error.message": `denied ${key}` };
+  const own = {
+    "error.type": `refused ${key}`,
+    "error.code": "invalid_api_key",
+    "error.message": `denied ${key}`,
+  };
+  const kind = { "error.type": "refused [API_KEY]", "error.code": "invalid_api_key" };
   const keyValues = (map: Record<string, string>) =>
     Object.entries(map).map(([name, stringValue]) => ({ key: name, value: { stringValue } }));
   const span = {
@@ -164,22 +169,19 @@ test("the error text of a failed span: shown without its keys, and only with rea
   const on = (await read("?format=otlp", true)).resourceSpans[0].scopeSpans[0].spans[0];
   assert.deepEqual(on.status, { code: 2, message: "failed with [API_KEY]" });
   assert.deepEqual(on.events[0].attributes, keyValues(shown));
-  assert.deepEqual(
-    on.attributes,
-    keyValues({ "error.type": "401", "error.message": "denied [API_KEY]" }),
-  );
+  assert.deepEqual(on.attributes, keyValues({ ...kind, "error.message": "denied [API_KEY]" }));
 
   const off = (await read("?format=otlp", false)).resourceSpans[0].scopeSpans[0].spans[0];
   assert.deepEqual(off.status, { code: 2 });
   assert.deepEqual(off.events[0].attributes, keyValues({ "exception.type": "AuthError" }));
-  assert.deepEqual(off.attributes, keyValues({ "error.type": "401" }));
+  assert.deepEqual(off.attributes, keyValues(kind));
 
   const [viewOn] = (await read(undefined, true)).spans;
   assert.deepEqual(viewOn.events[0].attributes, shown);
   assert.equal(viewOn.attributes["error.message"], "denied [API_KEY]");
   const [viewOff] = (await read(undefined, false)).spans;
   assert.deepEqual(viewOff.events[0].attributes, { "exception.type": "AuthError" });
-  assert.deepEqual(viewOff.attributes, { "error.type": "401" });
+  assert.deepEqual(viewOff.attributes, kind);
 });
 
 test("format=otlp downloads the trace as an OTLP JSON file", async () => {

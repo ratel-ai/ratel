@@ -22,6 +22,7 @@ import { indexSpans } from "./attr-resolve";
 import { type ModelPricingIngestDeps, resolveBatchPrices } from "./batch-prices";
 import { GEN_AI } from "./constants";
 import { deriveSpanDimensions, NO_SPAN_DIMENSIONS, type SpanDimensionsById } from "./dimensions";
+import { maskErrorText } from "./error-text";
 import { groupSpans } from "./group";
 import { normalizeAiSdkSpans } from "./normalize-ai-sdk";
 import { codexSpans } from "./normalize-codex";
@@ -404,6 +405,9 @@ async function storeDecodedSpans(
       return { ok: false, stage: "events" };
     }
   }
+
+  // Keys out of the words of an error, for every project.
+  maskErrorText(spans);
 
   // Which entity each span belongs to, decided one time for every row builder
   // below. Fail open: no builder derives it again, so when this throws the

@@ -179,6 +179,22 @@ test("the fill gives spans stored before RTL-1775 the sender's keys from the raw
   assert.equal(again.spans, 0, "a second run writes nothing");
 });
 
+test("the fill masks a key in the words of an error, as ingest does", async () => {
+  const { db } = await setup();
+  const key = `sk-ant-${"k".repeat(40)}`;
+  const body = customExport();
+  body.resourceSpans[0].scopeSpans[0].spans[0].attributes.push(
+    str("error.message", `401 ${key} refused`),
+  );
+  await ingestPropertyExport(db, body);
+  await storeAttributes(OLD_ATTRIBUTES);
+
+  await backfillSpanAttributes(db, { projectId: PROJECT_ID, apply: true });
+
+  const [after] = await storedAttributes();
+  assert.equal(after.attributes["error.message"], "401 [API_KEY] refused");
+});
+
 /** Each property of the project as the settings section and `list_trace_properties` show it. */
 async function propertiesOf(db: Awaited<ReturnType<typeof setupDb>>["db"]) {
   return (await listTraceProperties(PROJECT_ID, db)).map(({ name, state, source }) => ({

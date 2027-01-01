@@ -165,6 +165,70 @@ test("no stored error text holds a key, whatever the project's settings", async 
   }
 });
 
+test("no copy of an error's text holds a key, whichever field the sender used", async () => {
+  const key = fake("sk-", "ant-", "api03-", A(93, "k"));
+  const text = `401 ${key} refused`;
+  const exception = (attributes: Record<string, string>) => ({
+    events: [{ name: "exception", timeUnixMs: 1_700_000_000_050, attributes }],
+  });
+  const tool = { "gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": "search" };
+  const agent = { "gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "a" };
+  const places: Record<string, Partial<DecodedSpan>> = {
+    "status message": { statusMessage: text },
+    "exception.type of an event": exception({ "exception.type": text }),
+    "exception.message of an event": exception({ "exception.message": text }),
+    "exception.stacktrace of an event": exception({ "exception.stacktrace": text }),
+    resource: { resourceAttributes: { "service.name": "a", "error.message": text } },
+  };
+  for (const name of [
+    "error.type",
+    "error_type",
+    "error.code",
+    "error.message",
+    "exception.type",
+    "exception.message",
+    "exception.stacktrace",
+  ]) {
+    places[`span attribute ${name}`] = { attributes: { [name]: text } };
+  }
+  for (const [place, overrides] of Object.entries(places)) {
+    for (const kind of [tool, agent]) {
+      const { h, deps } = harness();
+      const attributes = { ...kind, ...overrides.attributes };
+      await persist(deps, [root({ statusCode: 2, ...overrides, attributes })]);
+      const stored = JSON.stringify([h.spanRows, h.traceEvents]);
+      assert.doesNotMatch(stored, /kkk|api03/, place);
+      assert.match(stored, /401 \[API_KEY\] refused/, place);
+    }
+  }
+});
+
+test("a large error text does not hold the process", async () => {
+  // Names of people are looked for in the fields around them: a field for each is the slow case.
+  const fields = Array.from({ length: 6_000 }, (_, i) => [`full_name${i}`, "abcdef"]);
+  const header = `-----BEGIN ${"PRIVATE"} KEY-----\n`;
+  const texts = [JSON.stringify(Object.fromEntries(fields)), header.repeat(150_000)];
+  for (const text of texts) {
+    const { h, deps } = harness();
+    const start = performance.now();
+    await persist(deps, [failed(text)]);
+    const took = performance.now() - start;
+    assert.ok(took < 5_000, `${took} ms`);
+    assert.equal(h.spanRows.length, 1);
+  }
+});
+
+test("a key that the read limit of a large error text cuts in two is not stored", async () => {
+  const key = fake("sk-", "ant-", "api03-", A(93, "k"));
+  for (let at = 32_768 - key.length - 1; at <= 32_768; at += 20) {
+    // Keys before it make the masked text shorter than what was read.
+    const text = `${`${key} `.repeat(200)}`.padEnd(at, "x ").slice(0, at - 1);
+    const { h, deps } = harness();
+    await persist(deps, [failed(`${text} ${key} ${"y ".repeat(10_000)}`)]);
+    assert.doesNotMatch(JSON.stringify([h.spanRows, h.traceEvents]), /kkkk|api03/);
+  }
+});
+
 test("the text of an error without a key is stored as sent", async () => {
   for (const text of [
     "404 Not Found: no RFI-047 on PRJ-2041",
@@ -179,6 +243,13 @@ test("the text of an error without a key is stored as sent", async () => {
     "Invalid API key provided. The password is incorrect; token expired",
     '{"error":{"type":"invalid_request_error","code":"context_length_exceeded","param":null}}',
     "SyntaxError: Unexpected token < in JSON at position 0",
+    "ReferenceError: Unexpected token: 'myFunction' at line 12",
+    "Unexpected token: Name(foo), expected token: Punct(;)",
+    "Unknown token: <|endoftext|> is not in the vocabulary",
+    "Invalid Token req_011CQx7hYf2vQp9sK3mZ8aLd",
+    "Missing credentials: src/auth.ts:12",
+    '{"token":"identifier","line":12}',
+    '{"api_key":"required","detail":"set the header"}',
   ]) {
     const { h, deps } = harness();
     await persist(deps, [failed(text)]);

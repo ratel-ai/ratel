@@ -124,9 +124,9 @@ project's choice (kept for a minute), runs the pipeline and writes one log line 
 counts per type. It is called in `storeDecodedSpans`, `storeLogExport` and `storeRuntimeEvents`,
 which the inline routes, the queue's worker and the Kafka consumer all use, and in the reprocess of
 raw bodies. A project that redacts keeps no raw copy of its requests.
-The credential rules also run for a project that does not redact, on the words of an error only: the
-status message of a span and the type, message and stack trace of its `exception` events
-(`otlp-raw/redact.ts`, `redactErrorText`). A project's own rules and `allow` list do not count there.
+The credential rules also run for a project that does not redact, on the words of an error only
+(`credentials.ts`, called by `otlp/error-text.ts`): the status message of a span and the error keys
+of its attributes and events. A project's own rules and `allow` list do not count there.
 `redaction.integration.test.ts` sends personal data through each way and searches every table for
 it.
 

@@ -7,9 +7,7 @@ import type {
   RawKeyValue,
 } from "@/lib/ingest/otlp/types";
 import { CREDENTIAL_NAME, normalizedName } from "@/lib/ingest/otlp-raw/credential-keys";
-import { PII_TYPES } from "@/lib/ingest/pii/catalogue";
-import { redactText as maskText } from "@/lib/ingest/pii/redact";
-import type { PiiPolicy } from "@/lib/ingest/pii/types";
+import { maskCredentials } from "@/lib/ingest/pii/credentials";
 
 /**
  * What the raw view and the OTLP download show of the attributes a customer
@@ -31,19 +29,22 @@ export interface RawViewPolicy {
 export const REDACTED = "[REDACTED]";
 
 /** Keys whose text says what went wrong: content, and often with the key that was refused in it. */
-const ERROR_TEXT_KEYS: ReadonlySet<string> = new Set([
+export const ERROR_TEXT_KEYS: ReadonlySet<string> = new Set([
+  "error.type",
+  "error_type",
+  "error.code",
   "error.message",
   "exception.type",
   "exception.message",
   "exception.stacktrace",
 ]);
-/** Credentials only, whatever the project chose for its personal data. */
-const CREDENTIALS: PiiPolicy = {
-  types: new Set(PII_TYPES.filter((type) => type.group === "secret").map((type) => type.id)),
-  strict: false,
-  style: "label",
-  salt: null,
-};
+
+/** What an error is, not what it says. */
+const ERROR_KIND_KEYS: ReadonlySet<string> = new Set([
+  "error.type",
+  "error.code",
+  "exception.type",
+]);
 
 /** OTel namespaces that describe the process, the host or the transport, never a message. */
 const CONTENT_FREE_PREFIXES = [
@@ -130,16 +131,16 @@ export function redactText(text: string): string {
 /**
  * The words of an error (a status message, an exception's message or stack trace): the keys,
  * tokens and passwords that the PII rules know (`[API_KEY]`), then the URL credentials. Call it
- * before a cut: half of a key no longer reads as one. A text that is masked already stays as it is.
+ * before a cut: half of a key no longer reads as one. Text that is masked already stays as it is.
  */
 export function redactErrorText(text: string): string {
-  return redactText(maskText(text, CREDENTIALS));
+  return redactText(maskCredentials(text));
 }
 
 function isContentFreeKey(key: string): boolean {
   return (
     isContentFreeAttributeKey(key) ||
-    key === "exception.type" ||
+    ERROR_KIND_KEYS.has(key) ||
     CONTENT_FREE_PREFIXES.some((prefix) => key.startsWith(prefix))
   );
 }
