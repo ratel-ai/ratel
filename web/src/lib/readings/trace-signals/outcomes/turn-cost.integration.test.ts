@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { turn } from "@/lib/ledger/test-support";
-import { seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
+import { seedSpans, seedTraceEvents } from "@/lib/platform/clickhouse/seed/test-support";
 import {
   hasCostedModelCalls,
   loadTurnCosts,
@@ -28,8 +28,32 @@ async function insertModelCall(opts: {
   at: number;
   n: number;
   model?: string;
+  /** Also stores the call's span, which reported this many cached input tokens. */
+  cachedTokens?: number;
 }) {
   const at = new Date(opts.at);
+  const spanId = `${opts.trace}-span-${opts.n}`;
+  if (opts.cachedTokens !== undefined)
+    await seedSpans([
+      {
+        id: randomUUID(),
+        projectId: PROJECT_ID,
+        traceId: opts.trace,
+        spanId,
+        name: "chat",
+        kind: 3,
+        spanClass: "llm_call",
+        startedAt: at,
+        endedAt: new Date(opts.at + 800),
+        durationMs: 800,
+        statusCode: 0,
+        inputTokens: 2000,
+        outputTokens: 200,
+        cachedTokens: opts.cachedTokens,
+        attributes: {},
+        receivedAt: at,
+      },
+    ]);
   await seedTraceEvents([
     {
       id: randomUUID(),
@@ -41,6 +65,7 @@ async function insertModelCall(opts: {
       ingestSource: "otlp",
       clientEventId: `otlp:model:${opts.trace}:${opts.n}`,
       traceId: opts.trace,
+      spanId,
       tookMs: 800,
       inputTokens: 2000,
       outputTokens: 200,
@@ -104,6 +129,27 @@ test("an SDK run's cost is its linked model calls', the cost its Traces page sho
     source: "linked",
   });
   assert.equal(costs.get(turnId)?.costUsd, detail?.linked?.costUsd);
+  await client.close();
+});
+
+test("a linked call's cached input is read from its span and priced at the cache rate", async () => {
+  const { client, db } = await setupDb();
+  const { turnId, start } = await seedLinkedRun(client, db, "cached-0", 1);
+  await insertModelCall({
+    session: "cached-0",
+    trace: "cached-0-trace",
+    at: start + 500,
+    n: 1,
+    cachedTokens: 1_500,
+  });
+
+  const costs = await loadTurnCosts(PROJECT_ID, [turnId], db);
+  const detail = await loadTurnDetail(PROJECT_ID, turnId, db);
+  // $0.009 for the call without a cache; 500 in at $3/M, 1,500 cached at $0.3/M and
+  // 200 out at $15/M is $0.00495 for the other.
+  close(costs.get(turnId)?.costUsd, 0.01395);
+  close(detail?.linked?.costUsd, 0.01395);
+  assert.equal(costs.get(turnId)?.tokens, 4_400);
   await client.close();
 });
 

@@ -34,6 +34,7 @@ function call(
     tookMs: 1_000,
     inputTokens: 1_000,
     outputTokens: 100,
+    cachedTokens: null,
     model: "claude-sonnet-4-6",
     prompt: null,
     menu: null,
@@ -111,6 +112,27 @@ test("a linked run's facts: calls, tokens, cost priced by model, model time, fir
 
 test("an unpriced model leaves the cost unknown, not zero", () => {
   assert.equal(linkedFactOf([call("a", "s-1", 10, { model: null })]).costUsd, null);
+});
+
+test("cached input is priced at the model's cache rate", () => {
+  const usage = { inputTokens: 100_000, outputTokens: 1_000 };
+  // claude-sonnet-4-6: input $3/M, cached input $0.3/M, output $15/M.
+  assert.equal(linkedFactOf([call("a", "s-1", 10, usage)]).costUsd, 0.315);
+  const fact = linkedFactOf([call("a", "s-1", 10, { ...usage, cachedTokens: 90_000 })]);
+  assert.equal(fact.costUsd, 0.072);
+  assert.equal(fact.inputTokens, 100_000, "cached tokens stay part of the input");
+});
+
+test("a call that reported no usage has an unknown cost, not a zero one", () => {
+  const silent = { inputTokens: null, outputTokens: null };
+  const alone = linkedFactOf([call("a", "s-1", 10, silent)]);
+  assert.equal(alone.costUsd, null);
+  assert.equal(alone.unpricedCalls, 1);
+  const mixed = linkedFactOf([call("a", "s-1", 10), call("b", "s-1", 12, silent)]);
+  assert.equal(mixed.costUsd, 0.0045);
+  assert.equal(mixed.unpricedCalls, 1, "the cost is a partial sum");
+  // As ingest: a call that reported one of the two counts is priced on it.
+  assert.equal(linkedFactOf([call("a", "s-1", 10, { outputTokens: null })]).costUsd, 0.003);
 });
 
 test("a linked run's wall time widens to its model calls", () => {

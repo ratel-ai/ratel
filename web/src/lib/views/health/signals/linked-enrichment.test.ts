@@ -40,6 +40,7 @@ function modelCalls(n: number, over: Partial<LinkCandidate> = {}): LinkCandidate
     tookMs: 700,
     inputTokens: 2_000,
     outputTokens: 200,
+    cachedTokens: null,
     model: "claude-sonnet-4-6",
     prompt: i === 0 ? "plan next sprint" : null,
     menu: ["find_task", "assign_task", "archive_board"],
