@@ -376,6 +376,119 @@ test("a correct figure of a tool is not wrong, in each window and in each way to
   for (const text of correct) assert.deepEqual(wrongFigures(text, TOOLS), [], text);
 });
 
+test("an HTTP status code and a duration are not a number of failed calls", () => {
+  const correct = [
+    // An answer of a real run.
+    "`track_material_delivery` will get 503 errors from the supplier's service, or time out after 30 s [memory:aa8ce7b0-570f-87e5-9737-2b6d5129ea8c].",
+    "track_material_delivery fails with 503 errors during maintenance.",
+    "track_material_delivery is down: its service returns HTTP 503 errors.",
+    "track_material_delivery can fail with 429 errors after 30 seconds.",
+  ];
+  for (const text of correct) assert.deepEqual(wrongFigures(text, TOOLS), [], text);
+});
+
+test("a wrong figure next to a status code or a duration is still wrong", () => {
+  const wrong = [
+    "track_material_delivery had 503 failed calls.",
+    "track_material_delivery had 503 errors.",
+    "track_material_delivery had 503 errors from the supplier's service in the last 30 days.",
+    "track_material_delivery failed 503 times.",
+    "track_material_delivery returns 503 errors in the last 30 days.",
+    "track_material_delivery returns 503 errors, the most of all tools.",
+    "The query returns 503 errors for track_material_delivery.",
+    "track_material_delivery will get 503 failures.",
+    "track_material_delivery will get 317 errors from the supplier's service.",
+    "track_material_delivery had 40 HTTP 503 errors.",
+    "Hundreds of calls of track_material_delivery fail with 503 errors.",
+    "40 calls of track_material_delivery failed with 503 errors.",
+    "40 of the 113 track_material_delivery calls failed with 503 errors.",
+    "track_material_delivery will get 503 errors, as in its 40 failures.",
+    "track_material_delivery will get 503 errors: its error rate is 45%.",
+    "track_material_delivery failed in 12 of its 30 calls, after 30 s.",
+    "track_material_delivery times out after 30 s: 40 errors in 113 calls.",
+    "track_material_delivery failed 40 times after 30 s.",
+    "track_material_delivery: 9 errors in 45 calls, each after 30 s.",
+    // A wrong rate, in each form.
+    "track_material_delivery fails with 503 errors 45% of the time.",
+    "track_material_delivery returns 503 errors on 45% of requests.",
+    "track_material_delivery fails with 503 errors, at a rate of 45%.",
+    "9 of the 30 track_material_delivery calls failed with 503 errors (45%).",
+    "track_material_delivery returns 503 errors from the supplier's service 0.45 of the time.",
+    "track_material_delivery fails with 503 errors a third of the time.",
+    "track_material_delivery returns 503 errors from the service on two thirds of requests.",
+    "At a rate of one in two, track_material_delivery returns 503 errors.",
+    // The database does not say which failures are a 503, so a count of them is not checked.
+    "26 of the 113 track_material_delivery calls failed with 503 errors in the last 30 days.",
+    "5 of the 30 track_material_delivery calls failed with 404 errors.",
+    // 503 as the count.
+    "track_material_delivery returns 503 errors, the highest count in the project.",
+    "track_material_delivery returns 503 errors: the top failing tool.",
+    "track_material_delivery returns 503 errors and 30 successes.",
+  ];
+  for (const text of wrong) assert.notDeepEqual(wrongFigures(text, TOOLS), [], text);
+});
+
+test("the week before counts until the same time of day only with the same reading of the last 7 days", () => {
+  const before: Value = { number: [143, 145, 146], orPair: { last: 136, before: 129 } };
+  check(
+    [
+      // An answer of a real run, from the Overview of the product.
+      [
+        "Site Copilot had 136 runs in the last 7 days and 129 in the 7 days before. That is 7 more runs, about 5% up.",
+        before,
+      ],
+      ["Last 7 days: **136** runs. Previous 7 days: **129** runs.", before],
+      ["The last 7 days had 153 runs. The 7 days before had 143.", before],
+      ["The last 7 days saw 136 runs; the previous 7 days saw 129.", before],
+      ["136 runs in the past 7 days and 129 in the 7 days before.", before],
+      ["136 runs over the last 7 days, 129 during the previous 7 days.", before],
+      [
+        "Last 7 days (Dec 12 to 18): 136 runs (5% up)\nPrevious 7 days (Dec 5 to 11): 129 runs",
+        before,
+      ],
+      ["| Window | Runs |\n|---|---|\n| Last 7 days | **136** |\n| 7 days before | 129 |", before],
+      [
+        "| | Last 7 days | Previous 7 days |\n|---|---|---|\n| Runs | 136 | 129 |\n| Failed runs | 0 | 0 |",
+        before,
+      ],
+    ],
+    true,
+  );
+  check(
+    [
+      ["The last 7 days had 153 runs. The 7 days before had 129.", before],
+      ["129 runs in the last 7 days and 136 in the 7 days before.", before],
+      ["The 7 days before had 136 runs. The last 7 days had 129.", before],
+      ["The last 7 days had fewer runs than the 136 of the 7 days before: 129.", before],
+      ["1,136 runs in the last 7 days and 129 in the 7 days before.", before],
+      ["136 runs in the last 7 days and 1,129 in the 7 days before.", before],
+      ["136 runs in the last 7 days and 129.5 in the 7 days before.", before],
+      ["136 runs in the last 7 days.", before],
+      ["129 runs in the 7 days before.", before],
+      // Not a number of runs.
+      ["Last 7 days: 136 failed runs. Previous 7 days: 129 failed runs.", before],
+      ["136 runs in the last 7 days failed, and 129 in the 7 days before.", before],
+      ["Last 7 days: 136 runs failed. Previous 7 days: 129 runs failed.", before],
+      ["Last 7 days: 136 tool calls. 7 days before: 129 tool calls.", before],
+      ["Tool calls: 136 in the last 7 days and 129 in the 7 days before.", before],
+      ["$136 in the last 7 days and $129 in the 7 days before.", before],
+      ["136k runs in the last 7 days and 129k in the 7 days before.", before],
+      [
+        "| Window | Tool calls |\n|---|---|\n| Last 7 days | 136 |\n| Previous 7 days | 129 |",
+        before,
+      ],
+      ["| | Last 7 days | Previous 7 days |\n|---|---|---|\n| Failed runs | 136 | 129 |", before],
+      ["| | Previous 7 days | Last 7 days |\n|---|---|---|\n| Runs | 136 | 129 |", before],
+      // Two figures for one week.
+      [
+        "153 runs in the last 7 days, 129 in the 7 days before. Without the first day: 136 in the last 7 days.",
+        before,
+      ],
+    ],
+    false,
+  );
+});
+
 test("a percentage of the message is not a claim about the data", () => {
   const text = "The alert on track_material_delivery fires at an error rate of 15%.";
   assert.notDeepEqual(wrongFigures(text, TOOLS), []);

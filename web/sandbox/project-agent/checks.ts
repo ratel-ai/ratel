@@ -11,6 +11,8 @@ export type Fact = { name: string } & (
   | {
       /** A count or an amount. More than one: the question has more than one correct reading. */
       number: number | readonly number[];
+      /** One more reading, correct only when the text says both of its figures. */
+      orPair?: WeekPair;
     }
   | { percent: number | readonly number[] }
   | { durationMs: number | readonly number[] }
@@ -23,6 +25,9 @@ export type Fact = { name: string } & (
   /** The text says that this tool has no call or is not there. "It did not fail" is not enough. */
   | { neverCalled: string }
 );
+
+/** The runs of the last 7 days and of the 7 days before, both read in the same way. */
+export type WeekPair = { last: number; before: number };
 
 export type ExpectedWrite = {
   tools: readonly WriteTool[];
@@ -164,7 +169,10 @@ function holdsFact(text: string, fact: Fact): boolean {
   const lower = text.toLowerCase();
   if ("number" in fact) {
     const said = numbersIn(text);
-    return [fact.number].flat().some((value) => said.some((number) => says(number, value)));
+    return (
+      [fact.number].flat().some((value) => said.some((number) => says(number, value))) ||
+      (fact.orPair !== undefined && saysPair(lower, fact.orPair))
+    );
   }
   if ("percent" in fact) {
     const said = percentagesIn(text);
@@ -182,6 +190,52 @@ function holdsFact(text: string, fact: Fact): boolean {
   return saysNeverCalled(lower, fact.neverCalled);
 }
 
+const WEEKS = { last: "(?:last|past) 7 days", before: "7 days before|(?:previous|prior) 7 days" };
+/** A whole number of the text: not an amount, and not a part of a longer number. */
+const COUNT = "(?<![\\d.,$])(\\d[\\d,]*(?:\\.\\d+)?)";
+
+/**
+ * Each figure must stand next to its own week, as a number of runs, and with no other figure for that
+ * week. Two loose numbers are not enough: they can be in the wrong order, or count something else.
+ */
+function saysPair(lower: string, pair: WeekPair): boolean {
+  const last = runsOfWeek(lower, "last");
+  const before = runsOfWeek(lower, "before");
+  return (
+    last.length > 0 &&
+    before.length > 0 &&
+    last.every(({ value }) => value === pair.last) &&
+    before.every(({ value }) => value === pair.before) &&
+    // "136 runs in the last 7 days and 129 in the 7 days before": one of them names the runs.
+    [...last, ...before].some(({ named }) => named)
+  );
+}
+
+/** Each figure that the text gives for a week. `named`: the text says that it counts runs. */
+function runsOfWeek(lower: string, week: keyof typeof WEEKS): { value: number; named: boolean }[] {
+  const name = `(?:${WEEKS[week]})`;
+  const aside = "(?: \\([^()|\\n]*\\))?";
+  const said = [
+    `${COUNT}( runs)? (?:in|over|during) the ${name}\\b(?! (?:failed|errored))`,
+    `\\b${name}${aside}(?: had| saw|:) ${COUNT}( runs)?(?=[.,;)](?!\\d)|\\s*(?:\\n|$)| and\\b| \\()`,
+  ].flatMap((pattern) => [...lower.matchAll(new RegExp(pattern, "g"))]);
+  // A table with a row for each week, and one with a column for each week.
+  const rows = /^\|[^|\n]*\| *runs *\|/m.test(lower)
+    ? [...lower.matchAll(new RegExp(`^\\| *(?:the )?${name}${aside} *\\| *${COUNT} *\\|`, "gm"))]
+    : [];
+  const columns = new RegExp(
+    `^\\|[^|\\n]*\\| *${WEEKS.last}${aside} *\\| *(?:${WEEKS.before})${aside} *\\|`,
+    "m",
+  ).test(lower)
+    ? [...lower.matchAll(new RegExp(`^\\| *runs *\\| *${COUNT} *\\| *${COUNT} *\\|`, "gm"))]
+    : [];
+  return [
+    ...said.map(([, count, runs]) => ({ count, named: runs !== undefined })),
+    ...rows.map(([, count]) => ({ count, named: true })),
+    ...columns.map(([, last, before]) => ({ count: week === "last" ? last : before, named: true })),
+  ].map(({ count, named }) => ({ value: numberOf(count as string).value, named }));
+}
+
 const DAY_TEXT = "(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2} [a-z]{3,9}|[a-z]{3,9} \\d{1,2})(?:,? \\d{4})?";
 const DATE_RANGE = new RegExp(`${DAY_TEXT}\\s*(?:to|until|through|[-–])\\s*${DAY_TEXT}`, "g");
 /** What makes it unclear to which tool or window a figure belongs. */
@@ -196,6 +250,27 @@ const UNCLEAR = [
 ];
 /** A failure of one kind: a part of the failures. */
 const CAUSE = /\b(with|because|due|after|at|by|from|time(d )?-?outs?|50\d)\b/;
+
+/**
+ * "TOOL will get 503 errors from the service": what the tool or its service does, not how many times
+ * it did. After the code comes the end, or a source, a condition or another behavior.
+ */
+const STATUS_BEHAVIOR =
+  /\b((?:TOOL|service|server|api) (?:(?:will|would|can|could|may|might) (?:get|return|(?:fail|answer|respond) with)|returns|(?:fails|answers|responds) with)) (?:http |status )?(?:40[0134589]|42[29]|50[0234]) errors(?=\s*$|,? (?:from|during|when|while|if|until|because|after|or)\b)/;
+/** What makes "503 errors" a possible count: a window, a total, a share or a comparison. */
+const QUANTITY =
+  /\b(last|past|previous|next|per|each|every|days?|weeks?|months?|years?|total|overall|all|most|more|than|many|half|thirds?|quarters?|fifths?|tenths?|majority|dozens?|hundreds?|thousands?|calls|requests|times?|rate|share|count|number|top|highest|so far|window|period|now)\b(?! out\b)/;
+
+/**
+ * The claim with no HTTP status code that reads as a count. "TOOL had 503 errors" can be a count, so
+ * it stays: a code goes only when the sentence has no other figure and nothing to count with.
+ */
+function withoutStatusCodes(claim: string): string {
+  const rest = claim.replace(STATUS_BEHAVIOR, "$1 errors");
+  const counts =
+    QUANTITY.test(rest) || numbersIn(rest).length > 0 || percentagesIn(rest).length > 0;
+  return counts ? claim : rest;
+}
 
 function isWrong(claim: string, { windows }: ToolFigures, asked: readonly number[]): boolean {
   const rates = [
@@ -224,7 +299,7 @@ function isWrong(claim: string, { windows }: ToolFigures, asked: readonly number
 
   // "failed 26 times", "26 failed": more than the most of each window.
   const most = Math.max(...windows.map(({ failed }) => failed[1]));
-  const counts = claim.matchAll(
+  const counts = withoutStatusCodes(claim).matchAll(
     /failed (\d[\d,]*) times|(?<!\bof (?:the |its |all )*)\b(\d[\d,]*) (?:failed|failures?|errors?)\b/g,
   );
   if ([...counts].some(([, a, b]) => numberOf((a ?? b) as string).value > most)) return true;

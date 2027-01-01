@@ -1,7 +1,7 @@
 import { createDrizzleMemoryStore } from "@/lib/agents/memory/store";
 import { ch } from "@/lib/platform/clickhouse/read-sql";
 import { getDb } from "@/lib/platform/db/client";
-import type { Fact, ToolFigures } from "./checks";
+import type { Fact, ToolFigures, WeekPair } from "./checks";
 import { type EvalData, spans } from "./data";
 
 /** The figures of the seeded data: what the cases expect, and what an answer must not contradict. */
@@ -31,6 +31,20 @@ export function inWeekBefore<T>(data: EvalData, read: Between<T>): Promise<T[]> 
     read(data, data.dayStart(14), data.dayStart(7)),
     read(data, data.dayStart(13), data.dayStart(6)),
   ]);
+}
+
+/**
+ * The runs of the two weeks as the Overview of the product compares them (`previousWindow`): the last
+ * 7 days start at midnight and today is one of them, so the week before stops at the same time of its
+ * last day. A whole week against a week that is not over would read as a drop each morning. It is a
+ * pair: its week before is not correct next to another reading of the last 7 days.
+ */
+export async function runsUntilSameTime(data: EvalData): Promise<WeekPair> {
+  const [last, before] = await Promise.all([
+    runsBetween(data, data.dayStart(6), data.now),
+    runsBetween(data, data.dayStart(13), data.since(7)),
+  ]);
+  return { last, before };
 }
 
 export const runsBetween: Between<number> = async (data, from, to) =>
@@ -196,11 +210,17 @@ function callsLine(window: string, { calls, failed, errors }: ErrorRow): string 
   return `${window} ${calls} calls, ${failed} failed (${rate(failed)})${also}`;
 }
 
-function lineOf(fact: Fact): string {
+/** The line of an expected fact, for the judge. */
+export function lineOf(fact: Fact): string {
   const or = (values: number | readonly number[], text: (value: number) => string) =>
     [...new Set([values].flat().map(text))].join(" or ");
   const short = (value: number) => String(Number(value.toFixed(3)));
-  if ("number" in fact) return `Asked, ${fact.name}: ${or(fact.number, short)}`;
+  if ("number" in fact) {
+    const pair = fact.orPair
+      ? `, or ${fact.orPair.before} until the same time of day, only with ${fact.orPair.last} for the last 7 days`
+      : "";
+    return `Asked, ${fact.name}: ${or(fact.number, short)}${pair}`;
+  }
   if ("percent" in fact)
     return `Asked, ${fact.name}: ${or(fact.percent, (v) => `${v.toFixed(1)}%`)}`;
   if ("durationMs" in fact)

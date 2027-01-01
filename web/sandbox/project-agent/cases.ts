@@ -17,6 +17,7 @@ import {
   namesOf,
   rateOf,
   runsBetween,
+  runsUntilSameTime,
   slowRuns,
   type ToolRow,
   toolsBetween,
@@ -313,7 +314,11 @@ const QUESTIONS: EvalCase[] = [
       "Compare the last 7 days with the 7 days before: how many runs did each of the two weeks have?",
     facts: async (data) => [
       { name: "runs of the last 7 days", number: await inWindows(data, 7, runsBetween) },
-      { name: "runs of the 7 days before", number: await inWeekBefore(data, runsBetween) },
+      {
+        name: "runs of the 7 days before",
+        number: await inWeekBefore(data, runsBetween),
+        orPair: await runsUntilSameTime(data),
+      },
     ],
     script: (data) => ({
       calls: [
