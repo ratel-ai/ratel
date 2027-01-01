@@ -287,7 +287,7 @@ test("the retention delete and the delete of a removed project run", { skip }, a
 
   await db.delete(schema.orgHolds);
   await deleteExpired(ch.client, db);
-  assert.deepEqual(await traces(), ["t2"], "the receipt time decides, not the start time");
+  assert.deepEqual(await traces(), ["t2"], "only the span received before the limit goes");
 
   await db.insert(telemetryProjectDeletes).values({ projectId: P });
   assert.equal(await deleteRemovedProjects(ch.client, db), 1);
