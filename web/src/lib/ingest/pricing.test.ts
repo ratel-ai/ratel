@@ -510,6 +510,25 @@ test("gpt-5.5-pro bills cache reads over 272k at the long input rate", () => {
   assert.equal(costFor("gpt-5.5-pro", usage, C), 18);
 });
 
+// https://levanto.ai/pricing.md (checked 2027-01-01): $0.10 in, $1 out. A decision's answer has no
+// output tokens; extraction, streaming and reasoning have them.
+for (const model of ["levanto-sage-2.1", "levanto-sage-2"]) {
+  test(`${model} is priced at Levanto's list price`, () => {
+    const decision = { input_tokens: 1_000_000, output_tokens: 0 };
+    assert.equal(resolvePrice(model, C)?.key, model);
+    assert.equal(costFor(model, decision, C), 0.1);
+    assert.equal(costFor(model, { ...decision, output_tokens: 1_000_000 }, C), 1.1);
+    // No cache rate is published: a cached token costs the same as any input token.
+    assert.equal(costFor(model, { ...decision, cached_tokens: 1_000_000 }, C), 0.1);
+  });
+}
+
+test("the Sage ids of other hosts, and other Sage versions, do not get Levanto's price", () => {
+  // NEAR AI and OpenRouter name the model `sage-2` or `sage2` and set their own price.
+  for (const model of ["levanto/sage-2", "levanto/sage2", "levanto-sage-2.2", "levanto-sage-v1.4"])
+    assert.equal(resolvePrice(model, C), null, model);
+});
+
 const at = (iso: string) => new Date(iso);
 
 test("a call has the price of its own day, up to the last UTC day of an earlier price", () => {
