@@ -99,7 +99,7 @@ export function compare(
   const excludedIds = new Set(scorers.map(({ caseId }) => caseId));
   const cases = comparedCases(baseline, candidate, excludedIds);
   const message = scorers.length > 0 ? differMessage(scorers) : null;
-  if (message && !cases.some(({ change }) => SHARED.has(change))) {
+  if (message && !cases.some(isShared)) {
     return { ...refused("scorers_differ", message), scorers };
   }
   const { verdict, rule } = decide(cases);
@@ -121,6 +121,11 @@ export function differMessage(scorers: readonly ScorerDifference[]): string {
   return `The scorers of the two experiments differ: ${words.join(", ")}. Run the baseline again with the present scorers and pin it. If the judge model changed during this run, run it again too.`;
 }
 
+/** Whether the verdict reads the case: it is in both runs, with the same scorers. */
+export function isShared({ change }: Pick<ComparedCase, "change">): boolean {
+  return SHARED.has(change);
+}
+
 export function changedCases({ cases }: Pick<Comparison, "cases">): ComparedCase[] {
   return cases.filter(({ change }) => change !== "unchanged");
 }
@@ -138,7 +143,7 @@ export const DIFFERENCE: Record<ScorerDifference["difference"], string> = {
 
 function decide(cases: readonly ComparedCase[]): { verdict: Verdict; rule: string } {
   const has = (wanted: CaseChange) => cases.some(({ change }) => change === wanted);
-  if (!cases.some(({ change }) => SHARED.has(change))) {
+  if (!cases.some(isShared)) {
     return { verdict: "inconclusive", rule: VERDICT_RULE.nothing };
   }
   const order = ["regressed", "inconclusive", "improved"] as const;

@@ -1,4 +1,5 @@
 import type { CaseStatus, CompareRefusal, Comparison } from "@/lib/views/evals/domain/compare";
+import { costText, type FigureComparison, timeText } from "@/lib/views/evals/domain/run-figures";
 import { runHref } from "@/lib/views/evals/paths";
 import type { AgentChange } from "./agents";
 import {
@@ -7,6 +8,7 @@ import {
   noBuildReason,
   noImageReason,
   notPreparedReason,
+  preparingReason,
   short,
 } from "./check";
 
@@ -14,8 +16,9 @@ import {
  * The PR comment of a check, as Markdown: one per pull request, rewritten at each state (RTL-413).
  * It names the agents the change changes and what changed in each (RAT-2216), says what Ratel
  * does once a release or deploy runs the code (a merge alone ships nothing), and, only when the
- * change has evals, their before/after. It holds agent,
- * eval and case names, file paths, pass counts, the reasons of the selection and links to Ratel,
+ * change has evals, their before/after. A check with an image and no changed agent has the evals
+ * only. It holds agent, eval and case names, file paths, pass counts, the cost and the time of one
+ * run of the agent, the reasons of the selection and links to Ratel,
  * never the content of a row, a trace or a prompt: a pull request can be public. The port adds
  * the hidden marker that finds the comment again (`commentMarkerOf`).
  */
@@ -29,8 +32,14 @@ export const commentMarkerOf = (projectId: string) => `before-after:${projectId}
 /** The changed cases the comment lists, at most. */
 export const MAX_CHANGED_CASES = 10;
 
+/** The comparison of the two runs of an eval, with the cost and the time of one run of the agent. */
+export type RunComparison = Comparison & {
+  /** `variants`: a run with more than one. A mean over two models says nothing, so it has none. */
+  figures: FigureComparison | { variants: number };
+};
+
 /** Each run's comparison, by eval id: a comparison, why there is none, or null (not ended). */
-export type Comparisons = Readonly<Record<string, Comparison | CompareRefusal | null>>;
+export type Comparisons = Readonly<Record<string, RunComparison | CompareRefusal | null>>;
 
 export type CommentLinks = {
   /** The app's public origin, `https://app.ratel.sh`. */
@@ -44,21 +53,15 @@ export function renderComment(check: Check, comparisons: Comparisons, links: Com
   const evals = hasEvals(check)
     ? ["", "#### 🧪 Evals", "", ...body(check, comparisons, links)]
     : [];
-  return [
-    title,
-    "",
-    ...agentLines(check.selection?.agents ?? []),
-    "",
-    nextLine(check, links),
-    ...evals,
-    "",
-    footer(check),
-  ].join("\n");
+  const changed = check.selection?.agents ?? [];
+  // With no agent to name, the evals of the image are all there is to say.
+  const agents = changed.length > 0 ? ["", ...agentLines(changed), "", nextLine(check, links)] : [];
+  return [title, ...agents, ...evals, "", footer(check)].join("\n");
 }
 
-/** The evals section shows only when the change has evals to run or ran some. */
-const hasEvals = (check: Check) =>
-  check.runs.length > 0 || (check.selection?.evals ?? []).length > 0;
+/** The evals section shows only when the change has evals to run, ran some, or the comment named some. */
+const hasEvals = ({ runs, selection }: Check) =>
+  runs.length > 0 || (selection?.evals ?? []).length > 0 || selection?.evalsBefore === true;
 
 /** Code files a line names, at most. */
 const MAX_FILES = 2;
@@ -123,6 +126,9 @@ function body(check: Check, comparisons: Comparisons, links: CommentLinks): stri
           `⏳ Ratel builds the image of \`${short(check.headSha)}\`. It runs the evals when the build is ready: [build](${buildUrl(check, links)}).`,
           ...selected(check),
         ];
+      }
+      if (check.reason === preparingReason(short(check.headSha))) {
+        return [`⏳ ${preparingReason(commit)}.`, ...selected(check)];
       }
       return [
         `⏳ Ratel waits for the image of \`${short(check.headSha)}\`. It runs the evals when \`ratel push --ci\` sends that commit.`,
@@ -225,14 +231,16 @@ function selected(check: Check): string[] {
 function evalTable(check: Check, comparisons: Comparisons, links: CommentLinks): string[] {
   const reasons = new Map((check.selection?.evals ?? []).map((one) => [one.id, one.reasons]));
   return [
-    "| Eval | Before | After | Why it runs |",
-    "|---|---|---|---|",
+    "| Eval | Before | After | Mean cost | Median time | Why it runs |",
+    "|---|---|---|---|---|---|",
     ...check.runs.map((run) => {
-      const [before, after] = scores(run, comparisons[run.evalId] ?? null);
+      const comparison = comparisons[run.evalId] ?? null;
+      const [before, after] = scores(run, comparison);
       const url = compareUrl(check, run, links);
+      const [cost, time] = figures(run, comparison, url);
       const name = url ? `[${cell(run.eval)}](${url})` : cell(run.eval);
       const why = run.error ? `not run: ${run.error}` : (reasons.get(run.evalId) ?? []).join("; ");
-      return `| ${name} | ${before} | ${after} | ${cell(why)} |`;
+      return `| ${name} | ${before} | ${after} | ${cost} | ${time} | ${cell(why)} |`;
     }),
   ];
 }
@@ -248,6 +256,23 @@ function scores(run: CheckRun, comparison: Comparison | CompareRefusal | null): 
     return `${passed}/${present.length}`;
   };
   return [side("baseline"), side("candidate")];
+}
+
+/** The cost and the time of one run of the agent, before and after; `…` while a run goes on. */
+function figures(
+  run: CheckRun,
+  comparison: Comparisons[string],
+  url: string | null,
+): [string, string] {
+  if (run.error) return ["—", "—"];
+  if (!comparison) return ["…", "…"];
+  if (!comparison.ok) return ["—", "—"];
+  if ("variants" in comparison.figures) {
+    const variants = count(comparison.figures.variants, "variant");
+    const cell = url ? `[${variants}](${url})` : variants;
+    return [cell, cell];
+  }
+  return [costText(comparison.figures), timeText(comparison.figures)];
 }
 
 /** Worst first: a regression anywhere is the verdict. */
@@ -287,7 +312,9 @@ const STATUS: Record<CaseStatus, string> = {
 const status = (value: CaseStatus | undefined) => (value ? STATUS[value] : "—");
 
 function footer(check: Check): string {
-  return `<sub>Ratel comments on PRs that change an agent · PR #${check.pullRequest} · check \`${check.id}\`</sub>`;
+  const agents = check.selection?.agents ?? [];
+  const when = agents.length > 0 ? "Ratel comments on PRs that change an agent · " : "";
+  return `<sub>${when}PR #${check.pullRequest} · check \`${check.id}\`</sub>`;
 }
 
 /**

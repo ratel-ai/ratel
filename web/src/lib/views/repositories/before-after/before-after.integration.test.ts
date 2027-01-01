@@ -48,6 +48,8 @@ let client: Awaited<ReturnType<typeof createEvalsDb>>["client"];
 // biome-ignore lint/suspicious/noExplicitAny: the drizzle database of `createEvalsDb`
 let db: any;
 const ready = new Set<string>([V_BASE]);
+/** The tools that each version declares. */
+const headTools = ["refund_order"];
 const github = new FakeGitHubApp().addRepository(77, {
   id: 4242,
   fullName: "acme/support-agent",
@@ -77,10 +79,18 @@ function summary(id: string): SandboxVersionSummary {
     sandboxId: SANDBOX,
     name: "support",
     git: null,
-    status: ready.has(id) ? "ready" : "building",
+    status: ready.has(id) ? "ready" : "preparing",
     createdAt: new Date(),
-    tools: [{ name: "refund_order", sideEffect: true }],
-    params: [],
+    tools: headTools.map((name) => ({ name, sideEffect: true })),
+    params: [
+      {
+        name: "model",
+        type: "enum",
+        default: "small",
+        description: null,
+        options: ["small", "large"],
+      },
+    ],
   } as SandboxVersionSummary;
 }
 
@@ -300,7 +310,7 @@ test("a pull request goes from the webhook to done with a run before and after",
   assert.match(comments(12)[0].body, /\*\*Support agent\*\* \(repo root\)/);
   assert.match(comments(12)[0].body, /tool `refund_order`/);
   assert.doesNotMatch(comments(12)[0].body, /Gone agent/);
-  assert.match(comments(12)[0].body, /Ratel waits for the image of `aaaaaaa`/);
+  assert.match(comments(12)[0].body, /Ratel prepares the image of `aaaaaaa`/);
   assert.deepEqual(await drain(), { timedOut: 0, requeued: 0, done: 0, failed: 0 });
   ready.add(V_HEAD);
   assert.deepEqual(await drain(), { timedOut: 0, requeued: 1, done: 0, failed: 0 });
@@ -338,9 +348,15 @@ test("a pull request goes from the webhook to done with a run before and after",
   // Both runs end: the drain step closes the check.
   assert.deepEqual(await drain(), { timedOut: 0, requeued: 0, done: 0, failed: 0 });
   // The sandbox ran each trial: they are done.
-  await client.query("update eval_trials set state = 'done' where experiment_id = any($1)", [
-    [run.before, run.after],
-  ]);
+  for (const [id, cost, ms] of [
+    [run.before, 0.032, 4_200],
+    [run.after, 0.045, 3_900],
+  ]) {
+    await client.query(
+      "update eval_trials set state = 'done', result = 'pass', cost_usd = $2, duration_ms = $3 where experiment_id = $1",
+      [id, cost, ms],
+    );
+  }
   await store_.close(run.before, new Date());
   assert.equal((await drain()).done, 0, "the run on the new version still runs");
   await store_.close(run.after, new Date());
@@ -364,6 +380,7 @@ test("a pull request goes from the webhook to done with a run before and after",
   const [done] = comments(12);
   assert.match(done.body, new RegExp(`^<!-- ratel:before-after:${PROJECT_ID} -->`));
   assert.match(done.body, /\*\*Verdict: /);
+  assert.ok(done.body.includes("| $0.032 → $0.045 (+41%) | 4.2 s → 3.9 s (−7%) |"), done.body);
   assert.ok(
     done.body.includes(
       `/project/${PROJECT_ID}/evals/${afterRun?.evalId}/runs/${run.after}?against=${run.before}`,
@@ -408,14 +425,14 @@ test("a pull request goes from the webhook to done with a run before and after",
   await synchronize("d".repeat(40), diffOf("agent.py"));
   assert.equal(comments(12).length, 1);
   assert.equal(comments(12)[0].id, done.id);
-  assert.match(comments(12)[0].body, /Ratel waits for the image of `ddddddd`/);
+  assert.match(comments(12)[0].body, /Ratel prepares the image of `ddddddd`/);
   assert.match(comments(12)[0].body, /code in `agent.py`/);
 
-  // A third commit that only changes docs writes nothing: the comment stays as it was.
-  const kept = comments(12)[0].body;
+  // A third commit that only changes docs has nothing to write: the comment of the second one ends.
   await synchronize("e".repeat(40), diffOf("README.md"));
   assert.equal(comments(12).length, 1);
-  assert.equal(comments(12)[0].body, kept);
+  assert.match(comments(12)[0].body, /### Ratel · `ddddddd`/);
+  assert.match(comments(12)[0].body, /Skipped: a newer commit \(eeeeeee\) supersedes it\./);
 });
 
 test("a check that waits past wait_until is timed out by the drain step", async () => {
@@ -446,6 +463,61 @@ test("a check that waits past wait_until is timed out by the drain step", async 
     row.reason,
     "no image of ccccccc arrived in 30 minutes. This is normal when your CI sends images only for some files. The evals start if one arrives while this is the newest commit",
   );
+});
+
+test("a check whose image has no eval to run ends its comment with the reason", async () => {
+  await client.exec("update jobs set status = 'done' where status = 'queued'");
+  // Ratel found no agent, and only the image names the tool that the change touches.
+  await client.exec("update code_agents set status = 'missing'");
+  ready.delete(V_HEAD);
+  headTools.push("send_email");
+  const head = "f".repeat(40);
+  await deliver({
+    action: "opened",
+    number: 14,
+    repository: REPOSITORY,
+    installation: { id: 77 },
+    pull_request: {
+      title: "Send email",
+      user: { login: "octo" },
+      head: { sha: head, ref: "fix/email", repo: { id: REPOSITORY.id } },
+      base: { sha: BASE, ref: "main", repo: { id: REPOSITORY.id } },
+    },
+  });
+  await runQueued();
+  assert.equal(comments(14).length, 0, "no image yet");
+  await recordPush(
+    {
+      projectId: PROJECT_ID,
+      versionId: V_HEAD,
+      git: {
+        commit: head,
+        dirty: false,
+        repository: { id: REPOSITORY.id, fullName: REPOSITORY.full_name },
+        branch: "fix/email",
+        pullRequest: 14,
+        baseCommit: BASE,
+        diff: diffOf("tools/send_email.py"),
+      },
+    },
+    {
+      recordPushedCommit: (row) => store.recordPushedCommit(row, db),
+      resumeChecks: (input) => resumeWaitingChecks(input, db),
+    },
+  );
+  await runQueued();
+  assert.match(comments(14)[0].body, /Ratel prepares the image of `fffffff`/);
+  ready.add(V_HEAD);
+  await drain();
+  const ended = await runQueued();
+  assert.ok("state" in ended);
+  assert.equal(ended.state, "skipped");
+  const [comment, ...others] = comments(14);
+  assert.deepEqual(others, []);
+  assert.doesNotMatch(comment.body, /prepares the image/);
+  assert.match(comment.body, /⏭️ Skipped: No eval runs: .*send\\_email/);
+  headTools.pop();
+  await client.exec("update code_agents set status = 'detected' where name = 'Support agent'");
 });
 
 /** A check of the pull request at the head commit, in this state since `age` minutes. */
@@ -548,6 +620,23 @@ test("a time-out never ends a check that a job took, or whose wait is renewed", 
   assert.equal((await checks.get(id))?.state, "timed_out");
 });
 
+test("a newer commit skips the check that waits, and leaves the one that runs", async () => {
+  const checks = checkStore(db);
+  await seedCheck(26, "1".repeat(40), "running", 30);
+  const waiting = await seedCheck(26, "2".repeat(40), "waiting_image", 20);
+  const newest = await checks.get(await seedCheck(26, "3".repeat(40), "waiting_image", 10));
+  assert.ok(newest);
+  assert.equal(await checks.supersede(newest), "current");
+  assert.deepEqual(
+    (await checks.ofPullRequest(PROJECT_ID, REPOSITORY.id, 26)).map((one) => one.state),
+    ["waiting_image", "skipped", "running"],
+  );
+  const skipped = await checks.get(waiting);
+  assert.ok(skipped);
+  assert.equal(skipped.reason, "a newer commit (3333333) supersedes it");
+  assert.equal(await checks.supersede(skipped), "stale");
+});
+
 test("two sandboxes that push the same commits each find their own version before", async () => {
   const shas = ["31", "32"].map((one) => one.padEnd(40, "0"));
   const versionOf = (sandbox: number, commit: number) =>
@@ -643,4 +732,46 @@ test("an eval of another sandbox starts no run", async () => {
   ]);
   const after = (await client.query("select count(*)::int as n from eval_experiments")).rows[0];
   assert.deepEqual(after, before);
+});
+
+test("the comparison of an eval with two models has no single cost, with one model it has", async () => {
+  ready.add(V_HEAD);
+  const experimentStore = createDrizzleExperimentStore(db);
+  /** The comparison of the same eval on both versions: the large model costs ten times the small. */
+  const compared = async (name: string, model: string[]) => {
+    const { id: evalId } = await seedEval(db, { name, content: { matrix: { model } } });
+    await createDrizzleCaseStore(db).create({
+      projectId: PROJECT_ID,
+      evalId,
+      name: "a",
+      labels: [],
+      content: content(),
+      createdBy: "user_1",
+    });
+    const ended: string[] = [];
+    for (const [version, cost] of [
+      [V_BASE, 0.01],
+      [V_HEAD, 0.02],
+    ] as const) {
+      const [{ experimentId, error }] = await runs().start(PROJECT_ID, [evalId], version, name);
+      assert.ok(experimentId, error ?? "no run");
+      await client.query(
+        `update eval_trials set state = 'done', result = 'pass', duration_ms = 1000,
+           cost_usd = $2::float8 * (1 + 9 * variant) where experiment_id = $1`,
+        [experimentId, cost],
+      );
+      await experimentStore.close(experimentId, new Date());
+      ended.push(experimentId);
+    }
+    const [before, after] = ended;
+    const run = { evalId, eval: name, before, after, reused: false, error: null };
+    const comparison = await compareRun(experiments())(PROJECT_ID, run);
+    assert.ok(comparison?.ok);
+    return comparison.figures;
+  };
+  assert.deepEqual(await compared("Two models", ["small", "large"]), { variants: 2 });
+  const one = await compared("One model", ["large"]);
+  assert.ok("costChange" in one);
+  assert.equal(one.baseline.meanCostUsd, 0.01);
+  assert.equal(one.costChange, 1);
 });

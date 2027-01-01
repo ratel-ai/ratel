@@ -163,9 +163,26 @@ For each pull request from the same repository, Ratel:
 3. runs each picked eval on the version before (the base commit's, else the newest of the default
    branch) and after (the head commit's). Both are versions of the same sandbox. With **Build on
    Ratel**, it waits for the builds of all agents that the pull request touches;
-4. writes one comment on the pull request, updated in place: the verdict, the pass counts, up to 10
-   changed cases with the reason of each eval, the tools that no eval tests, and a link to each
-   comparison in Ratel.
+4. writes one comment on the pull request, updated in place: the verdict, the pass counts, the mean
+   cost and the median time of a trial before and after, up to 10 changed cases with the reason of
+   each eval, the tools that no eval tests, and a link to each comparison in Ratel.
+
+Ratel comments only when the change changes an agent that it found. In a repository in which it found
+no agent at all, it comments when an image of the head commit arrived and at least one eval runs on
+it. The other pull requests get none. A comment always gets an end: when no eval runs in the end, it
+says why. When a newer commit has nothing to say, the comment shows the end of the commit before.
+
+A trial is one run of the agent on one case. **Mean cost** is the mean of the trials, as the agent
+reports it (`usage.costUsd` of its answer). The cost of the judges is not in it. **Median time** is
+the median of the trials. A trial with no reported cost, or with no time because it did not start,
+timed out or ended with an error, is counted apart. Then the comment says how many, and gives no
+difference in percent. Both figures read only the cases that are
+in the two runs with the same scorers. An eval with a matrix has no one cost or time: the comment
+says how many variants it has, and links the run page. The figures do not change the verdict.
+
+A run on the version before is used again when it measured the same thing: the same params, variants,
+trials and dataset, with no added rows and no other scorers or prompts. So the run that your workflow
+makes on the default branch (`ratel eval run`) saves a run of the check.
 
 A check waits 30 minutes for the image of the head commit. Then it times out. This is normal when
 your workflow sends images only for some files (a `paths` filter). When the image comes later, the
@@ -181,8 +198,9 @@ its own version. **Build on Ratel** builds a commit one time: when the default b
 same commit (a fast-forward), its version becomes one of the default branch. Ratel knows the default
 branch from the linked repository. With no link, only the versions of pull requests are kept out.
 
-The comment holds names and scores only, never the content of a row or a trace. The checks of a
-sandbox are also in its **Pull requests** tab.
+The comment holds names, scores, costs and times only, never the content of a row or a trace. Each
+person who can read the pull request can read them. The checks of a sandbox are also in its
+**Pull requests** tab.
 
 ## Receive webhooks on localhost
 

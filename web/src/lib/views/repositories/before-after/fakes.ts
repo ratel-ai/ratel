@@ -67,8 +67,12 @@ export function fakeCheckStore(clock: () => Date): CheckStore & { all: Check[] }
       );
       if (samePr.some((one) => one.createdAt > check.createdAt)) return "stale";
       for (const one of samePr) {
-        if (one.createdAt < check.createdAt && unfinished(one)) {
-          Object.assign(one, { state: "skipped", reason: "superseded", waitUntil: null });
+        if (one.createdAt < check.createdAt && one.state === "waiting_image") {
+          Object.assign(one, {
+            state: "skipped",
+            reason: `a newer commit (${check.headSha.slice(0, 7)}) supersedes it`,
+            waitUntil: null,
+          });
         }
       }
       return "current";
@@ -103,15 +107,16 @@ export function fakeCheckStore(clock: () => Date): CheckStore & { all: Check[] }
     async active(limit) {
       return all.filter(unfinished).slice(0, limit);
     },
-    async newest(projectId, repositoryId, pullRequest) {
-      const ofPr = all.filter(
-        (one) =>
-          one.projectId === projectId &&
-          one.repositoryId === repositoryId &&
-          one.pullRequest === pullRequest,
-      );
-      const found = ofPr.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
-      return found ? { ...found } : null;
+    async ofPullRequest(projectId, repositoryId, pullRequest) {
+      return all
+        .filter(
+          (one) =>
+            one.projectId === projectId &&
+            one.repositoryId === repositoryId &&
+            one.pullRequest === pullRequest,
+        )
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .map((one) => ({ ...one }));
     },
     async recent(projectId, limit) {
       return all

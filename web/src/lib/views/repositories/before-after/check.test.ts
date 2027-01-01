@@ -194,6 +194,18 @@ test("a newer commit of the pull request supersedes the older check", async () =
   assert.equal(deps.runs.started.length, started);
 });
 
+test("a newer commit leaves the check of an older one that runs: its runs end it", async () => {
+  const commits = world().commits;
+  commits.delete(NEXT);
+  const deps = fakeDeps(world({ commits }));
+  await runBeforeAfter(PROJECT, payload(HEAD), deps);
+  await runBeforeAfter(PROJECT, payload(NEXT), deps);
+  assert.deepEqual(
+    deps.checks.all.map(({ state }) => state),
+    ["running", "waiting_image"],
+  );
+});
+
 test("a check that already runs is not started twice", async () => {
   const deps = fakeDeps(world());
   await runBeforeAfter(PROJECT, payload(), deps);
