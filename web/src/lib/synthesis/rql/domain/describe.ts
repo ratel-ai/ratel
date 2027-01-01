@@ -48,6 +48,7 @@ const RULES = [
   "Read a span attribute with attributes['key']: the value is text. list_attribute_keys gives the keys that the spans of the project carry. A select reads any key with content access. With no content access, only the keys that never hold captured text and the indexed trace properties read. A WHERE, GROUP BY or HAVING on a key of the project's own (not gen_ai.*, ratel.* or error.type) is refused: index it as a trace property, then read it with properties['key']. Test a list with contains(list, 'value'). Group by each value of a list with each(list).",
   "Read an indexed trace property with properties['name'] on traces, events or scores: the value is text. A property that is not indexed is refused. user, session, environment, model and service are columns: user_id, session_id, environment, models, service_name.",
   "A share is rate(condition). The number of rows where a condition is true is count_if(condition). Do not multiply rate by a count: use count_if. coalesce(sum(x), 0) gives 0 for a sum of no rows.",
+  "tool_calls.status is 'error' also when only the result of the call reports an error, as in get_tool_call_stats. events.status and traces.has_error read only the error status of the span.",
   "GROUP BY and ORDER BY can name a select alias or a position. HAVING can name an alias. WHERE cannot.",
 ];
 

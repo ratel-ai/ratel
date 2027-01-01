@@ -427,7 +427,7 @@ export function observabilityOperations(
       domain: "observability",
       title: "Spans grouped by model, tool or operation",
       description:
-        "Span statistics grouped by operation name, model or tool: call counts, error counts, latency and token usage. The only grouped view carrying latency, which leaves out the time a step waited for a person. Also by MCP server, command, skill, agent, chat, task or repo; tool counts each Bash:<command> as Bash. For per-tool token and cost totals that match the dashboard, prefer get_cost_by_tool.",
+        "Span statistics by operation name, model or tool: counts, errors, latency and tokens. Also by MCP server, command, skill, agent, chat, task or repo. tool counts each Bash:<command> as Bash. errorCount counts only spans with error status. get_tool_call_stats also counts a tool call whose result reports an error. Latency leaves out the wait for a person. Tokens and cost per tool: get_cost_by_tool.",
       keywords: [
         "group by model",
         "which model dominates",
@@ -449,6 +449,10 @@ export function observabilityOperations(
         ...projectScoped,
         ...windowParams,
         ...traceFilters,
+        errorOnly: z
+          .boolean()
+          .optional()
+          .describe("Only spans with error status. The result then has no error rate."),
         groupBy: z.enum(["name", "model", "tool", ...AGENT_DIMENSIONS]).default("name"),
         limit: limitParam,
       }),
@@ -471,10 +475,18 @@ export function observabilityOperations(
             groupBy: params.groupBy,
             count: page.length,
             total: rows.length,
-            operations: page,
+            // Of failed spans only, the rate is always 1: a reader takes it for the tool's own rate.
+            operations: params.errorOnly
+              ? page.map(({ errorRate: _errorRate, ...row }) => row)
+              : page,
           },
           truncated: tracker.value,
           window: window.toJSON(),
+          ...(params.errorOnly
+            ? {
+                hint: "Only failed spans were read. For the error rate, call again without errorOnly.",
+              }
+            : {}),
         };
       },
     }),

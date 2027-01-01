@@ -540,13 +540,13 @@ test("get_cost_by_tool says what a call is (RP-1115)", () => {
 });
 
 /** AOBS-5: `list_span_groups` takes the coding-agent groupings. */
-function spanGroups() {
+function spanGroups(rows: unknown[] = []) {
   const calls: Array<Record<string, unknown>> = [];
   const operation = observabilityOperations({
     ...stubDeps,
     listTraceOperations: (async (_projectId: string, options: Record<string, unknown>) => {
       calls.push(options);
-      return [];
+      return rows;
     }) as never,
   }).find((candidate) => candidate.id === "list_span_groups")!;
   const run = (args: Record<string, unknown>) =>
@@ -581,6 +581,22 @@ test("list_span_groups groups cost by chat, task and repo", async () => {
     calls.map((call) => call.groupBy),
     ["chat", "task", "repo"],
   );
+});
+
+test("list_span_groups gives no error rate when it reads only failed spans", async () => {
+  const row = { key: "lookup_order", count: 6, errorCount: 6, errorRate: 1, p50DurationMs: 40 };
+  const { run } = spanGroups([row]);
+  const { errorRate: _errorRate, ...withoutRate } = row;
+
+  const failed = await run({ groupBy: "tool", errorOnly: true });
+  assert.deepEqual((failed.data as { operations: unknown[] }).operations, [withoutRate]);
+  assert.match(failed.hint ?? "", /without errorOnly/);
+
+  for (const args of [{}, { errorOnly: false }]) {
+    const all = await run({ groupBy: "tool", ...args });
+    assert.deepEqual((all.data as { operations: unknown[] }).operations, [row]);
+    assert.equal(all.hint, undefined);
+  }
 });
 
 /**
