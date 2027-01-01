@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import type { GeoAttributes } from "@/lib/ingest/geo/attributes";
 import { loadGeoAttributes } from "@/lib/ingest/geo/store";
 import { decodeOtlp } from "@/lib/ingest/otlp/decode";
+import { maskErrorText } from "@/lib/ingest/otlp/error-text";
 import { normalizeAiSdkSpans } from "@/lib/ingest/otlp/normalize-ai-sdk";
 import { normalizeSemconvAliases } from "@/lib/ingest/otlp/semconv/aliases";
 import { MAX_ATTRIBUTE_BYTES, toOtelSpanRows } from "@/lib/ingest/otlp/span-rows";
@@ -199,6 +200,7 @@ function keptAttributes(
   try {
     normalizeSemconvAliases(spans);
   } catch {}
+  maskErrorText(spans);
   const unstored = [geo.address, geo.latitude, geo.longitude];
   for (const map of new Set(spans.flatMap((span) => [span.attributes, span.resourceAttributes])))
     for (const key of unstored) delete map[key];

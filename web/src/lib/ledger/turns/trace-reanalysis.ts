@@ -17,6 +17,7 @@ import {
 } from "@/lib/ingest/otlp/attr-resolve";
 import { RATEL } from "@/lib/ingest/otlp/constants";
 import type { SpanDimensions } from "@/lib/ingest/otlp/dimensions";
+import { maskErrorText } from "@/lib/ingest/otlp/error-text";
 import type { PersistSpansDeps } from "@/lib/ingest/otlp/ingest-spans";
 import { settleRunSessions } from "@/lib/ingest/otlp/run-sessions";
 import type { FindRuntimeInvokes } from "@/lib/ingest/otlp/runtime-duplicates";
@@ -142,6 +143,7 @@ async function reanalyzePart(
     const spans = rows.map(toDecodedSpan);
     putStoredContent(spans, rows, traceCalls);
     if (redacts) await deps.redaction?.spans(projectId, spans);
+    maskErrorText(spans);
     const sessionKeys = putStoredIds(spans, rows);
     derived.push(
       ...(await deriveAnalysisRows(

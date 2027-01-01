@@ -15,6 +15,7 @@ import {
   readTraceSummaries,
   receiveSpansAt,
   truncateTraceTables,
+  updateClickHouse,
 } from "./clickhouse-test-reads";
 import { backfillTraceProperties, propertyBackfillOptionsFromArgs } from "./property-backfill";
 import { erasePropertyValues } from "./property-values";
@@ -184,6 +185,41 @@ test("spans older than the raw store fill from their stored attributes (RTL-1775
   assert.equal(second.spans, 0);
   assert.equal(second.summaries, 0);
   await client.close();
+});
+
+test("the fill masks a key in the words of an error, from the raw store and from stored spans", async () => {
+  const key = `sk-ant-${"k".repeat(40)}`;
+  const text = `401 ${key} refused`;
+  for (const source of ["raw export", "stored span"]) {
+    await truncateTraceTables();
+    const { client, db } = await setupDb();
+    const body = propertyExport(TRACE);
+    body.resourceSpans[0].scopeSpans[0].spans[0].attributes.push({
+      key: "error_class",
+      value: { stringValue: text },
+    });
+    await ingestPropertyExport(db, body, { properties: testPropertyIngest(db).capture });
+    if (source === "stored span") {
+      await client.exec(`delete from otlp_raw_exports`);
+      await updateClickHouse(
+        "spans",
+        `attributes = map('error_class', '${text}'), attributes_json = '${JSON.stringify({ error_class: text })}'`,
+        `span_id = '${ROOT}'`,
+      );
+    }
+    await receiveSpansAt(new Date(Date.now() - 120_000));
+    await refreshTraceSummaries({ visibilityLagMs: 0 }, db);
+    await setTracePropertyState(PROJECT_ID, "error_class", "indexed", db);
+
+    await backfillTraceProperties(db, { projectId: PROJECT_ID, apply: true });
+
+    const properties = (await spanProperties(TRACE))[ROOT] as Record<string, string>;
+    assert.equal(properties.error_class, "401 [API_KEY] refused", source);
+    const [summary] = await readTraceSummaries(PROJECT_ID);
+    const ofTrace = summary?.properties as Record<string, string>;
+    assert.equal(ofTrace.error_class, "401 [API_KEY] refused", source);
+    await client.close();
+  }
 });
 
 test("with no indexed key of its own, the fill has nothing to do", async () => {

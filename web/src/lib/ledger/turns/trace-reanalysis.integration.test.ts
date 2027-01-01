@@ -25,7 +25,7 @@ import {
   reanalyzeStoredTraces,
   type TraceReanalysisDeps,
 } from "@/lib/ledger/turns/trace-reanalysis";
-import { chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
+import { chTestCommand, chTestRows, clearTraceTables } from "@/lib/platform/clickhouse/test-rows";
 import * as schema from "@/lib/platform/db/tables";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import type { Organization } from "@/lib/platform/organizations";
@@ -275,6 +275,23 @@ test("a failed tool call keeps its error words, as at ingest", async () => {
   assert.match(JSON.stringify(analyzed), /Order 7 is locked/);
   assert.match(JSON.stringify(analyzed), /No order 8/);
   assert.deepEqual(await ledgerRows(db, SKIPPED), analyzed);
+});
+
+test("a stored span whose error words hold a key gives rows without it", async () => {
+  const db = await setup();
+  const text = `401 sk-ant-${"k".repeat(40)} refused`;
+  await ingest(db, SKIPPED, new Set([TRACE]), {
+    spans: [workflow(SESSION), agent(), { ...tool(SESSION, 4), statusCode: 2 }],
+  });
+  // As a row stored before ingest masked these words.
+  await chTestCommand(`ALTER TABLE spans UPDATE status_message = '${text}'
+    WHERE status_code = 2 SETTINGS mutations_sync = 2`);
+
+  await reanalyzeStoredTraces(SKIPPED, [TRACE], reanalysisDeps(db, { builds: 0 }));
+
+  const rows = JSON.stringify(await ledgerRows(db, SKIPPED));
+  assert.match(rows, /401 \[API_KEY\] refused/);
+  assert.doesNotMatch(rows, /kkkk/);
 });
 
 test("a session that the project's own key gave is kept, as at ingest", async () => {

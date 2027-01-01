@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DecodedSpan, IExportTraceServiceRequest } from "@/lib/ingest/otlp/types";
-import { REDACTED } from "./redact";
+import { A, fake } from "@/lib/ingest/pii/__fixtures__/vendor-key-samples";
+import { REDACTED, redactAttributes, redactKeyValues } from "./redact";
 import { type TraceRawRouteDeps, traceRawResponse } from "./trace-raw-route";
 
 const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
@@ -106,6 +107,111 @@ test("with read_content off, the raw view and the download leave content out", a
   ]);
   assert.deepEqual(view.spans[0].events[0].attributes, {});
   assert.equal(download.includes("rome"), false);
+});
+
+test("the error text of a failed span: shown without its keys, and only with read_content on", async () => {
+  const key = fake("sk-", "ant-", "api03-", A(93));
+  const attributes = {
+    "exception.type": "AuthError",
+    "exception.message": `refused ${key}`,
+    "exception.stacktrace": `Error: refused ${key}\n    at call`,
+  };
+  const own = {
+    "error.type": `refused ${key}`,
+    "error.code": "invalid_api_key",
+    "error.message": `denied ${key}`,
+  };
+  const kind = { "error.type": "refused [API_KEY]", "error.code": "invalid_api_key" };
+  const keyValues = (map: Record<string, string>) =>
+    Object.entries(map).map(([name, stringValue]) => ({ key: name, value: { stringValue } }));
+  const span = {
+    traceId: TRACE_ID,
+    spanId: SPAN.spanId,
+    name: SPAN.name,
+    status: { code: 2, message: `failed with ${key}` },
+    attributes: keyValues(own),
+    events: [{ name: "exception", attributes: keyValues(attributes) }],
+  };
+  const read = async (query: string | undefined, readContent: boolean) =>
+    (
+      await traceRawResponse(
+        request(query),
+        { projectId: PROJECT_ID, traceId: TRACE_ID },
+        deps({
+          readContent: async () => readContent,
+          loadRaw: async () => ({
+            spans: [
+              {
+                ...SPAN,
+                attributes: own,
+                events: [{ name: "exception", timeUnixMs: 1, attributes }],
+              },
+            ],
+            exports: 1,
+            undecodable: 0,
+            truncated: false,
+          }),
+          loadRawOtlp: async () => ({
+            requests: [{ resourceSpans: [{ scopeSpans: [{ spans: [span] }] }] }],
+            exports: 1,
+            undecodable: 0,
+            truncated: false,
+          }),
+        }),
+      )
+    ).json();
+
+  const shown = {
+    "exception.type": "AuthError",
+    "exception.message": "refused [API_KEY]",
+    "exception.stacktrace": "Error: refused [API_KEY]\n    at call",
+  };
+  const on = (await read("?format=otlp", true)).resourceSpans[0].scopeSpans[0].spans[0];
+  assert.deepEqual(on.status, { code: 2, message: "failed with [API_KEY]" });
+  assert.deepEqual(on.events[0].attributes, keyValues(shown));
+  assert.deepEqual(on.attributes, keyValues({ ...kind, "error.message": "denied [API_KEY]" }));
+
+  const off = (await read("?format=otlp", false)).resourceSpans[0].scopeSpans[0].spans[0];
+  assert.deepEqual(off.status, { code: 2 });
+  assert.deepEqual(off.events[0].attributes, keyValues({ "exception.type": "AuthError" }));
+  assert.deepEqual(off.attributes, keyValues(kind));
+
+  const [viewOn] = (await read(undefined, true)).spans;
+  assert.deepEqual(viewOn.events[0].attributes, shown);
+  assert.equal(viewOn.attributes["error.message"], "denied [API_KEY]");
+  const [viewOff] = (await read(undefined, false)).spans;
+  assert.deepEqual(viewOff.events[0].attributes, { "exception.type": "AuthError" });
+  assert.deepEqual(viewOff.attributes, kind);
+});
+
+test("every field that names an error is masked, and hidden with content reading off", () => {
+  const key = `sk-ant-${"k".repeat(40)}`;
+  const names = [
+    "error",
+    "error_class",
+    "error.stack",
+    "otel.status_description",
+    "http.error",
+    "rpc.grpc.error_message",
+    "gen_ai.error.message",
+  ];
+  const sent = Object.fromEntries(names.map((name) => [name, `401 ${key}`]));
+  const masked = Object.fromEntries(names.map((name) => [name, "401 [API_KEY]"]));
+  assert.deepEqual(redactAttributes(sent, { readContent: true }), masked);
+  assert.deepEqual(redactAttributes(sent, { readContent: false }), {});
+
+  const codes = { "rpc.jsonrpc.error_code": "-32601", "error.code": "401" };
+  assert.deepEqual(redactAttributes(codes, { readContent: false }), codes);
+
+  const nested = { "exception.cause": { text: `401 ${key}`, all: [{ text: key }] } };
+  assert.deepEqual(redactAttributes(nested, { readContent: true }), {
+    "exception.cause": { text: "401 [API_KEY]", all: [{ text: "[API_KEY]" }] },
+  });
+  const value = (stringValue: string) => ({
+    key: "exception.cause",
+    value: { kvlistValue: { values: [{ key: "text", value: { stringValue } }] } },
+  });
+  assert.deepEqual(redactKeyValues([value(key)], { readContent: true }), [value("[API_KEY]")]);
 });
 
 test("format=otlp downloads the trace as an OTLP JSON file", async () => {

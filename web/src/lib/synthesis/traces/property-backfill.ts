@@ -1,6 +1,7 @@
 import { gunzipSync } from "node:zlib";
 import { type SQL, sql } from "drizzle-orm";
 import { decodeOtlp } from "@/lib/ingest/otlp/decode";
+import { maskErrorText } from "@/lib/ingest/otlp/error-text";
 import { otelSpanRowId } from "@/lib/ingest/otlp/span-rows";
 import type { AttrMap, DecodedSpan } from "@/lib/ingest/otlp/types";
 import { type OtlpRawExportBody, readOtlpRawExportPage } from "@/lib/ingest/otlp-raw/store";
@@ -109,6 +110,7 @@ export async function backfillTraceProperties(
         progress.undecodable += 1;
         continue;
       }
+      maskErrorText(spans);
       const byTrace = new Map(spans.map((span) => [span.spanId, span.traceId]));
       for (const [spanId, values] of propertyValues(spans, filled))
         fills.push({
@@ -148,6 +150,7 @@ export async function backfillTraceProperties(
     progress.storedTraces += traces.length;
     await onClickHouseStage(db, staged(projectId, traces), async (on) => {
       const spans = await readStoredSpans(on, projectId, traces);
+      maskErrorText(spans);
       const byTrace = new Map(spans.map((span) => [span.spanId, span.traceId]));
       const fills = [...propertyValues(spans, filled)].map(([spanId, values]) => {
         const traceId = byTrace.get(spanId) ?? "";

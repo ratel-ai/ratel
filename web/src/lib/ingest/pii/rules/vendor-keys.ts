@@ -107,7 +107,8 @@ export const VENDOR_KEY_RULES: readonly PiiRule[] = [
   {
     id: "PRIVATE_KEY",
     type: "PRIVATE_KEY",
-    re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]{20,8000}?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/g,
+    // The body stops at the next header: many headers with no end are read once.
+    re: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----(?:(?!-----BEGIN )[\s\S]){20,8000}?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----/g,
     confidence: SHAPED,
   },
   {
