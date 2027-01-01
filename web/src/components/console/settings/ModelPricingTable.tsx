@@ -87,7 +87,9 @@ export function ModelPricingTable({
             {row.model}
           </span>
           {row.customModel && row.customModel !== row.model ? (
-            <span className="truncate text-xs text-fg-subtle">Priced as {row.customModel}</span>
+            <span className="truncate text-xs text-fg-subtle" title={row.customModel}>
+              Priced as {row.customModel}
+            </span>
           ) : null}
           <span className="@4xl:hidden">{sourceCell(row)}</span>
         </span>
