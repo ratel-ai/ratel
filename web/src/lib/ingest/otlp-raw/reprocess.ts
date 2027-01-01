@@ -5,6 +5,7 @@ import {
   resolveAgentSpanDedupe,
 } from "@/lib/ingest/otlp/agent-span-dedupe";
 import { decodeOtlp } from "@/lib/ingest/otlp/decode";
+import { maskErrorText } from "@/lib/ingest/otlp/error-text";
 import { groupSpans } from "@/lib/ingest/otlp/group";
 import type { PersistSpansDeps } from "@/lib/ingest/otlp/ingest-spans";
 import { normalizeAiSdkSpans } from "@/lib/ingest/otlp/normalize-ai-sdk";
@@ -226,6 +227,7 @@ export async function rebuildEventRows(
   spans.push(...codexSpans(spans));
   normalizeSemconvAliases(spans);
   if (await flags.redaction?.enabled(projectId)) await flags.redaction?.spans(projectId, spans);
+  maskErrorText(spans);
   const dedupe = await resolveAgentSpanDedupe(spans, projectId, flags.agentSpanDedupe, (err) => {
     throw err;
   });
