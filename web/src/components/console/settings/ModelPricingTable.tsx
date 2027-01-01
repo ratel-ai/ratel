@@ -191,7 +191,7 @@ export function ModelPricingTable({
       ) : null}
       <div className="@container rounded-lg border border-line bg-raised">
         <DataTable
-          className="@max-4xl:overflow-x-auto"
+          className="overflow-x-auto"
           caption="Model prices"
           columns={columns}
           rows={rows}
