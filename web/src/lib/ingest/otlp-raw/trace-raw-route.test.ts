@@ -200,6 +200,9 @@ test("every field that names an error is masked, and hidden with content reading
   assert.deepEqual(redactAttributes(sent, { readContent: true }), masked);
   assert.deepEqual(redactAttributes(sent, { readContent: false }), {});
 
+  const codes = { "rpc.jsonrpc.error_code": "-32601", "error.code": "401" };
+  assert.deepEqual(redactAttributes(codes, { readContent: false }), codes);
+
   const nested = { "exception.cause": { text: `401 ${key}`, all: [{ text: key }] } };
   assert.deepEqual(redactAttributes(nested, { readContent: true }), {
     "exception.cause": { text: "401 [API_KEY]", all: [{ text: "[API_KEY]" }] },

@@ -10,7 +10,7 @@ const LONGEST_CREDENTIAL = 8_200;
 /**
  * Mask the credentials in the words of each span's error, in place, for every project: its status
  * message, and the error keys of its attributes, its resource, its events and its links. Each way that stores
- * span rows calls it after the vocabulary passes and before anything is derived, so no copy
+ * values of spans calls it after the vocabulary passes and before anything is derived, so no copy
  * of the text (a tool call's `error_text`, an event's error type) holds a key.
  */
 export function maskErrorText(spans: readonly DecodedSpan[]): void {

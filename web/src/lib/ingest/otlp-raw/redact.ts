@@ -30,7 +30,9 @@ export const REDACTED = "[REDACTED]";
 
 /** Keys whose text says what went wrong, under any vendor's name: `error.message`, `error_class`. */
 const ERROR_TEXT_KEY =
-  /(?:^|[._])(?:errors?|exception)(?:[._]|$)|^otel\.status_(?:description|message)$/;
+  /(?:^|[._:/-])(?:errors?|exceptions?|stack_?trace|status_(?:description|message))(?:[._:/-]|$)/;
+/** Of these, the ones that say what kind of error it is. */
+const ERROR_KIND_KEY = /(?:^|[._])(?:error|exception)[._](?:type|code)$/;
 /** What an error is, not what it says. */
 const ERROR_KIND_KEYS: ReadonlySet<string> = new Set([
   "error.type",
@@ -134,13 +136,16 @@ export function redactErrorText(text: string): string {
 
 /** A key whose text is the words of an error. */
 export function isErrorTextKey(key: string): boolean {
-  return ERROR_TEXT_KEY.test(key.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase());
+  const words = key.replace(/([a-z])([A-Z])|([A-Z])([A-Z][a-z])/g, "$1$3_$2$4");
+  return ERROR_TEXT_KEY.test(words.toLowerCase());
 }
 
 function isContentFreeKey(key: string): boolean {
-  if (isErrorTextKey(key)) return ERROR_KIND_KEYS.has(key);
+  if (isErrorTextKey(key) && !ERROR_KIND_KEY.test(key)) return false;
   return (
-    isContentFreeAttributeKey(key) || CONTENT_FREE_PREFIXES.some((prefix) => key.startsWith(prefix))
+    ERROR_KIND_KEYS.has(key) ||
+    isContentFreeAttributeKey(key) ||
+    CONTENT_FREE_PREFIXES.some((prefix) => key.startsWith(prefix))
   );
 }
 

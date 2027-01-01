@@ -197,6 +197,10 @@ test("no copy of an error's text holds a key, whichever field the sender used", 
     "exception.cause",
     "llm.error",
     "otel.status_description",
+    "error-message",
+    "APIError",
+    "stacktrace",
+    "langfuse.observation.status_message",
   ]) {
     places[`span attribute ${name}`] = { attributes: { [name]: text } };
   }
