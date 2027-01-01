@@ -265,10 +265,14 @@ test("a read-back of Postgres rows of the trace data throws", { skip }, async ()
 
 test("the retention delete and the delete of a removed project run", { skip }, async () => {
   const db = await setup();
-  const old = new Date(Date.now() - 400 * 86_400_000);
+  const now = new Date();
+  const old = new Date(now.getTime() - 400 * 86_400_000);
   await insertOtelSpans(
     P,
-    [span(1, "t1", { receivedAt: old, startedAt: old }), span(2, "t2", { startedAt: new Date() })],
+    [
+      span(1, "t1", { receivedAt: old, startedAt: old }),
+      span(2, "t2", { receivedAt: now, startedAt: now }),
+    ],
     db,
   );
   await deleteExpired(ch.client, db);
