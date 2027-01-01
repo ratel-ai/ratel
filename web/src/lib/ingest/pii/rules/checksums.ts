@@ -58,6 +58,138 @@ export function base58check(text: string): boolean {
   return [0, 1, 2, 3].every((i) => sum[i] === bytes[21 + i]);
 }
 
+// BLAKE2b (RFC 7693) on pairs of 32-bit words, low word first: the browser preview runs this too.
+const B2B_IV = [
+  0xf3bcc908, 0x6a09e667, 0x84caa73b, 0xbb67ae85, 0xfe94f82b, 0x3c6ef372, 0x5f1d36f1, 0xa54ff53a,
+  0xade682d1, 0x510e527f, 0x2b3e6c1f, 0x9b05688c, 0xfb41bd6b, 0x1f83d9ab, 0x137e2179, 0x5be0cd19,
+]; // biome-ignore format: a table
+
+const B2B_SIGMA = [
+  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+  14, 10, 4, 8, 9, 15, 13, 6, 1, 12, 0, 2, 11, 7, 5, 3,
+  11, 8, 12, 0, 5, 2, 15, 13, 10, 14, 3, 6, 7, 1, 9, 4,
+  7, 9, 3, 1, 13, 12, 11, 14, 2, 6, 5, 10, 4, 0, 15, 8,
+  9, 0, 5, 7, 2, 4, 10, 15, 14, 1, 11, 12, 6, 8, 3, 13,
+  2, 12, 6, 10, 0, 11, 8, 3, 4, 13, 7, 5, 15, 14, 1, 9,
+  12, 5, 1, 15, 14, 13, 4, 10, 0, 7, 6, 3, 9, 2, 8, 11,
+  13, 11, 7, 14, 12, 1, 3, 9, 5, 0, 15, 4, 8, 6, 2, 10,
+  6, 15, 14, 9, 11, 3, 0, 8, 12, 2, 13, 7, 1, 4, 10, 5,
+  10, 2, 8, 4, 7, 6, 1, 5, 15, 11, 9, 14, 3, 12, 13, 0,
+]; // biome-ignore format: a table (the message schedule)
+
+function add64(v: Uint32Array, a: number, b0: number, b1: number) {
+  const lo = v[a] + b0;
+  v[a + 1] = v[a + 1] + b1 + (lo > 0xffffffff ? 1 : 0);
+  v[a] = lo;
+}
+
+function mix(
+  v: Uint32Array,
+  m: Uint32Array,
+  a: number,
+  b: number,
+  c: number,
+  d: number,
+  x: number,
+  y: number,
+) {
+  add64(v, a, v[b], v[b + 1]);
+  add64(v, a, m[x], m[x + 1]);
+  let lo = v[d] ^ v[a];
+  let hi = v[d + 1] ^ v[a + 1];
+  v[d] = hi;
+  v[d + 1] = lo;
+  add64(v, c, v[d], v[d + 1]);
+  lo = v[b] ^ v[c];
+  hi = v[b + 1] ^ v[c + 1];
+  v[b] = (lo >>> 24) ^ (hi << 8);
+  v[b + 1] = (hi >>> 24) ^ (lo << 8);
+  add64(v, a, v[b], v[b + 1]);
+  add64(v, a, m[y], m[y + 1]);
+  lo = v[d] ^ v[a];
+  hi = v[d + 1] ^ v[a + 1];
+  v[d] = (lo >>> 16) ^ (hi << 16);
+  v[d + 1] = (hi >>> 16) ^ (lo << 16);
+  add64(v, c, v[d], v[d + 1]);
+  lo = v[b] ^ v[c];
+  hi = v[b + 1] ^ v[c + 1];
+  v[b] = (hi >>> 31) ^ (lo << 1);
+  v[b + 1] = (lo >>> 31) ^ (hi << 1);
+}
+
+/** Unkeyed BLAKE2b with an `outLength`-byte digest (1 to 64). */
+export function blake2b(input: Uint8Array, outLength: number): Uint8Array {
+  const h = Uint32Array.from(B2B_IV);
+  h[0] ^= 0x01010000 ^ outLength;
+  const v = new Uint32Array(32);
+  const m = new Uint32Array(32);
+  const blocks = Math.max(1, Math.ceil(input.length / 128));
+  for (let block = 0; block < blocks; block++) {
+    const chunk = new Uint8Array(128);
+    chunk.set(input.subarray(block * 128, block * 128 + 128));
+    const view = new DataView(chunk.buffer);
+    for (let i = 0; i < 32; i++) m[i] = view.getUint32(i * 4, true);
+    const counter = Math.min(input.length, (block + 1) * 128);
+    v.set(h);
+    v.set(B2B_IV, 16);
+    v[24] ^= counter;
+    v[25] ^= Math.floor(counter / 0x100000000);
+    if (block === blocks - 1) {
+      v[28] = ~v[28];
+      v[29] = ~v[29];
+    }
+    for (let round = 0; round < 12; round++) {
+      const s = (round % 10) * 16;
+      const w = (i: number) => B2B_SIGMA[s + i] * 2;
+      mix(v, m, 0, 8, 16, 24, w(0), w(1));
+      mix(v, m, 2, 10, 18, 26, w(2), w(3));
+      mix(v, m, 4, 12, 20, 28, w(4), w(5));
+      mix(v, m, 6, 14, 22, 30, w(6), w(7));
+      mix(v, m, 0, 10, 20, 30, w(8), w(9));
+      mix(v, m, 2, 12, 22, 24, w(10), w(11));
+      mix(v, m, 4, 14, 16, 26, w(12), w(13));
+      mix(v, m, 6, 8, 18, 28, w(14), w(15));
+    }
+    for (let i = 0; i < 16; i++) h[i] ^= v[i] ^ v[i + 16];
+  }
+  const out = new Uint8Array(outLength);
+  for (let i = 0; i < outLength; i++) out[i] = h[i >> 2] >>> (8 * (i & 3));
+  return out;
+}
+
+const NANO_ALPHABET = "13456789abcdefghijkmnopqrstuwxyz";
+
+/**
+ * A Nano (XNO) address: after `nano_` or `xrb_`, 52 base-32 characters hold the 32-byte public key
+ * (behind 4 zero bits) and the last 8 a 5-byte BLAKE2b digest of that key, byte-reversed.
+ */
+export function nanoChecksum(text: string): boolean {
+  const body = text.slice(text.indexOf("_") + 1);
+  if (body.length !== 60) return false;
+  const bytes = new Uint8Array(37); // 32 key bytes + 5 checksum bytes, after the 4 padding bits
+  let acc = 0;
+  let bits = 0;
+  let out = 0;
+  for (const ch of body) {
+    const value = NANO_ALPHABET.indexOf(ch);
+    if (value < 0) return false;
+    acc = ((acc << 5) | value) & 0x1fff;
+    bits += 5;
+    if (out === 0 && bits === 5) {
+      if (value > 1) return false; // the 4 padding bits must be zero
+      bits = 1;
+      continue;
+    }
+    if (bits >= 8) {
+      bits -= 8;
+      bytes[out++] = (acc >> bits) & 0xff;
+    }
+  }
+  const key = bytes.subarray(0, 32);
+  const digest = blake2b(key, 5).reverse();
+  return digest.every((byte, i) => byte === bytes[32 + i]);
+}
+
 /** How many letters and digits an IBAN of this country has; undefined for no IBAN country. */
 export const ibanLength = (country: string): number | undefined =>
   IBAN_LENGTH[country.toUpperCase()];
