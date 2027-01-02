@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
-import { GitHubLogo } from "@/components/console/onboarding/flow/steps/brand-logos";
+import { GitHubLogo } from "@/components/console/onboarding/setup/brand-logos";
 import { cardPrompt } from "@/lib/agents/cards/prompt";
 import { fixHref } from "@/lib/views/fixes/href";
 import { type CardBadgeTone, cardFace, resolutionWord } from "@/lib/views/home/card-buttons";

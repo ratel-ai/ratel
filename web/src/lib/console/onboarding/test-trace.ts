@@ -1,5 +1,5 @@
 /**
- * "Send a test trace" on the setup guide: one model-call span sent the way an agent sends it,
+ * "Send a test" on the traces card of the setup: one model-call span sent the way an agent sends it,
  * over HTTP to this install's public traces address, with a project key. It proves the key, the
  * address (BASE_URL) and whatever proxy sits in front, and tells the exact failure when one fails.
  *

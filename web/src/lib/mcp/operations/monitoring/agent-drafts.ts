@@ -10,10 +10,9 @@ import { SCORER_WORDS_MAX } from "@/lib/views/scorers/words";
 
 /**
  * `draft_alert` and `draft_scorer`: one alert or one scorer drafted from a sentence on the project
- * agent's model, as the onboarding flow's steps draft them. They are listed with the onboarding
- * tools. They save nothing: the caller keeps a draft with `change_alert` or
- * `change_scorer`. Each is a model call Ratel pays for, under the limits of Ask in words, so they
- * mutate: an API key needs `mcp:write`.
+ * agent's model. They are listed with the onboarding tools. They save nothing: the caller keeps a
+ * draft with `change_alert` or `change_scorer`. Each is a model call Ratel pays for, under the limits
+ * of Ask in words, so they mutate: an API key needs `mcp:write`.
  */
 export function agentDraftOperations(
   deps: () => AlertDraftDeps & ScorerDraftDeps = () => ({}),

@@ -18,7 +18,7 @@ import { type ReactNode, useCallback, useMemo, useTransition } from "react";
 import { skipOnboardingStepsAction, trackOnboardingActionAction } from "@/app/onboarding/actions";
 import { useAgentAsks } from "@/components/console/agent/AgentAsks";
 import { BadgerStrip } from "@/components/console/badgers/BadgerStrip";
-import { StepSeen } from "@/components/console/onboarding/flow/StepSeen";
+import { StepSeen } from "@/components/console/onboarding/setup/StepSeen";
 import { PASSED_PARAM } from "@/lib/console/onboarding/plan/address";
 import {
   OnboardingCardContext,

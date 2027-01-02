@@ -2,13 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { assembleOperations } from "@/lib/mcp/operations";
 import { EVALS_SETUP_GUIDE } from "@/lib/views/evals/setup-guide";
-import {
-  AGENT_INTRO,
-  CONNECT_COMMAND,
-  ONBOARDING_SETUP_GUIDE,
-  STEP_GUIDANCE,
-  stepHref,
-} from "./guidance";
+import { CONNECT_COMMAND, ONBOARDING_SETUP_GUIDE, STEP_GUIDANCE, stepHref } from "./guidance";
 import { ONBOARDING_STEPS } from "./steps";
 
 const ALL_TOOLS = new Set([
@@ -82,11 +76,6 @@ test("the sample is a person's step: it has no page in the project", () => {
   assert.equal(STEP_GUIDANCE.sample.by, "person");
   assert.equal(STEP_GUIDANCE.sample.tools, undefined);
   assert.equal(stepHref("sample", { projectId: "p-1", organizationSlug: "acme" }), "/project/p-1");
-});
-
-test("the agent introduces itself in one sentence", () => {
-  assert.equal((AGENT_INTRO.match(/[.!?]/g) ?? []).length, 1);
-  assert.ok(AGENT_INTRO.split(" ").length <= 13, AGENT_INTRO);
 });
 
 test("a step's title is at most five words", () => {

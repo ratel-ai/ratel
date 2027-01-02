@@ -43,7 +43,7 @@ import { reportServerException, trackProductEvent } from "@/lib/platform/telemet
  *
  * The project agent's side (its cards, a chat and its memory, `lib/agents/demo`) is written right
  * after the traces, through a seam the agents fill: the Overview's Needs you then has something
- * to decide, and the onboarding's sample step has its proposal card. A sample without them is
+ * to decide, with its proposal card. A sample without them is
  * still a sample, so a failure there is reported and the seed stands.
  *
  * Failure is contained on purpose. Seeding is a nicety layered on top of
@@ -67,7 +67,7 @@ export const SAMPLE_PROJECT_TURNS = 400;
  * The sample's pages fill in rounds of jobs: the turns, then the Agent health reading the turn
  * build queues, then what reads the reading (its fixes come with it). A drain takes only the jobs
  * queued before it started, so the sample gets a few, one after the other: its first reading, and
- * the fix the onboarding's sample step shows, are there seconds after the seed instead of at the
+ * its first fixes, are there seconds after the seed instead of at the
  * next scheduled drain.
  */
 export const SAMPLE_DRAIN_ROUNDS = 3;

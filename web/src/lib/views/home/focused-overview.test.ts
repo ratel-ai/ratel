@@ -183,7 +183,6 @@ function page(
       saved: { revision: "0.0", undo },
       layoutActions: save,
       startEditing: edit,
-      setup: "SETUP GUIDE",
     }),
     { pathname: `/project/${PROJECT_ID}` },
   );
@@ -641,16 +640,14 @@ test("a low-confidence score says so and claims no change", async () => {
   assert.doesNotMatch(text, /since the last reading/);
 });
 
-test("nothing yet is the setup guide, and an SDK-only project is not", async () => {
+test("nothing yet draws no widget, and an SDK-only project does", async () => {
   const empty = page(
     await load({ telemetry: NO_SPANS, health: async () => pendingHealthModel(7) }),
   );
-  assert.match(empty, /SETUP GUIDE/);
   assert.doesNotMatch(empty, /data-topology|data-overview-health/);
   assert.match(visibleText(empty), /No data yet/);
 
   const sdk = page(await load({ telemetry: NO_SPANS, sdkLatestAt: async () => AT }));
-  assert.doesNotMatch(sdk, /SETUP GUIDE/);
   assert.match(visibleText(sdk), /Receiving data/);
 });
 
@@ -679,7 +676,7 @@ test("each failed read costs its own part only", async () => {
 
   for (const over of [{ telemetry: fail }, { telemetry: NO_SPANS, sdkLatestAt: fail }]) {
     const html = page(await load(over));
-    assert.doesNotMatch(html, /SETUP GUIDE|No data yet/, "unread is not empty");
+    assert.doesNotMatch(html, /No data yet/, "unread is not empty");
     assert.match(html, /data-topology="isometric"/);
   }
 });

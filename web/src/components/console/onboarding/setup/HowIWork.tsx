@@ -9,7 +9,7 @@ import {
   SAMPLE_BEATS,
   SAMPLE_EXAMPLE,
   type SampleBeat,
-} from "@/lib/console/onboarding/flow/sample-loop";
+} from "@/lib/console/onboarding/flow/sample-example";
 import { SETUP_BODY } from "./parts";
 
 /**

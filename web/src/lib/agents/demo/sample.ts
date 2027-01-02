@@ -7,8 +7,8 @@ import { listProjectsForOrganization } from "@/lib/platform/projects/queries";
 import { seedSiteCopilotAgent, siteAgentId } from "./site-copilot";
 
 /**
- * The sample project as the onboarding's sample step reads it: which project it is, and the
- * proposal card the step ends on (the alert on the tool that fails, `site-copilot.ts`). Loading
+ * The sample project as `onboarding_status` reads it: which project it is, and its proposal card
+ * (the alert on the tool that fails, `site-copilot.ts`). Loading
  * this module fills the onboarding's seams (`sample-seams.ts`), so the flow's model can read the
  * card and the provisioner can write the agent's rows without the console importing the agents.
  */
@@ -81,7 +81,7 @@ export type SampleRead = {
 /**
  * The organization's sample project and the state of its proposal card; null with no sample. A
  * seed claimed a moment ago with no card yet is being prepared: its card reads as open, so the
- * flow keeps its sample step while the seed runs behind the naming step.
+ * sample step stays in the list while the seed runs.
  */
 export async function readSample(
   organizationId: string,

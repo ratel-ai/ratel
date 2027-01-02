@@ -6,15 +6,15 @@
  * - `repository`: a linked GitHub repository whose agent ships its own image (`setupPromptFor`,
  *   shown by repository setup and returned by `repository_setup_status`). The agent sets up the
  *   folder, adds the workflow that pushes each commit, and opens a pull request.
- * - `traces`: the onboarding's "is ready" step. The agent wires the app's traces to the project
+ * - `traces`: the traces card of the setup. The agent wires the app's traces to the project
  *   and checks the first one. With a `connectCode`, its first step is `ratel connect`, which saves
  *   the project key in the app's .env without anyone seeing it; without one, the person sets
  *   `RATEL_API_KEY` themself.
  *
  * `push` and `repository` share the same steps: `ratel init`, the adapter of the framework, the
  * fakes, ratel.yaml and `ratel doctor`. Only the start and the end differ. The adapters come from
- * framework-adapters.ts, the list the dialog links. `traces` reuses the snippets of the onboarding's
- * Human view (lib/console/onboarding/quickstart.ts), so the agent and the person wire the same code.
+ * framework-adapters.ts, the list the dialog links. `traces` reuses the snippets of the card's
+ * Manual tab (lib/console/onboarding/quickstart.ts), so the agent and the person wire the same code.
  *
  * Pure, so what we tell someone's agent is reviewable and tested (setup-prompt.test.ts). It never
  * carries a key or a secret value: the agent reads `RATEL_API_KEY` from the environment (or the
@@ -40,11 +40,6 @@ export interface SandboxPromptTarget {
   projectId: string;
   /** The public address of this server, with no trailing slash. */
   ratelUrl: string;
-  /**
-   * A single-use code that `ratel connect` trades for a key that can push. Left out when absent or
-   * when it holds a character that could break out of its shell command.
-   */
-  connectCode?: string;
 }
 
 export interface TracesPromptTarget extends SandboxPromptTarget {
@@ -126,24 +121,6 @@ function sharedSteps(folder: string): string[] {
 const REPORT_LINE =
   "- Tell me the names of the secrets to set on Ratel, the tools you set live, and the fakes you wrote.";
 
-/**
- * Puts the Ratel lines of .env in the environment without running .env as shell code and without
- * printing anything.
- */
-export const LOAD_PUSH_KEY = "export $(grep -E '^RATEL_(API_KEY|BASE_URL)=' .env | xargs)";
-
-/**
- * Where the push key comes from: with a code, `ratel connect` saves it in .env and push loads .env
- * without printing it; without one, the person sets RATEL_API_KEY themself.
- */
-function pushKeyLine(base: string, connectCode: string | undefined): string {
-  const code = connectCode && SAFE_CONNECT_CODE.test(connectCode) ? connectCode : null;
-  if (!code) {
-    return "- API key: the RATEL_API_KEY environment variable, a key of this project with only the scopes Read sandboxes (sandboxes:read) and Push sandboxes (sandboxes:write). I set it myself. Never ask me to paste the key into this chat, never write it in a file, never commit it.";
-  }
-  return `- API key: run \`npx @ratel-ai/cli connect --code ${code} --url ${base}\` first, in the folder of the agent. It saves a key of this project that can push as RATEL_API_KEY in .env, makes sure .env is git-ignored, and prints no key. The code works once. Load it with \`${LOAD_PUSH_KEY}\` in the same shell command as doctor and as push (an export does not outlive one command). Never read or print .env, never echo $RATEL_API_KEY, never commit .env, and never ask me to paste the key into this chat.`;
-}
-
 function pushPrompt(target: SandboxPromptTarget): string {
   const base = target.ratelUrl.replace(/\/+$/, "");
   const sandboxes = `${base}/project/${target.projectId}/sandboxes`;
@@ -153,7 +130,7 @@ function pushPrompt(target: SandboxPromptTarget): string {
     "## What you need",
     "",
     `- Server: run \`export RATEL_BASE_URL=${base}/api/v1\` (with /api/v1) in the shell before doctor and push.`,
-    pushKeyLine(base, target.connectCode),
+    "- API key: the RATEL_API_KEY environment variable, a key of this project with only the scopes Read sandboxes (sandboxes:read) and Push sandboxes (sandboxes:write). I set it myself. Never ask me to paste the key into this chat, never write it in a file, never commit it.",
     ...contractLines(),
     "",
     "## Steps",
@@ -340,7 +317,7 @@ export function buildSandboxPrompt(target: SandboxPromptTarget): string {
   return setupPrompt({ variant: "push", ...target });
 }
 
-/** The prompt of the onboarding's "is ready" step: the `traces` variant. */
+/** The prompt of the traces card of the setup: the `traces` variant. */
 export function buildTracesPrompt(target: TracesPromptTarget): string {
   return setupPrompt({ variant: "traces", ...target });
 }

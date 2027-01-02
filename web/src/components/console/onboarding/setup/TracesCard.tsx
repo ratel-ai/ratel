@@ -97,7 +97,7 @@ export function TracesCard({
   const [lang, setLang] = useKept<QuickstartLang>("traces.lang", "otel");
   const [content, setContent] = useKept("traces.content", false);
   // A key for traces only. A person who pastes the prompt or the command never sees it.
-  const connect = useConnectCode(projectId, way !== "manual", false);
+  const connect = useConnectCode(projectId, way !== "manual");
   const text = useMemo(() => {
     const { projectName, serviceName, ratelUrl, ingestUrl } = setup;
     if (way === "agent") {

@@ -12,7 +12,7 @@ const PROJECT = {
   name: "Shop agent",
   organizationId: "22222222-2222-4222-8222-222222222222",
 };
-// The key the "is ready" step holds for its own reveal row.
+// The key the traces card holds for its own reveal row.
 const API_KEY = "rtl_pub_c2VjcmV0LWtleS1ub3QtZm9yLXRoZS1wcm9tcHQ";
 
 function deps(enabled: boolean): ConnectConsoleDeps {

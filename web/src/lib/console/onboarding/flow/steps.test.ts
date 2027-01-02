@@ -3,10 +3,8 @@ import { test } from "node:test";
 import {
   deriveFlow,
   evalsFact,
-  firstRun,
   githubFact,
   isOnboardingStep,
-  laterStep,
   ONBOARDING_STEPS,
   sampleFact,
   sandboxFact,
@@ -30,39 +28,6 @@ test("the steps explain before they ask: the sample, the person's runs, then the
       "evals",
     ],
   );
-});
-
-test("the first run: name, sample, runs and a dashboard; an alert once a run is in", () => {
-  for (const step of ["scorer", "slack", "github", "sandbox", "evals"] as const) {
-    assert.equal(laterStep(step), true, step);
-  }
-  const all = { sample: "todo", backfill: "todo", dashboards: "todo", alert: "todo" } as const;
-  const waiting = firstRun(
-    deriveFlow({ name: "done", traces: "todo", ...all, scorer: "todo", github: "todo" }, new Set()),
-  );
-  assert.deepEqual(
-    waiting.steps.map((step) => step.id),
-    ["name", "sample", "traces", "backfill", "dashboards"],
-    "an alert has nothing to watch before the first run",
-  );
-  const connected = firstRun(
-    deriveFlow({ name: "done", traces: "done", ...all, scorer: "todo" }, new Set()),
-  );
-  assert.deepEqual(
-    connected.steps.map((step) => step.id),
-    ["name", "sample", "traces", "backfill", "dashboards", "alert"],
-  );
-  assert.equal(connected.next, "sample");
-  assert.equal(connected.complete, false);
-});
-
-test("the first run is complete while the steps for later are still to do", () => {
-  const flow = deriveFlow({ name: "done", traces: "done", sandbox: "todo" }, new Set());
-  assert.equal(flow.complete, false);
-  assert.equal(flow.next, "sandbox");
-  const first = firstRun(flow);
-  assert.equal(first.complete, true);
-  assert.equal(first.next, null);
 });
 
 test("sample: no card hides the step; with a sample it asks for nothing, so it is done", () => {

@@ -151,7 +151,6 @@
   "src/lib/console/nav-icons.test.ts": 0.02,
   "src/lib/console/navigation.test.ts": 0.08,
   "src/lib/console/no-cloud-docs-links.test.ts": 0.21,
-  "src/lib/console/onboarding/arrival-veil.test.ts": 0.01,
   "src/lib/console/onboarding/capture-consent-ui.test.ts": 0.42,
   "src/lib/console/onboarding/core-service.test.ts": 0.13,
   "src/lib/console/onboarding/create-first-project.test.ts": 0.03,
