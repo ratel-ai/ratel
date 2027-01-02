@@ -3,7 +3,8 @@ import type { NeedsYouAction, NeedsYouCard } from "./needs-you";
 
 /**
  * What a card shows of its state and which buttons it has. The
- * buttons map to the card actions that exist: Accept = accept, Ok = ack, Not now = defer, Dismiss
+ * buttons map to the card actions that exist: the primary = accept, named by what it does
+ * (`acceptWords`: "Create alert"; "Accept" when the call has no short verb), Ok = ack, Not now = defer, Dismiss
  * = reject on an open proposal and skip otherwise, at once and with no reason asked. Reply writes
  * in the card's thread, in place, and is always there. Only the actions the member has (`card.actions`) give a button, so a
  * read-only surface (no actions) shows none.
@@ -14,7 +15,8 @@ import type { NeedsYouAction, NeedsYouCard } from "./needs-you";
  * done, it says "Handed off", never "Applying" or "Accepted": Ratel applies nothing.
  *
  * A card whose accept approves and publishes a tested Catalog prompt edit (`isFixPublish`) says so:
- * its primary button is "Approve & publish", and once done it names the version it made live.
+ * its primary button is "Apply fix" with the publication under the evidence, and once done it names
+ * the version it made live.
  */
 
 export type CardBadgeTone = "decide" | "quiet" | "progress" | "danger";
@@ -29,7 +31,8 @@ export type CardFace = {
   badge: { label: string; tone: CardBadgeTone };
   /** The one primary button. */
   primary: {
-    label: "Accept" | "Approve & publish" | "Ok";
+    /** What the press does ("Create alert"), "Accept" when the call has no short verb, or "Ok". */
+    label: string;
     action: Extract<NeedsYouAction, "accept" | "ack">;
   } | null;
   dismiss: { action: Extract<NeedsYouAction, "reject" | "skip"> } | null;
@@ -61,12 +64,55 @@ export function cardFace(
         ? { label: `Published as v${card.published.version}.`, tone: "quiet" }
         : badgeOf(card),
     primary: has("accept")
-      ? { label: isFixPublish(card.action) ? "Approve & publish" : "Accept", action: "accept" }
+      ? { label: (card.action && acceptWords(card.action).verb) ?? "Accept", action: "accept" }
       : has("ack")
         ? { label: "Ok", action: "ack" }
         : null,
     dismiss: has("reject") ? { action: "reject" } : has("skip") ? { action: "skip" } : null,
     notNow: has("defer"),
+  };
+}
+
+/** The words of an open proposal's accept: the button's, and the line under the evidence. */
+export type AcceptWords = {
+  /** The button: a verb and its thing, "Create alert"; null when the call has no short one. */
+  verb: string | null;
+  /** Where the result goes or what happens next, never the button's words again; null for none. */
+  next: string | null;
+};
+
+/** One source for both, so the button and the line under the evidence never say the same thing. */
+export function acceptWords(call: {
+  operationId: string;
+  params: Record<string, unknown>;
+}): AcceptWords {
+  if (call.operationId === "decide_fix_request" && call.params.outcome === "approved") {
+    return isFixPublish(call)
+      ? {
+          verb: "Apply fix",
+          next: "It becomes the next live version of the prompt. Restore brings the old one back.",
+        }
+      : { verb: "Approve fix", next: "The fix page shows the next step." };
+  }
+  const { label, effect } = callText(call);
+  if (effect) return { verb: null, next: effect };
+  const done = verbOf(call);
+  if (!done) {
+    return { verb: null, next: `Accept runs: ${label.charAt(0).toLowerCase()}${label.slice(1)}.` };
+  }
+  const place = PLACES[done.thing];
+  return {
+    verb: `${done.verb} ${done.thing}`,
+    next:
+      SERVED.has(done.thing) && AGENT_GETS[done.verb]
+        ? (AGENT_GETS[done.verb] ?? null)
+        : !place
+          ? null
+          : done.verb === "Create" || done.verb === "Add"
+            ? `You find it in ${place}.`
+            : done.verb === "Delete"
+              ? `It leaves ${place}.`
+              : `You see it in ${place}.`,
   };
 }
 
@@ -157,6 +203,95 @@ export function callText(call: { operationId: string; params: Record<string, unk
       effect: null,
     }
   );
+}
+
+/** The verb of a `change_*` call's `action`. Another one has no word that a button can hold. */
+const ACTION_VERBS: Readonly<Record<string, string>> = {
+  create: "Create",
+  update: "Update",
+  delete: "Delete",
+  pause: "Pause",
+  resume: "Resume",
+  enable: "Enable",
+  disable: "Disable",
+  rename: "Rename",
+};
+
+/** The verb of an operation whose name starts with it. */
+const NAME_VERBS: Readonly<Record<string, string>> = {
+  create: "Create",
+  edit: "Update",
+  update: "Update",
+  publish: "Publish",
+  archive: "Archive",
+  delete: "Delete",
+  enable: "Enable",
+  disable: "Disable",
+  run: "Run",
+  import: "Import",
+};
+
+/** Where the console shows a thing, as its navigation names the page. */
+const PLACES: Readonly<Record<string, string>> = {
+  alert: "Monitoring › Alerts",
+  scorer: "Monitoring › Scorers",
+  dashboard: "Dashboards",
+  prompt: "Context › Prompts",
+  skill: "Context › Tools & Skills",
+  model: "Context › Models",
+  routine: "Agent › Routines",
+  "memory item": "Agent › Memory",
+};
+
+/** What the agent reads from the Catalog while it runs: a change of these can reach its users. */
+const SERVED: ReadonlySet<string> = new Set(["prompt", "model", "skill", "skills"]);
+
+const AGENT_GETS: Readonly<Record<string, string>> = {
+  "Import and publish":
+    "New ones go live. One that exists keeps its status, and a live one changes on the next check.",
+  Import: "If one is published already, your agent gets the change on its next check.",
+  Publish: "Your agent gets it on its next check.",
+  Restore: "Your agent gets that version on its next check.",
+  Update: "If it is published, your agent gets the change on its next check.",
+  Archive: "Your agent no longer gets it from Ratel.",
+};
+
+/** The longest thing a button names, in words: "trace property". */
+const THING_WORDS = 2;
+
+function verbOf({
+  operationId,
+  params,
+}: {
+  operationId: string;
+  params: Record<string, unknown>;
+}): { verb: string; thing: string } | null {
+  const [first = "", ...rest] = operationId.split("_");
+  const words = rest[0] === "agent" && rest.length > 1 ? rest.slice(1) : rest;
+  const verb = first === "change" ? ACTION_VERBS[String(params.action)] : NAME_VERBS[first];
+  if (!verb || words.length === 0 || words.length > THING_WORDS) return null;
+  const thing = words.join(" ");
+  if (thing === "scorer" && verb === "Create") return { verb: "Add", thing };
+  if (thing === "memory" && verb === "Delete") return { verb, thing: "memory item" };
+  if (SERVED.has(thing)) {
+    // A create can publish at once, and a publish can bring an old version back.
+    if (verb === "Create" && publishes(params)) return { verb: "Publish", thing };
+    if (verb === "Publish" && params.version !== undefined) return { verb: "Restore", thing };
+  }
+  // An import publishes a new skill that says so. One that exists keeps its own status.
+  if (thing === "skills" && Array.isArray(params.skills) && params.skills.some(isPublished)) {
+    return { verb: "Import and publish", thing };
+  }
+  return { verb, thing };
+}
+
+/** A create that publishes at once: `create_skill` holds its status in `skill`. */
+function publishes(params: Record<string, unknown>): boolean {
+  return isPublished(params) || isPublished(params.skill);
+}
+
+function isPublished(value: unknown): boolean {
+  return (value as { status?: unknown } | null | undefined)?.status === "published";
 }
 
 /** `change_attribute_mapping` (ADR-0026); null for params that it would refuse. */

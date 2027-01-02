@@ -1279,11 +1279,9 @@ function Cards({
       cards={cards}
       onAct={act}
       emptyDescription="Ratel's agent puts what it proposes and finds here."
-      leading={
-        heading ? (
-          <span className="min-w-0 truncate text-sm font-semibold text-fg">{heading}</span>
-        ) : undefined
-      }
+      title={heading || undefined}
+      // Inline the frame is short: the compact card keeps its actions in view.
+      size={ratel.displayMode === "inline" ? "compact" : "large"}
       footer={
         block.more > 0 ? (
           <Button
@@ -1739,7 +1737,8 @@ function Card() {
             )}
           </div>
         </Morph>
-        {clipped && !atEnd ? (
+        {/* A deck's own row of actions stays at the edge: no fade over it. */}
+        {clipped && !atEnd && !inlineHeading ? (
           <div className="pointer-events-none sticky inset-x-0 bottom-0 -mt-10 h-10 bg-gradient-to-t from-app" />
         ) : null}
       </div>

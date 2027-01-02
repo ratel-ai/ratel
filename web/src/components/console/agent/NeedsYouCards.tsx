@@ -1,16 +1,17 @@
 "use client";
 
-import { Badge } from "@ratel/design-system/badge";
 import { IconButton } from "@ratel/design-system/button";
 import { cn } from "@ratel/design-system/cn";
+import { SPLIT_CARD_NARROW } from "@ratel/design-system/split-card";
 import { EmptyState } from "@ratel/design-system/states";
-import { ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, Inbox } from "lucide-react";
+import { ChevronLeft, ChevronRight, Inbox } from "lucide-react";
 import {
   type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
+  type RefObject,
   useEffect,
   useId,
   useLayoutEffect,
@@ -18,7 +19,8 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-import { cardTopic } from "@/lib/views/home/card-topic";
+import { pileWords } from "@/lib/views/home/agent-recap";
+import { cardEvidence } from "@/lib/views/home/card-evidence";
 import { countedCards, type NeedsYouCard } from "@/lib/views/home/needs-you";
 import {
   AgentCard,
@@ -28,15 +30,17 @@ import {
   type CardRevision,
   type StackSize,
 } from "./AgentCard";
-import { TOPIC_TINT, TopicTag } from "./AgentCardTopic";
+import { PileHeader } from "./PileHeader";
 
 /**
- * The cards of Needs you as a pile: a heading with how many cards wait, the open card on top and
- * up to two more under it, each lower, smaller and darker, in the tint of its own topic. A click on a card
- * behind, the Previous and Next buttons, or the arrow keys while the stack itself has the focus
- * bring a card forward. The open card is tracked by its id: it stays open while the list changes
- * around it (a new card, a poll). A card that leaves (accepted, acked, put off, dismissed) brings
- * the next one forward, and the focus goes to it, or to the heading when it was the last. Two sizes: `large` on the Overview, `compact` in the floating agent.
+ * The cards of Needs you as a pile: a header row (`PileHeader`) with how many cards wait and the
+ * arrows, the open card on top, and the edges of up to two more under it. A click on an edge, the
+ * Previous and Next buttons, or the arrow keys while the stack itself has the focus bring a card
+ * forward. The open card is tracked by its id: it stays open while the list changes around it (a
+ * new card, a poll). A card that leaves (accepted, acked, put off, dismissed) goes down, toward
+ * Done lately, the next one comes out of the pile, and the focus goes to it, or to the heading
+ * when it was the last. A card with only text is as wide as its message, and so is the pile then.
+ * `bare` is the pile of the floating agent (`HudDeck`): compact cards, no header row.
  * Without `onAct` (an MCP App view) the cards are read-only.
  */
 
@@ -72,9 +76,9 @@ const THROW = "hud-throw";
 /** Card edges drawn behind the top card. */
 const EDGES_BEHIND = 2;
 /** How much lower each card under the top one sits, in px. */
-const EDGE_STEP = { large: 14, compact: 10 } as const;
-/** How dark each card under the top one is: further down, less light reaches it. */
-const EDGE_SHADE = ["", "brightness-[0.94]", "brightness-[0.86]"] as const;
+const EDGE_STEP_PX = 10;
+/** How long a card that left the page's pile takes to go, and the next one to come. */
+const GONE_MS = 260;
 /** Where the focus goes when the last card leaves: the stack's heading, or what stands for it. */
 const HEADING = "data-card-stack-heading";
 /** How many frames the focus waits for a card to leave the stack after an action. */
@@ -85,7 +89,7 @@ const DRAG_AWAY = 72;
 const FLICK_SPEED = 0.5;
 /** What a drag never starts on: the card's own controls and its text fields. */
 const CONTROLS =
-  "button, a, input, textarea, select, summary, label, [role='button'], [contenteditable]";
+  "button, a, input, textarea, select, summary, label, [role='button'], [contenteditable], [data-card-scroll]";
 /** How the deck moves: out of a press, out of a flick, and back when let go too soon. */
 const DECK_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
 const FLICK_EASE = "cubic-bezier(0.2, 0.7, 0.3, 1)";
@@ -99,13 +103,13 @@ export function NeedsYouCards({
   onReply,
   linkedId,
   dismissErrors,
-  title = "Needs you",
-  leading,
+  title,
+  notes,
+  actions,
+  empty,
   footer,
-  size = "large",
-  condensed = false,
-  onFold,
   revisionFor,
+  size = "large",
   bare = false,
   emptyDescription = "The agent puts its proposals and findings here. Ask it for one below.",
   front,
@@ -125,18 +129,19 @@ export function NeedsYouCards({
   linkedId?: string | null;
   /** Why a card's dismiss did not go through, by card id. */
   dismissErrors?: Readonly<Record<string, string>>;
-  /** The stack's heading. */
+  /** The header row's title; how many cards wait by default. */
   title?: string;
-  /** Before the heading: the agent's portrait. */
-  leading?: ReactNode;
+  /** After the title: what else there is to say of the pile. */
+  notes?: ReactNode;
+  /** At the right of the header row, before the arrows. */
+  actions?: ReactNode;
+  /** In the pile's place when no card waits. */
+  empty?: ReactNode;
   footer?: ReactNode;
-  size?: StackSize;
-  /** One line for the open card, with the arrows: the stack folded over a conversation. */
-  condensed?: boolean;
-  /** Fold (true) or unfold (false) the stack: a button for it in the heading. */
-  onFold?: (fold: boolean) => void;
   /** The Overview's setup: Edit makes the open card's next version in place. */
   revisionFor?: (card: NeedsYouCard) => CardRevision;
+  /** `compact`: the page's pile with the floating agent's cards, where the height is short (an MCP App). */
+  size?: StackSize;
   /** No heading row, for a reader only: the pile's edges say there are more (the HUD). */
   bare?: boolean;
   /** With no card: where the cards come from, and how to ask for one. */
@@ -192,6 +197,8 @@ export function NeedsYouCards({
     away: (side: -1 | 1, fromY?: number, speed?: number) => void;
     lift: (p: number, ms: number | null) => void;
   } | null>(null);
+  const pile = useRef<HTMLDivElement>(null);
+  usePileMotion(pile, bare, cards, frontNow);
   if (cards.length === 0) {
     return (
       <div
@@ -200,12 +207,14 @@ export function NeedsYouCards({
         tabIndex={-1}
         {...{ [HEADING]: "" }}
       >
-        <EmptyState
-          icon={Inbox}
-          title="Nothing needs you"
-          description={emptyDescription}
-          className="py-8"
-        />
+        {empty ?? (
+          <EmptyState
+            icon={Inbox}
+            title="All quiet"
+            description={emptyDescription}
+            className="py-8"
+          />
+        )}
         {footer}
       </div>
     );
@@ -230,7 +239,7 @@ export function NeedsYouCards({
   // and the cards under it come up a step; the last one comes out from under the pile and pushes
   // the deck down. A drag up or down moves the card and lifts the deck as far as it goes. In the floating agent and with
   // reduced motion the card just changes.
-  const swipeable = size === "large" && !bare;
+  const swipeable = !bare;
   const still = () =>
     !swipeable ||
     !top.current ||
@@ -251,14 +260,20 @@ export function NeedsYouCards({
     node.style.setProperty("--p", String(p));
   };
   /**
-   * The deck goes from one card's height to another's while the cards move, instead of jumping
-   * when the new open card takes its place: the cards of the pile fill the deck, so they follow.
-   * Returns the end, which gives the deck back its own height.
+   * The deck goes from one card's size to another's while the cards move, instead of jumping when
+   * the new open card takes its place: the cards of the pile fill the deck, so they follow.
+   * Returns the end, which gives the deck back its own size.
    */
-  const resize = (from: number, to: number, ms: number) => {
+  const resize = (from: Size, to: Size, ms: number) => {
     const node = deck.current;
-    if (!node || Math.abs(from - to) < 1) return () => {};
-    const motion = node.animate([{ height: `${from}px` }, { height: `${to}px` }], {
+    const same = Math.abs(from.height - to.height) < 1 && Math.abs(from.width - to.width) < 1;
+    if (!node || same) return () => {};
+    const frame = ({ width, height }: Size) => ({
+      width: `${width}px`,
+      maxWidth: `${width}px`,
+      height: `${height}px`,
+    });
+    const motion = node.animate([frame(from), frame(to)], {
       duration: ms,
       easing: DECK_EASE,
       fill: "forwards",
@@ -286,17 +301,13 @@ export function NeedsYouCards({
     lift(1, ms * 0.5);
     // The next card's height, from its words in the pile, where nothing cuts them.
     const face = deck.current?.querySelector<HTMLElement>("[data-pile-face]");
-    const settle = resize(node.offsetHeight, face?.offsetHeight ?? node.offsetHeight, ms * 0.7);
+    const settle = resize(sizeOf(node), sizeOf(face ?? node), ms * 0.7);
     const motion = node.animate(
       [
-        { transform: drawn(fromY), zIndex: 1, filter: "brightness(1)", opacity: 1 },
+        { transform: drawn(fromY), zIndex: 1 },
         { transform: drawn(out), zIndex: 1, offset: 0.42 },
         { zIndex: -EDGES_BEHIND - 1, offset: 0.43 },
-        {
-          transform: slot(last),
-          zIndex: -EDGES_BEHIND - 1,
-          filter: "brightness(0.86)",
-        },
+        { transform: slot(last), zIndex: -EDGES_BEHIND - 1 },
       ],
       { duration: ms, easing: speed > 0 ? FLICK_EASE : DECK_EASE, fill: "forwards" },
     );
@@ -330,24 +341,23 @@ export function NeedsYouCards({
       return;
     }
     leaving.current = true;
-    const before = top.current?.offsetHeight ?? 0;
+    const before = sizeOf(top.current);
     flushSync(() => go(at - 1));
     // The card that was open is now the first under it: it starts where it was and steps down.
     lift(1, null);
     lift(0, 240);
     const node = top.current;
-    const settle = resize(before, node?.offsetHeight ?? before, 300);
+    const settle = resize(before, node ? sizeOf(node) : before, 300);
     const out = -((node?.offsetHeight ?? 0) * 0.35 + 24);
     const motion = node?.animate(
       [
         {
           transform: slot(Math.min(EDGES_BEHIND, count - 1)),
           zIndex: -EDGES_BEHIND - 1,
-          filter: "brightness(0.86)",
         },
         { transform: drawn(out), zIndex: -EDGES_BEHIND - 1, offset: 0.5 },
         { zIndex: 1, offset: 0.51 },
-        { transform: "none", zIndex: 1, filter: "brightness(1)" },
+        { transform: "none", zIndex: 1 },
       ],
       { duration: 380, easing: DECK_EASE },
     );
@@ -376,6 +386,8 @@ export function NeedsYouCards({
     if (!swipeable || count < 2 || event.button !== 0) return;
     // A press on the pile counts too: while the deck moves, the next card is where the open one was.
     const target = event.target as Element;
+    // A menu of the card is drawn elsewhere on the page, and its events still come here.
+    if (!event.currentTarget.contains(target)) return;
     if (!target.closest("[data-pile]") && target.closest(CONTROLS)) return;
     finishNow.current?.();
     const press = {
@@ -464,14 +476,13 @@ export function NeedsYouCards({
     else return;
     event.preventDefault();
   };
-  const stepPx = EDGE_STEP[size];
-  const compact = size === "compact";
+  const stepPx = EDGE_STEP_PX;
   /** A card of the pile with its actions, as the open card is drawn; `ghost` for one that left. */
   const cardFor = (card: NeedsYouCard, position: number, ghost = false) => (
     <AgentCard
       projectId={projectId}
       card={card}
-      size={size}
+      size="compact"
       nav={cardNav(position)}
       onAct={
         onAct
@@ -495,6 +506,9 @@ export function NeedsYouCards({
       dismissError={dismissErrors?.[card.id]}
       revision={revisionFor?.(card)}
       ghost={ghost}
+      // The front card and the next one: the others read their evidence when they come forward.
+      front={position === at}
+      behind={(position - at + count) % count > 1}
     />
   );
   // In the floating agent Previous and Next are in the open card's first line. It stands on the
@@ -511,72 +525,30 @@ export function NeedsYouCards({
         className="-my-1.5 -mr-1.5"
       />
     ) : undefined;
+  const words = pileWords({ waiting, cards: count, working: 0, done: 0, doneCapped: false });
+  const heading = { id: headingId, tabIndex: -1, [HEADING]: "" };
   return (
     <section
       ref={stack}
-      className={cn("flex min-h-0 flex-1 flex-col outline-none", compact ? "gap-2" : "gap-3")}
+      className={cn("flex min-h-0 flex-1 flex-col outline-none", !bare && "@container/pile gap-3")}
       aria-labelledby={headingId}
       aria-roledescription="card stack"
       // biome-ignore lint/a11y/noNoninteractiveTabindex: the stack takes the arrow keys.
       tabIndex={0}
       onKeyDown={onKeyDown}
-      data-card-stack={size}
+      data-card-stack={bare ? "compact" : "large"}
     >
-      <header
-        className={cn(
-          "flex items-center gap-2",
-          // Over the page, the heading needs the cards' glass to stay readable. The floating
-          // agent stands on the bottom of the window, so its heading goes under the cards: there
-          // it keeps its place when a card of another height comes forward.
-          compact && "surface-glass order-last self-center rounded-full py-1 pr-1.5 pl-3",
-          bare && "sr-only",
-          // Folded: the open card's topic and title in one line, over the conversation.
-          condensed && "surface-lifted rounded-xl py-1.5 pr-1.5 pl-3.5",
-        )}
-        data-stack-bar={condensed ? "" : undefined}
-      >
-        {leading}
-        <h2
-          id={headingId}
-          tabIndex={-1}
-          className={cn(
-            "rounded-sm text-ui font-medium text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus",
-            // On the page the conversation says how many wait: the heading is for a reader only.
-            !compact && "sr-only",
-          )}
-          {...{ [HEADING]: "" }}
-        >
-          {waiting === 0 ? "Suggested setup" : compact ? title : `${title}: ${waiting} waiting`}
+      {bare ? (
+        <h2 className="sr-only" {...heading}>
+          {title ?? words.title}
         </h2>
-        {condensed ? (
-          <button
-            type="button"
-            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-focus"
-            onClick={() => onFold?.(false)}
-          >
-            <TopicTag topic={cardTopic(open)} />
-            <span className="truncate text-ui text-fg">{open.title}</span>
-          </button>
-        ) : null}
-        {compact && waiting > 0 ? (
-          <Badge tone="accent" className="tabular-nums">
-            {waiting} waiting
-          </Badge>
-        ) : null}
-        {count > 1 && !bare ? (
-          <PileNav at={at} count={count} onPrevious={previous} onNext={next} className="ml-auto" />
-        ) : null}
-        {onFold ? (
-          <IconButton
-            label={condensed ? "Show the card" : "Fold the cards"}
-            size="icon-sm"
-            className={cn("rounded-full", count > 1 ? "" : "ml-auto")}
-            icon={condensed ? <ChevronsUpDown aria-hidden /> : <ChevronsDownUp aria-hidden />}
-            onClick={() => onFold(!condensed)}
-          />
-        ) : null}
-      </header>
-      {condensed ? null : bare ? (
+      ) : (
+        <PileHeader title={title ?? words.title} notes={notes} live={waiting > 0} heading={heading}>
+          {actions}
+          {count > 1 ? <PileNav at={at} count={count} onPrevious={previous} onNext={next} /> : null}
+        </PileHeader>
+      )}
+      {bare ? (
         <HudDeck
           cards={cards}
           at={at}
@@ -588,18 +560,22 @@ export function NeedsYouCards({
         />
       ) : (
         <div
-          ref={deck}
-          className={cn("relative isolate", swipeable && "touch-pan-x")}
+          ref={(node) => {
+            deck.current = node;
+            pile.current = node;
+          }}
+          className={cn("relative isolate w-full touch-pan-x", narrow(open) && SPLIT_CARD_NARROW)}
           style={{ marginBottom: behind.length * stepPx }}
-          data-deck={swipeable ? "" : undefined}
+          data-deck=""
           onPointerDown={onPointerDown}
           onClickCapture={onClickCapture}
         >
           <div
             key={open.id}
             ref={top}
-            className={cn("relative", swipeable ? "touch-pan-x" : "card-stack-enter")}
-            data-swipe={swipeable && count > 1 ? "" : undefined}
+            className="relative touch-pan-x"
+            data-top=""
+            data-swipe={count > 1 ? "" : undefined}
           >
             <AgentCard
               projectId={projectId}
@@ -631,26 +607,26 @@ export function NeedsYouCards({
           {behind.map(({ step, position, card }) => (
             <div
               key={card.id}
-              // A card of the pile: the surface of its own topic, lower, smaller and darker. After
-              // the open card in the page, so the open one is the stack's first card.
+              // A card of the pile: a plain edge, lower and smaller. After the open card in the page,
+              // so the open one is the stack's first card.
               data-pile={step}
-              className={cn(
-                "surface-lifted absolute inset-0 origin-bottom overflow-hidden transition-[transform,filter] duration-200 ease-enter hover:brightness-100 motion-reduce:transition-none",
-                TOPIC_TINT[cardTopic(card).tone],
-                EDGE_SHADE[step],
-              )}
+              className="surface-split absolute inset-0 origin-bottom overflow-hidden motion-reduce:transition-none"
               style={{
                 zIndex: -step,
                 // On the page the deck's lift (`--p`) brings each card a step up.
-                transform: swipeable
-                  ? `translateY(calc((${step} - var(--p, 0)) * ${stepPx}px)) scale(calc(1 - (${step} - var(--p, 0)) * 0.045))`
-                  : `translateY(${step * stepPx}px) scale(${1 - step * 0.045})`,
+                transform: `translateY(calc((${step} - var(--p, 0)) * ${stepPx}px)) scale(calc(1 - (${step} - var(--p, 0)) * 0.045))`,
               }}
             >
-              {swipeable && step === 1 ? (
+              {step === 1 ? (
                 // The next card's words, there already as the open card goes off: they show as the
                 // deck lifts. Only a picture of it: the card itself takes the open place.
-                <div inert aria-hidden data-pile-face>
+                <div
+                  inert
+                  aria-hidden
+                  data-pile-face
+                  // Its own width, whatever the open card's is.
+                  className={cn("w-[100cqw]", narrow(card) && SPLIT_CARD_NARROW)}
+                >
                   {/* With the open card's own actions, so nothing changes when it takes its place. */}
                   <AgentCard
                     projectId={projectId}
@@ -677,6 +653,71 @@ export function NeedsYouCards({
       {footer}
     </section>
   );
+}
+
+/**
+ * When the open card leaves the list, a copy of it goes down, toward Done lately, and the card
+ * that takes its place comes up out of the pile. Nothing moves with reduced motion.
+ */
+function usePileMotion(
+  deck: RefObject<HTMLDivElement | null>,
+  off: boolean,
+  cards: readonly NeedsYouCard[],
+  front: string | undefined,
+) {
+  const seen = useRef<{ id: string; node: HTMLElement; size: Size } | null>(null);
+  useLayoutEffect(() => {
+    const last = seen.current;
+    const node = deck.current?.querySelector<HTMLElement>(":scope > [data-top]") ?? null;
+    seen.current = node && front ? { id: front, node, size: sizeOf(node) } : null;
+    if (off || !last || !node || !deck.current || last.id === front) return;
+    if (cards.some((card) => card.id === last.id)) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const copy = last.node.cloneNode(true) as HTMLElement;
+    copy.inert = true;
+    copy.setAttribute("aria-hidden", "true");
+    copy.style.transform = "";
+    // Nothing that looks for the card or its parts finds the copy.
+    delete copy.dataset.top;
+    for (const part of copy.querySelectorAll("[data-card]")) part.removeAttribute("data-card");
+    for (const part of copy.querySelectorAll("[id]")) part.removeAttribute("id");
+    Object.assign(copy.style, {
+      position: "absolute",
+      inset: "0 auto auto 0",
+      width: `${last.size.width}px`,
+      height: `${last.size.height}px`,
+      zIndex: "2",
+      pointerEvents: "none",
+    });
+    deck.current.append(copy);
+    const gone = copy.animate(
+      [
+        { opacity: 1, transform: "none" },
+        { opacity: 0, transform: "translateY(40px) scale(0.98)" },
+      ],
+      { duration: GONE_MS, easing: DECK_EASE, fill: "forwards" },
+    );
+    const done = () => copy.remove();
+    gone.finished.then(done, done);
+    node.animate(
+      [{ transform: `translateY(${EDGE_STEP_PX}px) scale(0.955)` }, { transform: "none" }],
+      {
+        duration: GONE_MS,
+        easing: DECK_EASE,
+      },
+    );
+  });
+}
+
+type Size = { width: number; height: number };
+
+function sizeOf(node: HTMLElement | null): Size {
+  return { width: node?.offsetWidth ?? 0, height: node?.offsetHeight ?? 0 };
+}
+
+/** Whether a card is only its message. */
+function narrow(card: NeedsYouCard): boolean {
+  return cardEvidence(card) === null;
 }
 
 /** The open card moved up or down by a drag, a little smaller the further it goes. */
@@ -769,8 +810,10 @@ function HudDeck({
   }, []);
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || count < 2 || shift > 0) return;
-    if ((event.target as Element).closest(CONTROLS)) return;
     const node = event.currentTarget;
+    // A menu of the card is drawn elsewhere on the page, and its events still come here.
+    if (!node.contains(event.target as Element)) return;
+    if ((event.target as Element).closest(CONTROLS)) return;
     // The deck follows the drag a little: the card under the dragged one starts to come up.
     const deckNode = node.parentElement;
     const press = {

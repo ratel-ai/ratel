@@ -7,7 +7,7 @@ import { AgentCard } from "./AgentCard";
 
 /**
  * A card that is not made yet, drawn by the Overview's own card (`AgentCard`) as a member sees it
- * in "Needs you": large, with its details open. Its buttons do nothing and it has no link, so it
+ * in "Needs you", large. Its buttons do nothing and it has no link, so it
  * makes no network call. An edition loads it through `lib/contracts/card-preview.ts`.
  */
 export default function AgentCardPreview({ card, projectId, createdAt }: CardPreviewProps) {
@@ -18,7 +18,6 @@ export default function AgentCardPreview({ card, projectId, createdAt }: CardPre
       projectId={projectId}
       card={previewCard(card, projectId, createdAt ?? now)}
       size="large"
-      defaultExpanded
       preview
     />
   );

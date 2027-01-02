@@ -1,6 +1,8 @@
 "use client";
 
+import { BadgerMark } from "@ratel/design-system/badger-mark";
 import { cn } from "@ratel/design-system/cn";
+import { SplitCardText, SplitCardTitle } from "@ratel/design-system/split-card";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { type Box, restingBox } from "@/lib/views/agent-widget/box";
@@ -9,9 +11,8 @@ import {
   type MinimizeParts,
   minimizePlan,
 } from "@/lib/views/agent-widget/minimize";
-import { cardTopic } from "@/lib/views/home/card-topic";
 import type { NeedsYouCard } from "@/lib/views/home/needs-you";
-import { TOPIC_TINT, TopicTag } from "./AgentCardTopic";
+import { CardTopicLine } from "./AgentCard";
 import {
   MINI_CARD_ROW,
   MiniCardContent,
@@ -64,8 +65,10 @@ const CHIP = { width: 220, height: 32, gap: 6, below: 8 };
 const FADE_MS = 300;
 /** The fade of a copy whose way ends early: the member scrolled its place away. */
 const GIVE_UP_MS = 140;
-/** The card's own space around its content, in px, by size: the copy has the same. */
-const PAD = { large: { x: 20, y: 16 }, compact: { x: 14, y: 14 } };
+/** The card's own space around its message, in px, by size: the copy has the same. */
+const PAD = { large: { x: 28, y: 24 }, compact: { x: 20, y: 16 } };
+/** The width of the message of a large card: the evidence beside it stays out of the copy. */
+const MESSAGE = 460;
 /** The mini card's own space around its tag, in px. */
 const MINI_PAD = { x: 10, y: 8 };
 
@@ -178,18 +181,14 @@ export function AgentCardMinimize({
   }, [box, spot, back]);
 
   if (!box) return null;
-  const topic = cardTopic(card);
   const pad = compact ? PAD.compact : PAD.large;
   return createPortal(
     <div
       ref={copy}
       aria-hidden
       className={cn(
-        "surface-lifted pointer-events-none fixed z-toast overflow-hidden will-change-transform",
-        TOPIC_TINT[topic.tone],
+        "surface-split pointer-events-none fixed z-toast overflow-hidden will-change-transform",
       )}
-      // The card as it is, in the card's place: no rise of its own.
-      data-pile
       data-card-minimize={card.id}
       style={{
         left: box.left,
@@ -199,25 +198,34 @@ export function AgentCardMinimize({
         padding: `${pad.y}px ${pad.x}px`,
       }}
     >
-      <div className={cn("flex flex-col", compact ? "gap-2" : "gap-2.5")} data-part="full">
-        <div className="flex items-center gap-2">
-          <TopicTag topic={topic} />
+      <div
+        className="flex flex-col"
+        style={compact ? undefined : { maxWidth: MESSAGE - 2 * pad.x }}
+        data-part="full"
+      >
+        {compact ? null : (
+          <p className="mb-5 flex h-7 items-center gap-2 text-ui font-medium text-fg">
+            <BadgerMark className="h-3 w-auto shrink-0 text-brand-cream" />
+            Ratel agent
+          </p>
+        )}
+        <div className={cn("flex items-center", compact && "h-7")}>
+          <CardTopicLine card={card} />
         </div>
-        <p
-          className={cn(
-            "origin-left truncate font-semibold text-fg",
-            compact ? "text-sm" : "text-base",
-          )}
+        <SplitCardTitle
+          compact={compact}
+          className={cn("w-fit origin-left", compact ? "mt-1.5" : "mt-2 text-[26px] leading-8")}
           data-part="title"
         >
           {card.title}
-        </p>
+        </SplitCardTitle>
       </div>
       <div
-        className={cn("flex min-h-0 flex-col gap-2", compact ? "mt-2" : "mt-2.5")}
+        className="mt-3 flex min-h-0 flex-col gap-2"
+        style={compact ? undefined : { maxWidth: MESSAGE - 2 * pad.x }}
         data-part="body"
       >
-        <p className="line-clamp-3 max-w-3xl text-ui text-fg">{card.summary}</p>
+        <SplitCardText compact={compact}>{card.summary}</SplitCardText>
         {text ? (
           <p className="ml-auto line-clamp-2 max-w-[70%] rounded-2xl rounded-br-md bg-accent-subtle px-3 py-1.5 text-ui whitespace-pre-line text-fg">
             {text}

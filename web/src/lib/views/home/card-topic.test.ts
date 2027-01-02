@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type CardTopicInput, cardTopic } from "./card-topic";
+import { type CardTopicInput, cardTopic, topicWords } from "./card-topic";
 
 const card = (shape: Partial<CardTopicInput>): CardTopicInput => ({
   kind: "notification",
@@ -170,4 +170,31 @@ test("a notification is named by where it comes from, also when it carries an op
     cardTopic({ ...noted, origin: routine("Code change watch", "github.push") }).id,
     "code",
   );
+});
+
+test("the words over a title: the topic, then the thing the call changes", () => {
+  assert.deepEqual(topicWords(proposal("change_alert")), ["Monitoring", "Alert"]);
+  assert.deepEqual(topicWords(proposal("change_task_scorer")), ["Monitoring", "Scorer"]);
+  assert.deepEqual(topicWords(proposal("import_skills")), ["Agent setup", "Skill"]);
+  assert.deepEqual(topicWords(proposal("repository_link")), ["Code change", "Repository"]);
+  assert.deepEqual(topicWords(proposal("something_new")), ["Decision"]);
+});
+
+test("the words over a title never say the topic twice", () => {
+  assert.deepEqual(topicWords(proposal("code_agent_update")), ["Code change"]);
+});
+
+test("the words over a title name the routine that made a card, and a fix by its kind and task", () => {
+  assert.deepEqual(topicWords(card({ origin: routine("Trace sweep", null) })), [
+    "Update",
+    "Trace sweep",
+  ]);
+  assert.deepEqual(topicWords(card({})), ["Update"]);
+  const fix = { kindLabel: "Edit a prompt", task: "Refunds" } as NonNullable<
+    Parameters<typeof topicWords>[0]["fix"]
+  >;
+  assert.deepEqual(topicWords({ ...proposal("edit_prompt"), fix }), ["Edit a prompt", "Refunds"]);
+  assert.deepEqual(topicWords({ ...proposal("edit_prompt"), fix: { ...fix, task: null } }), [
+    "Edit a prompt",
+  ]);
 });

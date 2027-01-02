@@ -78,7 +78,11 @@ export type FixCardInput = {
     issues: readonly { title: string; figure: { display: string; caption: string } | null }[];
   };
   /** The fix's stage (`agents/fix-requests`); null when it could not be read. */
-  stage: { stage: string; attention: readonly { text: string }[]; test: FixCardTest | null } | null;
+  stage: {
+    stage: string;
+    attention: readonly { text: string }[];
+    test: FixCardTest | null;
+  } | null;
   /** The fix's eval gate badge (a simulation on past runs); null when none. */
   badge: EvalBadge | null;
   /** What a hand-off copies, for a fix that Ratel does not apply (`handoffOf`). */
@@ -117,6 +121,11 @@ export function fixCardVisual(input: FixCardInput): FixCardVisual {
     eval: evalOf(stage?.test ?? null, input.badge),
     handoff: input.handoff ?? null,
   };
+}
+
+/** The live figure when it says something: a count of zero is no figure to lead with. */
+export function liveShown({ live }: Pick<FixCardVisual, "live">): FixLiveMetric | null {
+  return live?.points && !live.points.some(({ value }) => value > 0) ? null : live;
 }
 
 /** Counts per UTC day over the last `days` days, today included, oldest first. */

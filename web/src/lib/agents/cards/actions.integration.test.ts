@@ -14,6 +14,7 @@ import {
   readAgentCard,
 } from "./actions";
 import { cardDto } from "./dto";
+import { agentCardEvidence, type CardEvidenceReads } from "./evidence";
 import { CARD_CHANGED, type CardStore, createDrizzleCardStore, type FindingInput } from "./store";
 import type { Card } from "./types";
 
@@ -384,4 +385,27 @@ test("a private card is its member's alone: listed, read and acted on by them, m
   const [entry] = await audit.listForCard(mine.id);
   assert.equal(entry?.approverId, "ana");
   assert.equal(entry?.agent, "project");
+});
+
+test("a card's evidence is read only for a member who sees the card, in the project of that check", async () => {
+  const visual = [{ type: "traces" as const, traceIds: ["t1", "t2"] }];
+  const shared = await card({ kind: "notification", visual, action: undefined });
+  const priv = await card({ kind: "notification", visual, action: undefined, privateTo: "ben" });
+  const asked: string[] = [];
+  const reads = {
+    runs: async (projectId: string) => {
+      asked.push(projectId);
+      return [{ traceId: "t2" }, { traceId: "t1" }];
+    },
+  } as unknown as CardEvidenceReads;
+  const evidence = (cardId: string, projectId = PROJECT) =>
+    agentCardEvidence({ projectId, cardId }, deps("ana"), reads);
+
+  assert.deepEqual(await evidence(shared.id), {
+    ok: true,
+    evidence: { kind: "runs", runs: [{ traceId: "t1" }, { traceId: "t2" }] },
+  });
+  assert.equal((await evidence(priv.id)).ok, false);
+  assert.equal((await evidence(shared.id, ORG)).ok, false);
+  assert.deepEqual(asked, [PROJECT]);
 });
