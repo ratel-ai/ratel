@@ -19,6 +19,7 @@ import { TraceFilterBar } from "@/components/console/traces/TraceFilterBar";
 import { TracesEmpty } from "@/components/console/traces/TracesEmpty";
 import { TracesListTable } from "@/components/console/traces/TracesListTable";
 import { TracesTabLayout } from "@/components/console/traces/TracesTabLayout";
+import { useRangeChange } from "@/components/console/traces/use-range-change";
 import type { RangePreset } from "@/lib/synthesis/dashboard";
 import type { TraceFilterFacets } from "@/lib/synthesis/traces/trace-filters";
 import {
@@ -109,6 +110,7 @@ export interface SessionListViewProps {
 export function SessionListView(props: SessionListViewProps) {
   const { projectId, filter, empty } = props;
   const { search, pending, go, refresh } = useTraceNavigation();
+  const pick = useRangeChange(props.timeWindow, go);
   // What the agent reads of this page, and what it may do on it, as the member does.
   useAgentPageView(
     { filters: [{ field: "sessions", values: [filter] }] },
@@ -131,6 +133,7 @@ export function SessionListView(props: SessionListViewProps) {
   );
   return (
     <TracesTabLayout
+      timeWindow={props.timeWindow}
       summary={<TabSummary projectId={projectId} tab="sessions" timeWindow={props.timeWindow} />}
       filters={
         <div className="contents" data-sessions-filters>
@@ -216,11 +219,13 @@ export function SessionListView(props: SessionListViewProps) {
             projectId={projectId}
             hasApiKey={props.hasApiKey}
             latestAt={props.latestAt}
+            atHistoryStart={props.timeWindow.history?.atStart}
             onWiden={
               props.widerPreset
                 ? {
                     label: `Show ${props.widerPreset.label.toLowerCase()}`,
-                    run: () => go((current) => withRangePreset(current, props.widerPreset!.id)),
+                    run: () =>
+                      void pick((current) => withRangePreset(current, props.widerPreset!.id)),
                   }
                 : undefined
             }

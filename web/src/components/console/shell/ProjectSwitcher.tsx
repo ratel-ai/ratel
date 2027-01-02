@@ -16,7 +16,8 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useOptimistic, useTransition } from "react";
 import { newProjectHref, organizationRoot, switchProjectHref } from "@/lib/console/navigation";
-import type { ConsoleProject } from "@/lib/console/shell-data";
+import { askForNewProject } from "@/lib/console/new-project";
+import type { ConsoleOrganization, ConsoleProject } from "@/lib/console/shell-data";
 
 const TRIGGER =
   "flex h-9 min-w-0 items-center gap-2 rounded-md px-1.5 text-left outline-none transition-colors duration-120 hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus";
@@ -29,12 +30,15 @@ const TRIGGER =
 export function ProjectSwitcher({
   organizationName,
   organizationSlug,
+  organization,
   projects,
   project,
   collapsed,
 }: {
   organizationName: string | null;
   organizationSlug: string | null;
+  /** For the edition's hook on "New project". */
+  organization?: ConsoleOrganization;
   projects: readonly ConsoleProject[];
   project: ConsoleProject | undefined;
   collapsed: boolean;
@@ -114,7 +118,12 @@ export function ProjectSwitcher({
         <MenuItem icon={<Building2 />} onClick={() => go(root, null)}>
           All projects
         </MenuItem>
-        <MenuItem icon={<Plus />} onClick={() => go(newProjectHref(organizationSlug))}>
+        <MenuItem
+          icon={<Plus />}
+          onClick={() =>
+            void askForNewProject(organization, () => go(newProjectHref(organizationSlug)))
+          }
+        >
           New project
         </MenuItem>
       </MenuContent>

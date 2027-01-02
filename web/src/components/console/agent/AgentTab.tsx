@@ -13,6 +13,7 @@ import type { AgentModelNotice } from "@/lib/agents/config";
 import type { MessageDto, ThreadDto } from "@/lib/agents/threads/dto";
 import { backgroundRead, orUnreachable, UNREACHABLE } from "@/lib/console/background-read";
 import { orderThreads } from "@/lib/views/agent-chat/turns";
+import { useAgentAsks } from "./AgentAsks";
 import { usePublishChatHeading } from "./AgentChatFrame";
 import { AgentComposer } from "./AgentComposer";
 import { AgentChat } from "./AgentMessage";
@@ -63,6 +64,12 @@ export function AgentTab({
     if (listed?.ok) setThreads(listed.threads);
   }, [projectId]);
 
+  const runEnded = useAgentAsks()?.runEnded;
+  // The thread whose run this page saw at work: only its end is news.
+  const watched = useRef<string | null>(
+    initialOpened?.thread.open ? initialOpened.thread.id : null,
+  );
+
   // False when there is no network: the caller knows if that needs words.
   const openThread = useCallback(
     async (threadId: string): Promise<boolean> => {
@@ -73,6 +80,11 @@ export function AgentTab({
         return true;
       }
       setOpened({ thread: read.thread, messages: read.messages });
+      if (read.thread.open) watched.current = threadId;
+      else if (watched.current === threadId) {
+        watched.current = null;
+        runEnded?.(read.messages);
+      }
       setError((current) => (current === SENT_NOT_READ ? null : current));
       setThreads((current) =>
         current.some((thread) => thread.id === read.thread.id)
@@ -82,7 +94,7 @@ export function AgentTab({
       window.history.replaceState(null, "", `?thread=${threadId}`);
       return true;
     },
-    [projectId],
+    [projectId, runEnded],
   );
 
   const working = opened?.thread.open ?? false;
@@ -116,6 +128,7 @@ export function AgentTab({
       setError(sent.error);
       return false;
     }
+    watched.current = sent.threadId;
     if (!(await openThread(sent.threadId))) {
       setError(SENT_NOT_READ);
       // The reload opens the thread.

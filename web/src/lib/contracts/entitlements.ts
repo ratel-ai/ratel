@@ -23,6 +23,11 @@ export interface PlanLimits {
    * older core still type-checks; absent, it reads as zero.
    */
   maxIndexedPropertiesPerProject?: number;
+  /**
+   * The days of history that the Traces pages open. Absent or infinite: no limit. The page of one
+   * trace, the API, MCP and RQL keep the full history.
+   */
+  traceHistoryDays?: number;
 }
 
 /**
@@ -124,7 +129,14 @@ export type AgentBudgetAnswer =
       allowed: true;
       warning?: { cap: AgentBudgetCap; usedShare: number; resetsAt: string | null };
     }
-  | { allowed: false; cap: AgentBudgetCap; resetsAt: string | null; message: string };
+  | {
+      allowed: false;
+      cap: AgentBudgetCap;
+      resetsAt: string | null;
+      message: string;
+      /** The budget could not be read, so the call is refused: no cap is known to be full. */
+      unchecked?: true;
+    };
 
 export type EntitlementsPort = {
   /**

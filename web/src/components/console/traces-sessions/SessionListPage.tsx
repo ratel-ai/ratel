@@ -2,6 +2,7 @@ import { TracesUnavailable } from "@/components/console/traces/TracesUnavailable
 import { hasUsableApiKey } from "@/lib/console/has-api-key";
 import { requestNow } from "@/lib/console/request-now";
 import { requireProjectScope } from "@/lib/console/scope/project-scope";
+import { type TraceHistory, traceHistoryOf } from "@/lib/console/scope/trace-history";
 import { timed } from "@/lib/contracts/timing-spans";
 import { dbConfigured } from "@/lib/platform/db/request";
 import {
@@ -22,6 +23,11 @@ import {
   searchFromParams,
   traceFilterFromSearch,
 } from "@/lib/synthesis/traces/v2/filters";
+import {
+  limitTraceParams,
+  withHistory,
+  withinHistory,
+} from "@/lib/synthesis/traces/v2/history-limit";
 import {
   loadSessionListPage,
   type SessionListPage as SessionsPage,
@@ -48,15 +54,33 @@ type SessionsSearchParams = { [SESSIONS_FILTER_PARAM]?: string | readonly string
  * The Sessions header's right side, from the address alone (no read): the tab's window for the
  * time range picker, and the same sessions' turns in Explore.
  */
-export function sessionsHeader(projectId: string, searchParams: SessionsSearchParams, now: Date) {
+export function sessionsHeader(
+  projectId: string,
+  searchParams: SessionsSearchParams,
+  now: Date,
+  history: TraceHistory | null,
+) {
+  const { params, timeWindow } = sessionsTab(searchParams, now, history);
   return {
-    timeWindow: traceTimeWindow(searchParams, resolveTraceRange(searchParams, now), now),
+    timeWindow,
     exploreHref: exploreTracesHref(
       projectId,
-      searchFromParams(searchParams),
-      resolveWidgetRange(searchParams, now),
+      searchFromParams(params),
+      resolveWidgetRange(params, now),
     ),
   };
+}
+
+/** The tab's address within the organization's history, for the header and the body alike. */
+export function sessionsTab(
+  searchParams: SessionsSearchParams,
+  now: Date,
+  history: TraceHistory | null,
+) {
+  const { params, limited } = limitTraceParams(searchParams, history?.days ?? null, now);
+  const range = resolveTraceRange(params, now);
+  const timeWindow = withHistory(traceTimeWindow(params, range, now), history, limited, now);
+  return { params, range, timeWindow };
 }
 
 /**
@@ -67,19 +91,20 @@ export function sessionsHeader(projectId: string, searchParams: SessionsSearchPa
  */
 export async function SessionListPage({
   projectId,
-  searchParams,
+  searchParams: asked,
 }: {
   projectId: string;
   searchParams: SessionsSearchParams;
 }) {
   if (!(await dbConfigured())) return <TracesUnavailable />;
   // Checked here too, as upstream does: the list shows each session's ask.
-  const { project } = await requireProjectScope(projectId);
+  const { project, organization } = await requireProjectScope(projectId);
 
-  const filter = parseSessionsFilter(searchParams[SESSIONS_FILTER_PARAM]);
   const now = requestNow();
+  const history = traceHistoryOf(organization);
   // RTL-25: the tab's one window, the same interval for the list, the facets and the summary.
-  const range = resolveTraceRange(searchParams, now);
+  const { params: searchParams, range, timeWindow } = sessionsTab(asked, now, history);
+  const filter = parseSessionsFilter(searchParams[SESSIONS_FILTER_PARAM]);
   // RC-506: the property filters, matched on the per-trace rollup.
   const search = searchFromParams(searchParams);
   // RC-790: the Agent and MCP server filters. Always on here: the core has no
@@ -154,13 +179,16 @@ export async function SessionListPage({
           }),
         ])
       : [{ hasEvents: false, hasSpans: false }, null];
-    latestSessionAt = latest?.items[0]?.lastActivityAt ?? null;
+    const latestAt = latest?.items[0]?.lastActivityAt ?? null;
+    latestSessionAt = withinHistory(latestAt, history?.days ?? null, now);
     empty = sessionsEmptyKind({
       filter,
       filtered,
       hasEvents: diagnostics.hasEvents,
       hasSpans: diagnostics.hasSpans,
       latestSessionAt,
+      // Only that there is an older one, never when.
+      olderHidden: latestAt !== null && latestSessionAt === null,
     });
   }
   const wider = presetCovering(
@@ -174,7 +202,7 @@ export async function SessionListPage({
   return (
     <SessionListView
       projectId={project.id}
-      timeWindow={traceTimeWindow(searchParams, range, now)}
+      timeWindow={timeWindow}
       latestAt={latestSessionAt}
       widerPreset={
         wider

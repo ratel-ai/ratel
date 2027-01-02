@@ -1,7 +1,9 @@
 import { cache } from "react";
+import { type ProjectUse, projectUse } from "@/lib/console/new-project";
 import { timed } from "@/lib/contracts/timing-spans";
 import { dbConfigured } from "@/lib/platform/db/request";
 import type { OrgRole } from "@/lib/platform/organization";
+import { projectCapacity } from "@/lib/platform/projects/capacity";
 import {
   listProjectsForOrganization,
   listProjectsForOrganizations,
@@ -20,6 +22,8 @@ export type ConsoleProject = {
 export type ConsoleAccount = {
   /** The user's id: what the browser keeps for one member is marked with it. */
   id: string;
+  /** The id the identity provider gave: the author of the person's messages to the agent. */
+  externalId?: string;
   name: string;
   email: string | null;
   /** The profile photo the session carries (`SessionUser.avatarUrl`); initials without one. */
@@ -29,7 +33,14 @@ export type ConsoleAccount = {
 };
 
 /** An organization the reader belongs to, with their role there. */
-export type ConsoleOrganization = { id: string; name: string; slug: string; role: OrgRole };
+export type ConsoleOrganization = {
+  id: string;
+  name: string;
+  slug: string;
+  role: OrgRole;
+  /** What "New project" tells an edition's hook (`contracts/console-hooks.ts`). */
+  projectUse?: ProjectUse;
+};
 
 export type ConsoleScope = {
   organizationName: string;
@@ -104,6 +115,7 @@ export async function loadConsoleScope(
     role: context.role,
     account: {
       id: context.user.id,
+      externalId: context.user.externalId,
       // Upstream's ShellV2: an empty name is no name.
       name: context.user.name || context.user.username || context.user.email || "Account",
       email: context.user.email,
@@ -115,6 +127,14 @@ export async function loadConsoleScope(
       name: organization.name,
       slug: organization.slug,
       role,
+      projectUse: projectUse(
+        projectCapacity(
+          organization,
+          organization.id === active
+            ? projects
+            : otherProjects.filter((project) => project.organizationId === organization.id),
+        ),
+      ),
     })),
     memberProjects: context.memberships.flatMap(({ organization }) =>
       byOrganization(organization.id),

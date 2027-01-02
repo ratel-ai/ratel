@@ -166,6 +166,17 @@ test("summaryTimeframeOf reads ?window=, or with ?scope=list the list's own rang
   assert.ok(typeof fallback === "object", "no range reads the list's default range");
 });
 
+test("a history limit shortens the list's range and a preset window, and leaves a shorter one", () => {
+  const start = new Date(NOW.getTime() - 14 * 86_400_000).toISOString();
+  for (const query of ["scope=list&range=12m", "window=30d"]) {
+    const range = summaryTimeframeOf(new URLSearchParams(query), NOW, 14);
+    assert.ok(typeof range === "object");
+    assert.equal(range.since.toISOString(), start);
+    assert.equal(range.from, start.slice(0, 10));
+  }
+  assert.equal(summaryTimeframeOf(new URLSearchParams("window=7d"), NOW, 14), "7d");
+});
+
 test("a summary on the list's range reads exactly that range, with no preset window (RTL-25)", async () => {
   const short = summaryTimeframeOf(
     new URLSearchParams("scope=list&range=custom&from=2026-11-08&to=2026-11-08"),
