@@ -65,6 +65,14 @@ export type CreateFirstProjectDeps = {
     keyHash: string;
     keyPrefix: string;
   }) => Promise<{ id: string }>;
+  /**
+   * The edition's rule on its own fields of the welcome card (`onboardingPlan.checkWelcome`): a
+   * refusal makes nothing. Absent: nothing to check.
+   */
+  checkWelcome?: (input: {
+    organization: FirstProjectOrganization;
+    externalId: string;
+  }) => Promise<{ ok: true } | { ok: false; error: string }>;
   /** Why the organization may not be given a new key now, or null. A project comes with one. */
   keyCreationRefusal: (organizationId: string) => Promise<string | null>;
   generateApiKey: () => GeneratedApiKey;
@@ -168,6 +176,13 @@ async function createProject(
     await deps.track("quota_limit_hit", actor, { limit: "maxProjects", cap: quota.limit });
     return { ok: false, error: quota.message };
   }
+
+  // Before anything is made or renamed: a refusal leaves nothing half done.
+  const welcome = await deps.checkWelcome?.({
+    organization,
+    externalId: session.user.externalId,
+  });
+  if (welcome && !welcome.ok) return welcome;
 
   // The workspace is named with its first project only (the sample does not count), before the
   // project, so a name the edition refuses leaves nothing half done.

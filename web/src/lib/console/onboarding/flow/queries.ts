@@ -1,4 +1,4 @@
-import { and, count, eq, ne, notLike } from "drizzle-orm";
+import { and, count, eq, inArray, ne, notLike } from "drizzle-orm";
 import { getDb } from "@/lib/platform/db/client";
 import { evalExperiments } from "@/lib/views/evals/schema";
 import { codeAgents } from "@/lib/views/repositories/code-agents/schema";
@@ -6,11 +6,10 @@ import { SERVER_NAMES } from "@/lib/views/sandboxes/domain/server-image";
 import { sandboxes, sandboxVersions } from "@/lib/views/sandboxes/schema";
 import { traceScorers } from "@/lib/views/scorers/schema";
 import { onboardingSkippedSteps } from "./schema";
-import type { OnboardingStepId } from "./steps";
 
 type Db = Pick<ReturnType<typeof getDb>, "select" | "selectDistinct" | "insert" | "delete">;
 
-/** The steps the project skipped. */
+/** The steps the project skipped, and the marks of its setup (`plan/marks.ts`). */
 export async function listSkippedSteps(projectId: string, db: Db = getDb()): Promise<string[]> {
   const rows = await db
     .select({ step: onboardingSkippedSteps.step })
@@ -19,21 +18,30 @@ export async function listSkippedSteps(projectId: string, db: Db = getDb()): Pro
   return rows.map((row) => row.step);
 }
 
-/** Marks a step skipped, or (skipped false) takes the mark away. Both are idempotent. */
-export async function setStepSkipped(
+/**
+ * Marks steps skipped, or (skipped false) takes the marks away. Both are idempotent.
+ */
+export async function setStepsSkipped(
   projectId: string,
-  step: OnboardingStepId,
+  steps: readonly string[],
   skipped: boolean,
   db: Db = getDb(),
 ): Promise<void> {
+  if (steps.length === 0) return;
   if (skipped) {
-    await db.insert(onboardingSkippedSteps).values({ projectId, step }).onConflictDoNothing();
+    await db
+      .insert(onboardingSkippedSteps)
+      .values(steps.map((step) => ({ projectId, step })))
+      .onConflictDoNothing();
     return;
   }
   await db
     .delete(onboardingSkippedSteps)
     .where(
-      and(eq(onboardingSkippedSteps.projectId, projectId), eq(onboardingSkippedSteps.step, step)),
+      and(
+        eq(onboardingSkippedSteps.projectId, projectId),
+        inArray(onboardingSkippedSteps.step, [...steps]),
+      ),
     );
 }
 

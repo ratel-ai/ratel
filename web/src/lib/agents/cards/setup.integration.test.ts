@@ -3,15 +3,23 @@ import { after, before, beforeEach, test } from "node:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { createDrizzleAuditStore } from "@/lib/agents/audit/store";
+import { listSkippedSteps, setStepsSkipped } from "@/lib/console/onboarding/flow/queries";
+import type { OnboardingFacts } from "@/lib/console/onboarding/flow/steps";
+import { SETUP_ESTABLISHED } from "@/lib/console/onboarding/plan/marks";
+import { readSetup } from "@/lib/console/onboarding/plan/setup";
 import type { getDb } from "@/lib/platform/db/client";
 import { createMigratedPGlite } from "@/lib/platform/db/test-support";
 import { actOnAgentCard, type CardActionDeps, listAgentCards, readAgentCard } from "./actions";
-import { CONNECT_GITHUB_CARD_ID, connectGitHubCard } from "./connect-github";
 import { cardDto } from "./dto";
 import type { ApproverRights } from "./rights";
+import { CONNECT_GITHUB_CARD_ID, setupCardId, setupCards } from "./setup";
 import { type CardStore, createDrizzleCardStore } from "./store";
 
-/** Ratel's own card in "Needs you": connect GitHub, while the organization has no installation. */
+/**
+ * Ratel's own cards in "Needs you", with the project's skips in the database: the setup of a new
+ * project, and the GitHub offer of one that had runs before the setup had cards (PROJECT, SECOND,
+ * OTHER_PROJECT).
+ */
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 const PROJECT = "11111111-1111-4111-8111-111111111111";
@@ -21,15 +29,18 @@ const EMPTY = "11111111-1111-4111-8111-555555555555";
 const OTHER_ORG = "22222222-2222-4222-8222-333333333333";
 const OTHER_PROJECT = "11111111-1111-4111-8111-444444444444";
 const THREAD = "44444444-4444-4444-8444-444444444444";
+const EMPTY_THREAD = "44444444-4444-4444-8444-555555555555";
 const ADMIN: ApproverRights = { kind: "member", role: "admin" };
 
 let client: PGlite;
 let db: ReturnType<typeof getDb>;
 let store: CardStore;
 const learned: string[] = [];
+/** What the data of a new project says of each step. */
+let facts: OnboardingFacts;
 
-const project = (id: string, org: string, name: string, demo = false, tracesTo = "now()") =>
-  `insert into projects (id, organization_id, name, slug, is_demo, trace_turns_built_through) values ('${id}', '${org}', '${name}', '${name}', ${demo}, ${tracesTo});`;
+const project = (id: string, org: string, name: string, demo = false) =>
+  `insert into projects (id, organization_id, name, slug, is_demo) values ('${id}', '${org}', '${name}', '${name}', ${demo});`;
 
 before(async () => {
   client = await createMigratedPGlite();
@@ -38,9 +49,9 @@ before(async () => {
     ${project(PROJECT, ORG, "agent")}
     ${project(SECOND, ORG, "second")}
     ${project(SAMPLE, ORG, "sample", true)}
-    ${project(EMPTY, ORG, "empty", false, "null")}
+    ${project(EMPTY, ORG, "empty")}
     ${project(OTHER_PROJECT, OTHER_ORG, "other")}
-    insert into agent_threads (id, project_id, organization_id, title) values ('${THREAD}', '${PROJECT}', '${ORG}', 'Scorers');
+    insert into agent_threads (id, project_id, organization_id, title) values ('${THREAD}', '${PROJECT}', '${ORG}', 'Scorers'), ('${EMPTY_THREAD}', '${EMPTY}', '${ORG}', 'Costs');
   `);
   db = drizzle(client) as unknown as ReturnType<typeof getDb>;
   store = createDrizzleCardStore(db);
@@ -48,8 +59,12 @@ before(async () => {
 
 beforeEach(async () => {
   await client.exec(
-    "delete from agent_cards; delete from agent_setup_card_dismissals; delete from organization_github_installations",
+    "delete from agent_cards; delete from agent_setup_card_dismissals; delete from organization_github_installations; delete from onboarding_skipped_steps",
   );
+  for (const established of [PROJECT, SECOND, OTHER_PROJECT]) {
+    await setStepsSkipped(established, [SETUP_ESTABLISHED], true, db);
+  }
+  facts = { name: "done", github: "todo", traces: "todo", dashboards: "todo", alert: "todo" };
   learned.length = 0;
 });
 
@@ -78,7 +93,38 @@ function deps({
     }),
     isRestricted: async () => restricted,
     store,
-    setup: connectGitHubCard(db, {
+    setup: setupCards(db, {
+      steps: () => ["github", "traces", "first_run", "watch"],
+      skipSteps: (projectId, steps) => setStepsSkipped(projectId, steps, true, db),
+      setup: async ({ projectId, organizationId, actor }) =>
+        rights &&
+        readSetup(
+          {
+            project: {
+              id: projectId,
+              name: "agent",
+              createdAt: new Date("2026-12-18T09:00:00Z"),
+              isDemo: projectId === SAMPLE,
+            },
+            organization: { id: organizationId, name: "Acme", slug: "acme" },
+            member:
+              rights.kind === "member"
+                ? { externalId: actor, role: rights.role === "admin" ? "admin" : "member" }
+                : null,
+            restricted,
+          },
+          {
+            facts: async () => facts,
+            skipped: (id) => listSkippedSteps(id, db),
+            hasRun: async () => facts.traces === "done",
+            firstRunWords: async () => null,
+            githubDismissed: async () => false,
+            lastShippedFix: async () => null,
+            complete: async () => {},
+            report: assert.fail,
+            now: () => new Date("2026-12-18T10:00:00Z"),
+          },
+        ),
       rights: async () => rights,
       restricted: async () => restricted,
       appReady: async () => appReady,
@@ -133,12 +179,14 @@ test("an admin gets the card last, below the agent's own, with a link and no thr
     id: "connect_github",
     label: "Connect GitHub",
     href: `/project/${PROJECT}/settings/repositories`,
+    step: "github",
+    topic: ["Setup", "GitHub"],
   });
   assert.equal(dto.threadHref, null);
   assert.deepEqual(dto.actions, ["skip"]);
 });
 
-test("no card where it is not true or of no use", async () => {
+test("no GitHub offer where it is not true or of no use", async () => {
   assert.deepEqual(await ids(), SHOWN);
   assert.deepEqual(await ids(PROJECT, { appReady: false }), [], "no GitHub App on this install");
   assert.deepEqual(await ids(PROJECT, { rights: { kind: "member", role: "member" } }), []);
@@ -146,7 +194,6 @@ test("no card where it is not true or of no use", async () => {
   assert.deepEqual(await ids(PROJECT, { rights: null }), []);
   assert.deepEqual(await ids(PROJECT, { restricted: true }), [], "a support session connects none");
   assert.deepEqual(await ids(SAMPLE), [], "a sample project");
-  assert.deepEqual(await ids(EMPTY), [], "no trace yet: the setup guide stands alone");
 });
 
 test("the card goes once the organization connects GitHub, in each of its projects only", async () => {
@@ -183,9 +230,59 @@ test("the short id reads and dismisses it, and nothing but a dismiss applies", a
     assert.deepEqual(await act({ cardId, action }), {
       ok: false,
       error:
-        "This card has nothing to accept or defer. Skip it, or a person connects GitHub in Settings > Repositories.",
+        "This card has nothing to accept or defer. Skip it, or a person does its step on the project's Overview.",
     });
   }
   assert.ok((await act({ cardId, action: "skip" })).ok);
   assert.deepEqual(await ids(), []);
+});
+
+test("a new project has one setup card, first, with its place in the count; a skip shows the next", async () => {
+  const front = async (who: Who = {}) => {
+    const [card] = await listed(EMPTY, who);
+    return [card?.setup?.step, card?.setup?.progress?.index, card?.setup?.progress?.total];
+  };
+  assert.deepEqual(await front(), ["github", 1, 4]);
+  assert.deepEqual(await front({ rights: { kind: "member", role: "member" } }), ["traces", 1, 3]);
+
+  const skip = (step: string) =>
+    actOnAgentCard(
+      { projectId: EMPTY, cardId: setupCardId(step).slice(0, 8), action: "skip" },
+      deps(),
+    );
+  assert.ok((await skip("github")).ok);
+  assert.deepEqual(await front(), ["traces", 2, 4]);
+  assert.deepEqual(await front({ user: "ben" }), ["traces", 2, 4], "a skip is the project's");
+
+  assert.ok((await skip("traces")).ok);
+  assert.deepEqual(await front(), ["traces", 2, 4], "the next card needs a run: its way stays");
+  facts = { ...facts, traces: "done" };
+  assert.deepEqual(await front(), ["first_run", 3, 4]);
+  assert.ok((await skip("first_run")).ok);
+  assert.ok((await skip("watch")).ok);
+  assert.deepEqual(await ids(EMPTY), []);
+});
+
+test("the setup card waits behind an urgent card of the agent only", async () => {
+  const found = async (title: string, severity: "critical" | "info") => {
+    const made = await store.recordFinding(
+      {
+        projectId: EMPTY,
+        organizationId: ORG,
+        threadId: EMPTY_THREAD,
+        runJobId: null,
+        kind: "notification",
+        severity,
+        title,
+        summary: title,
+        evidence: [],
+      },
+      { dailyCap: 50, minSeverity: "info", dayStart: new Date(0) },
+    );
+    assert.ok(made.outcome === "created");
+    return made.card.id;
+  };
+  const calm = await found("Costs are stable", "info");
+  const urgent = await found("Every run fails", "critical");
+  assert.deepEqual(await ids(EMPTY), [urgent, CONNECT_GITHUB_CARD_ID, calm]);
 });

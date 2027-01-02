@@ -4,6 +4,7 @@ import { cn } from "@ratel/design-system/cn";
 import { Check, ChevronRight, CircleAlert, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { MessageDto } from "@/lib/agents/threads/dto";
+import { refusalLine } from "@/lib/agents/threads/refused-ask";
 import {
   type ChatItem,
   chatItems,
@@ -31,6 +32,10 @@ export function AgentChat({
   failure: string | null;
 }) {
   const items = chatItems(messages);
+  // The run leaves its failure as the last message too: it is said one time.
+  const last = messages.at(-1);
+  const said = last?.author === "system" ? textOf(last) : "";
+  const told = failure !== null && said !== "" && failure.startsWith(said);
   const since = messages.findLast((message) => message.author === "human")?.createdAt;
   return (
     <ol className="flex flex-col gap-5">
@@ -42,15 +47,13 @@ export function AgentChat({
         ),
       )}
       {working ? <Thinking since={since ?? null} /> : null}
-      {failure ? <li className="text-ui text-warning">{failure}</li> : null}
+      {failure && !told ? <li className="text-ui text-warning">{failure}</li> : null}
     </ol>
   );
 }
 
 function PersonMessage({ message, viewerId }: { message: MessageDto; viewerId: string }) {
-  const text = message.parts
-    .flatMap((part) => (part.type === "text" ? [part.text] : []))
-    .join("\n");
+  const text = textOf(message);
   if (message.author === "human") {
     const other = message.authorId !== viewerId;
     return (
@@ -65,7 +68,9 @@ function PersonMessage({ message, viewerId }: { message: MessageDto; viewerId: s
     );
   }
   if (message.author === "system") {
-    return <li className="text-ui whitespace-pre-wrap text-warning">{text}</li>;
+    return (
+      <li className="text-ui whitespace-pre-wrap text-warning">{refusalLine(message) ?? text}</li>
+    );
   }
   const from =
     message.author === "routine"
@@ -77,6 +82,10 @@ function PersonMessage({ message, viewerId }: { message: MessageDto; viewerId: s
       <AgentMarkdown text={text} className="text-fg-muted" />
     </li>
   );
+}
+
+function textOf(message: MessageDto): string {
+  return message.parts.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n");
 }
 
 function AgentTurn({ turn }: { turn: Extract<ChatItem, { type: "turn" }> }) {

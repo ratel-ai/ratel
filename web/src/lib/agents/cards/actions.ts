@@ -7,7 +7,6 @@ import {
 } from "@/lib/agents/threads/actions";
 import { parseProjectUuid } from "@/lib/console/scope/cookie";
 import { isFixHandoff, isFixPublish, publishedOf } from "@/lib/views/fix-requests/handoff";
-import { SETUP_CARD_REFUSAL, type SetupCard } from "./connect-github";
 import { DEFER_PRESETS, type DeferPreset, deferUntil } from "./defer";
 import {
   type CardResolution,
@@ -20,7 +19,8 @@ import {
   visibleTo,
 } from "./domain";
 import { type CardView, memberCards, view } from "./list";
-import { cardShortId, isCardShortId } from "./prompt";
+import { isCardShortId } from "./prompt";
+import { SETUP_CARD_REFUSAL, type SetupCards } from "./setup";
 import type { CardStore, ResolveResult, UserCardSettings } from "./store";
 import type { Card, CardLinkRow } from "./types";
 
@@ -42,8 +42,8 @@ export type ApplyResult = { ok: true; data: unknown } | { ok: false; message: st
 
 export interface CardActionDeps extends AgentAccessDeps {
   store: CardStore;
-  /** Ratel's own card in the member's list (`connect-github.ts`); absent: none. */
-  setup?: SetupCard;
+  /** Ratel's own cards in the member's list (`setup.ts`); absent: none. */
+  setup?: SetupCards;
   audit: Pick<AuditStore, "record">;
   /**
    * Why this approver may not run the card's call, or null when they may (`rights.ts`). Asked
@@ -92,7 +92,7 @@ export async function listAgentCards(raw: unknown, deps: CardActionDeps): Promis
     projectId,
     actor,
     deps.now(),
-    setup && (() => setup.read(access.subject)),
+    setup && (() => setup.list(access.subject)),
   );
   return { ok: true, ...listed };
 }
@@ -102,7 +102,8 @@ export async function readAgentCard(raw: unknown, deps: CardActionDeps): Promise
   const input = record(raw);
   const access = await authorizeAgent(input.projectId, deps);
   if (!access.ok) return access;
-  if (namesSetupCard(input.cardId, deps)) return setupView(access.subject, deps);
+  const own = deps.setup?.idOf(input.cardId);
+  if (own) return setupView(access.subject, own, deps);
   const found = await cardIdOf(input.cardId, access.subject, deps);
   if (!found.ok) return found;
   return cardView(access.subject, found.cardId, deps);
@@ -116,13 +117,18 @@ export async function actOnAgentCard(raw: unknown, deps: CardActionDeps): Promis
   const action = ACTIONS.find((entry) => entry === input.action);
   if (!action) return INVALID;
   const { subject } = access;
-  if (namesSetupCard(input.cardId, deps)) {
-    const shown = await setupView(subject, deps);
+  const own = deps.setup?.idOf(input.cardId);
+  if (own) {
+    const shown = await setupView(subject, own, deps);
     if (!shown.ok) return shown;
     if (action !== "skip") return { ok: false, error: SETUP_CARD_REFUSAL };
     // The member's own choice about Ratel, not about a finding: no memory learns from it.
-    await deps.setup?.dismiss(subject);
-    return setupView(subject, deps);
+    await deps.setup?.skip(subject, own);
+    const after = await setupView(subject, own, deps);
+    // The skip can end the setup: its cards are gone then, and this one was skipped.
+    return after.ok
+      ? after
+      : { ok: true, card: { ...shown.card, myState: { status: "skipped", deferredUntil: null } } };
   }
   const found = await cardIdOf(input.cardId, subject, deps);
   if (!found.ok) return found;
@@ -247,15 +253,12 @@ const SURFACE_WORDS: Record<CardSurface, string> = {
   mcp: "through MCP",
 };
 
-/** Whether a request names Ratel's own card, by its full or its short id. */
-function namesSetupCard(raw: unknown, deps: CardActionDeps): boolean {
-  if (!deps.setup || typeof raw !== "string") return false;
-  const id = raw.toLowerCase();
-  return id === deps.setup.id || id === cardShortId(deps.setup.id);
-}
-
-async function setupView(subject: AgentSubject, deps: CardActionDeps): Promise<CardResult> {
-  const card = await deps.setup?.read(subject);
+async function setupView(
+  subject: AgentSubject,
+  cardId: string,
+  deps: CardActionDeps,
+): Promise<CardResult> {
+  const card = await deps.setup?.read(subject, cardId);
   return card ? { ok: true, card } : MISSING;
 }
 

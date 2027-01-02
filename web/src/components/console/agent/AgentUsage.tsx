@@ -7,6 +7,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { AgentUsageResult } from "@/lib/agents/usage/actions";
 import { limitMessage } from "@/lib/agents/usage/gate";
+import { budgetUsedLine, resetDay } from "@/lib/agents/usage/meter";
 import type { AgentBudgetAnswer } from "@/lib/contracts/entitlements";
 
 type Usage = Extract<AgentUsageResult, { ok: true }>["usage"];
@@ -83,7 +84,11 @@ export function AgentUsageView({
 }
 
 export function LimitState({ limit }: { limit: AgentBudgetAnswer }) {
-  if (!limit.allowed) return <LimitLine tone="danger" label="Stopped" text={limitMessage(limit)} />;
+  if (!limit.allowed) {
+    // A budget that could not be read is not a budget that is used.
+    const text = limit.unchecked ? limitMessage(limit) : budgetUsedLine(limit);
+    return <LimitLine tone="danger" label="Stopped" text={text} />;
+  }
   if (limit.warning) {
     const reset = limit.warning.resetsAt
       ? ` It resets on ${resetDay(limit.warning.resetsAt)}.`
@@ -122,16 +127,6 @@ function LimitLine({
       {text}
     </p>
   );
-}
-
-/** The day a budget resets, the same on the server and in the browser: "Wed 16 Dec". */
-function resetDay(at: string | Date): string {
-  return new Intl.DateTimeFormat("en-GB", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  }).format(new Date(at));
 }
 
 function UsageTable({ usage }: { usage: NonNullable<Usage> }) {

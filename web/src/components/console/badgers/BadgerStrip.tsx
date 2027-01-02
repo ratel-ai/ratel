@@ -59,7 +59,11 @@ export function BadgerStrip({
           alt=""
           {...SIZE[pose]}
           decoding="async"
-          className="pointer-events-none absolute bottom-0 left-[12%] h-[82%] w-auto select-none"
+          className={cn(
+            "pointer-events-none absolute bottom-0 h-[82%] w-auto select-none @max-[440px]/split:h-[62%]",
+            // Clear of the line that names the agent.
+            children ? "left-[37%]" : "left-[12%]",
+          )}
         />
       ) : null}
       {children ? <div className="relative">{children}</div> : null}

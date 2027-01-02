@@ -1,27 +1,23 @@
 import { Skeleton, TextPlaceholder } from "@ratel/design-system/states";
-import { GridCells } from "@/components/console/grid/GridCells";
-import { DEFAULT_LAYOUT, visibleWidgets } from "@/lib/views/overview-layout/domain/layout";
 
 /**
- * Overview's body while it loads: the widgets where the default layout (what most people have)
- * puts them, so nothing moves when the data lands (DESIGN.md, Every state is designed). The page
- * draws the header (the project's name, the status, the tour) before any read.
+ * Overview's body until the agent's panel is there: one strip in its place, as tall as its smallest
+ * state ("All quiet"). A card is taller, and only the read says which one it is: the widgets come
+ * with the panel, so nothing on the page moves after it shows. The page draws the header (the
+ * project's name, the status, the tour) before any read.
  */
 export function OverviewSkeleton() {
   return (
     <div role="status" aria-busy="true" data-skeleton="recap">
       <span className="sr-only">Loading page…</span>
-      <div aria-hidden>
-        <GridCells cards={visibleWidgets(DEFAULT_LAYOUT)}>{() => <WidgetSkeleton />}</GridCells>
-      </div>
+      <Skeleton className="h-24 rounded-2xl" />
     </div>
   );
 }
 
 /**
  * One widget while its data loads: it fills its card edge to edge, with the card's corners, as the
- * widget's content will. The page's skeleton and the streamed grid draw the same, so nothing moves
- * when one replaces the other. It fits the smallest cell, so it never reaches over the next card.
+ * widget's content will. It fits the smallest cell, so it never reaches over the next card.
  */
 export function WidgetSkeleton({ label }: { label?: string }) {
   return (

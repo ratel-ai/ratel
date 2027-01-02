@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ossEntitlements } from "@/lib/adapters/oss/entitlements";
 import { checkAgentBudget } from "@/lib/platform/entitlements";
-import { agentBudgetGate, limitMessage } from "./gate";
+import { agentBudgetGate } from "./gate";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
 
@@ -28,25 +28,24 @@ test("the open-source edition always allows: core never refuses an agent call", 
   );
 });
 
-test("a refusal becomes a message that names the cap and the reset", async () => {
-  const gate = agentBudgetGate(async () => ({
-    allowed: false,
-    cap: "user",
-    resetsAt: "2026-12-06T14:10:00.000Z",
-    message: "The weekly free budget is used up.",
-  }));
-  const answer = await gate({ organizationId: ORG, userId: "user_1", reserveUsd: 0.05 });
-  assert.equal(answer.allowed, false);
-  assert.match(answer.allowed ? "" : answer.message, /across your organizations/);
-  assert.match(answer.allowed ? "" : answer.message, /Sun, 06 Dec 2026 14:10:00 GMT/);
-  assert.deepEqual(answer.allowed ? null : answer.limit, {
-    cap: "user",
-    resetsAt: "2026-12-06T14:10:00.000Z",
+const REFUSED = {
+  allowed: false,
+  cap: "organization",
+  resetsAt: "2027-01-02T15:48:58.000Z",
+  message: "This organization used its weekly budget. Change it in https://example.com/budget.",
+} as const;
+
+test("a refusal is the edition's words and the day of the reset, and data; core adds no reason", async () => {
+  const answer = await agentBudgetGate(async () => REFUSED)({
+    organizationId: ORG,
+    userId: "user_1",
+    reserveUsd: 0.05,
   });
-  assert.match(
-    limitMessage({ allowed: false, cap: "organization", resetsAt: null, message: "Used up." }),
-    /This organization reached its agent budget/,
-  );
+  assert.deepEqual(answer, {
+    allowed: false,
+    message: `The agent stopped: ${REFUSED.message} It resets on Sat 2 Jan.`,
+    limit: { cap: "organization", resetsAt: REFUSED.resetsAt },
+  });
 });
 
 test("the gate passes the organization, the person and the call's worst case to the edition", async () => {

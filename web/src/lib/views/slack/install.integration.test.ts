@@ -212,7 +212,7 @@ test("an install started from the onboarding flow comes back to it; any other re
     returnTo: "onboarding",
   });
   assert.ok(fromOnboarding.ok);
-  assert.equal(installLanding(fromOnboarding), `/onboarding/${PROJECT}?step=slack&slack=connected`);
+  assert.equal(installLanding(fromOnboarding), `/project/${PROJECT}?slack=connected`);
   await client.exec("delete from slack_connections");
   const elsewhere = await finishInstall(
     { state: await stateOf("https://evil.example"), code: CODE, error: null },

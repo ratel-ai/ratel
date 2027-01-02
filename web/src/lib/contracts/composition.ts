@@ -16,6 +16,7 @@ import type {
 } from "@/lib/contracts/imported-runs";
 import type { McpOAuthPort } from "@/lib/contracts/mcp-oauth";
 import type { OnboardingPort } from "@/lib/contracts/onboarding";
+import type { OnboardingCardProps, OnboardingPlanPort } from "@/lib/contracts/onboarding-plan";
 import type { ProviderRoutingPort } from "@/lib/contracts/provider-routing";
 import type { RegistryPort } from "@/lib/contracts/registry";
 import type { RemoteVmProvider } from "@/lib/contracts/remote-vms";
@@ -177,6 +178,34 @@ export type EditionUi = {
     /** No longer drawn by the core (the naming step from before the flow had it). */
     Emblem?: ComponentType<{ tone?: "coral" | "mint" }>;
   };
+  /**
+   * The components of the edition's onboarding steps, by step id (`onboardingPlan`). The core draws
+   * the card, its art and its words; each part is optional. `Evidence` is the right half (a
+   * `SplitCardEvidence` of the design system): without it the card is as wide as its message.
+   * `Actions` is the row of buttons, in place of the primary link and "Not now" (`skip`); a help
+   * card always has "Back to setup" in its corner. `Provider` wraps
+   * the card, for state that both halves share. They act through `useOnboardingCard`
+   * (`onboarding-card.ts`).
+   */
+  OnboardingCards?: Readonly<
+    Record<
+      string,
+      {
+        Provider?: ComponentType<OnboardingCardProps & { children: ReactNode }>;
+        Evidence?: ComponentType<OnboardingCardProps>;
+        Actions?: ComponentType<OnboardingCardProps>;
+      }
+    >
+  >;
+  /**
+   * Fields that the edition adds to the welcome card, under the project's name: named inputs of
+   * the core's form. `onboardingPlan` checks and keeps what they hold.
+   */
+  OnboardingWelcomeFields?: ComponentType<{
+    organization: { id: string; slug: string; name: string };
+    /** The first project of the organization: its sample project does not count. */
+    firstProject: boolean;
+  }>;
   /**
    * A short line under the signed-in person's name and email at the top of the account menu (Cloud:
    * "Local session (auth bypassed)" under its local sign-in bypass), or null for none.
@@ -388,6 +417,12 @@ export type CompositionPorts = {
    * the person who made a workspace names it with its first project, on the naming step.
    */
   workspaceName?: WorkspaceNamePort;
+  /**
+   * How the edition changes the onboarding (ADR-0040): the order of its steps, steps of its own,
+   * and what happens with its fields on the welcome card. Absent in the open-source edition, which
+   * uses the plan of the core.
+   */
+  onboardingPlan?: OnboardingPlanPort;
   /**
    * Absent in the open-source edition, where a key is stored as hash and prefix only and shown
    * once. With it, the core hands every key it issues to the edition, which keeps it (sealed) for

@@ -99,8 +99,10 @@ export function flowOfSteps(steps: OnboardingStep[]): OnboardingFlow {
 export function deriveFlow(
   facts: OnboardingFacts,
   skipped: ReadonlySet<OnboardingStepId>,
+  /** The order of the plan (`plan/setup.ts`, `statusOrder`). */
+  order: readonly OnboardingStepId[] = ONBOARDING_STEPS,
 ): OnboardingFlow {
-  const steps = ONBOARDING_STEPS.flatMap((id): OnboardingStep[] => {
+  const steps = order.flatMap((id): OnboardingStep[] => {
     const fact = facts[id];
     return fact ? [{ id, state: stateOf(id, fact, skipped) }] : [];
   });

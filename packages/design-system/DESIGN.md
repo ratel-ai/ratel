@@ -256,6 +256,8 @@ and the real evidence on the right, on one surface with a thin line between them
 - Two columns from 870 px of its own width. Below that: message, actions, evidence, and a tall
   evidence opens with "Show the evidence". `compact` (the floating agent) has one column with a
   small `preview` of the evidence that opens in place.
+- When the evidence is the task itself (a form, a choice, a code to copy), it never folds
+  (`foldable={false}`).
 - A card with no evidence is one narrow column (`SPLIT_CARD_NARROW`), never an empty half.
 
 **Evidence.** The right half shows what the card talks about, as the page behind it shows it: the
@@ -263,6 +265,13 @@ chart, the changed lines, the steps of the run, the score. Never a drawing of it
 does not have. A small icon and a title say what it is, a muted fact says when, and the footer says what
 Accept does. While it loads, a `Skeleton` holds the height of the body. A read that fails, or finds
 nothing, shows the card's own facts, never an empty chart.
+
+**Setup cards.** The setup of a project is a pile of split cards on the Overview, one in front at a
+time, under "Getting started", its place ("2 of 4") and one small segment for each card. Green is
+done, a quiet grey is skipped, cream is now. `art` puts the badger's strip over the message, with the name of
+who speaks. The quiet action is "Not now" and has an Undo. A form keeps to what the step needs; the
+rest is behind one line that says how it is now, with "Change". The last card says in its place that the
+setup is complete. During the setup nothing else asks for the person: no checklist and no tour.
 
 **Illustrations.** The badger art is for Ratel's own words: a setup card and the empty pile ("All
 quiet"), as one flat evergreen strip (`art-ground`) with one badger and one disc (`BadgerStrip`). Cream is

@@ -101,6 +101,7 @@ export function NeedsYouCards({
   onAct,
   onDismiss,
   onReply,
+  onSetup,
   linkedId,
   dismissErrors,
   title,
@@ -116,6 +117,8 @@ export function NeedsYouCards({
   onFront,
   toastsInFront = 0,
   onShowCard,
+  live,
+  ownCard,
 }: {
   projectId: string;
   cards: readonly NeedsYouCard[];
@@ -125,6 +128,8 @@ export function NeedsYouCards({
   onDismiss?: (card: NeedsYouCard, action: CardDismissAction) => void;
   /** Reply: link the page's agent text box to the card. */
   onReply?: (card: NeedsYouCard) => void;
+  /** The link of Ratel's own card was used. */
+  onSetup?: () => void;
   /** The card the agent's text box answers now. */
   linkedId?: string | null;
   /** Why a card's dismiss did not go through, by card id. */
@@ -154,6 +159,10 @@ export function NeedsYouCards({
   toastsInFront?: number;
   /** The floating agent: a press on the card behind the toasts brings it back (closes them). */
   onShowCard?: () => void;
+  /** The coral dot of the header row; when a card of the agent waits, by default. */
+  live?: boolean;
+  /** A card that the page draws itself (a card of the setup); null for a card of the agent. */
+  ownCard?: (card: NeedsYouCard) => { node: ReactNode; wide: boolean } | null;
 }) {
   // The open card by id, and its place: when it leaves the list, its place holds the next one.
   const [shown, setShown] = useState<{ id: string | null; index: number }>(() => ({
@@ -202,7 +211,8 @@ export function NeedsYouCards({
   if (cards.length === 0) {
     return (
       <div
-        className="flex min-h-0 flex-1 flex-col outline-none"
+        // No ring: only the code moves the focus here, after the last card leaves.
+        className="flex min-h-0 flex-1 flex-col outline-none!"
         data-widget-empty="needs_you"
         tabIndex={-1}
         {...{ [HEADING]: "" }}
@@ -477,6 +487,10 @@ export function NeedsYouCards({
     event.preventDefault();
   };
   const stepPx = EDGE_STEP_PX;
+  const isNarrow = (card: NeedsYouCard) => {
+    const own = ownCard?.(card);
+    return own ? !own.wide : narrow(card);
+  };
   /** A card of the pile with its actions, as the open card is drawn; `ghost` for one that left. */
   const cardFor = (card: NeedsYouCard, position: number, ghost = false) => (
     <AgentCard
@@ -503,6 +517,7 @@ export function NeedsYouCards({
       }
       linked={linkedId === card.id}
       onReply={onReply}
+      onSetup={onSetup}
       dismissError={dismissErrors?.[card.id]}
       revision={revisionFor?.(card)}
       ghost={ghost}
@@ -543,7 +558,12 @@ export function NeedsYouCards({
           {title ?? words.title}
         </h2>
       ) : (
-        <PileHeader title={title ?? words.title} notes={notes} live={waiting > 0} heading={heading}>
+        <PileHeader
+          title={title ?? words.title}
+          notes={notes}
+          live={live ?? waiting > 0}
+          heading={heading}
+        >
           {actions}
           {count > 1 ? <PileNav at={at} count={count} onPrevious={previous} onNext={next} /> : null}
         </PileHeader>
@@ -564,7 +584,7 @@ export function NeedsYouCards({
             deck.current = node;
             pile.current = node;
           }}
-          className={cn("relative isolate w-full touch-pan-x", narrow(open) && SPLIT_CARD_NARROW)}
+          className={cn("relative isolate w-full touch-pan-x", isNarrow(open) && SPLIT_CARD_NARROW)}
           style={{ marginBottom: behind.length * stepPx }}
           data-deck=""
           onPointerDown={onPointerDown}
@@ -577,32 +597,35 @@ export function NeedsYouCards({
             data-top=""
             data-swipe={count > 1 ? "" : undefined}
           >
-            <AgentCard
-              projectId={projectId}
-              card={open}
-              size={size}
-              onAct={
-                onAct
-                  ? async (cardId, input) => {
-                      const result = await onAct(cardId, input);
-                      if (result.ok) focusAfterRemoval(stack.current, cardId);
-                      return result;
-                    }
-                  : undefined
-              }
-              onDismiss={
-                onDismiss
-                  ? (card, action) => {
-                      onDismiss(card, action);
-                      focusAfterRemoval(stack.current, card.id);
-                    }
-                  : undefined
-              }
-              linked={linkedId === open.id}
-              onReply={onReply}
-              dismissError={dismissErrors?.[open.id]}
-              revision={revisionFor?.(open)}
-            />
+            {ownCard?.(open)?.node ?? (
+              <AgentCard
+                projectId={projectId}
+                card={open}
+                size={size}
+                onAct={
+                  onAct
+                    ? async (cardId, input) => {
+                        const result = await onAct(cardId, input);
+                        if (result.ok) focusAfterRemoval(stack.current, cardId);
+                        return result;
+                      }
+                    : undefined
+                }
+                onDismiss={
+                  onDismiss
+                    ? (card, action) => {
+                        onDismiss(card, action);
+                        focusAfterRemoval(stack.current, card.id);
+                      }
+                    : undefined
+                }
+                linked={linkedId === open.id}
+                onReply={onReply}
+                onSetup={onSetup}
+                dismissError={dismissErrors?.[open.id]}
+                revision={revisionFor?.(open)}
+              />
+            )}
           </div>
           {behind.map(({ step, position, card }) => (
             <div
@@ -617,7 +640,8 @@ export function NeedsYouCards({
                 transform: `translateY(calc((${step} - var(--p, 0)) * ${stepPx}px)) scale(calc(1 - (${step} - var(--p, 0)) * 0.045))`,
               }}
             >
-              {step === 1 ? (
+              {/* A setup card behind the open one is its edge alone: drawn, it would listen and count twice. */}
+              {step === 1 && !ownCard?.(card) ? (
                 // The next card's words, there already as the open card goes off: they show as the
                 // deck lifts. Only a picture of it: the card itself takes the open place.
                 <div
@@ -625,7 +649,7 @@ export function NeedsYouCards({
                   aria-hidden
                   data-pile-face
                   // Its own width, whatever the open card's is.
-                  className={cn("w-[100cqw]", narrow(card) && SPLIT_CARD_NARROW)}
+                  className={cn("w-[100cqw]", isNarrow(card) && SPLIT_CARD_NARROW)}
                 >
                   {/* With the open card's own actions, so nothing changes when it takes its place. */}
                   <AgentCard
@@ -635,6 +659,7 @@ export function NeedsYouCards({
                     onAct={onAct}
                     onDismiss={onDismiss}
                     onReply={onReply}
+                    onSetup={onSetup}
                     dismissError={dismissErrors?.[card.id]}
                     revision={revisionFor?.(card)}
                   />

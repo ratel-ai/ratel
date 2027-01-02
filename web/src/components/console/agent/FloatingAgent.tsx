@@ -306,6 +306,7 @@ export function FloatingAgent({ away = false }: { away?: boolean } = {}) {
               onFront={asks.setPileFront}
               onAct={asks.act}
               onDismiss={asks.dismiss}
+              onSetup={() => dispatch?.({ type: "escape" })}
               onReply={(card) => {
                 asks.linkReply(card);
                 // The focus goes to the box under the cards.
@@ -888,6 +889,8 @@ const STEADY_MS = 2_500;
 const DONE_MS = 4_000;
 /** How long an idle pill keeps one way of saying so before the next. */
 const IDLE_TURN_MS = 20_000;
+/** Before the first read of the cards the pill cannot say that nothing waits. */
+const NOT_READ = { title: "", index: 0, total: 0, here: true };
 
 /**
  * What the pill says now (`pillText`): what the agent waits for, its work, what just ended, a
@@ -936,7 +939,13 @@ function usePillWords(asks: ReturnType<typeof useAgentAsks>): { words: string; m
   const top = asked[0];
   const card = top ? { title: top.title, decide: top.kind === "proposal" } : null;
   // Idle, the pill takes turns between a few ways of saying so, slowly, while the tab shows.
-  const still = approval === null && !busy && done === null && !chat && cards === 0;
+  const step = asks?.waiting.find(({ setup }) => setup?.progress);
+  const setup = step?.setup?.progress
+    ? { title: step.title, here: asks?.overviewSetup === true, ...step.setup.progress }
+    : asks && !asks.loaded
+      ? NOT_READ
+      : null;
+  const still = approval === null && !busy && done === null && !chat && cards === 0 && !setup;
   const [idle, setIdle] = useState(0);
   useEffect(() => {
     if (!still) return;
@@ -945,7 +954,7 @@ function usePillWords(asks: ReturnType<typeof useAgentAsks>): { words: string; m
     }, IDLE_TURN_MS);
     return () => window.clearInterval(timer);
   }, [still]);
-  const facts = { approval, working, done, chat, cards, card, idle };
+  const facts = { approval, working, done, chat, cards, card, setup, idle };
   const text = pillText(facts);
   const more = pillMore(facts);
 

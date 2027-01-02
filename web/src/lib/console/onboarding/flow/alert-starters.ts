@@ -112,6 +112,34 @@ export function alertStarters(baseline: AlertBaseline): AlertStarter[] {
   });
 }
 
+/**
+ * The alerts of the setup's watch card: runs that fail and runs that get slow, for every project.
+ * Without a base each one starts at the form's usual line.
+ */
+export function suggestedAlerts(
+  baseline: AlertBaseline,
+): Pick<AlertStarter, "id" | "name" | "detail" | "draft">[] {
+  return SUGGESTED.flatMap(({ id, name }) => {
+    const spec = SPECS.find((known) => known.id === id);
+    if (!spec) return [];
+    const current = baseline[spec.current];
+    const threshold = current === null ? spec.fallback : spec.line(current);
+    return [
+      {
+        id,
+        name,
+        detail: `Above ${measuredText(threshold, spec.unit)} over ${WINDOW_LABELS[spec.windowMinutes]}`,
+        draft: draftOf(spec, name, threshold, spec.windowMinutes),
+      },
+    ];
+  });
+}
+
+const SUGGESTED = [
+  { id: "errors", name: "Runs fail" },
+  { id: "latency", name: "Runs get slow" },
+] as const;
+
 function draftOf(
   spec: Spec,
   name: string,

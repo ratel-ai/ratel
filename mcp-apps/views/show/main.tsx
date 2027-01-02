@@ -1283,18 +1283,36 @@ function Cards({
       // Inline the frame is short: the compact card keeps its actions in view.
       size={ratel.displayMode === "inline" ? "compact" : "large"}
       footer={
-        block.more > 0 ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="self-start"
-            onClick={() => ratel.openInConsole(block.href)}
-          >
-            {block.more} more in Ratel
-          </Button>
+        block.more > 0 || block.setup ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {block.setup ? <SetupStep setup={block.setup} open={ratel.openInConsole} /> : null}
+            {block.more > 0 ? (
+              <Button variant="ghost" size="sm" onClick={() => ratel.openInConsole(block.href)}>
+                {block.more} more in Ratel
+              </Button>
+            ) : null}
+          </div>
         ) : undefined
       }
     />
+  );
+}
+
+/** The setup is a person's to do, in the console: its step, its place and the way there. */
+function SetupStep({
+  setup,
+  open,
+}: {
+  setup: NonNullable<ShownCards["setup"]>;
+  open: (href: string) => void;
+}) {
+  return (
+    <Button variant="ghost" size="sm" onClick={() => open(setup.href)}>
+      <span className="text-fg-subtle">
+        Setup {setup.index} of {setup.total}
+      </span>
+      {setup.title}
+    </Button>
   );
 }
 
